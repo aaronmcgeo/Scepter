@@ -10,8 +10,9 @@ PHASE1_PROMPT.md.
 
 ## Resume point (autonomous mode)
 
-**Now:** M0 to M6 done. Next: M7 (wrap-up): freeze the spec (version line, date, Known gaps), write
-docs/phase2-handoff.md, draft devlog 002 (do not publish), run the exit-criteria check, tick M7.
+**Now:** PHASE 1 IS FINISHED (M0 to M7, 2026-12-21). Only open item: publishing devlog 002 (Aaron's go-ahead).
+Next phase: Phase 2 (Rust compiler). Start with the memory-model decision in docs/phase2-handoff.md, section 4.
+Still open from Phase 0 (carried forward, below): pylox, MSVC toolchain, devlog 001.
 
 ## Setup steps (Part B)
 
@@ -34,21 +35,22 @@ docs/phase2-handoff.md, draft devlog 002 (do not publish), run the exit-criteria
       give their exact codes; `examples` is now part of `check`; docs/study/M5.md
 - [x] M6 · Diagnostics and AI syntax (week 7), needs Batch E: all 20 examples pass; `examples` is required
       in CI (continue-on-error removed); error showcase written; docs/study/M6.md
-- [ ] M7 · Wrap-up (week 8): freeze spec, phase2-handoff, devlog 002, exit check
+- [x] M7 · Wrap-up (week 8): spec frozen (v0), docs/phase2-handoff.md written, devlog 002 DRAFTED (not published),
+      exit check run: every criterion met except "devlog 002 published" (needs Aaron's go-ahead)
 
 If time runs short: cut M6's AI-syntax parsing first, then "did you mean". Never cut the spec,
 the decisions or the type checker.
 
 ## Exit criteria
 
-- [ ] `docs/syntax-spec-v0.md`: complete EBNF grammar, every construct with at least one example, keywords, precedence table, indentation rules
-- [ ] All design questions in `docs/design-questions.md` decided (in `docs/decisions.md`) or deferred with a reason and target phase
-- [ ] The prototype runs all 20 sample programs with the expected output (`python tasks.py examples`)
-- [ ] The type checker catches: undefined name, type mismatch, wrong argument count or type, wrong return type, unknown struct field, non-exhaustive `match`
-- [ ] Every error has a code, file:line:column, a source excerpt with `^^^`, and a one-line help when possible; three favourites in `docs/error-showcase.md`
-- [ ] Unit tests for every stage pass in CI on Linux and Windows
-- [ ] Devlog 002 published: "Scepter's syntax, decided"
-- [ ] `docs/phase2-handoff.md` written
+- [x] `docs/syntax-spec-v0.md`: complete EBNF grammar, every construct with at least one example, keywords, precedence table, indentation rules
+- [x] All design questions in `docs/design-questions.md` decided (in `docs/decisions.md`) or deferred with a reason and target phase
+- [x] The prototype runs all 20 sample programs with the expected output (`python tasks.py examples`)
+- [x] The type checker catches: undefined name, type mismatch, wrong argument count or type, wrong return type, unknown struct field, non-exhaustive `match`
+- [x] Every error has a code, file:line:column, a source excerpt with `^^^`, and a one-line help when possible; three favourites in `docs/error-showcase.md`
+- [x] Unit tests for every stage pass in CI on Linux and Windows
+- [ ] Devlog 002 published: "Scepter's syntax, decided" (DRAFTED in devlog/002-scepters-syntax-decided.md; publishing needs Aaron's go-ahead)
+- [x] `docs/phase2-handoff.md` written
 
 # Phase 0 progress (carried forward)
 

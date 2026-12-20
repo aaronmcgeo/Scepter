@@ -1,7 +1,9 @@
 # Scepter syntax spec v0
 
-DRAFT. Complete for v0 as designed; updated with `/spec` after each decision. Nothing here is decided until it appears in
-`docs/decisions.md`.
+**Version: v0. Frozen 2026-12-21** (end of Phase 1). Changes after this date go in a new version
+(v0.1, v1) with a decision in `docs/decisions.md`. Every rule here was decided in
+`docs/decisions.md` (DQ-01 to DQ-30) and is implemented by the Python prototype in `prototype/`;
+the programs in `examples/` are its tests. See "Known gaps" at the end for what v0 leaves out.
 
 ## Grammar (EBNF)
 
@@ -272,6 +274,14 @@ object, as in Python. Numbers, `bool` and `str` are values.
 
 A user-defined generic type or function (`def f[T](...)`) is not supported in v0 (DQ-21).
 
+```
+count: i32 = 3
+ratio: float = 0.5               # `float` means f64
+names: list[str] = ["a", "b"]
+maybe: Option[i64] = Nothing
+outcome: Result[i64, str] = Ok(1)
+```
+
 ## Numeric rules
 
 Decided: DQ-22, DQ-23, DQ-24.
@@ -335,6 +345,14 @@ position and by type: a wrong count is E0402.
 A function name is a value only in two places: as the argument of `grad(f)`, and as the right side
 of the pipe `x |> f`.
 
+```
+def area(w: f64, h: f64) -> f64:
+    return w * h
+
+def log(message: str):            # no `->`: returns None
+    print("log:", message)
+```
+
 ## Statements
 
 Decided: DQ-12, DQ-13, DQ-28.
@@ -349,6 +367,16 @@ Decided: DQ-12, DQ-13, DQ-28.
 - `comptime:` followed by a block runs like an ordinary block in v0.
 - A call may be used as a statement; its value is dropped.
 
+```
+total = 0
+for i in range(1, 6):
+    if i % 2 == 0:
+        continue
+    total += i                    # 1 + 3 + 5
+while total > 5:
+    total -= 4
+```
+
 ## Expressions
 
 Decided: DQ-10, DQ-11, DQ-13.
@@ -360,6 +388,14 @@ Decided: DQ-10, DQ-11, DQ-13.
   piped.
 - `and` and `or` short-circuit.
 - Strings concatenate with `+` and compare with `==` and `<`. Use `str(x)` to turn a value into text.
+
+```
+total = 4
+big = 3 if total > 2 else 0            # ternary
+text = "n=" + str(total)               # strings join with +
+root = 2.0 |> sqrt                     # pipe: sqrt(2.0)
+fine = total >= 0 and not (total == 9) # and, or, not
+```
 
 ## Structs and methods
 
@@ -486,6 +522,45 @@ par for i in range(n):                  # sequential in v0
   dimensions, and gives `[rows of the left, columns of the right]` (a mismatch is E0401).
 - `grad(f)` returns a function with the same signature as `f`. In v0 you can create and store it, but
   calling it is E0506.
+
+## Known gaps
+
+What v0 deliberately does not have, or does only partly. Each item is either deferred on purpose
+(with its target phase in `docs/design-questions.md`) or a limit of the prototype.
+
+**Language, deferred on purpose**
+
+- User-defined generics (DQ-21) and modules/imports (DQ-29): Phase 2.
+- The `?` operator for `Result`/`Option` (DQ-20): Phase 2. Doc comments: Phase 2 or later.
+- String interpolation (f-strings) (DQ-04): after v0.
+- Tensor values and operations, real `grad`, `model` training, real parallel `par for`, and
+  meaningful `comptime` (DQ-26 to DQ-28): later phases (Orb library, autodiff, parallel runtime).
+- First-class functions and closures: a function name is only a value as the argument of `grad` or
+  in a pipe. Passing functions around and anonymous functions are not in v0.
+
+**Language, simply not there yet**
+
+- No tuples, dictionaries, sets, characters, string indexing, slicing, or `in` as an operator.
+- No negative list indexes (an error, E0502), no list methods other than `append`.
+- No fixed-size arrays, no user-defined operators, no overloading, no default arguments for
+  functions (only struct fields have defaults), no keyword arguments for functions.
+- No non-ASCII identifiers (non-ASCII text is fine inside strings).
+- A `for` loop over a list walks a copy of it.
+
+**Meaning that Phase 2 must decide**
+
+- **Memory model.** Structs, enums and lists behave like references (aliasing, as in Python). How
+  that maps to real memory (Atom Economy) is the first big decision of Phase 2.
+- **Integer overflow** is a runtime error here. A compiled release mode may want a different rule.
+- `f32` is emulated by rounding after every operation; the C backend will use real 32-bit floats.
+- **Printing floats** follows Python's shortest-round-trip format. The Rust compiler needs its own
+  implementation with the same output.
+- Recursion depth is limited to 2500 calls (E0504) in the prototype.
+
+**Prototype limits (not language rules)**
+
+- The lexer stops at its first error; the parser and checker report several.
+- The prototype is a slow tree-walking interpreter: `fib(25)` takes about 2 seconds.
 
 ## Appendix: Errors
 

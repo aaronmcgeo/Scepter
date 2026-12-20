@@ -4,6 +4,7 @@ Newest first. Add rows with `/decision`.
 
 | Date | Decision | Reason |
 | --- | --- | --- |
+| 2026-12-21 | Phase 1 closed: spec v0 frozen, prototype complete (M0 to M7); devlog 002 drafted but not published | autonomous default; publishing needs Aaron's go-ahead |
 | 2026-12-21 | Entry point: the top level may contain only definitions (`def`, `struct`, `model`, `enum`) and annotated constants. Execution starts at `def main():` (no parameters, returns None). A program without `main` is an error (DQ-30) | autonomous default |
 | 2026-12-21 | Modules and imports are deferred to Phase 2. A v0 program is one file; `import` and `from` stay reserved (DQ-29) | autonomous default |
 | 2026-12-21 | `par for i in range(n):` parses like `for` and runs sequentially in v0. `comptime:` followed by a block is a statement that runs like an ordinary block in v0 (DQ-28) | autonomous default |
