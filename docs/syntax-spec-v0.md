@@ -457,7 +457,7 @@ def find(xs: list[i64], target: i64) -> Option[i64]:
 | `min(a, b)`, `max(a, b)` | smaller or larger of two numbers of the same type |
 | `sqrt(x)` | square root of an `f32` or `f64`; a negative argument is E0505 |
 | `i8(x)` ... `u64(x)`, `f32(x)`, `f64(x)`, `int(x)`, `float(x)` | numeric conversion |
-| `grad(f)` | the gradient function of `f` (type-checked only; E0506 at runtime) |
+| `grad(f)` | the gradient function of `f`: it has the same type as `f`. Creating it works, calling it is E0506 in v0 |
 
 Floats print like Python's (`2.0`, `0.1`, `1e-05`); an `f32` prints its shortest text that reads
 back as the same `f32`.
@@ -482,7 +482,8 @@ par for i in range(n):                  # sequential in v0
   literal or a name (a symbolic dimension such as `B`). Annotations are checked for shape.
 - No tensor values can be created and no tensor operation runs in v0; reaching one at runtime is
   E0506. Operators on tensor-typed operands type-check as tensors.
-- `grad(f)` returns a function with the same signature as `f`.
+- `grad(f)` returns a function with the same signature as `f`. In v0 you can create and store it, but
+  calling it is E0506.
 
 ## Appendix: Errors
 

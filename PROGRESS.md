@@ -10,8 +10,8 @@ PHASE1_PROMPT.md.
 
 ## Resume point (autonomous mode)
 
-**Now:** M0 to M2 done. Next: M3 (interpreter core): write tests/test_interpreter.py, then interpreter.py;
-examples 01 to 10 must pass (`python tasks.py examples`). The checker is a stub until M5.
+**Now:** M0 to M3 done (interpreter written; 17 of 20 examples pass, 16 to 18 wait for the checker).
+Next: M4 (data: structs, enums, match, lists are already running): add its tests and docs/study/M4.md, then M5.
 
 ## Setup steps (Part B)
 
@@ -27,7 +27,8 @@ examples 01 to 10 must pass (`python tasks.py examples`). The checker is a stub 
       Written from the Phase 0 indent lexer; study note: docs/study/M1.md
 - [x] M2 · Parser (weeks 2 to 3), needs Batch B: `test_parser.py` passes (66 tests); `ast` dumps all 20 examples.
       All 30 design questions decided here (DQ-21 and DQ-29 deferred); full spec; examples 01 to 20 drafted; docs/study/M2.md
-- [ ] M3 · Interpreter core (week 4), needs Batch B: examples 01 to 10 pass. Add `examples` to `check`
+- [x] M3 · Interpreter core (week 4), needs Batch B: examples 01 to 10 pass (also 11 to 15, 19, 20 run).
+      `python tasks.py examples` is not in `check` yet: 16 to 18 need the M5 checker. docs/study/M3.md
 - [ ] M4 · Data (week 5), needs Batch C: examples 11 to 15 pass
 - [ ] M5 · Type checker (week 6), needs Batch D: `test_checker.py` passes; examples 16 to 18 give exact codes
 - [ ] M6 · Diagnostics and AI syntax (week 7), needs Batch E: all 20 examples pass; `examples` becomes
