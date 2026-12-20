@@ -54,3 +54,65 @@ def test_gutter_widens_for_two_digit_line_numbers() -> None:
     lines = render(make(src, 9, 14), src).splitlines()
     assert lines[1] == "  --> a.sct:10:1"
     assert lines[3] == "10 | x = 1"
+
+
+# ---- real error messages, end to end (the three favourites in docs/error-showcase.md) ----
+
+
+def shown(example: str, capsys) -> str:
+    """The text the compiler prints on stderr when checking an example file."""
+    from pathlib import Path
+
+    from scepter_proto.__main__ import main
+
+    path = Path(__file__).resolve().parents[2] / "examples" / example
+    assert main(["check", str(path)]) == 65
+    # The first line of each message names the file; keep the test independent of where it is.
+    return capsys.readouterr().err.replace(path.as_posix(), f"examples/{example}")
+
+
+def test_type_mismatch_message(capsys):
+    assert shown("16_error_types.sct", capsys) == (
+        "error[E0401]: mismatched types\n"
+        " --> examples/16_error_types.sct:7:21\n"
+        "  |\n"
+        '7 |     total = "ten" + count\n'
+        "  |                     ^^^^^ expected str, found i64\n"
+        "  |\n"
+        "  = help: turn the value into text with `str(x)`\n\n"
+    )
+
+
+def test_undefined_name_message_suggests_the_close_name(capsys):
+    assert shown("17_error_names.sct", capsys) == (
+        "error[E0301]: cannot find `totl`\n"
+        " --> examples/17_error_names.sct:7:11\n"
+        "  |\n"
+        "7 |     print(totl)\n"
+        "  |           ^^^^ not defined in this scope\n"
+        "  |\n"
+        "  = help: did you mean `total`?\n\n"
+    )
+
+
+def test_non_exhaustive_match_message_names_the_missing_case(capsys):
+    assert shown("18_error_match.sct", capsys) == (
+        "error[E0405]: non-exhaustive match\n"
+        "  --> examples/18_error_match.sct:11:11\n"
+        "   |\n"
+        "11 |     match c:\n"
+        "   |           ^ missing: Blue\n"
+        "   |\n"
+        "   = help: add `case Blue:`, or a `case _:`\n\n"
+    )
+
+
+def test_several_errors_end_with_a_count(tmp_path, capsys):
+    from scepter_proto.__main__ import main
+
+    f = tmp_path / "two.sct"
+    f.write_text("def main():\n    a = nope1\n    b = nope2\n", encoding="utf-8")
+    assert main(["check", str(f)]) == 65
+    err = capsys.readouterr().err
+    assert err.count("error[E0301]") == 2
+    assert err.rstrip().endswith("because of 2 errors")

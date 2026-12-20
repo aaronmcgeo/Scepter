@@ -54,6 +54,11 @@ def main(argv: list[str] | None = None) -> int:
     except CompileError as err:
         for diagnostic in err.diagnostics:
             print(render(diagnostic, source), file=sys.stderr, end="\n\n")
+        count = len(err.diagnostics)
+        if count > 1:
+            print(
+                f"error: could not run `{source.name}` because of {count} errors", file=sys.stderr
+            )
         return EXIT_COMPILE_ERROR
     except RuntimeFailure as err:
         print(render(err.diagnostic, source), file=sys.stderr)

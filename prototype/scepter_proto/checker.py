@@ -641,12 +641,18 @@ class _Checker:
         if variants is not None:
             missing = [v for v in variants if v not in covered]
             if missing:
+                # Suggest the exact cases to add, for example `case Rect(_, _):`.
+                shown = [
+                    v if not variants[v] else f"{v}({', '.join('_' for _ in variants[v])})"
+                    for v in missing[:3]
+                ]
+                cases = " and ".join(f"`case {p}:`" for p in shown)
                 self.error(
                     "E0405",
                     "non-exhaustive match",
                     s.subject.span,
                     "missing: " + ", ".join(missing),
-                    "add the missing cases, or a `case _:`",
+                    f"add {cases}, or a `case _:`",
                 )
         elif subject == BOOL:
             if bools != {True, False}:
@@ -786,6 +792,8 @@ class _Checker:
     def conversion_help(self, expected: Type, found: Type) -> str:
         if is_numeric(expected) and is_numeric(found):
             return f"convert explicitly, for example `{expected}(x)`"
+        if expected == STR and (is_numeric(found) or found == BOOL):
+            return "turn the value into text with `str(x)`"
         return ""
 
     def infer(self, e: ast.Expr, expected: Type | None) -> Type:
