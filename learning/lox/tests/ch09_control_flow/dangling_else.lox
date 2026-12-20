@@ -1,0 +1,2 @@
+// The else belongs to the nearest if.
+if (true) if (false) print "inner"; else print "inner else"; // expect: inner else

@@ -1,0 +1,4 @@
+class Box {}
+var box = Box();
+box.value = 42;
+print box.value; // expect: 42

@@ -1,0 +1,2 @@
+if (true) print "then"; // expect: then
+if (false) print "no"; else print "else"; // expect: else

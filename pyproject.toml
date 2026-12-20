@@ -1,0 +1,19 @@
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+
+# Lets the editor's language server find each exercise's modules (pytest finds them on its own).
+[tool.pyright]
+extraPaths = [
+  "learning/indent-lexer",
+  "learning/calculator/python",
+  "learning/micrograd",
+  "learning/lox",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["learning"]
+addopts = "-q -rs"

@@ -1,0 +1,17 @@
+var a = 0;
+var temp;
+for (var b = 1; a < 50; b = temp + b) {
+  print a;
+  temp = a;
+  a = b;
+}
+// expect: 0
+// expect: 1
+// expect: 1
+// expect: 2
+// expect: 3
+// expect: 5
+// expect: 8
+// expect: 13
+// expect: 21
+// expect: 34

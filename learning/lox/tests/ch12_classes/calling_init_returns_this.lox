@@ -1,0 +1,8 @@
+class Foo {
+  init() {
+    this.x = 1;
+  }
+}
+
+var foo = Foo();
+print foo.init(); // expect: Foo instance

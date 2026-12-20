@@ -1,0 +1,3 @@
+class Bagel {}
+print Bagel; // expect: Bagel
+print Bagel(); // expect: Bagel instance

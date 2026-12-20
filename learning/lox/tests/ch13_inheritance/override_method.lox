@@ -1,0 +1,13 @@
+class A {
+  name() {
+    return "A";
+  }
+}
+
+class B < A {
+  name() {
+    return "B";
+  }
+}
+
+print B().name(); // expect: B

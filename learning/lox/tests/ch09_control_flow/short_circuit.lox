@@ -1,0 +1,5 @@
+var a = "before";
+false and (a = "changed");
+print a; // expect: before
+true or (a = "changed");
+print a; // expect: before

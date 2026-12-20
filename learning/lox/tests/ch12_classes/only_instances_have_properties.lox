@@ -1,0 +1,2 @@
+var s = "a string";
+s.length; // expect runtime error: Only instances have properties.

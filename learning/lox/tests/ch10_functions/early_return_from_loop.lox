@@ -1,0 +1,6 @@
+fun firstOver(limit) {
+  for (var i = 0; ; i = i + 1) {
+    if (i > limit) return i;
+  }
+}
+print firstOver(3); // expect: 4

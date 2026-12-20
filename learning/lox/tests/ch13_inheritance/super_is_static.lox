@@ -1,0 +1,19 @@
+// super refers to the superclass of the class where the method is DEFINED (B), not of C.
+class A {
+  method() {
+    print "A method";
+  }
+}
+
+class B < A {
+  method() {
+    print "B method";
+  }
+  test() {
+    super.method();
+  }
+}
+
+class C < B {}
+
+C().test(); // expect: A method

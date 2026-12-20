@@ -1,0 +1,13 @@
+class Foo {
+  bar() {
+    return "method";
+  }
+}
+
+fun replacement() {
+  return "field";
+}
+
+var foo = Foo();
+foo.bar = replacement;
+print foo.bar(); // expect: field

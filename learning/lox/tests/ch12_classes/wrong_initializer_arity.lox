@@ -1,0 +1,4 @@
+class Point {
+  init(x) {}
+}
+Point(); // expect runtime error: Expected 1 arguments but got 0.

@@ -1,0 +1,11 @@
+var f;
+{
+  var a = 1;
+  fun g() {
+    a = a + 1;
+    print a;
+  }
+  f = g;
+}
+f(); // expect: 2
+f(); // expect: 3

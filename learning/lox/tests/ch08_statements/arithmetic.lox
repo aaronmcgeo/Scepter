@@ -1,0 +1,5 @@
+print 1 + 2 * 3; // expect: 7
+print (1 + 2) * 3; // expect: 9
+print 10 / 4; // expect: 2.5
+print -3 + 1; // expect: -2
+print "con" + "cat"; // expect: concat

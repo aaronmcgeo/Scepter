@@ -1,0 +1,15 @@
+class Base {
+  init(a) {
+    this.a = a;
+  }
+}
+
+class Derived < Base {
+  init(a, b) {
+    super.init(a);
+    this.b = b;
+  }
+}
+
+var d = Derived(1, 2);
+print d.a + d.b; // expect: 3

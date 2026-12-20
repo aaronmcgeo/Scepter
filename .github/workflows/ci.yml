@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: check (${{ matrix.os }})
+    strategy:
+      fail-fast: false # a Windows-only failure shouldn't hide the Linux result, or the reverse
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+
+      - name: Install Python dev tools
+        run: python -m pip install -r requirements-dev.txt
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      # The same tasks.py commands as on the laptop. With no .venv, tasks.py uses this Python.
+      - name: Format check (ruff format, cargo fmt)
+        run: python tasks.py fmt-check
+
+      - name: Lint (ruff check, cargo clippy)
+        run: python tasks.py lint
+
+      - name: Tests (pytest, cargo test)
+        run: python tasks.py test
+
+      # Enable once pylox passes chapter 8, then raise --upto as you go.
+      # - name: Lox tests
+      #   run: python tasks.py lox --upto 8

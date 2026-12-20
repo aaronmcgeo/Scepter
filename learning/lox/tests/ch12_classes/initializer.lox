@@ -1,0 +1,9 @@
+class Point {
+  init(x, y) {
+    this.x = x;
+    this.y = y;
+  }
+}
+
+var p = Point(1, 2);
+print p.x + p.y; // expect: 3

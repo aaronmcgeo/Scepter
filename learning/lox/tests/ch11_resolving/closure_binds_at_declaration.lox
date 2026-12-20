@@ -1,0 +1,13 @@
+// The book's example: showA must keep seeing the global a, even after a local a appears.
+var a = "global";
+{
+  fun showA() {
+    print a;
+  }
+
+  showA();
+  var a = "block";
+  showA();
+}
+// expect: global
+// expect: global

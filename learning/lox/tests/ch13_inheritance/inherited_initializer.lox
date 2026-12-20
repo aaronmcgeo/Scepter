@@ -1,0 +1,9 @@
+class Base {
+  init(x) {
+    this.x = x;
+  }
+}
+
+class Derived < Base {}
+
+print Derived(7).x; // expect: 7

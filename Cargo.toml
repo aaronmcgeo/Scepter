@@ -1,0 +1,4 @@
+# Rust workspace. The future `compiler/` crate joins `members` in Phase 2.
+[workspace]
+resolver = "3"
+members = ["learning/calculator/rust"]

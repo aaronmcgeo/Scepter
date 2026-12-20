@@ -1,0 +1,11 @@
+fun outer() {
+  var x = "outer x";
+  fun middle() {
+    fun inner() {
+      print x;
+    }
+    return inner;
+  }
+  return middle;
+}
+outer()()(); // expect: outer x

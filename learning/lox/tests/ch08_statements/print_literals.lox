@@ -1,0 +1,5 @@
+print 1; // expect: 1
+print 2.5; // expect: 2.5
+print "hello"; // expect: hello
+print true; // expect: true
+print nil; // expect: nil

@@ -1,0 +1,2 @@
+fun nothing() {}
+print nothing(); // expect: nil
