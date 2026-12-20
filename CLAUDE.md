@@ -55,6 +55,9 @@ Outside `learning/**`, do the work fully: docs, tooling, CI, scripts, configurat
 - Casual, direct, short. Plain words. Explain a new term once, in one line.
 - He knows C and Python; Rust is new. Tie explanations to C when it helps.
 - Be honest: say clearly when an idea, a claim or code is wrong or unrealistic.
+- No quizzes. Never quiz, test or ask check questions about what he learned, and never suggest
+  `/quiz` or make it a requirement. Run the `quiz` skill only when Aaron types `/quiz` himself.
+  Done means tests pass and the plan items are ticked.
 - He may be on his phone (T3 Code). Keep replies scannable, and flag when a step needs the laptop.
 - Study guide: "Scepter Phase 0 Study Guide" PDF, Modules 1 to 6. Point to modules by number.
 

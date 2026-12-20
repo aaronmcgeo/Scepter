@@ -17,13 +17,11 @@
 - [ ] Crafting Interpreters chapters 4 to 7: scanner, AST, parser, evaluator (pylox REPL works)
 - [ ] Chapters 8 to 10: statements, control flow, functions (`python tasks.py lox --upto 10` passes)
 - [ ] Chapters 11 to 13: resolver, classes, inheritance (`python tasks.py lox --upto 13` passes)
-- [ ] `/quiz 2` passed with 4 or more out of 5
 
 **30 to 31 Dec: Autograd and memory (Modules 4 and 3)**
 - [ ] `learning/micrograd` all tests passing, including training
 - [ ] Watched Karpathy's micrograd video and compared it with my version
 - [ ] Module 3 exercises: AddressSanitizer leak and overflow (in WSL), Python refcounts
-- [ ] `/quiz 3` passed with 4 or more out of 5 (GC and Atom Economy)
 
 **1 to 3 Jan: Rust (Module 5)**
 - [ ] Rust Book chapters 1 to 10
@@ -40,14 +38,11 @@ matter most for Phase 1. Lox chapters 11 to 13 and the Rust calculator can conti
 
 ## Exit criteria
 
-- [ ] Can explain the compiler pipeline from source to machine code without notes (checked by `/quiz`)
 - [ ] `learning/indent-lexer` passes all tests (INDENT/DEDENT lexer)
 - [ ] `learning/calculator/python` passes all tests, including variables, `%`, `**`
 - [ ] `learning/calculator/rust` passes all tests (no `#[ignore]` left)
 - [ ] `learning/lox` (pylox, *Crafting Interpreters* part 2, chapters 4 to 13, in Python) passes the `.lox` test suite up to chapter 13
 - [ ] `learning/micrograd` passes all tests, including the numerical gradient check and training test
-- [ ] Can explain tracing GC, reference counting and ownership, and how Atom Economy combines them (checked by `/quiz`)
-- [ ] Comfortable with PowerShell, Git, Cargo, Compiler Explorer, and WSL for Linux-only tasks
 - [ ] Public repo with LICENSE, NOTICE, README, ROADMAP, decision log, PROGRESS and devlog post 001 published
 
 ## Exercise status
