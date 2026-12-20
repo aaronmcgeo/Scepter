@@ -345,3 +345,270 @@ def test_runtime_error_points_at_the_expression():
         run_source("def main():\n    x = 1\n    print(x // 0)\n")
     span = err.value.diagnostic.span
     assert (span.line, span.col) == (3, 11)
+
+
+# ================= milestone M4: structs, methods, enums, match, lists =================
+
+POINT = """
+    struct Point:
+        x: f64
+        y: f64
+"""
+
+SHAPE = """
+    enum Shape:
+        Circle(f64)
+        Rect(f64, f64)
+        Empty
+"""
+
+
+def test_struct_construction_by_position_keyword_and_default():
+    defs = """
+    struct Config:
+        size: i64
+        scale: f64 = 1.5
+        name: str = "cfg"
+    """
+    body = """
+    a = Config(1)
+    b = Config(2, 3.0, "b")
+    c = Config(name="c", size=4)
+    print(a)
+    print(b)
+    print(c)
+    """
+    assert run(body, defs) == [
+        'Config(size=1, scale=1.5, name="cfg")',
+        'Config(size=2, scale=3.0, name="b")',
+        'Config(size=4, scale=1.5, name="c")',
+    ]
+
+
+def test_struct_fields_read_write_and_augmented_assignment():
+    body = """
+    p = Point(1.0, 2.0)
+    p.x = 5.0
+    p.y *= 3.0
+    print(p.x, p.y)
+    """
+    assert run(body, POINT) == ["5.0 6.0"]
+
+
+def test_structs_are_references():
+    body = """
+    p = Point(1.0, 2.0)
+    q = p
+    q.x = 9.0
+    pts = [p]
+    pts[0].y = 7.0
+    print(p)
+    """
+    assert run(body, POINT) == ["Point(x=9.0, y=7.0)"]
+
+
+def test_a_default_is_evaluated_for_every_construction():
+    defs = """
+    struct Bag:
+        items: list[i64] = []
+    """
+    body = """
+    a = Bag()
+    b = Bag()
+    a.items.append(1)
+    print(a.items, b.items)
+    """
+    assert run(body, defs) == ["[1] []"]
+
+
+def test_nested_structs_print_inside_out():
+    defs = (
+        POINT
+        + """
+    struct Segment:
+        a: Point
+        b: Point
+    """
+    )
+    body = "print(Segment(Point(0.0, 0.0), Point(1.0, 2.0)))"
+    assert run(body, defs) == ["Segment(a=Point(x=0.0, y=0.0), b=Point(x=1.0, y=2.0))"]
+
+
+def test_methods_use_and_change_self():
+    defs = """
+    struct Counter:
+        n: i64 = 0
+
+        def bump(self, by: i64) -> i64:
+            self.n += by
+            return self.n
+
+        def twice(self) -> i64:
+            self.bump(1)
+            return self.bump(1)
+    """
+    assert run("c = Counter()\nprint(c.twice(), c.n)", defs) == ["2 2"]
+
+
+def test_a_method_can_build_another_struct():
+    defs = """
+    struct V:
+        x: f64
+
+        def doubled(self) -> V:
+            return V(self.x * 2.0)
+    """
+    assert run("print(V(1.5).doubled().doubled())", defs) == ["V(x=6.0)"]
+
+
+def test_model_runs_like_a_struct():
+    defs = """
+    model Net:
+        w: f64
+
+        def forward(self, x: f64) -> f64:
+            return self.w * x
+    """
+    assert run("print(Net(2.0).forward(4.0))", defs) == ["8.0"]
+
+
+def test_enum_values_and_printing():
+    body = """
+    print(Shape.Circle(1.0), Shape.Rect(1.0, 2.0), Shape.Empty)
+    print([Shape.Empty])
+    """
+    assert run(body, SHAPE) == [
+        "Shape.Circle(1.0) Shape.Rect(1.0, 2.0) Shape.Empty",
+        "[Shape.Empty]",
+    ]
+
+
+def test_match_binds_payloads_and_takes_the_first_case_that_fits():
+    defs = (
+        SHAPE
+        + """
+    def describe(s: Shape) -> str:
+        match s:
+            case Shape.Circle(r):
+                return "circle " + str(r)
+            case Rect(w, _):
+                return "rect, width " + str(w)
+            case _:
+                return "something else"
+    """
+    )
+    body = (
+        "print(describe(Shape.Circle(2.0)), describe(Shape.Rect(3.0, 4.0)), describe(Shape.Empty))"
+    )
+    assert run(body, defs) == ["circle 2.0 rect, width 3.0 something else"]
+
+
+def test_match_on_numbers_strings_and_bools():
+    defs = """
+    def f(n: i64) -> str:
+        match n:
+            case 0:
+                return "zero"
+            case -3:
+                return "minus three"
+            case other:
+                return "n=" + str(other)
+
+    def g(s: str, b: bool) -> str:
+        match s:
+            case "hi":
+                match b:
+                    case True:
+                        return "hi true"
+                    case False:
+                        return "hi false"
+            case _:
+                return "other"
+        return ""
+    """
+    body = 'print(f(0), f(-3), f(8))\nprint(g("hi", True), g("hi", False), g("yo", True))'
+    assert run(body, defs) == ["zero minus three n=8", "hi true hi false other"]
+
+
+def test_a_lone_name_is_a_variant_when_the_enum_has_one_and_a_binding_otherwise():
+    defs = (
+        SHAPE
+        + """
+    def f(s: Shape) -> str:
+        match s:
+            case Empty:
+                return "empty variant"
+            case whole:
+                return "bound " + str(whole)
+    """
+    )
+    assert run("print(f(Shape.Empty))\nprint(f(Shape.Circle(1.0)))", defs) == [
+        "empty variant",
+        "bound Shape.Circle(1.0)",
+    ]
+
+
+def test_option_and_result():
+    defs = """
+    def first(xs: list[i64]) -> Option[i64]:
+        if len(xs) == 0:
+            return Nothing
+        return Some(xs[0])
+
+    def safe_div(a: i64, b: i64) -> Result[i64, str]:
+        if b == 0:
+            return Err("zero")
+        return Ok(a // b)
+    """
+    body = """
+    print(first([4, 5]), first([]), safe_div(7, 2), safe_div(1, 0))
+    match first([9]):
+        case Some(v):
+            print("got", v)
+        case Nothing:
+            print("none")
+    match safe_div(1, 0):
+        case Ok(v):
+            print("ok", v)
+        case Err(e):
+            print("error", e)
+    """
+    assert run(body, defs) == ['Some(4) Nothing Ok(3) Err("zero")', "got 9", "error zero"]
+
+
+def test_match_without_a_fitting_case_is_a_runtime_error():
+    # The type checker rejects this program (E0405); without it the interpreter still refuses.
+    assert fails("match 5:\n    case 1:\n        print(1)") == "E0405"
+
+
+def test_nested_lists_and_lists_of_structs():
+    body = """
+    grid = [[0, 0], [0, 0]]
+    for i in range(2):
+        for j in range(2):
+            grid[i][j] = i * 2 + j
+    print(grid, len(grid[0]))
+    pts = [Point(1.0, 2.0), Point(3.0, 4.0)]
+    total = 0.0
+    for p in pts:
+        total += p.x + p.y
+    print(total)
+    """
+    assert run(body, POINT) == ["[[0, 1], [2, 3]] 2", "10.0"]
+
+
+def test_a_function_can_change_a_list_it_was_given():
+    defs = "def fill(xs: list[i64], n: i64):\n    for i in range(n):\n        xs.append(i * i)\n"
+    assert run("xs = [100]\nfill(xs, 4)\nprint(xs)", defs) == ["[100, 0, 1, 4, 9]"]
+
+
+def test_strings_in_data():
+    body = """
+    names = ["ada", "alan"]
+    out = ""
+    for n in names:
+        out += n + ";"
+    print(out, len(out))
+    print(names)
+    """
+    assert run(body) == ["ada;alan; 9", '["ada", "alan"]']

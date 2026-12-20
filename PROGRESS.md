@@ -10,8 +10,8 @@ PHASE1_PROMPT.md.
 
 ## Resume point (autonomous mode)
 
-**Now:** M0 to M3 done (interpreter written; 17 of 20 examples pass, 16 to 18 wait for the checker).
-Next: M4 (data: structs, enums, match, lists are already running): add its tests and docs/study/M4.md, then M5.
+**Now:** M0 to M4 done. Next: M5 (type checker): write types.py, checker.py, tests/test_checker.py;
+then examples 16 to 18 must give their codes, add `examples` to `check`, and tick M5.
 
 ## Setup steps (Part B)
 
@@ -29,7 +29,7 @@ Next: M4 (data: structs, enums, match, lists are already running): add its tests
       All 30 design questions decided here (DQ-21 and DQ-29 deferred); full spec; examples 01 to 20 drafted; docs/study/M2.md
 - [x] M3 · Interpreter core (week 4), needs Batch B: examples 01 to 10 pass (also 11 to 15, 19, 20 run).
       `python tasks.py examples` is not in `check` yet: 16 to 18 need the M5 checker. docs/study/M3.md
-- [ ] M4 · Data (week 5), needs Batch C: examples 11 to 15 pass
+- [x] M4 · Data (week 5), needs Batch C: examples 11 to 15 pass (17 tests added; docs/study/M4.md)
 - [ ] M5 · Type checker (week 6), needs Batch D: `test_checker.py` passes; examples 16 to 18 give exact codes
 - [ ] M6 · Diagnostics and AI syntax (week 7), needs Batch E: all 20 examples pass; `examples` becomes
       required in CI (remove `continue-on-error`)
