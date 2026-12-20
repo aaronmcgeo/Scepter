@@ -8,16 +8,21 @@ Started early on 2026-12-20 (see docs/decisions.md). Target: about 8 weeks, with
 exams (dates not given yet). Dates shift with the real start of M1. Plan: Appendix 2 of
 PHASE1_PROMPT.md.
 
+## Resume point (autonomous mode)
+
+**Now:** M0 done. Next: M1 (lexer): decide nothing new, write docs/study/M1.md, tests, implement.
+Say "continue Phase 1 from PROGRESS.md" to resume. Rules: CLAUDE.md, "Working mode: autonomous (Phase 1)".
+
 ## Setup steps (Part B)
 
 - [x] Step 0: Phase 0 gate (passed with `start Phase 1 anyway`)
 - [x] Step 1: scaffolding (prototype/, tools/sct_test.py, tasks, CI, docs stubs)
 - [x] Step 2: skills (`design`, `spec`, `example`), CLAUDE.md, progress skill, this section
-- [ ] Step 3: design-question queue in docs/design-questions.md, then Batch A decisions
+- [x] Step 3: design-question queue in docs/design-questions.md, Batch A decided
 
 ## Milestones
 
-- [ ] M0 · Setup (week 1): Batch A decided; scaffolding green in CI
+- [x] M0 · Setup (week 1): Batch A decided (DQ-01 to DQ-06); scaffolding green in CI
 - [ ] M1 · Lexer (weeks 1 to 2), needs Batch A: `test_lexer.py` passes; `tokens` works on every example.
       The Phase 0 indent lexer now passes, so M1 can start from it (`lexer.py`)
 - [ ] M2 · Parser (weeks 2 to 3), needs Batch B: `test_parser.py` passes; `ast` dumps examples 01 to 08

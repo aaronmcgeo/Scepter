@@ -12,11 +12,12 @@ Goal: decide what Scepter looks like by building a throwaway prototype in Python
 What lasts: docs/syntax-spec-v0.md, docs/decisions.md, examples/, docs/phase2-handoff.md.
 
 Phase 1 ownership:
-- Aaron writes ALL logic in prototype/scepter_proto/{lexer,parser,checker,interpreter}.py.
+- Normal mode: Aaron writes ALL logic in prototype/scepter_proto/{lexer,parser,checker,interpreter}.py.
   Claude never writes logic there: only skeletons, tests, hints (/hint) and reviews (/review-code).
+  (Suspended while "Working mode: autonomous (Phase 1)" below is on: Claude implements everything.)
 - Claude writes tooling fully: CLI, diagnostics renderer, debug printers, test runners, CI, tasks.py.
-- Language design is Aaron's: present options with /design, record his choice with /decision,
-  update the spec with /spec. Never pick a design silently; a labelled recommendation is fine.
+- Language design is Aaron's in normal mode: present options with /design, record his choice with
+  /decision, update the spec with /spec. A labelled recommendation is fine.
 - Tests and examples may only use syntax that has been DECIDED.
 
 Phase 1 commands:
@@ -63,6 +64,26 @@ This mode OVERRIDES the golden rule above and the checkpoint rules in the phase 
    (Creating repos, opening PRs and publishing devlogs still need Aaron's go-ahead.)
 10. End each autonomous task with ONE summary: what was built, the decisions made, test results
     and CI status, what Aaron should do next.
+
+## Working mode: autonomous (Phase 1)
+On since 2026-12-21, at Aaron's instruction ("START PHASE 1 NOW"). Follow these rules until he says
+"back to normal mode". They override PHASE1_PROMPT.md where they conflict.
+1. No questions, no waiting at CHECKPOINTs. Keep going.
+2. Claude implements EVERYTHING, including the core (lexer, parser, checker, interpreter), with clean,
+   well-commented code meant for studying. After each milestone add docs/study/M<N>.md: how that
+   part works, the key ideas, and 3 things Aaron can try changing.
+3. Design questions DQ-01 to DQ-30: Claude decides each with /design logic. Default to Python-like
+   syntax unless static typing or performance clearly needs something else. Log every choice in
+   docs/decisions.md (reason + "autonomous default"), update docs/design-questions.md and
+   docs/syntax-spec-v0.md.
+4. Order per milestone: decide its batch, update the spec, write the tests, write the examples,
+   implement, run `python tasks.py check` and `python tasks.py examples` until green, tick PROGRESS.md.
+5. Git: after each milestone commit with Conventional Commits and push to origin main. Never
+   force-push. If a push fails, report why and keep working locally.
+6. PROGRESS.md must always show exactly where work stopped, so "continue Phase 1 from PROGRESS.md"
+   resumes cleanly (usage limits and session ends can happen at any time).
+7. After each milestone post a 3-line status (done / decisions made / next) and continue.
+8. Keep these rules here until Aaron says "back to normal mode".
 
 ## Environment
 - Native Windows development. Repo: D:\Aaron\T3 Code\Scepter

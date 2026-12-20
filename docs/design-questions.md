@@ -18,7 +18,7 @@ New questions found during coding get the next ID and go into the right batch.
 | DQ-03 | Number literals: `1_000_000`, hex, binary, `1e-3`; integer default type (`i64`?) and float default (`f64`?); literal suffixes (`10u8`, `1.0f32`)? | decided | decisions.md, 2026-12-21 | Suffixes yes. The exact suffix list follows DQ-14 (primitive types); defaults `i64` and `f64` may be revisited there. |
 | DQ-04 | Strings: quote styles, escapes, raw strings, f-strings / interpolation in v0 or later? | decided | decisions.md, 2026-12-21 | Double quotes only, small escape set, raw strings. Interpolation deferred (after v0; revisit in Phase 2 or later). |
 | DQ-05 | Line continuation: implicit inside brackets only (like Python), or also `\`? | decided | decisions.md, 2026-12-21 | Brackets only, no backslash. Autonomous-mode default (the recommended option). |
-| DQ-06 | Reserved keyword list for v0, including future ones reserved now (for example `comptime`, `par`, `model`, `grad`, `unsafe`). | open | | Depends on later batches; the list can grow. |
+| DQ-06 | Reserved keyword list for v0, including future ones reserved now (for example `comptime`, `par`, `model`, `grad`, `unsafe`). | decided | decisions.md, 2026-12-21 | Active keywords listed in the spec; reserved list rejects names we may need later. `grad`, `self`, `Some`, `Ok` etc. are ordinary names, not keywords. |
 
 ## Batch B: before M2 (expressions and statements)
 

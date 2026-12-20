@@ -9,6 +9,28 @@ _Empty until Batch A and B are decided._
 
 ## Keywords
 
+Decided (DQ-06, 2026-12-21, autonomous default).
+
+**Active keywords:**
+
+```
+def return if elif else while for in break continue pass
+and or not match case struct enum model par comptime
+True False None
+```
+
+**Reserved for future use.** These cannot be used as names (error E0208):
+
+```
+import from as impl trait const mut var let class try except raise
+with yield async await global lambda del is assert fn type unsafe
+```
+
+Not keywords, just ordinary names with a meaning: `self` (first parameter of a method), `_` (the
+wildcard pattern), the built-in functions (`print`, `len`, `range`, `str`, `abs`, `min`, `max`,
+`sqrt`, `grad`, and the type conversions such as `i64`), and the built-in constructors `Some`,
+`Nothing`, `Ok` and `Err`.
+
 ## Operator precedence
 
 ## Comments
