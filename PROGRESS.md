@@ -10,7 +10,8 @@ PHASE1_PROMPT.md.
 
 ## Resume point (autonomous mode)
 
-**Now:** M0 done. Next: M1 (lexer): decide nothing new, write docs/study/M1.md, tests, implement.
+**Now:** M0 and M1 done. Next: M2 (parser): decide Batches B to E (the whole language) first,
+update the spec, then tests, examples 01 to 09, parser.
 Say "continue Phase 1 from PROGRESS.md" to resume. Rules: CLAUDE.md, "Working mode: autonomous (Phase 1)".
 
 ## Setup steps (Part B)
@@ -23,8 +24,8 @@ Say "continue Phase 1 from PROGRESS.md" to resume. Rules: CLAUDE.md, "Working mo
 ## Milestones
 
 - [x] M0 · Setup (week 1): Batch A decided (DQ-01 to DQ-06); scaffolding green in CI
-- [ ] M1 · Lexer (weeks 1 to 2), needs Batch A: `test_lexer.py` passes; `tokens` works on every example.
-      The Phase 0 indent lexer now passes, so M1 can start from it (`lexer.py`)
+- [x] M1 · Lexer (weeks 1 to 2), needs Batch A: `test_lexer.py` passes (61 tests); `tokens` works.
+      Written from the Phase 0 indent lexer; study note: docs/study/M1.md
 - [ ] M2 · Parser (weeks 2 to 3), needs Batch B: `test_parser.py` passes; `ast` dumps examples 01 to 08
 - [ ] M3 · Interpreter core (week 4), needs Batch B: examples 01 to 10 pass. Add `examples` to `check`
 - [ ] M4 · Data (week 5), needs Batch C: examples 11 to 15 pass

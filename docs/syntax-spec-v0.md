@@ -19,7 +19,7 @@ and or not match case struct enum model par comptime
 True False None
 ```
 
-**Reserved for future use.** These cannot be used as names (error E0208):
+**Reserved for future use.** These cannot be used as names (error E0108):
 
 ```
 import from as impl trait const mut var let class try except raise
@@ -138,8 +138,11 @@ Code ranges: E01xx lexer, E02xx parser, E03xx names and scope, E04xx types, E05x
 
 | Code | Title | Description |
 | --- | --- | --- |
-| TBD (E01xx) | tab in indentation | A tab character appears in a line's indentation. Code and wording to be chosen by Aaron. |
-| TBD (E01xx) | unterminated string | A string has no closing quote before the end of the line. Code and wording to be chosen by Aaron. |
-| TBD (E01xx) | unknown escape | A backslash is followed by a character that is not a valid escape. Code and wording to be chosen by Aaron. |
-| TBD (E01xx) | invalid number literal suffix | A suffix does not fit the number, for example `1.5u8`. Code and wording to be chosen by Aaron. |
-| TBD (E01xx) | inconsistent dedent | A line dedents to a width that no open block uses. Code and wording to be chosen by Aaron. |
+| E0101 | tab in indentation | A tab character appears in a line's indentation. Only spaces are allowed. |
+| E0102 | unindent does not match any outer indentation level | A line dedents to a width that no open block uses. |
+| E0103 | unterminated string | A string has no closing quote before the end of its line. |
+| E0104 | unknown escape | A backslash is followed by a character that is not a valid escape. |
+| E0105 | invalid number literal | Bad `_` separator, bad digit for the base, or an invalid or mismatched type suffix. |
+| E0106 | unexpected character | A character that cannot start any token, such as `$`, `!` alone, `\` or a non-ASCII letter. |
+| E0107 | unbalanced bracket | An unmatched or unclosed `(`, `[` or `{`. |
+| E0108 | reserved word | A word reserved for a future version is used as a name. |

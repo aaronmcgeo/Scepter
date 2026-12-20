@@ -12,8 +12,8 @@ def test_missing_file_is_a_usage_error(capsys: pytest.CaptureFixture[str]) -> No
 def test_unwritten_stage_exits_1_with_a_note(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    # Remove this test once the lexer exists: it only guards the "not written yet" path.
+    # Remove this test once the parser exists: it only guards the "not written yet" path.
     f = tmp_path / "a.sct"
     f.write_text("x\n", encoding="utf-8")
-    assert main(["tokens", str(f)]) == 1
+    assert main(["ast", str(f)]) == 1
     assert "TODO(human)" in capsys.readouterr().err
