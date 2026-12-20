@@ -1,0 +1,20 @@
+# Shows: concatenation, length, escapes, raw strings, comparison, str().
+# Spec sections: String literals, Built-in functions, Expressions.
+
+def main():
+    s = "Scepter"
+    t = s + " v" + str(0)
+    print(t)
+    print(len(s), len(""))
+    print("one\ntwo")
+    print("back\\slash", r"C:\new")
+    print("a" + "b" == "ab", "apple" < "banana")
+    print(str(3.5) + "|" + str(True) + "|" + str(None))
+
+# expect: Scepter v0
+# expect: 7 0
+# expect: one
+# expect: two
+# expect: back\slash C:\new
+# expect: True True
+# expect: 3.5|True|None

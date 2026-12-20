@@ -1,0 +1,45 @@
+# Shows: an enum with payloads, exhaustive match, wildcard and literal patterns.
+# Spec sections: Enums and match.
+
+enum Shape:
+    Circle(f64)
+    Rect(f64, f64)
+    Empty
+
+def area(s: Shape) -> f64:
+    match s:
+        case Circle(r):
+            return 3.0 * r * r
+        case Shape.Rect(w, h):
+            return w * h
+        case Empty:
+            return 0.0
+
+def describe(s: Shape) -> str:
+    match s:
+        case Shape.Circle(_):
+            return "circle"
+        case _:
+            return "other"
+
+def sign(n: i64) -> str:
+    match n:
+        case 0:
+            return "zero"
+        case -1:
+            return "minus one"
+        case x:
+            return "other " + str(x)
+
+def main():
+    shapes = [Shape.Circle(2.0), Shape.Rect(3.0, 4.0), Shape.Empty]
+    for s in shapes:
+        print(describe(s), area(s))
+    print(sign(0), sign(-1), sign(5))
+    print(Shape.Rect(1.0, 2.0))
+
+# expect: circle 12.0
+# expect: other 12.0
+# expect: other 0.0
+# expect: zero minus one other 5
+# expect: Shape.Rect(1.0, 2.0)

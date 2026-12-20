@@ -1,0 +1,35 @@
+# Shows: parameters, return types, early return, functions that return nothing.
+# Spec sections: Functions, Lists.
+
+def add(a: i64, b: i64) -> i64:
+    return a + b
+
+def clamp(x: f64, low: f64, high: f64) -> f64:
+    if x < low:
+        return low
+    if x > high:
+        return high
+    return x
+
+def greet(name: str):
+    print("hello,", name)
+
+def first_negative(xs: list[i64]) -> i64:
+    for x in xs:
+        if x < 0:
+            return x
+    return 0
+
+def main():
+    print(add(2, 3))
+    print(clamp(5.5, 0.0, 1.0), clamp(-2.0, 0.0, 1.0), clamp(0.25, 0.0, 1.0))
+    greet("world")
+    print(first_negative([3, 4, -7, -9]), first_negative([1, 2]))
+    total = add(add(1, 2), add(3, 4))
+    print(total)
+
+# expect: 5
+# expect: 1.0 0.0 0.25
+# expect: hello, world
+# expect: -7 0
+# expect: 10

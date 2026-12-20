@@ -1,0 +1,18 @@
+# Shows: a match that does not cover every variant of an enum.
+# Spec sections: Enums and match.
+# expect error[E0405]
+
+enum Color:
+    Red
+    Green
+    Blue
+
+def name(c: Color) -> str:
+    match c:
+        case Red:
+            return "red"
+        case Green:
+            return "green"
+
+def main():
+    print(name(Color.Red))

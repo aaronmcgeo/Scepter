@@ -1,0 +1,8 @@
+# Shows: a type mismatch. A string and an integer cannot be added.
+# Spec sections: Numeric rules, Expressions.
+# expect error[E0401]
+
+def main():
+    count = 3
+    total = "ten" + count
+    print(total)

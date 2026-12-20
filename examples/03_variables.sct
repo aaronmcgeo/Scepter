@@ -1,0 +1,32 @@
+# Shows: declaration, reassignment, block scope, constants, typed declarations.
+# Spec sections: Variables and scope, Types, Numeric rules.
+
+LIMIT: i64 = 10
+
+def main():
+    count = 0                 # declares count (an i64)
+    count = count + 5         # reassigns it
+    count += 1
+    print(count)
+    ratio: f64 = 1            # the literal 1 becomes 1.0
+    print(ratio)
+    name = "scepter"
+    name = name + "!"
+    print(name)
+    if count > 5:
+        inner = count * 2     # visible in this block only
+        count = inner         # reassigns the outer variable
+    print(count, LIMIT)
+    small: u8 = 200
+    print(small)
+    a = 3
+    b = a                     # numbers are copied
+    a = 4
+    print(a, b)
+
+# expect: 6
+# expect: 1.0
+# expect: scepter!
+# expect: 12 10
+# expect: 200
+# expect: 4 3

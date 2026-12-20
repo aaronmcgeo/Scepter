@@ -1,0 +1,42 @@
+# Shows: while, for over a range, for over a list, break, continue.
+# Spec sections: Statements, Lists.
+
+def main():
+    i = 0
+    total = 0
+    while i < 5:
+        i += 1
+        if i == 3:
+            continue
+        total += i
+    print(total)
+    for k in range(3):
+        print("k =", k)
+    for k in range(2, 10, 3):
+        print(k)
+    for k in range(5, 0, -2):
+        print(k)
+    found = 0
+    for n in range(100):
+        if n * n > 50:
+            found = n
+            break
+    print(found)
+    words = ["a", "bb", "ccc"]
+    lens = 0
+    for w in words:
+        lens += len(w)
+    print(lens)
+
+# expect: 12
+# expect: k = 0
+# expect: k = 1
+# expect: k = 2
+# expect: 2
+# expect: 5
+# expect: 8
+# expect: 5
+# expect: 3
+# expect: 1
+# expect: 8
+# expect: 6

@@ -1,11 +1,85 @@
 # Scepter syntax spec v0
 
-DRAFT. Updated with `/spec` after each decision. Nothing here is decided until it appears in
+DRAFT. Complete for v0 as designed; updated with `/spec` after each decision. Nothing here is decided until it appears in
 `docs/decisions.md`.
 
 ## Grammar (EBNF)
 
-_Empty until Batch A and B are decided._
+The complete v0 grammar. `NAME`, `INT`, `FLOAT`, `STRING`, `NEWLINE`, `INDENT`, `DEDENT` and
+`EOF` are tokens from the lexer (see Number literals, String literals and Indentation rules).
+Quoted words and symbols are tokens of their own. `[ x ]` is optional, `{ x }` is zero or more.
+Rule names are snake_case.
+
+```
+program      = { item } EOF ;
+item         = function | struct_def | enum_def | constant ;
+constant     = NAME ":" type "=" expr NEWLINE ;
+
+function     = "def" NAME "(" [ params ] ")" [ "->" type ] ":" block ;
+params       = param { "," param } [ "," ] ;
+param        = NAME ":" type | "self" ;
+
+struct_def   = ( "struct" | "model" ) NAME ":" NEWLINE INDENT member { member } DEDENT ;
+member       = field | function | "pass" NEWLINE ;
+field        = NAME ":" type [ "=" expr ] NEWLINE ;
+
+enum_def     = "enum" NAME ":" NEWLINE INDENT variant { variant } DEDENT ;
+variant      = NAME [ "(" type { "," type } ")" ] NEWLINE ;
+
+block        = NEWLINE INDENT statement { statement } DEDENT ;
+statement    = simple NEWLINE | if_stmt | while_stmt | for_stmt | match_stmt | comptime_stmt ;
+simple       = "pass" | "break" | "continue" | "return" [ expr ] | assignment | expr ;
+assignment   = expr [ ":" type ] "=" expr | expr aug_op expr ;
+aug_op       = "+=" | "-=" | "*=" | "/=" | "//=" | "%=" | "**=" ;
+
+if_stmt      = "if" expr ":" block { "elif" expr ":" block } [ "else" ":" block ] ;
+while_stmt   = "while" expr ":" block ;
+for_stmt     = [ "par" ] "for" NAME "in" expr ":" block ;
+comptime_stmt = "comptime" ":" block ;
+match_stmt   = "match" expr ":" NEWLINE INDENT case { case } DEDENT ;
+case         = "case" pattern ":" block ;
+pattern      = "_" | NAME | literal | variant_pat ;
+variant_pat  = [ NAME "." ] NAME "(" [ bind { "," bind } ] ")" ;
+bind         = NAME | "_" ;
+literal      = [ "-" ] INT | STRING | "True" | "False" ;
+
+type         = NAME [ "[" type_arg { "," type_arg } "]" ] | "None" ;
+type_arg     = type | INT ;
+
+expr         = pipe ;
+pipe         = ternary { "|>" ternary } ;
+ternary      = or_expr [ "if" or_expr "else" ternary ] ;
+or_expr      = and_expr { "or" and_expr } ;
+and_expr     = not_expr { "and" not_expr } ;
+not_expr     = "not" not_expr | comparison ;
+comparison   = bit_or [ ( "==" | "!=" | "<" | "<=" | ">" | ">=" ) bit_or ] ;
+bit_or       = bit_xor { "|" bit_xor } ;
+bit_xor      = bit_and { "^" bit_and } ;
+bit_and      = shift { "&" shift } ;
+shift        = sum { ( "<<" | ">>" ) sum } ;
+sum          = term { ( "+" | "-" ) term } ;
+term         = unary { ( "*" | "/" | "//" | "%" | "@" ) unary } ;
+unary        = ( "-" | "~" ) unary | power ;
+power        = postfix [ "**" unary ] ;
+postfix      = atom { call | index | field_access } ;
+call         = "(" [ arg { "," arg } [ "," ] ] ")" ;
+arg          = [ NAME "=" ] expr ;
+index        = "[" expr "]" ;
+field_access = "." NAME ;
+atom         = INT | FLOAT | STRING | "True" | "False" | "None" | NAME
+             | "(" expr ")" | list ;
+list         = "[" [ expr { "," expr } [ "," ] ] "]" ;
+```
+
+Notes:
+- The target of an assignment is parsed as an expression and must turn out to be a name, an index
+  (`xs[i]`) or a field (`p.x`); anything else is error E0204.
+- A lone `NAME` in a `case` is a variant pattern if it names a variant of the matched enum (or
+  `Nothing`), and otherwise binds the whole value. A literal pattern or `_` never binds.
+- In `variant_pat` the short form `Variant(a, b)` and the qualified form `Name.Variant(a, b)` mean
+  the same. A payload-less variant is written without parentheses (`Nothing`, `Circle`).
+- `x |> f` means `f(x)`, and `x |> f(y)` means `f(x, y)`: the left value becomes the first argument.
+- A comparison cannot be chained: `a < b < c` is error E0205.
 
 ## Keywords
 
@@ -32,6 +106,28 @@ wildcard pattern), the built-in functions (`print`, `len`, `range`, `str`, `abs`
 `Nothing`, `Ok` and `Err`.
 
 ## Operator precedence
+
+From the tightest binding (top) to the loosest (bottom).
+
+| Level | Operators | Associativity |
+| --- | --- | --- |
+| 1 | call `f(x)`, index `xs[i]`, field `p.x` | left |
+| 2 | `**` | right; binds tighter than a unary minus on its left, so `-2 ** 2` is `-4`; its right side may start with `-` |
+| 3 | unary `-` `~` | right |
+| 4 | `*` `/` `//` `%` `@` | left |
+| 5 | `+` `-` | left |
+| 6 | `<<` `>>` | left |
+| 7 | `&` | left |
+| 8 | `^` | left |
+| 9 | `\|` | left |
+| 10 | `==` `!=` `<` `<=` `>` `>=` | none: cannot be chained |
+| 11 | `not` | right |
+| 12 | `and` | left |
+| 13 | `or` | left |
+| 14 | `a if c else b` | right |
+| 15 | `\|>` | left |
+
+Assignments (`=`, `+=`, ...) are statements, not expressions, so they have no level.
 
 ## Comments
 
@@ -132,6 +228,262 @@ if a:
     y          # 4 spaces: error, no open block has width 4
 ```
 
+## Program structure
+
+Decided: DQ-30 and DQ-29 (2026-12-21, autonomous defaults).
+
+A program is one file. At the top level only these may appear: functions (`def`), structs
+(`struct`, `model`), enums (`enum`) and constants (`NAME: T = expr`). Anything else (an
+expression, a loop, an assignment) at the top level is error E0208.
+
+Execution starts at `def main():`. `main` has no parameters and returns None. A program without
+`main` is error E0304. Definitions can appear in any order and see each other. A constant is
+evaluated before `main` runs, in file order, and cannot be reassigned (E0413).
+
+Modules and `import` are deferred to Phase 2 (DQ-29).
+
+```
+LIMIT: i64 = 100
+
+def main():
+    print(LIMIT)
+```
+
+## Types
+
+Decided: DQ-14, DQ-15, DQ-19, DQ-20, DQ-21, DQ-26.
+
+| Type | Meaning |
+| --- | --- |
+| `i8 i16 i32 i64`, `u8 u16 u32 u64` | signed and unsigned integers; `int` is another name for `i64` |
+| `f32`, `f64` | floats; `float` is another name for `f64` |
+| `bool` | `True` or `False` |
+| `str` | text (immutable) |
+| `None` | the type of "no value"; the type of a function that returns nothing |
+| `list[T]` | a growable list of `T` |
+| `Option[T]` | `Some(x)` or `Nothing` |
+| `Result[T, E]` | `Ok(x)` or `Err(e)` |
+| `Tensor[dtype, d1, d2, ...]` | a tensor annotation (syntax only in v0) |
+| a struct or enum name | a user-defined type |
+
+Integer arithmetic that leaves the range of its type is a runtime error (E0503), not a wrap-around.
+Structs, enums and lists are **reference types**: `b = a` makes both names refer to the same
+object, as in Python. Numbers, `bool` and `str` are values.
+
+A user-defined generic type or function (`def f[T](...)`) is not supported in v0 (DQ-21).
+
+## Numeric rules
+
+Decided: DQ-22, DQ-23, DQ-24.
+
+- There are **no implicit conversions**. `i32 + i64`, `i64 + f64` and `f32 + f64` are errors (E0401).
+  Convert explicitly with the type name used like a function: `f64(n)`, `i32(x)`, `u8(300)`.
+- A conversion from float to integer truncates toward zero. A value that does not fit the target
+  type is a runtime error (E0503).
+- An **unsuffixed literal takes the expected type**. In `x: u8 = 200`, `f(3)` where the parameter is
+  `f64`, or `y + 1` where `y` is `i32`, the literal becomes that type. An integer literal may
+  become a float type (`z: f64 = 1`), but a float literal never becomes an integer type. A literal
+  that does not fit its type is E0410. With nothing to go on, an integer literal is `i64` and a float
+  literal is `f64`. A suffixed literal (`10u8`) has exactly that type.
+- `/` works on floats only. `//` (floor division, like Python) and `%` (sign follows the divisor, like
+  Python) work on integers and floats. `**` works on two numbers of the same type; an integer
+  raised to a negative exponent is a runtime error (E0505).
+- `&`, `|`, `^`, `~`, `<<`, `>>` work on integers of one type. `@` is for tensors only (E0407 otherwise).
+- Comparisons need two operands of the same type. `==` and `!=` work on numbers, `bool` and `str`;
+  `<`, `<=`, `>`, `>=` on numbers and `str`.
+- Conditions of `if`, `elif`, `while`, the ternary, and the operands of `and`, `or`, `not` must be
+  `bool` (E0408). There are no truthy values.
+
+```
+x: f64 = 1            # the literal 1 becomes 1.0
+n: i32 = 7
+half = f64(n) / 2.0   # explicit conversion, then float division
+big = n * 1000000000  # runtime error E0503 if it does not fit in i32
+```
+
+## Variables and scope
+
+Decided: DQ-08, DQ-09, DQ-15.
+
+- `x = e` creates a variable if `x` is not visible in an enclosing block of the same function.
+  Otherwise it **reassigns** the existing variable, and `e` must have the same type (E0401).
+- `x: T = e` also declares `x`, with an explicit type. Using `x: T = e` for a name that is already
+  visible is error E0302.
+- A variable is visible from its first assignment to the end of the block that contains it.
+  A `for` variable is visible in the loop body only. There is no shadowing: a name in an inner
+  block always refers to the outer variable if one exists.
+- Everything is mutable. Module constants are not: assigning to one is E0413.
+- Type inference is for local variables only. Parameters and return types are always written.
+
+```
+def total(xs: list[i64]) -> i64:
+    sum = 0                # declares sum: i64
+    for x in xs:           # x lives in the loop body
+        sum += x
+    return sum
+```
+
+## Functions
+
+Decided: DQ-07, DQ-15.
+
+`def name(a: T, b: U) -> R:` followed by an indented block. A missing `-> R` means `-> None`.
+A function whose return type is not `None` must return a value on every path (E0411). `return`
+without a value is allowed in a `None` function. Recursion is allowed. Arguments are matched by
+position and by type: a wrong count is E0402.
+
+A function name is a value only in two places: as the argument of `grad(f)`, and as the right side
+of the pipe `x |> f`.
+
+## Statements
+
+Decided: DQ-12, DQ-13, DQ-28.
+
+- `pass`, `break`, `continue` (the last two only inside a loop, otherwise E0305), `return`.
+- `if c:` / `elif c:` / `else:` with blocks. Each block opens its own scope.
+- `while c:`.
+- `for x in range(n):`, `for x in range(a, b):`, `for x in range(a, b, step):` (integers; the
+  variable has the type of the bounds) and `for x in xs:` over a `list[T]`.
+  `range` can only be used here. `step` may be negative but not zero (E0505).
+- `par for` is parsed like `for` and runs sequentially in v0.
+- `comptime:` followed by a block runs like an ordinary block in v0.
+- A call may be used as a statement; its value is dropped.
+
+## Expressions
+
+Decided: DQ-10, DQ-11, DQ-13.
+
+- Literals, names, `( e )`, list literals `[a, b]`, calls, indexing `xs[i]`, field access `p.x`.
+- Operators by level are in the precedence table above.
+- Ternary: `a if c else b`; both branches have the same type, and the condition is a `bool`.
+- Pipe: `x |> f` is `f(x)`; `x |> f(y)` is `f(x, y)`. It works with functions, methods are not
+  piped.
+- `and` and `or` short-circuit.
+- Strings concatenate with `+` and compare with `==` and `<`. Use `str(x)` to turn a value into text.
+
+## Structs and methods
+
+Decided: DQ-16, DQ-17, DQ-27 (`model`).
+
+```
+struct Particle:
+    x: f64
+    v: f64 = 0.0                      # a default value
+
+    def step(self, dt: f64):          # a method: `self` first, no annotation
+        self.x += self.v * dt
+
+p = Particle(1.0)                     # fields in order; defaults fill the rest
+q = Particle(x=2.0, v=1.0)            # or by keyword (struct construction only)
+p.step(0.5)
+```
+
+- Construction takes the fields in order or by keyword. Missing fields need defaults (E0414),
+  unknown names are E0404, too many are E0402.
+- Field and method lookup that fails is E0404. A field is read with `p.x` and written with
+  `p.x = v` or `p.x += v`.
+- A method is called as `p.name(args)`; `self` is the struct itself.
+- `model Name:` is accepted exactly like `struct` in v0.
+
+## Enums and match
+
+Decided: DQ-18.
+
+```
+enum Shape:
+    Circle(f64)
+    Rect(f64, f64)
+    Empty
+
+def area(s: Shape) -> f64:
+    match s:
+        case Circle(r):
+            return 3.14159 * r * r
+        case Shape.Rect(w, h):
+            return w * h
+        case Empty:
+            return 0.0
+```
+
+- A variant is built with `Shape.Circle(1.0)` or `Shape.Empty`. Payloads are positional.
+- Patterns: `_` (anything, no binding), a literal (`0`, `-1`, `"a"`, `True`), a name (binds the whole
+  value), or a variant with names or `_` for its payload.
+- `match` on an **enum, `Option`, `Result` or `bool`** must be exhaustive: every variant covered, or a
+  `_` or name arm (E0405 otherwise). Matching on numbers or strings needs a `_` or name arm.
+- Arms are tried from top to bottom. A pattern that does not fit the matched type is E0412.
+
+## Lists
+
+Decided: DQ-19.
+
+`list[T]`; literal `[1, 2, 3]` (all items one type); `xs[i]` and `xs[i] = v`; `len(xs)`;
+`xs.append(v)`. Indexes count from 0. An index outside `0 .. len - 1`, including a negative one, is a
+runtime error (E0502). An empty list `[]` takes its type from the expected type (an annotation,
+a parameter, a return type); with none it is E0406.
+
+```
+primes: list[i64] = []
+primes.append(2)
+print(len(primes), primes[0])
+```
+
+## Optional values and errors
+
+Decided: DQ-20.
+
+`Option[T]` has the variants `Some(x)` and `Nothing`. `Result[T, E]` has `Ok(x)` and `Err(e)`. They
+are built with those names and taken apart with `match`. There are no exceptions and no `?`
+operator in v0. A runtime error stops the program with an E05xx message.
+
+```
+def find(xs: list[i64], target: i64) -> Option[i64]:
+    for i in range(len(xs)):
+        if xs[i] == target:
+            return Some(i)
+    return Nothing
+```
+
+`Nothing` and `Err(...)` get their full type from the expected type. Without one it is E0406.
+
+## Built-in functions
+
+| Name | Meaning |
+| --- | --- |
+| `print(a, b, ...)` | writes its arguments, separated by spaces, then a newline. Takes numbers, `bool`, `str`, `None`, and lists, structs and enums of those. |
+| `str(x)` | the text `print` would write for `x` |
+| `len(x)` | the length of a `list` or a `str`, as `i64` |
+| `range(...)` | only in `for` |
+| `abs(x)` | absolute value of a number |
+| `min(a, b)`, `max(a, b)` | smaller or larger of two numbers of the same type |
+| `sqrt(x)` | square root of an `f32` or `f64`; a negative argument is E0505 |
+| `i8(x)` ... `u64(x)`, `f32(x)`, `f64(x)`, `int(x)`, `float(x)` | numeric conversion |
+| `grad(f)` | the gradient function of `f` (type-checked only; E0506 at runtime) |
+
+Floats print like Python's (`2.0`, `0.1`, `1e-05`); an `f32` prints its shortest text that reads
+back as the same `f32`.
+
+## AI syntax (syntax and type rules only in v0)
+
+Decided: DQ-26, DQ-27, DQ-28.
+
+```
+model Net:
+    w: Tensor[f32, 784, 10]
+    b: Tensor[f32, 10]
+
+    def forward(self, x: Tensor[f32, B, 784]) -> Tensor[f32, B, 10]:
+        return x @ self.w + self.b      # parsed and typed as a tensor expression; not run
+
+par for i in range(n):                  # sequential in v0
+    ...
+```
+
+- `Tensor[dtype, d1, d2, ...]`: a numeric dtype, then one or more dimensions, each an integer
+  literal or a name (a symbolic dimension such as `B`). Annotations are checked for shape.
+- No tensor values can be created and no tensor operation runs in v0; reaching one at runtime is
+  E0506. Operators on tensor-typed operands type-check as tensors.
+- `grad(f)` returns a function with the same signature as `f`.
+
 ## Appendix: Errors
 
 Code ranges: E01xx lexer, E02xx parser, E03xx names and scope, E04xx types, E05xx runtime.
@@ -146,3 +498,37 @@ Code ranges: E01xx lexer, E02xx parser, E03xx names and scope, E04xx types, E05x
 | E0106 | unexpected character | A character that cannot start any token, such as `$`, `!` alone, `\` or a non-ASCII letter. |
 | E0107 | unbalanced bracket | An unmatched or unclosed `(`, `[` or `{`. |
 | E0108 | reserved word | A word reserved for a future version is used as a name. |
+| E0201 | unexpected token | The parser found a token the grammar does not allow here. The label says what was expected. |
+| E0202 | expected an indented block | A `:` that opens a block is not followed by an indented line. |
+| E0203 | unexpected indent | A line is indented deeper than the code before it, outside a block. |
+| E0204 | invalid assignment target | The left side of `=` is not a name, an index or a field. |
+| E0205 | chained comparison | `a < b < c`. Comparisons cannot be chained; use `and`. |
+| E0206 | expected a type | A type was expected, for example after `:` or `->`. |
+| E0207 | invalid pattern | A `case` pattern is not one of the allowed forms. |
+| E0208 | statement not allowed at the top level | Only definitions and constants may appear at the top level. |
+| E0209 | not supported yet | Syntax that is reserved but not part of v0, such as a user-defined generic. |
+| E0301 | undefined name | A name that is not a variable, function, type or built-in in this scope. |
+| E0302 | name already defined | A duplicate function, type, field, variant or parameter, or an annotation on a visible variable. |
+| E0303 | unknown type | A type name that does not exist. |
+| E0304 | no `main` function | The program has no `def main():`. |
+| E0305 | `break` or `continue` outside a loop | |
+| E0401 | mismatched types | A value has a different type from the one required. |
+| E0402 | wrong number of arguments | A call has too many or too few arguments. |
+| E0403 | wrong return type | A `return` value does not match the declared return type. |
+| E0404 | unknown field or method | The struct has no such field or method. |
+| E0405 | non-exhaustive match | A `match` does not cover every variant. |
+| E0406 | cannot infer type | An empty list, `Nothing` or `Err(...)` with no expected type. |
+| E0407 | operator not supported | An operator is not defined for these operand types. |
+| E0408 | condition is not bool | A condition or logic operand is not a `bool`. |
+| E0409 | not callable | The called value is not a function, method or constructor. |
+| E0410 | literal out of range | A number literal does not fit its type. |
+| E0411 | missing return | A function with a return type can reach its end without returning. |
+| E0412 | pattern does not fit | A `case` pattern does not match the matched value's type. |
+| E0413 | cannot assign | Assignment to a constant or to something that is not assignable. |
+| E0414 | missing field | A struct is constructed without a value for a field that has no default. |
+| E0501 | division by zero | `/`, `//` or `%` with a zero divisor. |
+| E0502 | index out of range | A list index is negative or too large. |
+| E0503 | integer overflow | A result does not fit its integer type. |
+| E0504 | stack overflow | Recursion is too deep. |
+| E0505 | invalid operation | A negative integer exponent, a zero `range` step, `sqrt` of a negative number, a shift too large. |
+| E0506 | not implemented | Tensors and `grad` are syntax-only in v0. |

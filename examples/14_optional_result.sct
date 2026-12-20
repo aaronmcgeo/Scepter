@@ -1,0 +1,36 @@
+# Shows: Option and Result, taken apart with match. There are no exceptions.
+# Spec sections: Optional values and errors, Enums and match.
+
+def find(xs: list[i64], target: i64) -> Option[i64]:
+    for i in range(len(xs)):
+        if xs[i] == target:
+            return Some(i)
+    return Nothing
+
+def divide(a: i64, b: i64) -> Result[i64, str]:
+    if b == 0:
+        return Err("division by zero")
+    return Ok(a // b)
+
+def show_find(xs: list[i64], t: i64):
+    match find(xs, t):
+        case Some(i):
+            print("found at", i)
+        case Nothing:
+            print("not found")
+
+def main():
+    nums = [10, 20, 30]
+    show_find(nums, 20)
+    show_find(nums, 99)
+    for d in [2, 0]:
+        match divide(10, d):
+            case Ok(q):
+                print("quotient", q)
+            case Err(msg):
+                print("error:", msg)
+
+# expect: found at 1
+# expect: not found
+# expect: quotient 5
+# expect: error: division by zero

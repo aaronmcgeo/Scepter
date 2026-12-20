@@ -24,42 +24,42 @@ New questions found during coding get the next ID and go into the right batch.
 
 | ID | Question | Status | Decided in | Notes |
 | --- | --- | --- | --- | --- |
-| DQ-07 | Functions: `def` (Python) or `fn`? Return-type syntax `-> T`? Is a return type required? | open | | |
-| DQ-08 | Variables: is `x = 5` a declaration? Declaration vs reassignment rules; shadowing; need a `let`/`var` keyword? | open | | |
-| DQ-09 | Mutability: everything mutable, immutable by default with `mut`/`var`, or `const` for constants? | open | | |
-| DQ-10 | Operators: the full set, including `//`, `%`, `**`, `@` (matmul), `\|>` (pipe), bitwise ops; `and`/`or`/`not` words (Python) vs `&&`/`\|\|`/`!`. | open | | |
-| DQ-11 | Precedence table and associativity, including `**` vs unary minus and where `\|>` sits. | open | | Depends on DQ-10. |
-| DQ-12 | Loops: `for x in range(a, b)` vs `for x in a..b`; `while`; `break`/`continue`; `for` over lists. | open | | |
-| DQ-13 | Is `if` an expression (`y = a if c else b` or `y = if c: a else: b`) or only a statement? | open | | |
+| DQ-07 | Functions: `def` (Python) or `fn`? Return-type syntax `-> T`? Is a return type required? | decided | decisions.md, 2026-12-21 | `def`, typed parameters, optional return type (default None). |
+| DQ-08 | Variables: is `x = 5` a declaration? Declaration vs reassignment rules; shadowing; need a `let`/`var` keyword? | decided | decisions.md, 2026-12-21 | Declare by first assignment; block scope; no shadowing. |
+| DQ-09 | Mutability: everything mutable, immutable by default with `mut`/`var`, or `const` for constants? | decided | decisions.md, 2026-12-21 | Everything mutable except module constants. |
+| DQ-10 | Operators: the full set, including `//`, `%`, `**`, `@` (matmul), `\|>` (pipe), bitwise ops; `and`/`or`/`not` words (Python) vs `&&`/`\|\|`/`!`. | decided | decisions.md, 2026-12-21 | Python operators, words for logic, `\|>` and `@` added; `/` floats only. |
+| DQ-11 | Precedence table and associativity, including `**` vs unary minus and where `\|>` sits. | decided | decisions.md, 2026-12-21 | Python's table, with `\|>` lowest; comparisons do not chain. |
+| DQ-12 | Loops: `for x in range(a, b)` vs `for x in a..b`; `while`; `break`/`continue`; `for` over lists. | decided | decisions.md, 2026-12-21 | Python loops; `range` only inside `for`. |
+| DQ-13 | Is `if` an expression (`y = a if c else b` or `y = if c: a else: b`) or only a statement? | decided | decisions.md, 2026-12-21 | Statement + Python ternary. |
 
 ## Batch C: before M4 (types and data)
 
 | ID | Question | Status | Decided in | Notes |
 | --- | --- | --- | --- | --- |
-| DQ-14 | Primitive types in v0: `i8` to `i64`, `u8` to `u64`, `f32`, `f64`, `bool`, `str`; is `int` an alias for `i64`? | open | | |
-| DQ-15 | Type annotation syntax: `x: i64 = 5`; where inference is allowed (locals only?); are annotations required on function parameters? | open | | |
-| DQ-16 | Structs: `struct Point:` with typed fields; construction syntax (`Point(x=1.0, y=2.0)`?); default values? | open | | |
-| DQ-17 | Methods: defined inside the struct (Python style) or in a separate `impl` block (Rust style)? `self` explicit? | open | | |
-| DQ-18 | Enums and `match`: syntax, payloads (`Some(x)`), exhaustiveness rule, the `_` wildcard. | open | | |
-| DQ-19 | Lists and arrays in v0: `list[i64]` (growable), fixed arrays `[i64; 4]`? Literal syntax. | open | | |
-| DQ-20 | Optional values and errors: `T \| None` / `Option[T]`; `Result[T, E]` plus a `?`-style operator, or exceptions? | open | | |
-| DQ-21 | Generics syntax: `def max[T](a: T, b: T) -> T` (Python 3.12 style) vs `<T>`. | open | | |
+| DQ-14 | Primitive types in v0: `i8` to `i64`, `u8` to `u64`, `f32`, `f64`, `bool`, `str`; is `int` an alias for `i64`? | decided | decisions.md, 2026-12-21 | Fixed-width ints and floats; aliases int/float; overflow is an error. |
+| DQ-15 | Type annotation syntax: `x: i64 = 5`; where inference is allowed (locals only?); are annotations required on function parameters? | decided | decisions.md, 2026-12-21 | Locals inferred; signatures explicit. |
+| DQ-16 | Structs: `struct Point:` with typed fields; construction syntax (`Point(x=1.0, y=2.0)`?); default values? | decided | decisions.md, 2026-12-21 | Fields with defaults; positional or keyword construction; reference semantics. |
+| DQ-17 | Methods: defined inside the struct (Python style) or in a separate `impl` block (Rust style)? `self` explicit? | decided | decisions.md, 2026-12-21 | Python-style methods in the body. |
+| DQ-18 | Enums and `match`: syntax, payloads (`Some(x)`), exhaustiveness rule, the `_` wildcard. | decided | decisions.md, 2026-12-21 | Enums with payloads; flat patterns; exhaustiveness required. |
+| DQ-19 | Lists and arrays in v0: `list[i64]` (growable), fixed arrays `[i64; 4]`? Literal syntax. | decided | decisions.md, 2026-12-21 | Growable lists, Python-like but no negative index. |
+| DQ-20 | Optional values and errors: `T \| None` / `Option[T]`; `Result[T, E]` plus a `?`-style operator, or exceptions? | decided | decisions.md, 2026-12-21 | Option/Result enums; no exceptions; `?` deferred. |
+| DQ-21 | Generics syntax: `def max[T](a: T, b: T) -> T` (Python 3.12 style) vs `<T>`. | deferred | decisions.md, 2026-12-21 | Deferred to Phase 2: user-defined generics. Only built-in generic types in v0. |
 
 ## Batch D: before M5 (type checking)
 
 | ID | Question | Status | Decided in | Notes |
 | --- | --- | --- | --- | --- |
-| DQ-22 | Numeric conversions: implicit widening (`i32` to `i64`) or always explicit casts? Cast syntax (`i64(x)`, `x as i64`)? | open | | |
-| DQ-23 | Mixing ints and floats in arithmetic: error or promotion? | open | | |
-| DQ-24 | Truthiness: only `bool` in conditions (strict) or Python-style truthy values? | open | | |
-| DQ-25 | Error-message tone and the policy on "did you mean" suggestions. | open | | |
+| DQ-22 | Numeric conversions: implicit widening (`i32` to `i64`) or always explicit casts? Cast syntax (`i64(x)`, `x as i64`)? | decided | decisions.md, 2026-12-21 | Explicit casts as calls; literals adapt to the expected type. |
+| DQ-23 | Mixing ints and floats in arithmetic: error or promotion? | decided | decisions.md, 2026-12-21 | No mixed arithmetic. |
+| DQ-24 | Truthiness: only `bool` in conditions (strict) or Python-style truthy values? | decided | decisions.md, 2026-12-21 | Strict bool conditions. |
+| DQ-25 | Error-message tone and the policy on "did you mean" suggestions. | decided | decisions.md, 2026-12-21 | Short, specific; one confident suggestion. |
 
 ## Batch E: syntax only (parse and spec in v0; semantics deferred)
 
 | ID | Question | Status | Decided in | Notes |
 | --- | --- | --- | --- | --- |
-| DQ-26 | Tensor type syntax: `Tensor[f32, B, 784]`; named dims vs literal dims; how dims are declared. | open | | |
-| DQ-27 | `grad(f)` and `model` blocks: syntax only, so it's reserved and parseable. | open | | |
-| DQ-28 | `par for` and `comptime` blocks: syntax only. | open | | |
-| DQ-29 | Modules and imports: `import x`, `from x import y`; file = module? | open | | May be deferred to Phase 2. |
-| DQ-30 | Entry point: `def main()` required, or top-level statements allowed? | open | | |
+| DQ-26 | Tensor type syntax: `Tensor[f32, B, 784]`; named dims vs literal dims; how dims are declared. | decided | decisions.md, 2026-12-21 | Syntax only; semantics in later phases. |
+| DQ-27 | `grad(f)` and `model` blocks: syntax only, so it's reserved and parseable. | decided | decisions.md, 2026-12-21 | Syntax and type rule only. |
+| DQ-28 | `par for` and `comptime` blocks: syntax only. | decided | decisions.md, 2026-12-21 | Parsed; sequential semantics for now. |
+| DQ-29 | Modules and imports: `import x`, `from x import y`; file = module? | deferred | decisions.md, 2026-12-21 | Deferred to Phase 2: modules and imports. v0 programs are one file. |
+| DQ-30 | Entry point: `def main()` required, or top-level statements allowed? | decided | decisions.md, 2026-12-21 | Definitions only at top level; `main` required. |

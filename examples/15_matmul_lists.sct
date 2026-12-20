@@ -1,0 +1,25 @@
+# Shows: matrix multiply with nested lists, the ancestor of tensors.
+# Spec sections: Lists, Statements, Numeric rules.
+
+def matmul(a: list[list[f64]], b: list[list[f64]]) -> list[list[f64]]:
+    n = len(a)
+    m = len(b[0])
+    k = len(b)
+    out: list[list[f64]] = []
+    for i in range(n):
+        row: list[f64] = []
+        for j in range(m):
+            acc = 0.0
+            for t in range(k):
+                acc += a[i][t] * b[t][j]
+            row.append(acc)
+        out.append(row)
+    return out
+
+def main():
+    a = [[1.0, 2.0], [3.0, 4.0]]
+    b = [[5.0, 6.0], [7.0, 8.0]]
+    c = matmul(a, b)
+    print(c)
+
+# expect: [[19.0, 22.0], [43.0, 50.0]]
