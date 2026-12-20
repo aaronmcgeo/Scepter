@@ -1,6 +1,56 @@
-# Phase 0 progress
+# Scepter progress
 
-21 December 2026 to 4 January 2027. Check real status with `/progress`.
+Check real status with `/progress`. Phase 1 is current; Phase 0 is carried forward (below).
+
+# Phase 1 progress: Python prototype
+
+Started early on 2026-12-20 (see docs/decisions.md). Target: about 8 weeks, with light weeks for
+exams (dates not given yet). Dates shift with the real start of M1. Plan: Appendix 2 of
+PHASE1_PROMPT.md.
+
+## Setup steps (Part B)
+
+- [x] Step 0: Phase 0 gate (passed with `start Phase 1 anyway`)
+- [x] Step 1: scaffolding (prototype/, tools/sct_test.py, tasks, CI, docs stubs)
+- [x] Step 2: skills (`design`, `spec`, `example`), CLAUDE.md, progress skill, this section
+- [ ] Step 3: design-question queue in docs/design-questions.md, then Batch A decisions
+
+## Milestones
+
+- [ ] M0 · Setup (week 1): Batch A decided; scaffolding green in CI
+- [ ] M1 · Lexer (weeks 1 to 2), needs Batch A: `test_lexer.py` passes; `tokens` works on every example.
+      The Phase 0 indent lexer now passes, so M1 can start from it (`lexer.py`)
+- [ ] M2 · Parser (weeks 2 to 3), needs Batch B: `test_parser.py` passes; `ast` dumps examples 01 to 08
+- [ ] M3 · Interpreter core (week 4), needs Batch B: examples 01 to 10 pass. Add `examples` to `check`
+- [ ] M4 · Data (week 5), needs Batch C: examples 11 to 15 pass
+- [ ] M5 · Type checker (week 6), needs Batch D: `test_checker.py` passes; examples 16 to 18 give exact codes
+- [ ] M6 · Diagnostics and AI syntax (week 7), needs Batch E: all 20 examples pass; `examples` becomes
+      required in CI (remove `continue-on-error`)
+- [ ] M7 · Wrap-up (week 8): freeze spec, phase2-handoff, devlog 002, exit check
+
+If time runs short: cut M6's AI-syntax parsing first, then "did you mean". Never cut the spec,
+the decisions or the type checker.
+
+## Exit criteria
+
+- [ ] `docs/syntax-spec-v0.md`: complete EBNF grammar, every construct with at least one example, keywords, precedence table, indentation rules
+- [ ] All design questions in `docs/design-questions.md` decided (in `docs/decisions.md`) or deferred with a reason and target phase
+- [ ] The prototype runs all 20 sample programs with the expected output (`python tasks.py examples`)
+- [ ] The type checker catches: undefined name, type mismatch, wrong argument count or type, wrong return type, unknown struct field, non-exhaustive `match`
+- [ ] Every error has a code, file:line:column, a source excerpt with `^^^`, and a one-line help when possible; three favourites in `docs/error-showcase.md`
+- [ ] Unit tests for every stage pass in CI on Linux and Windows
+- [ ] Devlog 002 published: "Scepter's syntax, decided"
+- [ ] `docs/phase2-handoff.md` written
+
+# Phase 0 progress (carried forward)
+
+21 December 2026 to 4 January 2027. Everything unticked continues alongside Phase 1.
+
+## Carried forward into Phase 1
+
+Phase 1 was started early on 2026-12-20 (see docs/decisions.md). Everything unticked below stays
+open and continues alongside Phase 1. Most important for Phase 1: indent lexer, Python calculator,
+pylox up to chapter 10.
 
 ## 15-day plan
 
@@ -10,23 +60,23 @@
       switch back with `rustup default stable-x86_64-pc-windows-msvc`. Until then: GNU toolchain.
 - [x] Repo scaffolded, CI green, repo public
 - [x] Played with Compiler Explorer: `add` at -O0 vs -O2; the float loop with `-O3 -march=alderlake`
-- [ ] `learning/indent-lexer` all tests passing
+- [x] `learning/indent-lexer` all tests passing (reference solution + STUDY.md, autonomous mode)
 
 **23 to 29 Dec: Compilers (Module 2)**
-- [ ] `learning/calculator/python` all tests passing (do this first, on 23 Dec)
+- [x] `learning/calculator/python` all tests passing (reference solution + STUDY.md)
 - [ ] Crafting Interpreters chapters 4 to 7: scanner, AST, parser, evaluator (pylox REPL works)
 - [ ] Chapters 8 to 10: statements, control flow, functions (`python tasks.py lox --upto 10` passes)
 - [ ] Chapters 11 to 13: resolver, classes, inheritance (`python tasks.py lox --upto 13` passes)
 
 **30 to 31 Dec: Autograd and memory (Modules 4 and 3)**
-- [ ] `learning/micrograd` all tests passing, including training
+- [x] `learning/micrograd` all tests passing, including training (reference solution + STUDY.md)
 - [ ] Watched Karpathy's micrograd video and compared it with my version
 - [ ] Module 3 exercises: AddressSanitizer leak and overflow (in WSL), Python refcounts
 
 **1 to 3 Jan: Rust (Module 5)**
 - [ ] Rust Book chapters 1 to 10
 - [ ] Rustlings for the same topics (`cargo install rustlings`)
-- [ ] `learning/calculator/rust` all tests passing, no `#[ignore]` left
+- [x] `learning/calculator/rust` all tests passing, no `#[ignore]` left (reference solution + STUDY.md)
 
 **4 Jan: Wrap up**
 - [ ] Devlog 001 published ("Why I'm building Scepter")
@@ -38,19 +88,19 @@ matter most for Phase 1. Lox chapters 11 to 13 and the Rust calculator can conti
 
 ## Exit criteria
 
-- [ ] `learning/indent-lexer` passes all tests (INDENT/DEDENT lexer)
-- [ ] `learning/calculator/python` passes all tests, including variables, `%`, `**`
-- [ ] `learning/calculator/rust` passes all tests (no `#[ignore]` left)
+- [x] `learning/indent-lexer` passes all tests (INDENT/DEDENT lexer)
+- [x] `learning/calculator/python` passes all tests, including variables, `%`, `**`
+- [x] `learning/calculator/rust` passes all tests (no `#[ignore]` left)
 - [ ] `learning/lox` (pylox, *Crafting Interpreters* part 2, chapters 4 to 13, in Python) passes the `.lox` test suite up to chapter 13
-- [ ] `learning/micrograd` passes all tests, including the numerical gradient check and training test
+- [x] `learning/micrograd` passes all tests, including the numerical gradient check and training test
 - [ ] Public repo with LICENSE, NOTICE, README, ROADMAP, decision log, PROGRESS and devlog post 001 published
 
 ## Exercise status
 
 | Exercise | Tests passing | Last run |
 | --- | --- | --- |
-| indent-lexer | 0 / 12 | 2026-12-20 |
-| calculator/python | 0 / 22 | 2026-12-20 |
-| calculator/rust | 0 / 20 | 2026-12-20 |
+| indent-lexer | 12 / 12 | 2026-12-21 |
+| calculator/python | 22 / 22 | 2026-12-21 |
+| calculator/rust | 20 / 20 | 2026-12-21 |
 | lox (up to ch. 13) | 0 / 63 | 2026-12-20 |
-| micrograd | 0 / 29 | 2026-12-20 |
+| micrograd | 29 / 29 | 2026-12-21 |

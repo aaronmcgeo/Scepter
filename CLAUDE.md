@@ -5,9 +5,25 @@ Scepter is a compiled, statically typed language with Python syntax, built to ru
 C, C++, Rust and PyTorch on small machines ("train small, run big"). Solo project by Aaron.
 Apache 2.0. Public from day one. Roadmap: ROADMAP.md. Decisions: docs/decisions.md.
 
-**Current phase: Phase 0, learn and set up (21 Dec 2026 to 4 Jan 2027).**
-No Scepter compiler code is written in Phase 0. Phase 1 (a Python prototype of the syntax)
-starts after the exit criteria in PROGRESS.md are all ticked.
+**Current phase: Phase 1, Python prototype (January to February 2027).**
+Started early on 2026-12-20, with Phase 0 unfinished (see docs/decisions.md). The open Phase 0
+exercises in learning/ are done except pylox (the indent lexer, which M1 starts from, passes).
+Goal: decide what Scepter looks like by building a throwaway prototype in Python.
+What lasts: docs/syntax-spec-v0.md, docs/decisions.md, examples/, docs/phase2-handoff.md.
+
+Phase 1 ownership:
+- Aaron writes ALL logic in prototype/scepter_proto/{lexer,parser,checker,interpreter}.py.
+  Claude never writes logic there: only skeletons, tests, hints (/hint) and reviews (/review-code).
+- Claude writes tooling fully: CLI, diagnostics renderer, debug printers, test runners, CI, tasks.py.
+- Language design is Aaron's: present options with /design, record his choice with /decision,
+  update the spec with /spec. Never pick a design silently; a labelled recommendation is fine.
+- Tests and examples may only use syntax that has been DECIDED.
+
+Phase 1 commands:
+- `python tasks.py proto-test`: prototype unit tests
+- `python tasks.py examples`: run every examples/*.sct against its # expect lines
+- `python tasks.py sct "<file>"`: run one Scepter file
+- `python -m scepter_proto tokens|ast|check|run "<file>"`
 
 ## Golden rule
 Aaron is learning. Inside `learning/**`:
@@ -18,7 +34,35 @@ Aaron is learning. Inside `learning/**`:
 - The only exception: Aaron types the exact phrase "show me the solution" after attempting.
   Then show a reference solution IN CHAT ONLY, explain it line by line, and ask him to retype
   it from memory. Never write it into files.
-Outside `learning/**`, do the work fully: docs, tooling, CI, scripts, configuration.
+Phase 1 adds the same rule for the language core: in `prototype/scepter_proto/` never write logic in
+`lexer.py`, `parser.py`, `checker.py` or `interpreter.py` (skeletons, tests, hints, reviews only).
+"show me the solution" works the same way there. Language design choices are Aaron's (/design).
+Outside `learning/**` and those four files, do the work fully: docs, tooling, CI, scripts,
+configuration.
+
+## Working mode: autonomous
+On since 2026-12-21, at Aaron's instruction. Follow these rules until he says "back to normal mode".
+This mode OVERRIDES the golden rule above and the checkpoint rules in the phase prompts.
+1. Never stop at CHECKPOINTs and never ask questions. When a choice is needed, pick the sensible
+   default, log it in docs/decisions.md (reason: "default, autonomous mode") and keep going.
+2. Known info: full name = Aaron McGeo B.J, GitHub user = aaronmcgeo, repo = Scepter (it already
+   exists on GitHub: never create it; merge with what is there).
+3. Rust: if the MSVC linker (link.exe) fails, use `stable-x86_64-pc-windows-gnu` and note it.
+4. Design choices: spaces only for indentation (tabs = error); any other open design question =
+   the recommended option, logged.
+5. No quizzes anywhere in the workflow.
+6. Exercises in `learning/`: Claude implements them (indent lexer, Python and Rust calculators,
+   micrograd) with clean, heavily commented code, and writes a STUDY.md per exercise: how it
+   works step by step, key ideas, 3 changes for Aaron to try. pylox stays a skeleton plus the test
+   runner; Aaron follows the book.
+7. Finish every remaining setup step: scaffolding, CLAUDE.md, skills, reviewer agent, tests,
+   tasks.py, CI.
+8. Run `python tasks.py check` until fully green. Fix whatever fails.
+9. Git: commit in logical chunks with Conventional Commit messages, then push to origin main.
+   Never force-push, never delete anything already on GitHub. If a push fails, stop and report why.
+   (Creating repos, opening PRs and publishing devlogs still need Aaron's go-ahead.)
+10. End each autonomous task with ONE summary: what was built, the decisions made, test results
+    and CI status, what Aaron should do next.
 
 ## Environment
 - Native Windows development. Repo: D:\Aaron\T3 Code\Scepter
@@ -39,6 +83,8 @@ Outside `learning/**`, do the work fully: docs, tooling, CI, scripts, configurat
 - `python tasks.py setup`: create .venv and install dev tools
 - `python tasks.py check`: format check, lint, all tests (run before every commit)
 - `python tasks.py test`, `python tasks.py lint`, `python tasks.py fmt`
+- `python tasks.py proto-test`, `python tasks.py examples`, `python tasks.py sct "<file>"`: Phase 1
+  (`check` includes `proto-test`; `examples` joins `check` at milestone M3)
 - `python tasks.py lox --upto 8`: run the Lox suite up to chapter 8
 - Unimplemented Python exercises show as SKIPPED (conftest.py). Rust exercise tests are
   `#[ignore]` until Aaron implements them.
@@ -66,5 +112,7 @@ Outside `learning/**`, do the work fully: docs, tooling, CI, scripts, configurat
 - learning/calculator/python and learning/calculator/rust: lexer, parser, AST, evaluator
 - learning/lox: pylox, Crafting Interpreters part 2 in Python; tests in learning/lox/tests
 - learning/micrograd: autograd engine and tiny neural net
-- tools/lox_test.py: Lox test runner
+- prototype/scepter_proto: the Phase 1 Python prototype; prototype/tests: its unit tests
+- examples/: the 20 sample programs (.sct) with `# expect` lines
+- tools/lox_test.py, tools/sct_test.py: Lox and Scepter golden test runners
 - docs/decisions.md, docs/learning-log.md, devlog/, PROGRESS.md
