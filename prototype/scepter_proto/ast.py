@@ -201,6 +201,8 @@ class AugAssign(Stmt):
     op: str
     target: Expr
     value: Expr
+    # The type of the target, filled in by the checker so the interpreter can check ranges.
+    ty: Any = field(default=None, init=False, repr=False, compare=False, metadata={"hide": True})
 
 
 @dataclass(eq=False)

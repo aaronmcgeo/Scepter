@@ -10,8 +10,8 @@ PHASE1_PROMPT.md.
 
 ## Resume point (autonomous mode)
 
-**Now:** M0 to M4 done. Next: M5 (type checker): write types.py, checker.py, tests/test_checker.py;
-then examples 16 to 18 must give their codes, add `examples` to `check`, and tick M5.
+**Now:** M0 to M5 done; all 20 examples pass. Next: M6 (diagnostics polish, error showcase, make `examples`
+required in CI, remove continue-on-error), then M7 (freeze spec, phase2 handoff, devlog 002 draft, exit check).
 
 ## Setup steps (Part B)
 
@@ -30,7 +30,8 @@ then examples 16 to 18 must give their codes, add `examples` to `check`, and tic
 - [x] M3 · Interpreter core (week 4), needs Batch B: examples 01 to 10 pass (also 11 to 15, 19, 20 run).
       `python tasks.py examples` is not in `check` yet: 16 to 18 need the M5 checker. docs/study/M3.md
 - [x] M4 · Data (week 5), needs Batch C: examples 11 to 15 pass (17 tests added; docs/study/M4.md)
-- [ ] M5 · Type checker (week 6), needs Batch D: `test_checker.py` passes; examples 16 to 18 give exact codes
+- [x] M5 · Type checker (week 6), needs Batch D: `test_checker.py` passes (80+ tests); examples 16 to 18
+      give their exact codes; `examples` is now part of `check`; docs/study/M5.md
 - [ ] M6 · Diagnostics and AI syntax (week 7), needs Batch E: all 20 examples pass; `examples` becomes
       required in CI (remove `continue-on-error`)
 - [ ] M7 · Wrap-up (week 8): freeze spec, phase2-handoff, devlog 002, exit check

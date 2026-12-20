@@ -77,7 +77,7 @@ def check(args: list[str]) -> None:
     lint(args)
     test(args)
     proto_test(args)
-    # `examples` joins this list at milestone M3 (examples 01 to 10 pass); see PROGRESS.md.
+    examples([])  # all 20 examples pass since the type checker (M5)
     print("check: all passed")
 
 
@@ -111,7 +111,7 @@ TASKS: dict[str, tuple[Callable[[list[str]], None], str]] = {
     "fmt": (fmt, "ruff format, then cargo fmt"),
     "fmt-check": (fmt_check, "check formatting without changing files"),
     "proto-test": (proto_test, "pytest on prototype/tests"),
-    "check": (check, "fmt-check, lint, test, proto-test (run before every commit)"),
+    "check": (check, "fmt-check, lint, test, proto-test, examples (run before every commit)"),
     "lox": (lox, "run the Lox suite, e.g. lox --upto 8 (also --only NN, -v)"),
     "examples": (examples, "run examples/*.sct against their # expect lines (--only NN, -v)"),
     "sct": (sct, 'run one Scepter file, e.g. sct "examples/01_hello.sct"'),

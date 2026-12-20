@@ -481,7 +481,9 @@ par for i in range(n):                  # sequential in v0
 - `Tensor[dtype, d1, d2, ...]`: a numeric dtype, then one or more dimensions, each an integer
   literal or a name (a symbolic dimension such as `B`). Annotations are checked for shape.
 - No tensor values can be created and no tensor operation runs in v0; reaching one at runtime is
-  E0506. Operators on tensor-typed operands type-check as tensors.
+  E0506. Tensor operators are type-checked: `+ - * /` need two tensors of the same dtype and give the
+  shape with more dimensions; `@` needs two 2-D tensors of the same dtype with equal inner
+  dimensions, and gives `[rows of the left, columns of the right]` (a mismatch is E0401).
 - `grad(f)` returns a function with the same signature as `f`. In v0 you can create and store it, but
   calling it is E0506.
 
