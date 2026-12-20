@@ -1,0 +1,84 @@
+"""Command line: python -m scepter_proto <run|check|tokens|ast> "<file.sct>"
+
+Exit codes (same as pylox): 0 ok, 65 compile error (lex, parse or type), 70 runtime error.
+A stage that is still TODO(human) prints a note and exits with 1.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from .checker import check
+from .debug import dump_ast, dump_tokens
+from .diagnostics import CompileError, RuntimeFailure, render
+from .interpreter import interpret
+from .lexer import lex
+from .parser import parse
+from .source import Source
+
+EXIT_OK = 0
+EXIT_UNIMPLEMENTED = 1
+EXIT_USAGE = 2
+EXIT_COMPILE_ERROR = 65
+EXIT_RUNTIME_ERROR = 70
+
+COMMANDS = {
+    "run": "lex, parse, check, then interpret",
+    "check": "stop after type checking; print diagnostics or 'ok'",
+    "tokens": "dump the tokens",
+    "ast": "dump the AST",
+}
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="scepter_proto", description="Scepter Phase 1 prototype.")
+    parser.add_argument(
+        "command", choices=list(COMMANDS), help="; ".join(f"{k}: {v}" for k, v in COMMANDS.items())
+    )
+    parser.add_argument("file", help="a .sct source file")
+    args = parser.parse_args(argv)
+
+    path = Path(args.file)
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as err:
+        print(f"error: cannot read {args.file}: {err.strerror}", file=sys.stderr)
+        return EXIT_USAGE
+    # Forward slashes so messages look the same on Windows and Linux (the golden tests rely on it).
+    source = Source(path.as_posix(), text)
+
+    try:
+        return _run(args.command, source)
+    except CompileError as err:
+        for diagnostic in err.diagnostics:
+            print(render(diagnostic, source), file=sys.stderr, end="\n\n")
+        return EXIT_COMPILE_ERROR
+    except RuntimeFailure as err:
+        print(render(err.diagnostic, source), file=sys.stderr)
+        return EXIT_RUNTIME_ERROR
+    except NotImplementedError:
+        print("this stage is not written yet (TODO(human))", file=sys.stderr)
+        return EXIT_UNIMPLEMENTED
+
+
+def _run(command: str, source: Source) -> int:
+    tokens = lex(source)
+    if command == "tokens":
+        print(dump_tokens(tokens))
+        return EXIT_OK
+    module = parse(tokens, source)
+    if command == "ast":
+        print(dump_ast(module))
+        return EXIT_OK
+    check(module, source)
+    if command == "check":
+        print("ok")
+        return EXIT_OK
+    interpret(module)
+    return EXIT_OK
+
+
+if __name__ == "__main__":
+    sys.exit(main())

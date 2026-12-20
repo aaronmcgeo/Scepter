@@ -12,8 +12,11 @@ extraPaths = [
   "learning/calculator/python",
   "learning/micrograd",
   "learning/lox",
+  "prototype",
 ]
 
 [tool.pytest.ini_options]
 testpaths = ["learning"]
+# The prototype's tests run through `python tasks.py proto-test`, so they are not in testpaths.
+pythonpath = ["prototype"]
 addopts = "-q -rs"

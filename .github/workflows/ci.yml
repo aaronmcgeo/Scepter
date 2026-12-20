@@ -43,6 +43,15 @@ jobs:
       - name: Tests (pytest, cargo test)
         run: python tasks.py test
 
+      - name: Prototype tests
+        run: python tasks.py proto-test
+
+      # Not required yet: no examples exist. Remove continue-on-error at milestone M6, when all
+      # 20 examples pass.
+      - name: Examples
+        run: python tasks.py examples
+        continue-on-error: true
+
       # Enable once pylox passes chapter 8, then raise --upto as you go.
       # - name: Lox tests
       #   run: python tasks.py lox --upto 8

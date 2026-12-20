@@ -68,15 +68,34 @@ def fmt_check(_: list[str]) -> None:
     run("cargo", "fmt", "--all", "--check")
 
 
+def proto_test(_: list[str]) -> None:
+    run(py(), "-m", "pytest", "prototype/tests")
+
+
 def check(args: list[str]) -> None:
     fmt_check(args)
     lint(args)
     test(args)
+    proto_test(args)
+    # `examples` joins this list at milestone M3 (examples 01 to 10 pass); see PROGRESS.md.
     print("check: all passed")
 
 
 def lox(args: list[str]) -> None:
     run(py(), str(ROOT / "tools" / "lox_test.py"), *args)
+
+
+def examples(args: list[str]) -> None:
+    run(py(), str(ROOT / "tools" / "sct_test.py"), *args)
+
+
+def sct(args: list[str]) -> None:
+    if len(args) != 1:
+        print('usage: python tasks.py sct "<file.sct>"', file=sys.stderr)
+        sys.exit(2)
+    # The prototype is not installed; point Python at it for the child process.
+    os.environ["PYTHONPATH"] = str(ROOT / "prototype")
+    run(py(), "-m", "scepter_proto", "run", args[0], ok=(0, 65, 70))
 
 
 def help_(_: list[str]) -> None:
@@ -91,8 +110,11 @@ TASKS: dict[str, tuple[Callable[[list[str]], None], str]] = {
     "lint": (lint, "ruff check, then cargo clippy -D warnings"),
     "fmt": (fmt, "ruff format, then cargo fmt"),
     "fmt-check": (fmt_check, "check formatting without changing files"),
-    "check": (check, "fmt-check, lint, test (run before every commit)"),
+    "proto-test": (proto_test, "pytest on prototype/tests"),
+    "check": (check, "fmt-check, lint, test, proto-test (run before every commit)"),
     "lox": (lox, "run the Lox suite, e.g. lox --upto 8 (also --only NN, -v)"),
+    "examples": (examples, "run examples/*.sct against their # expect lines (--only NN, -v)"),
+    "sct": (sct, 'run one Scepter file, e.g. sct "examples/01_hello.sct"'),
     "help": (help_, "list the tasks"),
 }
 
