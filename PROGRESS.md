@@ -9,7 +9,7 @@
 - [ ] Free up C: (1.5 GB free on 20 Dec), then install the MSVC C++ workload (laptop, admin) and
       switch back with `rustup default stable-x86_64-pc-windows-msvc`. Until then: GNU toolchain.
 - [x] Repo scaffolded, CI green, repo public
-- [ ] Played with Compiler Explorer: `add` at -O0 vs -O2; the float loop with `-O3 -march=alderlake`
+- [x] Played with Compiler Explorer: `add` at -O0 vs -O2; the float loop with `-O3 -march=alderlake`
 - [ ] `learning/indent-lexer` all tests passing
 
 **23 to 29 Dec: Compilers (Module 2)**
