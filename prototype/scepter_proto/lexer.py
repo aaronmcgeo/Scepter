@@ -59,7 +59,7 @@ OPENERS = {"(": ")", "[": "]", "{": "}"}
 
 
 def lex(source: Source) -> list[Token]:
-    """Turn `source` into tokens, ending with EOF. Raises CompileError on the first lexical error."""
+    """Turn `source` into tokens, ending with EOF. Raises CompileError on a lexical error."""
     return _Lexer(source).run()
 
 
