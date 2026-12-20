@@ -8,7 +8,7 @@
 - [ ] Part 0 manual steps done
 - [ ] Free up C: (1.5 GB free on 20 Dec), then install the MSVC C++ workload (laptop, admin) and
       switch back with `rustup default stable-x86_64-pc-windows-msvc`. Until then: GNU toolchain.
-- [ ] Repo scaffolded, CI green, repo public
+- [x] Repo scaffolded, CI green, repo public
 - [ ] Played with Compiler Explorer: `add` at -O0 vs -O2; the float loop with `-O3 -march=alderlake`
 - [ ] `learning/indent-lexer` all tests passing
 
@@ -54,8 +54,8 @@ matter most for Phase 1. Lox chapters 11 to 13 and the Rust calculator can conti
 
 | Exercise | Tests passing | Last run |
 | --- | --- | --- |
-| indent-lexer | – | – |
-| calculator/python | – | – |
-| calculator/rust | – | – |
-| lox (up to ch. 13) | – | – |
-| micrograd | – | – |
+| indent-lexer | 0 / 12 | 2026-12-20 |
+| calculator/python | 0 / 22 | 2026-12-20 |
+| calculator/rust | 0 / 20 | 2026-12-20 |
+| lox (up to ch. 13) | 0 / 63 | 2026-12-20 |
+| micrograd | 0 / 29 | 2026-12-20 |
