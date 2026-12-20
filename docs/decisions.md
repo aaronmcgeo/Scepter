@@ -4,6 +4,15 @@ Newest first. Add rows with `/decision`.
 
 | Date | Decision | Reason |
 | --- | --- | --- |
+| 2026-12-21 | Design questions DQ-06 to DQ-30 stay open for now: they don't block Phase 0 and their options haven't been presented to Aaron yet | default, autonomous mode |
+| 2026-12-21 | Autonomous mode on (Aaron's instruction): Claude wrote reference solutions for the indent lexer, both calculators and micrograd, each with a STUDY.md; the golden rule is suspended in `learning/**` until Aaron says "back to normal mode"; pylox stays a skeleton | Aaron's instruction; he studies from the solutions and STUDY.md |
+| 2026-12-21 | Rust stays on the GNU toolchain; the MSVC linker still fails (`link.exe` needs the C++ build tools workload, an admin install) | default, autonomous mode |
+| 2026-12-21 | Line continuation: implicit inside `( )`, `[ ]`, `{ }` only; no backslash continuation (DQ-05) | default, autonomous mode (the option recommended to Aaron: one hard-to-misuse rule) |
+| 2026-12-21 | Strings: double quotes only; escapes `\n \t \\ \" \0`; raw strings `r"..."`; no f-strings or interpolation in v0 (later) (DQ-04; Aaron took the recommendation) | One quote style and a small lexer; interpolation is the largest lexer feature and doesn't change the core design |
+| 2026-12-21 | Number literals: `_` separators, hex `0x`, binary `0b`, octal `0o`, decimals and exponents (`1e-3`); integers default to `i64`, floats to `f64`; type suffixes on literals (`10u8`, `1.0f32`) (DQ-03; Aaron took the recommendation) | Explicit literal types keep the checker simple and suit small `f32`/`u8`/`i8` AI code; defaults may be revisited in DQ-14 |
+| 2026-12-21 | Comments: `#` line comments only; no doc comments or docstrings in v0 (doc comments deferred to Phase 2 or later) (DQ-02) | Smallest lexer rule; nothing to carry in the AST; `##` is already a valid comment, so adding doc comments later breaks nothing |
+| 2026-12-20 | Indent width: any consistent width (Python's rule), not fixed at 4; each dedent must land on a width an open block used (DQ-01) | Matches the Phase 0 indent lexer; stricter rules can be added later by a formatter without breaking programs |
+| 2026-12-20 | Start Phase 1 before Phase 0 is finished (Aaron typed "start Phase 1 anyway" at the Step 0 gate); unfinished Phase 0 items carry forward in PROGRESS.md | Aaron's call against the recommendation to finish Phase 0 first; no reason stated yet (add one if you have it) |
 | 2026-12-20 | Indentation is spaces only; a tab in indentation is a lexer error | One unambiguous width per line; mixing tabs and spaces is a classic Python bug source |
 | 2026-12-20 | Orb aims for full PyTorch parity, built as primitives, then core ops, then full API, proven by differential tests against PyTorch | Users can port PyTorch code directly; every feature gets Scepter's optimizations |
 | 2026-12-20 | Language first; hosting platform second; agentic OS later, as a separate project | One finished project beats three half-built ones |
