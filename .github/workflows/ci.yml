@@ -67,6 +67,16 @@ jobs:
         env:
           SCEPTER_CC: gcc
 
+      # Benchmarks on the Linux runner (shared hardware: the numbers are noisy). The table is
+      # printed in the log; bench/RESULTS.md holds the laptop numbers.
+      - name: Benchmarks (Linux)
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get install -y hyperfine
+          cargo build -p scepter-driver --release
+          python bench/run_bench.py --runs 10 --no-debug --out bench/RESULTS-ci.md
+          cat bench/RESULTS-ci.md
+
       # Enable once pylox passes chapter 8, then raise --upto as you go.
       # - name: Lox tests
       #   run: python tasks.py lox --upto 8

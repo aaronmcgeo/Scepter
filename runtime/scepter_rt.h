@@ -128,6 +128,18 @@ static inline void *sct_alloc(size_t n) {
     return sct_alloc_slow(n);
 }
 
+/* Grow the allocation `data` (`old_bytes` long) to `new_bytes` in place, if it is the most recent
+ * allocation and the arena has room. A list that is appended to in a loop then ends up contiguous,
+ * with no copies and no garbage behind it, which also keeps rows of a matrix packed together. */
+static inline bool sct_arena_extend(const void *data, size_t old_bytes, size_t new_bytes) {
+    size_t o = (old_bytes + 15u) & ~(size_t)15u;
+    size_t n = (new_bytes + 15u) & ~(size_t)15u;
+    if (data == NULL || (const char *)data + o != sct_arena_ptr) return false;
+    if ((size_t)(sct_arena_end - sct_arena_ptr) < n - o) return false;
+    sct_arena_ptr += n - o;
+    return true;
+}
+
 /* Start-up: binary stdout, a big buffer. Called by the generated `main`. */
 void sct_rt_init(void);
 
@@ -203,6 +215,10 @@ sct_str sct_buf_take(sct_buf *b);
     }                                                                                     \
     static inline SCT_UNUSED void NAME##_grow(NAME *l) {                                             \
         int64_t nc = l->cap > 0 ? l->cap * 2 : 4;                                         \
+        if (sct_arena_extend(l->data, (size_t)l->cap * sizeof(T), (size_t)nc * sizeof(T))) { \
+            l->cap = nc;                                                                  \
+            return;                                                                       \
+        }                                                                                 \
         T *nd = (T *)sct_alloc((size_t)nc * sizeof(T));                                   \
         if (l->len > 0) memcpy(nd, l->data, (size_t)l->len * sizeof(T));                  \
         l->data = nd;                                                                     \

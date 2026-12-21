@@ -24,3 +24,6 @@ desktop.ini
 .claude/settings.local.json
 
 .scepter-build/
+
+bench/build/
+bench/RESULTS-ci.md

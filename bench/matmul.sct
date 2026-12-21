@@ -1,0 +1,31 @@
+# Benchmark: multiply two 256 x 256 f64 matrices stored row by row in one flat list, 10 times (so
+# one run lasts long enough to time). Compared with bench/matmul.c, the same program in C.
+
+N: i64 = 256
+REPS: i64 = 10
+
+def make(seed: i64) -> list[f64]:
+    m: list[f64] = []
+    for i in range(N):
+        for j in range(N):
+            m.append(f64((i * 31 + j * 17 + seed) % 101) / 16.0)
+    return m
+
+def multiply(a: list[f64], b: list[f64], c: list[f64]):
+    for i in range(N):
+        for j in range(N):
+            s = 0.0
+            for k in range(N):
+                s += a[i * N + k] * b[k * N + j]
+            c[i * N + j] = s
+
+def main():
+    a = make(1)
+    b = make(2)
+    c = make(0)
+    for r in range(REPS):
+        multiply(a, b, c)
+    total = 0.0
+    for i in range(N * N):
+        total += c[i]
+    print(total, c[0], c[N * N - 1])

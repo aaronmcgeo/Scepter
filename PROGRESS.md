@@ -8,10 +8,9 @@ Plan: PHASE2_PROMPT.md. Started 2026-12-21. Rules: CLAUDE.md "Working mode: auto
 
 ## Resume point
 
-**Now:** P2-M7 (performance: bench/ harness, C references, hyperfine, RESULTS.md) is next.
-**Last completed task:** P2-M4, M5 and M6 done in one go: C backend, runtime, driver, 95 conformance programs
-passing on both backends (clang, gcc, Windows and Linux), release mode, CI wired.
-**Next task:** write bench/fib.sct, matmul.sct and C references, run hyperfine, profile, publish bench/RESULTS.md.
+**Now:** P2-M8 (release v0.1.0: README, architecture doc, CHANGELOG, phase2-report, devlog 003 draft, tag).
+**Last completed task:** P2-M7 benchmarks measured and published in bench/RESULTS.md.
+**Next task:** write the docs, tick the exit criteria, tag v0.1.0 and create the GitHub release.
 
 ## Milestones
 
@@ -27,7 +26,8 @@ passing on both backends (clang, gcc, Windows and Linux), release mode, CI wired
       75 conformance programs identical to the prototype; generated C warning-free on clang and gcc
 - [x] P2-M6 Driver polish: build cache, --release/--unchecked/--cc/--keep-c/--debug-lines, tensor policy, WSL Linux check
       (Linux CI result: see the release notes)
-- [ ] P2-M7 Performance (bench/RESULTS.md)
+- [x] P2-M7 Performance: bench/ (fib, flat matmul, list-of-lists matmul, C references), hyperfine, RESULTS.md;
+      fib +5% (met), matmul +21% (+3% unchecked; gap explained); lists now grow in place
 - [ ] P2-M8 Release v0.1.0
 
 ## Exit criteria (PHASE2_PROMPT.md section 2)
