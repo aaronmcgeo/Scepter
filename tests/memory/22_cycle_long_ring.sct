@@ -1,0 +1,20 @@
+# Shows: a ring of 100000 nodes (the collector walks it without recursion).
+# Expected output comes from the Python prototype (the reference).
+
+struct N:
+    v: i64
+    name: str
+    next: Option[N]
+    prev: Option[N]
+
+def main():
+    head = N(0, "h", Nothing, Nothing)
+    cur = head
+    for i in range(1, 100000):
+        n = N(i, "", Nothing, Nothing)
+        cur.next = Some(n)
+        cur = n
+    cur.next = Some(head)
+    print(cur.v)
+
+# expect: 99999

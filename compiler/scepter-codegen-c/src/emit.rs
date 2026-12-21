@@ -10,7 +10,7 @@
 //! build mode: debug or release is chosen with `-DSCT_RELEASE` when the C file is compiled, and the
 //! checked operations are macros in `scepter_rt.h` that read that flag.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
 
 use scepter_ir::{Builtin, Const, Func, FuncId, Inst, LocalId, Program, Term};
@@ -32,7 +32,9 @@ pub struct Options {
 
 /// Generate the C program.
 pub fn generate(program: &Program, source: &SourceMap, opts: &Options) -> String {
-    Gen::new(program, source, opts).run()
+    let mut g = Gen::new(program, source, opts);
+    g.tracked = g.cycle_capable();
+    g.run()
 }
 
 struct Gen<'a> {
@@ -47,6 +49,8 @@ struct Gen<'a> {
     fmt_order: Vec<String>,
     /// The next stack slot of the function being written (one per `new on stack` site).
     stack_site: usize,
+    /// Heap objects (by `heap_objects` name) that can be part of a reference cycle (P3-M4).
+    tracked: HashSet<String>,
 }
 
 impl<'a> Gen<'a> {
@@ -61,6 +65,7 @@ impl<'a> Gen<'a> {
             fmts: BTreeMap::new(),
             fmt_order: Vec::new(),
             stack_site: 0,
+            tracked: HashSet::new(),
         }
     }
 
@@ -187,6 +192,18 @@ impl<'a> Gen<'a> {
                 let _ = writeln!(out, "static SCT_UNUSED void sct_dup_{m}({ct} v);");
                 let _ = writeln!(out, "static SCT_UNUSED void sct_drop_{m}({ct} v);");
             }
+            if Types::is_enum_like(t) && self.visits(t) {
+                let (m, ct) = (Types::mangle(t), self.ct(t));
+                let _ = writeln!(
+                    out,
+                    "static SCT_UNUSED void sct_visit_{m}({ct} v, sct_visit fn);"
+                );
+            }
+        }
+        for (m, _) in &objects {
+            if self.tracked.contains(m) {
+                let _ = writeln!(out, "static void sct_ec_{m}(sct_obj *o, sct_visit fn);");
+            }
         }
         out.push('\n');
         for t in all {
@@ -210,9 +227,14 @@ impl<'a> Gen<'a> {
                 let _ = writeln!(out, "static void sct_dc_{m}(sct_obj *o) {{\n{body}}}");
                 format!("sct_dc_{m}")
             };
+            let ec = if self.tracked.contains(m) {
+                format!("sct_ec_{m}")
+            } else {
+                "NULL".to_string()
+            };
             let _ = writeln!(
                 out,
-                "static SCT_UNUSED const sct_type sct_t_{m} = {{{}, {dc}}};\n",
+                "static SCT_UNUSED const sct_type sct_t_{m} = {{{}, {dc}, {ec}}};\n",
                 c_string(self.type_name(m).as_bytes())
             );
         }
@@ -221,6 +243,7 @@ impl<'a> Gen<'a> {
                 self.emit_enum_rc(out, t);
             }
         }
+        self.emit_cycle_visitors(out);
     }
 
     /// The name shown in a leak report for a heap object kind.
@@ -316,8 +339,13 @@ impl<'a> Gen<'a> {
                 for (pi, pty) in payload.iter().enumerate() {
                     let slot = format!("v.u.v{vi}.f{pi}");
                     let code = if self.types.is_boxed(t, vi, pi) {
+                        let cyc = self
+                            .tracked
+                            .contains(&format!("box_{}", Types::mangle(pty)));
                         Some(if which {
                             format!("sct_dup((sct_obj *){slot});")
+                        } else if cyc {
+                            format!("sct_drop_cyc((sct_obj *){slot});")
                         } else {
                             format!("sct_drop((sct_obj *){slot});")
                         })
@@ -333,6 +361,204 @@ impl<'a> Gen<'a> {
                 }
             }
             out.push_str("    default: break;\n    }\n}\n\n");
+        }
+    }
+
+    // ---- cycles (P3-M4) ----
+
+    /// The heap objects (by `heap_objects` name) that a value of type `ty` refers to directly,
+    /// looking through enum values (`seen` stops recursive enums).
+    fn objects_in(&self, ty: &Type, seen: &mut Vec<String>) -> Vec<String> {
+        match ty {
+            Type::Struct(_) | Type::List(_) => vec![Types::mangle(ty)],
+            _ if Types::is_enum_like(ty) => {
+                let m = Types::mangle(ty);
+                if seen.contains(&m) {
+                    return vec![];
+                }
+                seen.push(m);
+                let mut out = Vec::new();
+                for (vi, (_, payload)) in self
+                    .types
+                    .variants(ty)
+                    .unwrap_or_default()
+                    .iter()
+                    .enumerate()
+                {
+                    for (pi, p) in payload.iter().enumerate() {
+                        if self.types.is_boxed(ty, vi, pi) {
+                            out.push(format!("box_{}", Types::mangle(p)));
+                        } else {
+                            out.extend(self.objects_in(p, seen));
+                        }
+                    }
+                }
+                out
+            }
+            _ => vec![],
+        }
+    }
+
+    /// Every heap object kind and the types of the values it holds.
+    fn object_contents(&self) -> Vec<(String, Vec<Type>)> {
+        let mut out = Vec::new();
+        for t in &self.types.all {
+            match t {
+                Type::Struct(name) => {
+                    if let Some(def) = self.p.structs.iter().find(|s| &s.name == name) {
+                        let tys = def.fields.iter().map(|(_, ty)| ty.clone()).collect();
+                        out.push((Types::mangle(t), tys));
+                    }
+                }
+                Type::List(e) => out.push((Types::mangle(t), vec![(**e).clone()])),
+                _ => {}
+            }
+        }
+        for b in self.box_types() {
+            out.push((format!("box_{}", Types::mangle(&b)), vec![b]));
+        }
+        out
+    }
+
+    /// The objects that can be part of a reference cycle: those on a loop of the "may refer to"
+    /// graph that passes through a mutable object (a struct or a list; boxes of recursive enums are
+    /// immutable, so a tree of them can never close a loop). Only these pay for cycle collection.
+    fn cycle_capable(&self) -> HashSet<String> {
+        let contents = self.object_contents();
+        let edges: HashMap<&str, Vec<String>> = contents
+            .iter()
+            .map(|(n, tys)| {
+                let to = tys
+                    .iter()
+                    .flat_map(|t| self.objects_in(t, &mut Vec::new()))
+                    .collect();
+                (n.as_str(), to)
+            })
+            .collect();
+        let reach = |from: &str| -> HashSet<String> {
+            let mut seen = HashSet::new();
+            let mut work: Vec<String> = edges.get(from).cloned().unwrap_or_default();
+            while let Some(n) = work.pop() {
+                if seen.insert(n.clone()) {
+                    work.extend(edges.get(n.as_str()).cloned().unwrap_or_default());
+                }
+            }
+            seen
+        };
+        let reaches: HashMap<&str, HashSet<String>> = contents
+            .iter()
+            .map(|(n, _)| (n.as_str(), reach(n)))
+            .collect();
+        let mut out = HashSet::new();
+        for (n, _) in &contents {
+            let mine = &reaches[n.as_str()];
+            if !mine.contains(n) {
+                continue;
+            }
+            let mutable_in_loop = contents.iter().any(|(m, _)| {
+                !m.starts_with("box_") && mine.contains(m) && reaches[m.as_str()].contains(n)
+            });
+            if mutable_in_loop {
+                out.insert(n.clone());
+            }
+        }
+        out
+    }
+
+    /// Does a value of `ty` (an enum, Option or Result) refer to a cycle-capable object?
+    fn visits(&self, ty: &Type) -> bool {
+        self.objects_in(ty, &mut Vec::new())
+            .iter()
+            .any(|o| self.tracked.contains(o))
+    }
+
+    /// A C statement calling `fn` on each cycle-capable object that `e` (of type `ty`) refers to.
+    fn visit_code(&self, ty: &Type, e: &str) -> Option<String> {
+        match ty {
+            Type::Struct(_) | Type::List(_) if self.tracked.contains(&Types::mangle(ty)) => {
+                Some(format!("fn((sct_obj *)({e}));"))
+            }
+            _ if Types::is_enum_like(ty) && self.visits(ty) => {
+                Some(format!("sct_visit_{}({e}, fn);", Types::mangle(ty)))
+            }
+            _ => None,
+        }
+    }
+
+    /// `sct_ec_<m>`: the children of each cycle-capable object (what the collector walks), and
+    /// `sct_visit_<m>` for the enum values inside them.
+    fn emit_cycle_visitors(&self, out: &mut String) {
+        for t in &self.types.all {
+            if !(Types::is_enum_like(t) && self.visits(t)) {
+                continue;
+            }
+            let (m, ct) = (Types::mangle(t), self.ct(t));
+            let _ = writeln!(
+                out,
+                "static SCT_UNUSED void sct_visit_{m}({ct} v, sct_visit fn) {{\n    switch (v.tag) {{"
+            );
+            for (vi, (_, payload)) in self
+                .types
+                .variants(t)
+                .unwrap_or_default()
+                .iter()
+                .enumerate()
+            {
+                let mut lines = Vec::new();
+                for (pi, pty) in payload.iter().enumerate() {
+                    let slot = format!("v.u.v{vi}.f{pi}");
+                    if self.types.is_boxed(t, vi, pi) {
+                        if self
+                            .tracked
+                            .contains(&format!("box_{}", Types::mangle(pty)))
+                        {
+                            lines.push(format!("fn((sct_obj *){slot});"));
+                        }
+                    } else {
+                        lines.extend(self.visit_code(pty, &slot));
+                    }
+                }
+                if !lines.is_empty() {
+                    let _ = writeln!(out, "    case {vi}: {} break;", lines.join(" "));
+                }
+            }
+            out.push_str("    default: break;\n    }\n}\n\n");
+        }
+        for (m, tys) in self.object_contents() {
+            if !self.tracked.contains(&m) {
+                continue;
+            }
+            let _ = writeln!(out, "static void sct_ec_{m}(sct_obj *o, sct_visit fn) {{");
+            if let Some(b) = m.strip_prefix("box_") {
+                let tag = format!("sct_box_{b}");
+                let _ = writeln!(out, "    {tag} *b = ({tag} *)o;");
+                if let Some(v) = self.visit_code(&tys[0], "b->v") {
+                    let _ = writeln!(out, "    {v}");
+                }
+            } else if let Some(t) = self.types.all.iter().find(|t| Types::mangle(t) == m) {
+                let tag = Types::struct_tag(t);
+                match t {
+                    Type::List(elem) => {
+                        let _ = writeln!(out, "    {tag} *l = ({tag} *)o;");
+                        if let Some(v) = self.visit_code(elem, "l->data[i]") {
+                            let _ =
+                                writeln!(out, "    for (int64_t i = 0; i < l->len; i++) {{ {v} }}");
+                        }
+                    }
+                    Type::Struct(name) => {
+                        let _ = writeln!(out, "    {tag} *p = ({tag} *)o;\n    (void)p;");
+                        if let Some(def) = self.p.structs.iter().find(|s| &s.name == name) {
+                            for (fname, fty) in &def.fields {
+                                if let Some(v) = self.visit_code(fty, &format!("p->f_{fname}")) {
+                                    let _ = writeln!(out, "    {v}");
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            out.push_str("}\n\n");
         }
     }
 
@@ -356,6 +582,10 @@ impl<'a> Gen<'a> {
     fn drop_code(&self, ty: &Type, e: &str) -> Option<String> {
         match ty {
             Type::Prim(Prim::Str) => Some(format!("sct_str_drop({e});")),
+            // A cycle-capable object that survives a drop may be the root of a garbage cycle.
+            Type::List(_) | Type::Struct(_) if self.tracked.contains(&Types::mangle(ty)) => {
+                Some(format!("sct_drop_cyc((sct_obj *)({e}));"))
+            }
             Type::List(_) | Type::Struct(_) => Some(format!("sct_drop((sct_obj *)({e}));")),
             _ if Types::is_enum_like(ty) && self.heap(ty) => {
                 Some(format!("sct_drop_{}({e});", Types::mangle(ty)))

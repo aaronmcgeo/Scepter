@@ -2,8 +2,8 @@
 
 Each program is generated from a seed, run on the Python prototype (the reference) and compiled
 natively with the debug leak tracker. A program passes when the outputs are identical and the native
-run exits 0 (a leak exits 71). The types used cannot form cycles (cycles are tested in
-tests/memory/ once the cycle collector exists), so every leak is a reference-counting bug.
+run exits 0 (a leak exits 71). `Nd` objects are linked at random, so the programs also make
+cycles, which only the cycle collector (P3-M4) can free.
 
 Usage: python tools/rc_fuzz.py [--count 300] [--seed 0] [-j 6] [--keep DIR] [--release]
 """
@@ -56,9 +56,21 @@ def size(t: Tree) -> i64:
         case Node(a, b):
             return size(a) + size(b)
 
+struct Nd:
+    v: i64
+    nx: Option[Nd]
+    kids: list[Nd]
+
+def nd_sum(n: Nd) -> i64:
+    total = n.v
+    for k in n.kids:
+        total += k.v
+    return total
+
 def main():
 """
 
+ND = ["n0", "n1", "n2"]
 S, L, B, BL, OPT, T = (
     [f"s{i}" for i in range(3)],
     [f"l{i}" for i in range(3)],
@@ -85,7 +97,7 @@ class Gen:
 
     def stmt(self, depth: int) -> None:
         r, c, n = self.r, self.pick, self.num
-        k = r.randrange(27)
+        k = r.randrange(33)
         if k == 0:
             self.emit(depth, f'{c(S)} = {c(S)} + "{chr(97 + n() % 26)}"')
         elif k == 1:
@@ -150,6 +162,22 @@ class Gen:
             self.emit(depth, f"tmp2 = Box({c(S)}, {c(L)})")
             self.emit(depth, f"{c(S)} = tmp2.name")
             self.emit(depth, f"{c(L)} = tmp2.data")
+        elif k == 27:
+            self.emit(depth, f"{c(ND)}.nx = Some({c(ND)})")
+        elif k == 28:
+            self.emit(depth, f"{c(ND)}.kids.append({c(ND)})")
+        elif k == 29:
+            self.emit(depth, f"{c(ND)} = Nd({n()}, Nothing, [])")
+        elif k == 30:
+            self.emit(depth, f"{c(ND)} = {c(ND)}")
+        elif k == 31:
+            self.emit(depth, f"match {c(ND)}.nx:")
+            self.emit(depth + 1, "case Some(x):")
+            self.emit(depth + 2, f"{c(ND)} = x")
+            self.emit(depth + 1, "case _:")
+            self.emit(depth + 2, f"{c(ND)}.kids = []")
+        elif k == 32:
+            self.emit(depth, f"print(nd_sum({c(ND)}), len({c(ND)}.kids))")
         elif k == 22 and depth < 3:
             self.emit(depth, f"for i{depth} in range({r.randint(1, 3)}):")
             for _ in range(r.randint(1, 3)):
@@ -192,6 +220,8 @@ class Gen:
             self.emit(d, f"{v}: Option[Box] = Nothing")
         for i, t in enumerate(T):
             self.emit(d, f'{t} = Tree.Leaf("t{i}")')
+        for i, v in enumerate(ND):
+            self.emit(d, f"{v} = Nd({i}, Nothing, [])")
         for _ in range(r.randint(10, 30)):
             self.stmt(d)
         for s in S:
@@ -202,6 +232,8 @@ class Gen:
             self.emit(d, f"print({b}.name, {b}.data)")
         for t in T:
             self.emit(d, f"print(size({t}))")
+        for v in ND:
+            self.emit(d, f"print(nd_sum({v}), len({v}.kids))")
         return HEADER + "\n".join(self.lines) + "\n"
 
 

@@ -44,7 +44,7 @@ static void sct_dc_l_i64(sct_obj *o) {
     sct_l_i64 *l = (sct_l_i64 *)o;
     free(l->data);
 }
-static SCT_UNUSED const sct_type sct_t_l_i64 = {"list[i64]", sct_dc_l_i64};
+static SCT_UNUSED const sct_type sct_t_l_i64 = {"list[i64]", sct_dc_l_i64, NULL};
 
 static SCT_UNUSED void sct_dup_r_i64_str(sct_r_i64_str v) {
     switch (v.tag) {

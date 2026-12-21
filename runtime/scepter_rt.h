@@ -58,9 +58,12 @@ struct sct_obj;
 
 /* What the runtime needs to know about a kind of heap object: its name (for the leak report) and
  * how to drop the references it holds when it dies (NULL: it holds none). */
+typedef void (*sct_visit)(struct sct_obj *child);
 typedef struct sct_type {
     const char *name;
     void (*drop_children)(struct sct_obj *o);
+    /* Cycle-capable kinds only (P3-M4): call `fn` on every cycle-capable child. NULL otherwise. */
+    void (*each_child)(struct sct_obj *o, sct_visit fn);
 } sct_type;
 
 /* The header at the start of every heap object (structs, lists, string buffers, enum boxes). */
@@ -115,6 +118,30 @@ static inline void sct_drop(sct_obj *o) {
     if (o != NULL) {
         SCT_COUNT_RC_OP();
         if (--o->rc == 0) sct_free_obj(o);
+    }
+}
+
+/* ---- cycles (P3-M4): synchronous trial deletion (Bacon and Rajan, 2001) ----
+ *
+ * Only objects of cycle-capable kinds (the compiler proves which kinds can be on a reference loop)
+ * use `sct_drop_cyc`; every other drop is the plain `sct_drop` above and pays nothing. When a
+ * cycle-capable object survives a drop, it may now be the last thing keeping a garbage cycle
+ * alive, so it is remembered as a possible root. When enough roots pile up (and at exit), the
+ * collector subtracts the references that roots and their children hold on each other: whatever
+ * drops to zero is referenced only from inside the group, and is garbage. */
+#define SCT_FLAG_BUFFERED 2u /* in the list of possible roots */
+#define SCT_FLAG_ZOMBIE 4u   /* count reached 0 while buffered: children dropped, memory kept */
+#define SCT_COLOR_SHIFT 3     /* two bits: black (in use), gray, white (garbage), purple */
+
+void sct_possible_root(sct_obj *o);
+void sct_collect_cycles(void);
+extern uint64_t sct_stat_cycles_freed, sct_stat_collections;
+
+static inline void sct_drop_cyc(sct_obj *o) {
+    if (o != NULL) {
+        SCT_COUNT_RC_OP();
+        if (--o->rc == 0) sct_free_obj(o);
+        else sct_possible_root(o);
     }
 }
 

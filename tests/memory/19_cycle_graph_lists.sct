@@ -1,0 +1,23 @@
+# Shows: a graph whose nodes keep lists of neighbours, with back edges.
+# Expected output comes from the Python prototype (the reference).
+
+struct G:
+    id: i64
+    out: list[G]
+
+def main():
+    nodes: list[G] = []
+    for i in range(50):
+        nodes.append(G(i, []))
+    for i in range(50):
+        nodes[i].out.append(nodes[(i + 1) % 50])
+        nodes[i].out.append(nodes[(i * 7) % 50])
+    edges = 0
+    for n in nodes:
+        edges += len(n.out)
+    print(edges, nodes[49].out[0].id, nodes[3].out[1].id)
+    nodes = []
+    print(len(nodes))
+
+# expect: 100 0 21
+# expect: 0

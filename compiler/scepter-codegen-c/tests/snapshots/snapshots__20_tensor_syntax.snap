@@ -18,7 +18,7 @@ struct sct_s_Net {
 static SCT_UNUSED const sct_type sct_t_s_Net;
 
 
-static SCT_UNUSED const sct_type sct_t_s_Net = {"Net", NULL};
+static SCT_UNUSED const sct_type sct_t_s_Net = {"Net", NULL, NULL};
 
 /* ---- where run-time errors point ---- */
 static SCT_UNUSED const sct_loc L0 = {"examples/20_tensor_syntax.sct", 6, 12, 5, "    return x * x"};

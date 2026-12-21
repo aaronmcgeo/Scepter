@@ -114,7 +114,11 @@ void *sct_xrealloc(void *p, size_t n) {
     return q;
 }
 
+static int collect_pending;
+void sct_collect_cycles(void);
+
 void *sct_new(size_t size, const sct_type *type, const char *site) {
+    if (collect_pending) sct_collect_cycles(); /* a safe point: see SCT_ROOTS_LIMIT */
     sct_obj *o;
     size_t cls = (size + 15) / 16;
 #ifdef SCT_NO_POOL
@@ -152,9 +156,20 @@ void *sct_new(size_t size, const sct_type *type, const char *site) {
     return o;
 }
 
+static void release(sct_obj *o);
+
 void sct_free_obj(sct_obj *o) {
     if (o->type->drop_children != NULL) o->type->drop_children(o);
     if (o->flags & SCT_FLAG_STACK) return; /* the memory belongs to a C local */
+    if (o->flags & SCT_FLAG_BUFFERED) {
+        o->flags |= SCT_FLAG_ZOMBIE; /* the cycle collector's root list still points here */
+        return;
+    }
+    release(o);
+}
+
+/* Give the memory of a dead object back (its children are already dropped). */
+static void release(sct_obj *o) {
 #ifndef SCT_RELEASE
     if (o->dbg_prev != NULL) o->dbg_prev->dbg_next = o->dbg_next;
     else live_objects = o->dbg_next;
@@ -171,7 +186,150 @@ void sct_free_obj(sct_obj *o) {
     }
 }
 
+/* ---- the cycle collector (see scepter_rt.h) ---- */
+
+enum { BLACK = 0, GRAY = 1, WHITE = 2, PURPLE = 3 };
+#define SCT_FLAG_GARBAGE 32u /* found to be garbage by the running collection */
+#define COLOR(o) (((unsigned)(o)->flags >> SCT_COLOR_SHIFT) & 3u)
+#define SET_COLOR(o, c)                                                                            \
+    ((o)->flags = (uint16_t)(((o)->flags & ~(3u << SCT_COLOR_SHIFT)) | ((unsigned)(c) << SCT_COLOR_SHIFT)))
+
+/* Collect when this many possible roots are waiting (at the next allocation, a safe point: a drop
+ * can happen in the middle of freeing an object, an allocation cannot). */
+#define SCT_ROOTS_LIMIT 10000
+
+uint64_t sct_stat_cycles_freed = 0, sct_stat_collections = 0;
+
+typedef struct objvec {
+    sct_obj **v;
+    size_t n, cap;
+} objvec;
+
+static void vec_push(objvec *s, sct_obj *o) {
+    if (s->n == s->cap) {
+        s->cap = s->cap ? s->cap * 2 : 256;
+        s->v = (sct_obj **)sct_xrealloc(s->v, s->cap * sizeof *s->v);
+    }
+    s->v[s->n++] = o;
+}
+
+static objvec roots, work, work2, garbage;
+
+void sct_possible_root(sct_obj *o) {
+    if (o->flags & (SCT_FLAG_STACK | SCT_FLAG_GARBAGE)) return;
+    SET_COLOR(o, PURPLE);
+    if (!(o->flags & SCT_FLAG_BUFFERED)) {
+        o->flags |= SCT_FLAG_BUFFERED;
+        vec_push(&roots, o);
+        if (roots.n >= SCT_ROOTS_LIMIT) collect_pending = 1;
+    }
+}
+
+/* The three walks use explicit stacks: a long linked list must not overflow the C stack. */
+static void gray_child(sct_obj *t) {
+    t->rc--;
+    if (COLOR(t) != GRAY) {
+        SET_COLOR(t, GRAY);
+        vec_push(&work, t);
+    }
+}
+
+static void mark_gray(sct_obj *s) {
+    if (COLOR(s) == GRAY) return;
+    SET_COLOR(s, GRAY);
+    vec_push(&work, s);
+    while (work.n > 0) {
+        sct_obj *x = work.v[--work.n];
+        x->type->each_child(x, gray_child);
+    }
+}
+
+static void black_child(sct_obj *t) {
+    t->rc++;
+    if (COLOR(t) != BLACK) {
+        SET_COLOR(t, BLACK);
+        vec_push(&work2, t);
+    }
+}
+
+static void scan_black(sct_obj *s) {
+    SET_COLOR(s, BLACK);
+    vec_push(&work2, s);
+    while (work2.n > 0) {
+        sct_obj *x = work2.v[--work2.n];
+        x->type->each_child(x, black_child);
+    }
+}
+
+static void push_child(sct_obj *t) { vec_push(&work, t); }
+
+static void scan(sct_obj *s) {
+    vec_push(&work, s);
+    while (work.n > 0) {
+        sct_obj *x = work.v[--work.n];
+        if (COLOR(x) != GRAY) continue;
+        if (x->rc > 0) {
+            scan_black(x); /* referenced from outside the group: in use, with all it reaches */
+        } else {
+            SET_COLOR(x, WHITE);
+            x->type->each_child(x, push_child);
+        }
+    }
+}
+
+static void gather_white(sct_obj *s) {
+    vec_push(&work, s);
+    while (work.n > 0) {
+        sct_obj *x = work.v[--work.n];
+        if (COLOR(x) != WHITE || (x->flags & SCT_FLAG_GARBAGE)) continue;
+        x->flags |= SCT_FLAG_GARBAGE;
+        vec_push(&garbage, x);
+        x->type->each_child(x, push_child);
+    }
+}
+
+static void inc_child(sct_obj *t) { t->rc++; }
+
+void sct_collect_cycles(void) {
+    collect_pending = 0;
+    sct_stat_collections++;
+    /* 1. Dead roots go; trial-delete the references inside the group of the live ones. */
+    size_t live = 0;
+    for (size_t i = 0; i < roots.n; i++) {
+        sct_obj *r = roots.v[i];
+        r->flags &= (uint16_t)~SCT_FLAG_BUFFERED;
+        if (r->flags & SCT_FLAG_ZOMBIE) {
+            r->flags &= (uint16_t)~SCT_FLAG_ZOMBIE;
+            release(r);
+        } else {
+            roots.v[live++] = r;
+        }
+    }
+    roots.n = live;
+    for (size_t i = 0; i < roots.n; i++) mark_gray(roots.v[i]);
+    /* 2. What still has references is in use (restore its counts); the rest is white. */
+    for (size_t i = 0; i < roots.n; i++) scan(roots.v[i]);
+    for (size_t i = 0; i < roots.n; i++) gather_white(roots.v[i]);
+    roots.n = 0; /* drops below may queue new roots */
+    /* 3. Free the garbage: give back the counts along its own edges, hold each object so none is
+     * freed early, drop everything they hold (untracked children are freed normally), then
+     * release the memory. */
+    for (size_t i = 0; i < garbage.n; i++) garbage.v[i]->type->each_child(garbage.v[i], inc_child);
+    for (size_t i = 0; i < garbage.n; i++) garbage.v[i]->rc++;
+    for (size_t i = 0; i < garbage.n; i++) garbage.v[i]->type->drop_children(garbage.v[i]);
+    for (size_t i = 0; i < garbage.n; i++) {
+        sct_obj *g = garbage.v[i];
+        if (g->rc != 1) sct_internal("the cycle collector found a wrong reference count");
+        SET_COLOR(g, BLACK);
+        g->flags &= (uint16_t)~SCT_FLAG_GARBAGE;
+        release(g);
+    }
+    sct_stat_cycles_freed += garbage.n;
+    garbage.n = 0;
+}
+
 void sct_rt_exit(void) {
+    if (roots.n > 0) sct_collect_cycles();
     fflush(stdout);
     if (getenv("SCEPTER_STATS") != NULL) {
         fprintf(stderr,
@@ -184,6 +342,9 @@ void sct_rt_exit(void) {
         fprintf(stderr, "scepter stats: %llu reference count operations\n",
                 (unsigned long long)sct_stat_rc_ops);
 #endif
+        fprintf(stderr, "scepter stats: %llu cycle collections, %llu objects freed in cycles\n",
+                (unsigned long long)sct_stat_collections,
+                (unsigned long long)sct_stat_cycles_freed);
     }
 #ifndef SCT_RELEASE
     if (live_objects == NULL) return;
@@ -209,7 +370,7 @@ void sct_rt_exit(void) {
 #endif
 }
 
-const sct_type sct_type_str = {"str", NULL};
+const sct_type sct_type_str = {"str", NULL, NULL};
 
 /* A string object: the header, the size of its byte buffer and how much of the buffer is used. */
 typedef struct sct_strobj {

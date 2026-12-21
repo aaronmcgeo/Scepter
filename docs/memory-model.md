@@ -132,11 +132,45 @@ Not done in P3-M3 (see docs/phase3-report.md): compile-time reuse tokens (Perceu
 `drop`-then-reuse of the same memory for a new object), a scratch arena for temporaries, and
 borrowing across blocks or calls.
 
-## Cycles (P3-M4, *planned*)
+## Cycles (P3-M4)
 
-Reference counting alone cannot free a cycle (`a.next` holds `b`, `b.next` holds `a`). Types that
-cannot form a cycle are found at compile time and skip all cycle work; the rest are handled by a
-trial-deletion collector (DQ-34).
+Reference counting alone cannot free a cycle (`a.next` holds `b`, `b.next` holds `a`): each keeps
+the other's count above zero after the program lets go of both. Scepter handles them in two steps
+(DQ-34).
+
+**1. Which objects can be on a cycle (compile time).** The C backend draws the "may refer to" graph
+of heap object kinds: a struct points to the kinds in its fields, a list to its element kind, a box
+to its payload, looking through enum, `Option` and `Result` values. A kind is *cycle-capable* when it
+is on a loop of that graph that passes through a struct or a list (boxes of recursive enums are
+immutable: a tree of them can never close a loop). Everything else is acyclic and pays nothing:
+its drops are the plain `sct_drop`, its type descriptor has no child walker. In the benchmarks so
+far no kind is cycle-capable, so their C code has no cycle code at all.
+
+**2. Trial deletion (run time)**, the synchronous collector of Bacon and Rajan (2001):
+
+- A drop of a cycle-capable object that leaves it alive (`sct_drop_cyc`) remembers it as a
+  *possible root*: it may now be the last thing holding a garbage cycle together.
+- At 10,000 possible roots the collector runs, at the next allocation (a safe point: a drop can
+  happen in the middle of freeing an object, an allocation cannot), and once more at exit.
+- It subtracts the references that the roots and everything they reach hold on each other (gray).
+  Whatever still has references is used from outside: its counts are restored, with everything it
+  reaches (black). The rest is referenced only from inside the group: garbage (white).
+- Garbage is freed in three steps: give back the counts along its own edges, hold every garbage
+  object, drop everything they hold (acyclic children such as strings are freed normally), then
+  release the memory. A debug check makes sure each count ends at exactly the hold.
+- Each walk uses an explicit stack, so a 100,000-node ring cannot overflow the C stack.
+- An object that reaches zero while it is a possible root keeps its memory (a zombie) until the
+  collector takes it off the list.
+
+**Interaction with layer 2.** Ownership transfer is skipped when a value that may be on a cycle is
+stored into a container: moving the reference in would hide the drop that tells the collector to
+look (`may_cycle` in `rc_opt.rs`; found by `rc_fuzz.py`). Stack objects are never possible roots:
+they cannot be referenced from the heap.
+
+**Tests.** `tests/memory/14_*` to `22_*`: two-node and self cycles, a doubly linked list, 30,000
+garbage rings (the collector runs while the program runs), a live cycle that must survive
+collections, a graph with back edges, a cycle through an enum payload, garbage that points to a live
+object, a 100,000-node ring. `rc_fuzz.py` links `Nd` objects at random.
 
 ## Threads (P3-M7, *planned*)
 

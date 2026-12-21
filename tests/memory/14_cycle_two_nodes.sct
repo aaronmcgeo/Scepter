@@ -1,0 +1,20 @@
+# Shows: two objects that point at each other are freed.
+# Expected output comes from the Python prototype (the reference).
+
+struct N:
+    v: i64
+    name: str
+    next: Option[N]
+    prev: Option[N]
+
+def main():
+    a = N(1, "a", Nothing, Nothing)
+    b = N(2, "b", Some(a), Nothing)
+    a.next = Some(b)
+    match a.next:
+        case Some(x):
+            print(x.name, x.v)
+        case _:
+            print("none")
+
+# expect: b 2

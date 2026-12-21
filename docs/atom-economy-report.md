@@ -41,6 +41,18 @@ laptop's timings vary by that much between runs, the counts do not). Programs th
 (`many_short_lived`, `enum_trees`) keep the counting that is real work (creating and freeing those
 objects) and lose the rest.
 
+## Cost of the cycle collector on acyclic programs (P3-M4)
+
+None of the programs below has a cycle-capable object kind, so the collector adds nothing to their
+generated code: the C that the M3 and M4 compilers emit differs only in the type descriptors,
+which gained a third field (`NULL`, no child walker). The runtime adds one branch per allocation
+(`collect_pending`, never taken) and one flag test when an object is freed.
+
+Timed anyway (release builds, hyperfine, 15 runs each, M3 compiler `622e6dc` → M4, medians):
+fib 49.7 → 48.9 ms, matmul 229.9 → 241.1 ms, matmul2d 354.9 → 283.8 ms, many_short_lived 14.6 →
+15.5 ms, enum_trees 12.7 → 11.6 ms. The changes go both ways and are within this laptop's run-to-run
+noise (the same binary varies by more than 20% between runs), so no overhead is measurable.
+
 <!-- tables -->
 
 | Program | static dup+drop | executed count changes | heap allocations | reused | on stack | peak live | time (release) |

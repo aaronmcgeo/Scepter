@@ -8,8 +8,8 @@ Plan: PHASE3_PROMPT.md. Started 2026-12-22. Rules: CLAUDE.md "Working mode: auto
 
 ## Resume point
 
-**Now:** P3-M4 (cycles: acyclicity analysis + trial-deletion collector, cycle test suite) is next.
-**Last completed task:** P3-M3 Atom Economy layer 2 (rc_opt.rs), atom-economy-report.md, free-list reuse bug fixed, memory pass snapshots.
+**Now:** P3-M5 (standard library: the modules in PHASE3_PROMPT.md 5.2, docs/stdlib/, tests/stdlib/) is next.
+**Last completed task:** P3-M4 cycles: cycle-capable kinds (type graph), Bacon-Rajan trial deletion, tests/memory/14-22, rc_fuzz with random links, no codegen change for acyclic programs.
 **Next task:** design RC runtime (header, allocator, leak tracker) and the dup/drop insertion pass in scepter-ir.
 
 ## Milestones
@@ -18,7 +18,7 @@ Plan: PHASE3_PROMPT.md. Started 2026-12-22. Rules: CLAUDE.md "Working mode: auto
 - [x] P3-M1 Modules: import / from-import, qualified names, E0306 to E0308, 6 multi-file programs identical on both backends
 - [x] P3-M2 Memory foundation (RC, allocator, leak tracker; arena removed): all programs leak-free, rc_fuzz 300/300, ASan/LSan/UBSan 107/107 + 100 fuzz
 - [x] P3-M3 Atom Economy optimizations: matmul2d 672M -> 771 count changes; all tests, rc_fuzz 300 and ASan 260 green
-- [ ] P3-M4 Cycles
+- [x] P3-M4 Cycles: 9 cycle programs leak-free on both backends; rc_fuzz 900 with random cycles; acyclic C unchanged
 - [ ] P3-M5 Standard library
 - [ ] P3-M6 LLVM backend
 - [ ] P3-M7 SIMD and par for

@@ -1,0 +1,33 @@
+# Shows: a cycle still in use is kept, with the right counts, while garbage cycles around it go.
+# Expected output comes from the Python prototype (the reference).
+
+struct N:
+    v: i64
+    name: str
+    next: Option[N]
+    prev: Option[N]
+
+def junk(k: i64):
+    a = N(k, "junk", Nothing, Nothing)
+    a.next = Some(a)
+
+def main():
+    a = N(1, "keep-a", Nothing, Nothing)
+    b = N(2, "keep-b", Some(a), Nothing)
+    a.next = Some(b)
+    for i in range(25000):
+        junk(i)
+    match a.next:
+        case Some(x):
+            x.name = x.name + "!"
+            print(x.name, x.v)
+        case _:
+            print("lost")
+    match b.next:
+        case Some(y):
+            print(y.name)
+        case _:
+            print("lost")
+
+# expect: keep-b! 2
+# expect: keep-a

@@ -23,14 +23,14 @@ static SCT_UNUSED const sct_type sct_t_l_s_Particle;
 #define SCT_DUP_l_s_Particle(x) do { sct_dup((sct_obj *)((x))); } while (0)
 SCT_DEFINE_LIST(sct_l_s_Particle, sct_s_Particle *, sct_t_l_s_Particle, SCT_DUP_l_s_Particle)
 
-static SCT_UNUSED const sct_type sct_t_s_Particle = {"Particle", NULL};
+static SCT_UNUSED const sct_type sct_t_s_Particle = {"Particle", NULL, NULL};
 
 static void sct_dc_l_s_Particle(sct_obj *o) {
     sct_l_s_Particle *l = (sct_l_s_Particle *)o;
     for (int64_t i = 0; i < l->len; i++) { sct_drop((sct_obj *)(l->data[i])); }
     free(l->data);
 }
-static SCT_UNUSED const sct_type sct_t_l_s_Particle = {"list[Particle]", sct_dc_l_s_Particle};
+static SCT_UNUSED const sct_type sct_t_l_s_Particle = {"list[Particle]", sct_dc_l_s_Particle, NULL};
 
 /* ---- where run-time errors point ---- */
 static SCT_UNUSED const sct_loc L0 = {"examples/19_particles.sct", 16, 13, 11, "            p.step(0.1)"};

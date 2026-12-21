@@ -24,13 +24,13 @@ static void sct_dc_l_i64(sct_obj *o) {
     sct_l_i64 *l = (sct_l_i64 *)o;
     free(l->data);
 }
-static SCT_UNUSED const sct_type sct_t_l_i64 = {"list[i64]", sct_dc_l_i64};
+static SCT_UNUSED const sct_type sct_t_l_i64 = {"list[i64]", sct_dc_l_i64, NULL};
 
 static void sct_dc_l_bool(sct_obj *o) {
     sct_l_bool *l = (sct_l_bool *)o;
     free(l->data);
 }
-static SCT_UNUSED const sct_type sct_t_l_bool = {"list[bool]", sct_dc_l_bool};
+static SCT_UNUSED const sct_type sct_t_l_bool = {"list[bool]", sct_dc_l_bool, NULL};
 
 /* ---- where run-time errors point ---- */
 static SCT_UNUSED const sct_loc L0 = {"examples/10_primes_sieve.sct", 6, 20, 9, "    for i in range(limit + 1):"};

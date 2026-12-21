@@ -4,6 +4,8 @@ Newest first. Add rows with `/decision`.
 
 | Date | Decision | Reason |
 | --- | --- | --- |
+| 2026-12-22 | Cycle collection (DQ-34): the C backend marks object kinds that are on a loop of the type graph through a struct or list as cycle-capable; only their drops call `sct_drop_cyc`, which records possible roots; a synchronous trial-deletion collector (Bacon-Rajan) runs at 10,000 roots, at the next allocation, and at exit | Acyclic programs get identical code; collection never runs inside a drop cascade; autonomous default |
+| 2026-12-22 | Layer 2 does not transfer ownership into a container for values that may be on a cycle (`may_cycle`); the `dup` stays and the later drop is what lets the collector see the cycle | Correctness (a transfer let a self-cycle leak, found by rc_fuzz); autonomous default |
 | 2026-12-22 | Atom Economy layer 2 (P3-M3) is a set of SIR passes around `insert_rc`: in-place string append and escape analysis before it, borrowed parameters inside it, then borrowed reads, ownership transfer and empty-drop removal; `--no-rc-opt` turns them off for comparison | Each pass is small and checkable on its own; the layer-1 invariant is kept; autonomous default |
 | 2026-12-22 | Escape analysis puts a non-escaping struct in a per-site C local with a stack flag (drop frees nothing). In loops only an object that is never copied qualifies. Parameter escape is solved for the whole program (optimistic start, iterate) | Safe slot reuse without liveness per iteration; autonomous default |
 | 2026-12-22 | Strings get a capacity: `sct_str_append` grows by 1.5x and appends in place when the buffer is unshared (rc 1) and the string is all of it | Linear string building; copy-on-write never changes a shared string; autonomous default |

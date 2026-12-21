@@ -20,7 +20,7 @@ static void sct_dc_l_str(sct_obj *o) {
     for (int64_t i = 0; i < l->len; i++) { sct_str_drop(l->data[i]); }
     free(l->data);
 }
-static SCT_UNUSED const sct_type sct_t_l_str = {"list[str]", sct_dc_l_str};
+static SCT_UNUSED const sct_type sct_t_l_str = {"list[str]", sct_dc_l_str, NULL};
 
 /* ---- where run-time errors point ---- */
 static SCT_UNUSED const sct_loc L0 = {"examples/05_loops.sct", 8, 9, 6, "        i += 1"};

@@ -368,5 +368,215 @@ def main():
 )
 
 
+# ---- cycles (P3-M4): reference counting alone would leak every one of these ----
+
+CYCLE_NODE = """struct N:
+    v: i64
+    name: str
+    next: Option[N]
+    prev: Option[N]
+"""
+
+prog(
+    "cycle_two_nodes",
+    "two objects that point at each other are freed",
+    CYCLE_NODE
+    + r"""
+def main():
+    a = N(1, "a", Nothing, Nothing)
+    b = N(2, "b", Some(a), Nothing)
+    a.next = Some(b)
+    match a.next:
+        case Some(x):
+            print(x.name, x.v)
+        case _:
+            print("none")
+""",
+)
+
+prog(
+    "cycle_self",
+    "an object that points at itself is freed",
+    CYCLE_NODE
+    + r"""
+def main():
+    a = N(7, "self", Nothing, Nothing)
+    a.next = Some(a)
+    a.prev = Some(a)
+    match a.next:
+        case Some(x):
+            print(x.v)
+        case _:
+            print("none")
+""",
+)
+
+prog(
+    "cycle_doubly_linked",
+    "a doubly linked list of 1000 nodes, walked both ways, then dropped",
+    CYCLE_NODE
+    + r"""
+def main():
+    head = N(0, "n0", Nothing, Nothing)
+    tail = head
+    for i in range(1, 1000):
+        n = N(i, "n" + str(i), Nothing, Some(tail))
+        tail.next = Some(n)
+        tail = n
+    total = 0
+    cur: Option[N] = Some(head)
+    going = True
+    while going:
+        match cur:
+            case Some(x):
+                total += x.v
+                cur = x.next
+            case _:
+                going = False
+    back = 0
+    cur = Some(tail)
+    going = True
+    while going:
+        match cur:
+            case Some(x):
+                back += 1
+                cur = x.prev
+            case _:
+                going = False
+    print(total, back)
+""",
+)
+
+prog(
+    "cycle_many_in_loop",
+    "30000 small garbage cycles, so the collector runs while the program runs",
+    CYCLE_NODE
+    + r"""
+def ring(k: i64) -> i64:
+    a = N(k, "x" + str(k), Nothing, Nothing)
+    b = N(k + 1, "y", Some(a), Nothing)
+    c = N(k + 2, "z", Some(b), Nothing)
+    a.next = Some(c)
+    return a.v + b.v + c.v
+
+def main():
+    total = 0
+    for i in range(30000):
+        total += ring(i)
+    print(total)
+""",
+)
+
+prog(
+    "cycle_live_survives",
+    "a cycle still in use is kept, with the right counts, while garbage cycles around it go",
+    CYCLE_NODE
+    + r"""
+def junk(k: i64):
+    a = N(k, "junk", Nothing, Nothing)
+    a.next = Some(a)
+
+def main():
+    a = N(1, "keep-a", Nothing, Nothing)
+    b = N(2, "keep-b", Some(a), Nothing)
+    a.next = Some(b)
+    for i in range(25000):
+        junk(i)
+    match a.next:
+        case Some(x):
+            x.name = x.name + "!"
+            print(x.name, x.v)
+        case _:
+            print("lost")
+    match b.next:
+        case Some(y):
+            print(y.name)
+        case _:
+            print("lost")
+""",
+)
+
+prog(
+    "cycle_graph_lists",
+    "a graph whose nodes keep lists of neighbours, with back edges",
+    r"""
+struct G:
+    id: i64
+    out: list[G]
+
+def main():
+    nodes: list[G] = []
+    for i in range(50):
+        nodes.append(G(i, []))
+    for i in range(50):
+        nodes[i].out.append(nodes[(i + 1) % 50])
+        nodes[i].out.append(nodes[(i * 7) % 50])
+    edges = 0
+    for n in nodes:
+        edges += len(n.out)
+    print(edges, nodes[49].out[0].id, nodes[3].out[1].id)
+    nodes = []
+    print(len(nodes))
+""",
+)
+
+prog(
+    "cycle_through_enum",
+    "a cycle that passes through an enum payload",
+    r"""
+enum Link:
+    To(Holder)
+    Nowhere
+
+struct Holder:
+    label: str
+    link: Link
+
+def main():
+    a = Holder("a", Link.Nowhere)
+    b = Holder("b", Link.To(a))
+    a.link = Link.To(b)
+    match a.link:
+        case To(h):
+            print(h.label)
+        case Nowhere:
+            print("nowhere")
+""",
+)
+
+prog(
+    "cycle_points_to_live",
+    "a garbage cycle that refers to a live object leaves that object alive",
+    CYCLE_NODE
+    + r"""
+def main():
+    keep = N(100, "keep", Nothing, Nothing)
+    for i in range(20000):
+        a = N(i, "a", Some(keep), Nothing)
+        b = N(i, "b", Some(a), Some(keep))
+        a.prev = Some(b)
+    keep.name = keep.name + "-ok"
+    print(keep.name, keep.v)
+""",
+)
+
+prog(
+    "cycle_long_ring",
+    "a ring of 100000 nodes (the collector walks it without recursion)",
+    CYCLE_NODE
+    + r"""
+def main():
+    head = N(0, "h", Nothing, Nothing)
+    cur = head
+    for i in range(1, 100000):
+        n = N(i, "", Nothing, Nothing)
+        cur.next = Some(n)
+        cur = n
+    cur.next = Some(head)
+    print(cur.v)
+""",
+)
+
+
 if __name__ == "__main__":
     sys.exit(mc.main())

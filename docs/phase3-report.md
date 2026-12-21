@@ -11,6 +11,8 @@ Written as Phase 3 goes; finished at P3-M9.
 - P3-M3: Atom Economy layer 2 (borrowed parameters and reads, ownership transfer, empty-drop
   removal, drop specialization, in-place string append, escape analysis to the stack);
   docs/atom-economy-report.md.
+- P3-M4: cycle collection: cycle-capable object kinds found on the type graph, synchronous
+  trial deletion (Bacon-Rajan) at a safe point; `tests/memory/14_*` to `22_*`.
 
 ## Bugs found by the Phase 3 tests
 
@@ -20,6 +22,8 @@ Written as Phase 3 goes; finished at P3-M9.
 - The free lists never reused memory: `sct_free_obj` overwrote an object's size class with the list
   link and then read it back (found while measuring M3; the sanitizer builds run without pools,
   so they could not see it).
+- Ownership transfer hid the drop that tells the cycle collector to look, so `n.kids.append(n)`
+  leaked (rc_fuzz with random links, M4).
 
 ## Not done
 
@@ -28,4 +32,5 @@ Written as Phase 3 goes; finished at P3-M9.
 | Compile-time reuse tokens (Perceus-style drop-then-reuse) | The LIFO free lists already hand the dead object's memory to the next object of its size; tokens would also skip the free-list push/pop | Phase 4 if profiles show allocator time |
 | Scratch arena for temporaries | Stack allocation covers the non-escaping structs measured so far | Revisit with tensors (DQ-39) |
 | Borrowed reads across blocks and calls | Kept conservative (any call ends a borrow) so the rule is easy to trust | Needs a "callee frees nothing" summary per function |
+| Cycle collection cost on large live graphs | Each collection walks everything reachable from the possible roots (a 100,000-node ring is walked 10 times while it is built) | Generational or incremental marking; Phase 7's background collector |
 | Stack allocation for loop sites with copies | The slot is reused each iteration; copies would need per-iteration liveness | Only if a benchmark needs it |

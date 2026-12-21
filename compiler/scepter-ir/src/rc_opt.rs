@@ -40,6 +40,11 @@ pub fn atom_economy(program: &mut Program, optimize: bool) {
             .iter()
             .map(|f| f.locals.iter().map(|l| needs_rc(&l.ty, program)).collect())
             .collect();
+        let cyclic: Vec<Vec<bool>> = program
+            .funcs
+            .iter()
+            .map(|f| f.locals.iter().map(|l| may_cycle(&l.ty, program)).collect())
+            .collect();
         for (fi, f) in program.funcs.iter_mut().enumerate() {
             // Each round can unblock the next: a read that becomes borrowed leaves a `drop` of an
             // empty local, which no longer stands between an earlier read and its uses.
@@ -51,7 +56,7 @@ pub fn atom_economy(program: &mut Program, optimize: bool) {
                     break;
                 }
             }
-            transfers(f, &heap[fi], &borrowed[fi]);
+            transfers(f, &heap[fi], &borrowed[fi], &cyclic[fi]);
             drop_empty(f);
         }
     }
@@ -247,6 +252,53 @@ fn escapes(f: &Func, x: LocalId, param: bool, aliases: &[LocalId], lent: &[Vec<b
         }
     }
     false
+}
+
+/// Can a value of `ty` refer (through any number of steps) to a struct or list whose type can
+/// reach itself, so that it may be part of a reference cycle? (The C backend tracks exactly these
+/// objects for the cycle collector; this is the same question asked on types.)
+pub fn may_cycle(ty: &Type, program: &Program) -> bool {
+    let reach = |from: &Type| -> Vec<Type> {
+        let mut seen: Vec<Type> = Vec::new();
+        let mut work = contents(from, program);
+        while let Some(t) = work.pop() {
+            if !seen.contains(&t) {
+                work.extend(contents(&t, program));
+                seen.push(t);
+            }
+        }
+        seen
+    };
+    let from_ty = {
+        let mut r = reach(ty);
+        r.push(ty.clone());
+        r
+    };
+    from_ty
+        .iter()
+        .filter(|t| matches!(t, Type::Struct(_) | Type::List(_)))
+        .any(|t| reach(t).contains(t))
+}
+
+/// The types of the values held directly by a value of type `ty`.
+fn contents(ty: &Type, program: &Program) -> Vec<Type> {
+    match ty {
+        Type::Struct(name) => program
+            .structs
+            .iter()
+            .find(|s| &s.name == name)
+            .map(|s| s.fields.iter().map(|(_, t)| t.clone()).collect())
+            .unwrap_or_default(),
+        Type::List(e) | Type::Option(e) => vec![(**e).clone()],
+        Type::Result(a, b) => vec![(**a).clone(), (**b).clone()],
+        Type::Enum(name) => program
+            .enums
+            .iter()
+            .find(|e| &e.name == name)
+            .map(|e| e.variants.iter().flat_map(|(_, p)| p.clone()).collect())
+            .unwrap_or_default(),
+        _ => vec![],
+    }
 }
 
 // ---- after counting ----
@@ -475,7 +527,7 @@ fn borrowed_read_at(
 
 /// `dup y` for a store or a copy where that is `y`'s last use: hand `y`'s own reference over instead
 /// (no `dup`; `y` is forgotten right after).
-fn transfers(f: &mut Func, heap: &[bool], borrowed: &[LocalId]) {
+fn transfers(f: &mut Func, heap: &[bool], borrowed: &[LocalId], cyclic: &[bool]) {
     let live = live_out(f);
     for bi in 0..f.blocks.len() {
         let mut i = 0;
@@ -484,6 +536,9 @@ fn transfers(f: &mut Func, heap: &[bool], borrowed: &[LocalId]) {
                 && heap[y as usize]
                 && !borrowed.contains(&y)
                 && let Some(j) = consumer(f, bi, i, y)
+                // Moving a reference into a container hides the drop that tells the cycle
+                // collector to look: a value that may be on a cycle keeps its own reference.
+                && !(cyclic[y as usize] && !matches!(f.blocks[bi].insts[j], Inst::Copy { .. }))
                 && !live_after(f, &live, bi, j, y)
                 // `y` owns one reference: hand it over once (a second `dup` stays).
                 && f.blocks[bi].insts.get(j + 1) != Some(&Inst::Forget { src: y })

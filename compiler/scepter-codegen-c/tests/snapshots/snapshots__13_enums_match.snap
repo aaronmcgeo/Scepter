@@ -33,7 +33,7 @@ static void sct_dc_l_e_Shape(sct_obj *o) {
     sct_l_e_Shape *l = (sct_l_e_Shape *)o;
     free(l->data);
 }
-static SCT_UNUSED const sct_type sct_t_l_e_Shape = {"list[Shape]", sct_dc_l_e_Shape};
+static SCT_UNUSED const sct_type sct_t_l_e_Shape = {"list[Shape]", sct_dc_l_e_Shape, NULL};
 
 /* ---- where run-time errors point ---- */
 static SCT_UNUSED const sct_loc L0 = {"examples/13_enums_match.sct", 12, 20, 7, "            return 3.0 * r * r"};
