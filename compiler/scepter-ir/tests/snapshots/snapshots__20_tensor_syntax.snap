@@ -1,0 +1,67 @@
+---
+source: compiler/scepter-ir/tests/snapshots.rs
+expression: "program(&name, &text).dump()"
+---
+struct Net { w: Tensor[f32, 784, 10], b: Tensor[f32, 10] }
+
+fn square(x#0: f64) -> f64 {
+  b0:
+    t1 = x#0 * x#0
+    return t1
+}
+
+fn double(x#0: f64) -> f64 {
+  b0:
+    t1 = const 2.0
+    t2 = x#0 * t1
+    return t2
+}
+
+fn relu_stub(x#0: f64) -> f64 {
+  b0:
+    t1 = const 0.0
+    t2 = x#0 > t1
+    branch t2 ? b1 : b2
+  b1:
+    return x#0
+  b2:
+    t3 = const 0.0
+    return t3
+}
+
+fn main() -> None {
+  b0:
+    t0 = const 3.0
+    t1 = call square(t0)
+    t2 = call double(t1)
+    t3 = call relu_stub(t2)
+    y#4 = t3
+    print(y#4)
+    t6 = fn square
+    dsquare#7 = t6
+    t8 = const 3
+    t9 = const 0
+    t10 = const 1
+    t11 = t9
+    jump b1
+  b1:
+    t12 = range_continues(t11, t8, t10)
+    branch t12 ? b2 : b3
+  b2:
+    i#13 = t11
+    t14 = const 'batch'
+    print(t14, i#13)
+    t11 = range_advance(t11, t8, t10)
+    jump b1
+  b3:
+    t16 = const 'a comptime block runs like any block'
+    print(t16)
+    t18 = const 'model defined, tensors not executed'
+    print(t18)
+    return
+}
+
+fn Net.forward(self#0: Net, x#1: Tensor[f32, B, 784]) -> Tensor[f32, B, 10] {
+  b0:
+    trap E0506 "operator `@` is not implemented"
+}

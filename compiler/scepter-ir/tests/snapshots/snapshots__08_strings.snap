@@ -1,0 +1,49 @@
+---
+source: compiler/scepter-ir/tests/snapshots.rs
+expression: "program(&name, &text).dump()"
+---
+
+fn main() -> None {
+  b0:
+    t0 = const 'Scepter'
+    s#1 = t0
+    t2 = const ' v'
+    t3 = s#1 + t2
+    t4 = const 0
+    t5 = str(t4)
+    t6 = t3 + t5
+    t#7 = t6
+    print(t#7)
+    t9 = len(s#1)
+    t10 = const ''
+    t11 = len(t10)
+    print(t9, t11)
+    t13 = const 'one\ntwo'
+    print(t13)
+    t15 = const 'back\\slash'
+    t16 = const 'C:\\new'
+    print(t15, t16)
+    t18 = const 'a'
+    t19 = const 'b'
+    t20 = t18 + t19
+    t21 = const 'ab'
+    t22 = t20 == t21
+    t23 = const 'apple'
+    t24 = const 'banana'
+    t25 = t23 < t24
+    print(t22, t25)
+    t27 = const 3.5
+    t28 = str(t27)
+    t29 = const '|'
+    t30 = t28 + t29
+    t31 = const True
+    t32 = str(t31)
+    t33 = t30 + t32
+    t34 = const '|'
+    t35 = t33 + t34
+    t36 = const None
+    t37 = str(t36)
+    t38 = t35 + t37
+    print(t38)
+    return
+}

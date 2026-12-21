@@ -1,0 +1,48 @@
+---
+source: compiler/scepter-ir/tests/snapshots.rs
+expression: "program(&name, &text).dump()"
+---
+global LIMIT: i64 = 10
+
+fn main() -> None {
+  b0:
+    t0 = const 0
+    count#1 = t0
+    t2 = const 5
+    t3 = count#1 + t2
+    count#1 = t3
+    t4 = const 1
+    count#1 = count#1 + t4
+    print(count#1)
+    t6 = const 1.0
+    ratio#7 = t6
+    print(ratio#7)
+    t9 = const 'scepter'
+    name#10 = t9
+    t11 = const '!'
+    t12 = name#10 + t11
+    name#10 = t12
+    print(name#10)
+    t14 = const 5
+    t15 = count#1 > t14
+    branch t15 ? b1 : b2
+  b1:
+    t16 = const 2
+    t17 = count#1 * t16
+    inner#18 = t17
+    count#1 = inner#18
+    jump b2
+  b2:
+    t19 = global LIMIT
+    print(count#1, t19)
+    t21 = const 200
+    small#22 = t21
+    print(small#22)
+    t24 = const 3
+    a#25 = t24
+    b#26 = a#25
+    t27 = const 4
+    a#25 = t27
+    print(a#25, b#26)
+    return
+}

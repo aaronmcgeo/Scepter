@@ -1,0 +1,119 @@
+---
+source: compiler/scepter-ir/tests/snapshots.rs
+expression: "program(&name, &text).dump()"
+---
+
+fn main() -> None {
+  b0:
+    t0 = const 0
+    i#1 = t0
+    t2 = const 0
+    total#3 = t2
+    jump b1
+  b1:
+    t4 = const 5
+    t5 = i#1 < t4
+    branch t5 ? b2 : b3
+  b2:
+    t6 = const 1
+    i#1 = i#1 + t6
+    t7 = const 3
+    t8 = i#1 == t7
+    branch t8 ? b1 : b4
+  b3:
+    print(total#3)
+    t10 = const 3
+    t11 = const 0
+    t12 = const 1
+    t13 = t11
+    jump b5
+  b4:
+    total#3 = total#3 + i#1
+    jump b1
+  b5:
+    t14 = range_continues(t13, t10, t12)
+    branch t14 ? b6 : b7
+  b6:
+    k#15 = t13
+    t16 = const 'k ='
+    print(t16, k#15)
+    t13 = range_advance(t13, t10, t12)
+    jump b5
+  b7:
+    t18 = const 2
+    t19 = const 10
+    t20 = const 3
+    t23 = t18
+    jump b8
+  b8:
+    t24 = range_continues(t23, t19, t20)
+    branch t24 ? b9 : b10
+  b9:
+    k#25 = t23
+    print(k#25)
+    t23 = range_advance(t23, t19, t20)
+    jump b8
+  b10:
+    t27 = const 5
+    t28 = const 0
+    t29 = const -2
+    t32 = t27
+    jump b11
+  b11:
+    t33 = range_continues(t32, t28, t29)
+    branch t33 ? b12 : b13
+  b12:
+    k#34 = t32
+    print(k#34)
+    t32 = range_advance(t32, t28, t29)
+    jump b11
+  b13:
+    t36 = const 0
+    found#37 = t36
+    t38 = const 100
+    t39 = const 0
+    t40 = const 1
+    t41 = t39
+    jump b14
+  b14:
+    t42 = range_continues(t41, t38, t40)
+    branch t42 ? b15 : b17
+  b15:
+    n#43 = t41
+    t44 = n#43 * n#43
+    t45 = const 50
+    t46 = t44 > t45
+    branch t46 ? b18 : b16
+  b16:
+    t41 = range_advance(t41, t38, t40)
+    jump b14
+  b17:
+    print(found#37)
+    t48 = const 'a'
+    t49 = const 'bb'
+    t50 = const 'ccc'
+    t51 = list [t48, t49, t50]
+    words#52 = t51
+    t53 = const 0
+    lens#54 = t53
+    t55 = copy words#52
+    t56 = len(t55)
+    t57 = const 0
+    t58 = const 1
+    jump b19
+  b18:
+    found#37 = n#43
+    jump b17
+  b19:
+    t59 = t57 < t56
+    branch t59 ? b20 : b21
+  b20:
+    w#60 = t55[t57] (in range)
+    t61 = len(w#60)
+    lens#54 = lens#54 + t61
+    t57 = t57 + t58
+    jump b19
+  b21:
+    print(lens#54)
+    return
+}

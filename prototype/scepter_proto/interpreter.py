@@ -300,6 +300,10 @@ class Interpreter:
         if node.op == "not":
             return not value
         if node.op == "~":
+            ty = getattr(node, "ty", None)
+            name = INT_ALIASES.get(ty.name, ty.name) if ty is not None else ""
+            if name in INT_RANGES and INT_RANGES[name][0] == 0:
+                return value ^ INT_RANGES[name][1]  # unsigned: flip the bits inside the width
             return ~value
         return self.check_number(-value, node)
 

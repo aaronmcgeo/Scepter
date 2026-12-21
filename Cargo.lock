@@ -119,6 +119,7 @@ version = "0.1.0"
 name = "scepter-driver"
 version = "0.1.0"
 dependencies = [
+ "scepter-ir",
  "scepter-sema",
  "scepter-syntax",
 ]
@@ -126,6 +127,11 @@ dependencies = [
 [[package]]
 name = "scepter-ir"
 version = "0.1.0"
+dependencies = [
+ "insta",
+ "scepter-sema",
+ "scepter-syntax",
+]
 
 [[package]]
 name = "scepter-sema"

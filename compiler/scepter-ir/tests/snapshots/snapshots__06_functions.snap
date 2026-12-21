@@ -1,0 +1,101 @@
+---
+source: compiler/scepter-ir/tests/snapshots.rs
+expression: "program(&name, &text).dump()"
+---
+
+fn add(a#0: i64, b#1: i64) -> i64 {
+  b0:
+    t2 = a#0 + b#1
+    return t2
+}
+
+fn clamp(x#0: f64, low#1: f64, high#2: f64) -> f64 {
+  b0:
+    t3 = x#0 < low#1
+    branch t3 ? b1 : b2
+  b1:
+    return low#1
+  b2:
+    t4 = x#0 > high#2
+    branch t4 ? b3 : b4
+  b3:
+    return high#2
+  b4:
+    return x#0
+}
+
+fn greet(name#0: str) -> None {
+  b0:
+    t1 = const 'hello,'
+    print(t1, name#0)
+    return
+}
+
+fn first_negative(xs#0: list[i64]) -> i64 {
+  b0:
+    t1 = copy xs#0
+    t2 = len(t1)
+    t3 = const 0
+    t4 = const 1
+    jump b1
+  b1:
+    t5 = t3 < t2
+    branch t5 ? b2 : b4
+  b2:
+    x#6 = t1[t3] (in range)
+    t7 = const 0
+    t8 = x#6 < t7
+    branch t8 ? b5 : b3
+  b3:
+    t3 = t3 + t4
+    jump b1
+  b4:
+    t9 = const 0
+    return t9
+  b5:
+    return x#6
+}
+
+fn main() -> None {
+  b0:
+    t0 = const 2
+    t1 = const 3
+    t2 = call add(t0, t1)
+    print(t2)
+    t4 = const 5.5
+    t5 = const 0.0
+    t6 = const 1.0
+    t7 = call clamp(t4, t5, t6)
+    t8 = const -2.0
+    t9 = const 0.0
+    t10 = const 1.0
+    t11 = call clamp(t8, t9, t10)
+    t12 = const 0.25
+    t13 = const 0.0
+    t14 = const 1.0
+    t15 = call clamp(t12, t13, t14)
+    print(t7, t11, t15)
+    t17 = const 'world'
+    call greet(t17)
+    t19 = const 3
+    t20 = const 4
+    t21 = const -7
+    t22 = const -9
+    t23 = list [t19, t20, t21, t22]
+    t24 = call first_negative(t23)
+    t25 = const 1
+    t26 = const 2
+    t27 = list [t25, t26]
+    t28 = call first_negative(t27)
+    print(t24, t28)
+    t30 = const 1
+    t31 = const 2
+    t32 = call add(t30, t31)
+    t33 = const 3
+    t34 = const 4
+    t35 = call add(t33, t34)
+    t36 = call add(t32, t35)
+    total#37 = t36
+    print(total#37)
+    return
+}

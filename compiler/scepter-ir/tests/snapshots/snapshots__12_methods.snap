@@ -1,0 +1,78 @@
+---
+source: compiler/scepter-ir/tests/snapshots.rs
+expression: "program(&name, &text).dump()"
+---
+struct Counter { count: i64, step: i64 }
+struct Vec2 { x: f64, y: f64 }
+
+fn main() -> None {
+  b0:
+    t0 = const 0
+    t1 = const 1
+    t2 = new Counter(t0, t1)
+    c#3 = t2
+    call Counter.increment(c#3)
+    call Counter.increment(c#3)
+    t6 = call Counter.value(c#3)
+    print(t6)
+    t8 = const 10
+    t9 = const 5
+    t10 = new Counter(t8, t9)
+    d#11 = t10
+    call Counter.increment(d#11)
+    t13 = call Counter.value(d#11)
+    print(t13)
+    t15 = const 3.0
+    t16 = const 4.0
+    t17 = new Vec2(t15, t16)
+    v#18 = t17
+    t19 = call Vec2.length_squared(v#18)
+    print(t19)
+    t21 = const 2.0
+    t22 = call Vec2.scale(v#18, t21)
+    w#23 = t22
+    t24 = w#23.field0
+    t25 = w#23.field1
+    print(t24, t25)
+    t27 = call Vec2.length_squared(w#23)
+    t28 = sqrt(t27)
+    print(t28)
+    return
+}
+
+fn Counter.increment(self#0: Counter) -> None {
+  b0:
+    t1 = self#0.field1
+    t2 = self#0.field0
+    t3 = t2 + t1
+    self#0.field0 = t3
+    return
+}
+
+fn Counter.value(self#0: Counter) -> i64 {
+  b0:
+    t1 = self#0.field0
+    return t1
+}
+
+fn Vec2.length_squared(self#0: Vec2) -> f64 {
+  b0:
+    t1 = self#0.field0
+    t2 = self#0.field0
+    t3 = t1 * t2
+    t4 = self#0.field1
+    t5 = self#0.field1
+    t6 = t4 * t5
+    t7 = t3 + t6
+    return t7
+}
+
+fn Vec2.scale(self#0: Vec2, k#1: f64) -> Vec2 {
+  b0:
+    t2 = self#0.field0
+    t3 = t2 * k#1
+    t4 = self#0.field1
+    t5 = t4 * k#1
+    t6 = new Vec2(t3, t5)
+    return t6
+}

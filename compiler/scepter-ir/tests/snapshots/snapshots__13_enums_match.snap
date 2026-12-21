@@ -1,0 +1,104 @@
+---
+source: compiler/scepter-ir/tests/snapshots.rs
+expression: "program(&name, &text).dump()"
+---
+enum Shape { Circle(f64) | Rect(f64, f64) | Empty }
+
+fn area(s#0: Shape) -> f64 {
+  b0:
+    t1 = tag s#0
+    switch t1 [0 => b1, 1 => b2, 2 => b3] else b4
+  b1:
+    r#2 = s#0.variant0.0
+    t3 = const 3.0
+    t4 = t3 * r#2
+    t5 = t4 * r#2
+    return t5
+  b2:
+    w#6 = s#0.variant1.0
+    h#7 = s#0.variant1.1
+    t8 = w#6 * h#7
+    return t8
+  b3:
+    t9 = const 0.0
+    return t9
+  b4:
+    trap E0405 "no case matched"
+}
+
+fn describe(s#0: Shape) -> str {
+  b0:
+    t1 = tag s#0
+    switch t1 [0 => b1, 1 => b2, 2 => b2] else b3
+  b1:
+    t2 = const 'circle'
+    return t2
+  b2:
+    t3 = const 'other'
+    return t3
+  b3:
+    trap E0405 "no case matched"
+}
+
+fn sign(n#0: i64) -> str {
+  b0:
+    t1 = const 0
+    t2 = t1 == n#0
+    branch t2 ? b1 : b4
+  b1:
+    t5 = const 'zero'
+    return t5
+  b2:
+    t6 = const 'minus one'
+    return t6
+  b3:
+    x#7 = n#0
+    t8 = const 'other '
+    t9 = str(x#7)
+    t10 = t8 + t9
+    return t10
+  b4:
+    t3 = const -1
+    t4 = t3 == n#0
+    branch t4 ? b2 : b3
+}
+
+fn main() -> None {
+  b0:
+    t0 = const 2.0
+    t1 = variant0(t0)
+    t2 = const 3.0
+    t3 = const 4.0
+    t4 = variant1(t2, t3)
+    t5 = variant2()
+    t6 = list [t1, t4, t5]
+    shapes#7 = t6
+    t8 = copy shapes#7
+    t9 = len(t8)
+    t10 = const 0
+    t11 = const 1
+    jump b1
+  b1:
+    t12 = t10 < t9
+    branch t12 ? b2 : b3
+  b2:
+    s#13 = t8[t10] (in range)
+    t14 = call describe(s#13)
+    t15 = call area(s#13)
+    print(t14, t15)
+    t10 = t10 + t11
+    jump b1
+  b3:
+    t17 = const 0
+    t18 = call sign(t17)
+    t19 = const -1
+    t20 = call sign(t19)
+    t21 = const 5
+    t22 = call sign(t21)
+    print(t18, t20, t22)
+    t24 = const 1.0
+    t25 = const 2.0
+    t26 = variant1(t24, t25)
+    print(t26)
+    return
+}

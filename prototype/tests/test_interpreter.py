@@ -612,3 +612,18 @@ def test_strings_in_data():
     print(names)
     """
     assert run(body) == ["ada;alan; 9", '["ada", "alan"]']
+
+
+def test_bitwise_not_stays_inside_an_unsigned_type():
+    # Needs the checker's types, so run the whole pipeline.
+    from scepter_proto.checker import check
+
+    nl = chr(10)
+    text = "def main():" + nl + "    a: u8 = 5" + nl + "    print(~a)" + nl + "    b: i8 = 5" + nl
+    text += "    print(~b)" + nl + "    c: u64 = 0" + nl + "    print(~c)" + nl
+    source = Source("t.sct", text)
+    module = parse(lex(source), source)
+    check(module, source)
+    out = io.StringIO()
+    interpret(module, out)
+    assert out.getvalue().splitlines() == ["250", "-6", "18446744073709551615"]

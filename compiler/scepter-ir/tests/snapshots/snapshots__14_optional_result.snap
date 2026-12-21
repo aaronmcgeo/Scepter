@@ -1,0 +1,112 @@
+---
+source: compiler/scepter-ir/tests/snapshots.rs
+expression: "program(&name, &text).dump()"
+---
+
+fn find(xs#0: list[i64], target#1: i64) -> Option[i64] {
+  b0:
+    t2 = len(xs#0)
+    t3 = const 0
+    t4 = const 1
+    t5 = t3
+    jump b1
+  b1:
+    t6 = range_continues(t5, t2, t4)
+    branch t6 ? b2 : b4
+  b2:
+    i#7 = t5
+    t8 = xs#0[i#7]
+    t9 = t8 == target#1
+    branch t9 ? b5 : b3
+  b3:
+    t5 = range_advance(t5, t2, t4)
+    jump b1
+  b4:
+    t11 = variant1()
+    return t11
+  b5:
+    t10 = variant0(i#7)
+    return t10
+}
+
+fn divide(a#0: i64, b#1: i64) -> Result[i64, str] {
+  b0:
+    t2 = const 0
+    t3 = b#1 == t2
+    branch t3 ? b1 : b2
+  b1:
+    t4 = const 'division by zero'
+    t5 = variant1(t4)
+    return t5
+  b2:
+    t6 = a#0 // b#1
+    t7 = variant0(t6)
+    return t7
+}
+
+fn show_find(xs#0: list[i64], t#1: i64) -> None {
+  b0:
+    t2 = call find(xs#0, t#1)
+    t3 = tag t2
+    switch t3 [0 => b2, 1 => b3] else b4
+  b1:
+    return
+  b2:
+    i#4 = t2.variant0.0
+    t5 = const 'found at'
+    print(t5, i#4)
+    jump b1
+  b3:
+    t7 = const 'not found'
+    print(t7)
+    jump b1
+  b4:
+    trap E0405 "no case matched"
+}
+
+fn main() -> None {
+  b0:
+    t0 = const 10
+    t1 = const 20
+    t2 = const 30
+    t3 = list [t0, t1, t2]
+    nums#4 = t3
+    t5 = const 20
+    call show_find(nums#4, t5)
+    t7 = const 99
+    call show_find(nums#4, t7)
+    t9 = const 2
+    t10 = const 0
+    t11 = list [t9, t10]
+    t12 = copy t11
+    t13 = len(t12)
+    t14 = const 0
+    t15 = const 1
+    jump b1
+  b1:
+    t16 = t14 < t13
+    branch t16 ? b2 : b4
+  b2:
+    d#17 = t12[t14] (in range)
+    t18 = const 10
+    t19 = call divide(t18, d#17)
+    t20 = tag t19
+    switch t20 [0 => b5, 1 => b6] else b7
+  b3:
+    t14 = t14 + t15
+    jump b1
+  b4:
+    return
+  b5:
+    q#21 = t19.variant0.0
+    t22 = const 'quotient'
+    print(t22, q#21)
+    jump b3
+  b6:
+    msg#24 = t19.variant1.0
+    t25 = const 'error:'
+    print(t25, msg#24)
+    jump b3
+  b7:
+    trap E0405 "no case matched"
+}

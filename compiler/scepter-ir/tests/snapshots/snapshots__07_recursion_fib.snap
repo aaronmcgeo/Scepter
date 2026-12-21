@@ -1,0 +1,49 @@
+---
+source: compiler/scepter-ir/tests/snapshots.rs
+expression: "program(&name, &text).dump()"
+---
+
+fn fib(n#0: i64) -> i64 {
+  b0:
+    t1 = const 2
+    t2 = n#0 < t1
+    branch t2 ? b1 : b2
+  b1:
+    return n#0
+  b2:
+    t3 = const 1
+    t4 = n#0 - t3
+    t5 = call fib(t4)
+    t6 = const 2
+    t7 = n#0 - t6
+    t8 = call fib(t7)
+    t9 = t5 + t8
+    return t9
+}
+
+fn fact(n#0: i64) -> i64 {
+  b0:
+    t1 = const 1
+    t2 = n#0 <= t1
+    branch t2 ? b1 : b2
+  b1:
+    t3 = const 1
+    return t3
+  b2:
+    t4 = const 1
+    t5 = n#0 - t4
+    t6 = call fact(t5)
+    t7 = n#0 * t6
+    return t7
+}
+
+fn main() -> None {
+  b0:
+    t0 = const 25
+    t1 = call fib(t0)
+    print(t1)
+    t3 = const 10
+    t4 = call fact(t3)
+    print(t4)
+    return
+}

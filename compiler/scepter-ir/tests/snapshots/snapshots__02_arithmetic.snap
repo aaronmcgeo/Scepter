@@ -1,0 +1,64 @@
+---
+source: compiler/scepter-ir/tests/snapshots.rs
+expression: "program(&name, &text).dump()"
+---
+
+fn main() -> None {
+  b0:
+    t0 = const 7
+    a#1 = t0
+    t2 = const 2
+    b#3 = t2
+    t4 = a#1 + b#3
+    t5 = a#1 - b#3
+    t6 = a#1 * b#3
+    print(t4, t5, t6)
+    t8 = a#1 // b#3
+    t9 = a#1 % b#3
+    t10 = a#1 ** b#3
+    print(t8, t9, t10)
+    t12 = - a#1
+    t13 = t12 // b#3
+    print(t13)
+    t19 = const 14
+    t24 = const 20
+    print(t19, t24)
+    t26 = const 2
+    t27 = const 3
+    t28 = const 2
+    t29 = t27 ** t28
+    t30 = t26 ** t29
+    t31 = const 2
+    t32 = const 2
+    t33 = t31 ** t32
+    t34 = - t33
+    print(t30, t34)
+    t36 = const 7.0
+    x#37 = t36
+    t38 = const 2.0
+    y#39 = t38
+    t40 = x#37 / y#39
+    t41 = x#37 // y#39
+    t42 = x#37 % y#39
+    t43 = x#37 ** y#39
+    print(t40, t41, t42, t43)
+    t45 = f64(a#1)
+    t46 = f64(b#3)
+    t47 = t45 / t46
+    print(t47)
+    t49 = a#1 & b#3
+    t50 = a#1 | b#3
+    t51 = a#1 ^ b#3
+    t52 = const 2
+    t53 = a#1 << t52
+    t54 = const 1
+    t55 = a#1 >> t54
+    t56 = ~ a#1
+    print(t49, t50, t51, t53, t55, t56)
+    t62 = const 3
+    t65 = const 6
+    t66 = const 4
+    t67 = t65 % t66
+    print(t62, t67)
+    return
+}

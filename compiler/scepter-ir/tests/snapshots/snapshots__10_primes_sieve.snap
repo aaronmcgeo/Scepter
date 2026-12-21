@@ -1,0 +1,100 @@
+---
+source: compiler/scepter-ir/tests/snapshots.rs
+expression: "program(&name, &text).dump()"
+---
+
+fn sieve(limit#0: i64) -> list[i64] {
+  b0:
+    t1 = list []
+    is_prime#2 = t1
+    t3 = const 1
+    t4 = limit#0 + t3
+    t5 = const 0
+    t6 = const 1
+    t7 = t5
+    jump b1
+  b1:
+    t8 = range_continues(t7, t4, t6)
+    branch t8 ? b2 : b3
+  b2:
+    i#9 = t7
+    t10 = const True
+    is_prime#2.append(t10)
+    t7 = range_advance(t7, t4, t6)
+    jump b1
+  b3:
+    t12 = const False
+    t13 = const 0
+    is_prime#2[t13] = t12
+    t14 = const False
+    t15 = const 1
+    is_prime#2[t15] = t14
+    t16 = const 2
+    t17 = const 1
+    t18 = limit#0 + t17
+    t19 = const 1
+    t20 = t16
+    jump b4
+  b4:
+    t21 = range_continues(t20, t18, t19)
+    branch t21 ? b5 : b7
+  b5:
+    i#22 = t20
+    t23 = is_prime#2[i#22]
+    branch t23 ? b8 : b6
+  b6:
+    t20 = range_advance(t20, t18, t19)
+    jump b4
+  b7:
+    t28 = list []
+    primes#29 = t28
+    t30 = const 1
+    t31 = limit#0 + t30
+    t32 = const 0
+    t33 = const 1
+    t34 = t32
+    jump b11
+  b8:
+    t24 = i#22 * i#22
+    j#25 = t24
+    jump b9
+  b9:
+    t26 = j#25 <= limit#0
+    branch t26 ? b10 : b6
+  b10:
+    t27 = const False
+    is_prime#2[j#25] = t27
+    j#25 = j#25 + i#22
+    jump b9
+  b11:
+    t35 = range_continues(t34, t31, t33)
+    branch t35 ? b12 : b14
+  b12:
+    i#36 = t34
+    t37 = is_prime#2[i#36]
+    branch t37 ? b15 : b13
+  b13:
+    t34 = range_advance(t34, t31, t33)
+    jump b11
+  b14:
+    return primes#29
+  b15:
+    primes#29.append(i#36)
+    jump b13
+}
+
+fn main() -> None {
+  b0:
+    t0 = const 50
+    t1 = call sieve(t0)
+    primes#2 = t1
+    t3 = len(primes#2)
+    print(t3)
+    print(primes#2)
+    t6 = len(primes#2)
+    t7 = const 1
+    t8 = t6 - t7
+    t9 = primes#2[t8]
+    print(t9)
+    return
+}

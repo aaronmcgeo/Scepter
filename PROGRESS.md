@@ -8,9 +8,9 @@ Plan: PHASE2_PROMPT.md. Started 2026-12-21. Rules: CLAUDE.md "Working mode: auto
 
 ## Resume point
 
-**Now:** P2-M3 (SIR and lowering) is next.
-**Last completed task:** P2-M2 pushed: scepter-sema (types, checker, suggest), 37 + corpus tests, differential fuzz.
-**Next task:** read prototype/scepter_proto/interpreter.py for the runtime semantics, then design SIR in scepter-ir.
+**Now:** P2-M4 (C backend core: ints, floats, bools, functions, control flow, print, debug checks) is next.
+**Last completed task:** P2-M3 done: SIR, lowering, validator, passes, 17 SIR snapshots, `--dump-sir`.
+**Next task:** write runtime/scepter_rt.h/.c and scepter-codegen-c (emit C for examples 01 to 10), `--emit-c`, `build`, `run`; extend tools/sct_test.py with `--backend`.
 
 ## Milestones
 
@@ -19,7 +19,7 @@ Plan: PHASE2_PROMPT.md. Started 2026-12-21. Rules: CLAUDE.md "Working mode: auto
       prototype on all examples and 1,000+ mutated programs; E0210 and the 20-error cap added to both
 - [x] P2-M2 Sema (resolver, types, inference, match exhaustiveness, E03xx/E04xx): `scepter check` is identical to the
       prototype on 368 programs and 2,300+ fuzzed mutants; 37 focused tests; one prototype bug fixed (calling a constant)
-- [ ] P2-M3 SIR and lowering
+- [x] P2-M3 SIR and lowering (17 insta snapshots, validator after every pass, 14 pass/validator tests)
 - [ ] P2-M4 C backend, core (examples 01 to 10)
 - [ ] P2-M5 C backend, data (examples 11 to 19)
 - [ ] P2-M6 Driver polish (all 20 examples, Linux and Windows CI)

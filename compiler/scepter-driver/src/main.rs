@@ -45,6 +45,7 @@ struct Options {
     dump_tokens: bool,
     dump_ast: bool,
     dump_types: bool,
+    dump_sir: bool,
 }
 
 fn parse_args(args: &[String]) -> Result<Options, String> {
@@ -55,6 +56,7 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
             "--dump-tokens" => opts.dump_tokens = true,
             "--dump-ast" => opts.dump_ast = true,
             "--dump-types" => opts.dump_types = true,
+            "--dump-sir" => opts.dump_sir = true,
             a if a.starts_with("--") => return Err(format!("unknown option `{a}`")),
             _ => positional.push(arg.clone()),
         }
@@ -149,13 +151,34 @@ fn run(opts: &Options) -> u8 {
         });
         return EXIT_OK;
     }
-    if opts.command == "check" {
+    if opts.command == "check" && !opts.dump_sir {
         println!("ok");
+        return EXIT_OK;
+    }
+
+    let mut program = scepter_ir::lower(&module, &checked);
+    if let Err(problems) = scepter_ir::validate(&program) {
+        return internal_error("the SIR is invalid right after lowering", &problems);
+    }
+    if let Err(problems) = scepter_ir::optimize(&mut program) {
+        return internal_error("the SIR is invalid after a pass", &problems);
+    }
+    if opts.dump_sir {
+        print!("{}", program.dump());
         return EXIT_OK;
     }
 
     eprintln!("this stage is not written yet (see PROGRESS.md)");
     EXIT_UNIMPLEMENTED
+}
+
+/// A bug in the compiler itself, not in the user's program.
+fn internal_error(what: &str, problems: &[String]) -> u8 {
+    eprintln!("internal compiler error: {what}");
+    for p in problems {
+        eprintln!("  {p}");
+    }
+    EXIT_INTERNAL
 }
 
 fn compile_error(diagnostics: &[Diagnostic], source: &Source) -> u8 {

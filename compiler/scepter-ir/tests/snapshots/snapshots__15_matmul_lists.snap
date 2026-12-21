@@ -1,0 +1,91 @@
+---
+source: compiler/scepter-ir/tests/snapshots.rs
+expression: "program(&name, &text).dump()"
+---
+
+fn matmul(a#0: list[list[f64]], b#1: list[list[f64]]) -> list[list[f64]] {
+  b0:
+    t2 = len(a#0)
+    n#3 = t2
+    t4 = const 0
+    t5 = b#1[t4]
+    t6 = len(t5)
+    m#7 = t6
+    t8 = len(b#1)
+    k#9 = t8
+    t10 = list []
+    out#11 = t10
+    t12 = const 0
+    t13 = const 1
+    t14 = t12
+    jump b1
+  b1:
+    t15 = range_continues(t14, n#3, t13)
+    branch t15 ? b2 : b3
+  b2:
+    i#16 = t14
+    t17 = list []
+    row#18 = t17
+    t19 = const 0
+    t20 = const 1
+    t21 = t19
+    jump b4
+  b3:
+    return out#11
+  b4:
+    t22 = range_continues(t21, m#7, t20)
+    branch t22 ? b5 : b6
+  b5:
+    j#23 = t21
+    t24 = const 0.0
+    acc#25 = t24
+    t26 = const 0
+    t27 = const 1
+    t28 = t26
+    jump b7
+  b6:
+    out#11.append(row#18)
+    t14 = range_advance(t14, n#3, t13)
+    jump b1
+  b7:
+    t29 = range_continues(t28, k#9, t27)
+    branch t29 ? b8 : b9
+  b8:
+    t#30 = t28
+    t31 = a#0[i#16]
+    t32 = t31[t#30]
+    t33 = b#1[t#30]
+    t34 = t33[j#23]
+    t35 = t32 * t34
+    acc#25 = acc#25 + t35
+    t28 = range_advance(t28, k#9, t27)
+    jump b7
+  b9:
+    row#18.append(acc#25)
+    t21 = range_advance(t21, m#7, t20)
+    jump b4
+}
+
+fn main() -> None {
+  b0:
+    t0 = const 1.0
+    t1 = const 2.0
+    t2 = list [t0, t1]
+    t3 = const 3.0
+    t4 = const 4.0
+    t5 = list [t3, t4]
+    t6 = list [t2, t5]
+    a#7 = t6
+    t8 = const 5.0
+    t9 = const 6.0
+    t10 = list [t8, t9]
+    t11 = const 7.0
+    t12 = const 8.0
+    t13 = list [t11, t12]
+    t14 = list [t10, t13]
+    b#15 = t14
+    t16 = call matmul(a#7, b#15)
+    c#17 = t16
+    print(c#17)
+    return
+}

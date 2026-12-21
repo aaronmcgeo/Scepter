@@ -1,0 +1,11 @@
+---
+source: compiler/scepter-ir/tests/snapshots.rs
+expression: "program(&name, &text).dump()"
+---
+
+fn main() -> None {
+  b0:
+    t0 = const 'Hello, Scepter!'
+    print(t0)
+    return
+}

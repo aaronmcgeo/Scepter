@@ -1,0 +1,43 @@
+---
+source: compiler/scepter-ir/tests/snapshots.rs
+expression: "program(&name, &text).dump()"
+---
+struct Point { x: f64, y: f64 }
+
+fn main() -> None {
+  b0:
+    t0 = const 1.0
+    t1 = const 2.0
+    t2 = new Point(t0, t1)
+    p#3 = t2
+    t4 = const 3.0
+    t5 = const 4.0
+    t6 = new Point(t4, t5)
+    q#7 = t6
+    t8 = p#3.field0
+    t9 = p#3.field1
+    print(t8, t9)
+    t11 = const 10.0
+    p#3.field0 = t11
+    t12 = const 0.5
+    t13 = p#3.field1
+    t14 = t13 + t12
+    p#3.field1 = t14
+    t15 = p#3.field0
+    t16 = p#3.field1
+    print(t15, t16)
+    r#18 = p#3
+    t19 = const 99.0
+    r#18.field0 = t19
+    t20 = p#3.field0
+    print(t20)
+    print(q#7)
+    t23 = list [p#3, q#7]
+    pts#24 = t23
+    t25 = len(pts#24)
+    t26 = const 1
+    t27 = pts#24[t26]
+    t28 = t27.field1
+    print(t25, t28)
+    return
+}

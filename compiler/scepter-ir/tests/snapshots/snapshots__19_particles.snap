@@ -1,0 +1,77 @@
+---
+source: compiler/scepter-ir/tests/snapshots.rs
+expression: "program(&name, &text).dump()"
+---
+struct Particle { x: f64, v: f64 }
+
+fn main() -> None {
+  b0:
+    t0 = const 0.0
+    t1 = const 10.0
+    t2 = new Particle(t0, t1)
+    t3 = const 5.0
+    t4 = const 0.0
+    t5 = new Particle(t3, t4)
+    t6 = list [t2, t5]
+    ps#7 = t6
+    t8 = const 10
+    t9 = const 0
+    t10 = const 1
+    t11 = t9
+    jump b1
+  b1:
+    t12 = range_continues(t11, t8, t10)
+    branch t12 ? b2 : b4
+  b2:
+    step#13 = t11
+    t14 = copy ps#7
+    t15 = len(t14)
+    t16 = const 0
+    t17 = const 1
+    jump b5
+  b3:
+    t11 = range_advance(t11, t8, t10)
+    jump b1
+  b4:
+    t22 = copy ps#7
+    t23 = len(t22)
+    t24 = const 0
+    t25 = const 1
+    jump b7
+  b5:
+    t18 = t16 < t15
+    branch t18 ? b6 : b3
+  b6:
+    p#19 = t14[t16] (in range)
+    t20 = const 0.1
+    call Particle.step(p#19, t20)
+    t16 = t16 + t17
+    jump b5
+  b7:
+    t26 = t24 < t23
+    branch t26 ? b8 : b9
+  b8:
+    p#27 = t22[t24] (in range)
+    t28 = p#27.field0
+    t29 = p#27.field1
+    print(t28, t29)
+    t24 = t24 + t25
+    jump b7
+  b9:
+    return
+}
+
+fn Particle.step(self#0: Particle, dt#1: f64) -> None {
+  b0:
+    t2 = self#0.field1
+    t3 = t2 * dt#1
+    t4 = self#0.field0
+    t5 = t4 + t3
+    self#0.field0 = t5
+    t6 = const 9.8
+    t7 = t6 * dt#1
+    t8 = self#0.field1
+    t9 = t8 - t7
+    self#0.field1 = t9
+    return
+}
