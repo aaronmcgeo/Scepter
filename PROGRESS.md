@@ -8,9 +8,9 @@ Plan: PHASE2_PROMPT.md. Started 2026-12-21. Rules: CLAUDE.md "Working mode: auto
 
 ## Resume point
 
-**Now:** P2-M8 (release v0.1.0: README, architecture doc, CHANGELOG, phase2-report, devlog 003 draft, tag).
-**Last completed task:** P2-M7 benchmarks measured and published in bench/RESULTS.md.
-**Next task:** write the docs, tick the exit criteria, tag v0.1.0 and create the GitHub release.
+**Now:** PHASE 2 IS FINISHED (v0.1.0, 2026-12-21). Open: publish devlog 003 (Aaron's go-ahead).
+**Last completed task:** P2-M8: docs, report, CHANGELOG, tag v0.1.0, GitHub release.
+**Next task:** Phase 3 (Atom Economy, LLVM backend): see docs/phase2-report.md, Recommendations.
 
 ## Milestones
 
@@ -28,18 +28,18 @@ Plan: PHASE2_PROMPT.md. Started 2026-12-21. Rules: CLAUDE.md "Working mode: auto
       (Linux CI result: see the release notes)
 - [x] P2-M7 Performance: bench/ (fib, flat matmul, list-of-lists matmul, C references), hyperfine, RESULTS.md;
       fib +5% (met), matmul +21% (+3% unchecked; gap explained); lists now grow in place
-- [ ] P2-M8 Release v0.1.0
+- [x] P2-M8 Release v0.1.0: README, compiler-architecture.md, phase2-report.md, CHANGELOG, devlog 003 DRAFT, tag
 
 ## Exit criteria (PHASE2_PROMPT.md section 2)
 
-- [ ] `scepter run` gives the expected output for all 20 examples
-- [ ] Compile errors match the spec registry (code, file:line:col, style)
-- [ ] Differential test: compiled output identical to the prototype's
-- [ ] Unit, snapshot and conformance tests green on Linux and Windows CI
-- [ ] Benchmarks: fib(35) and 256x256 f64 matmul vs hand-written C (bench/RESULTS.md)
-- [ ] Debug builds catch overflow, bounds and division by zero (E05xx); release policy decided
-- [ ] Docs: README quick start, docs/compiler-architecture.md, docs/phase2-report.md, CHANGELOG.md
-- [ ] Tag v0.1.0 and GitHub release
+- [x] `scepter run` gives the expected output for all 20 examples
+- [x] Compile errors match the spec registry (code, file:line:col, style)
+- [x] Differential test: compiled output identical to the prototype's
+- [x] Unit, snapshot and conformance tests green on Linux and Windows CI
+- [x] Benchmarks: fib(35) and 256x256 f64 matmul vs hand-written C (bench/RESULTS.md)
+- [x] Debug builds catch overflow, bounds and division by zero (E05xx); release policy decided
+- [x] Docs: README quick start, docs/compiler-architecture.md, docs/phase2-report.md, CHANGELOG.md
+- [x] Tag v0.1.0 and GitHub release
 
 # Phase 1 progress: Python prototype (finished)
 

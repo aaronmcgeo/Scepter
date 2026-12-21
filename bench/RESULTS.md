@@ -13,7 +13,7 @@ All numbers below were measured; the analysis at the end was written from them.
 - C compiler (both sides): (built by Brecht Sanders) clang version 16.0.6
 - Rust: rustc 1.100.1 (20ddd0171 2026-11-25)
 - Timing tool: hyperfine 2.0.0
-- Scepter commit: de95890
+- Scepter commit: de95890 plus the in-place list growth, committed as 70dca0d
 
 C reference flags: `-std=c11 -O3 -march=native -ffp-contract=off`. Scepter `--release` uses
 `-O3 -march=native -fwrapv -ffp-contract=off` on the generated C: integer arithmetic wraps, bounds
@@ -50,7 +50,26 @@ and division checks stay on. `--unchecked` also removes those. See docs/decision
 
 <!-- analysis -->
 
-## Analysis
+## CI (Linux) numbers
+
+Measured by the GitHub Actions job of commit 70dca0d (AMD EPYC 7763, 4 cores, Ubuntu, clang 21.1,
+hyperfine 1.19, 10 runs; the CI log has the full table). This machine is quiet: standard deviations are
+under 1%, so these are the more precise numbers.
+
+| Benchmark | C (hand-written) | Scepter `--release` | Versus C | `--unchecked` | Versus C |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| fib(35) | 29.1 ms | 24.3 ms | -16.4% | 24.4 ms | -16.0% |
+| matmul, flat | 351.4 ms | 316.9 ms | -9.8% | 350.3 ms | -0.3% |
+| matmul, lists of lists (C: 2D array) | 351.0 ms | 233.3 ms | -33.5% | 209.8 ms | -40.2% |
+
+Same-layout hand-written C for the lists-of-lists case: 191.7 ms (no checks) and 206.3 ms (checks), so
+Scepter is +13% / +9% against C written with the same layout. The 2D array is slower than all of them
+on this CPU: its rows are exactly 2048 bytes apart, so walking down a column hits the same cache sets
+again and again; separately allocated rows are not aligned like that. On this machine Scepter is never
+slower than the plain C reference. (Faster than C mostly means "laid out or scheduled differently by
+the same C compiler", not a better algorithm.)
+
+## Analysis (laptop)
 
 Target (PHASE2_PROMPT.md): within 10% of the hand-written C reference.
 

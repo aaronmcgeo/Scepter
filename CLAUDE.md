@@ -5,7 +5,7 @@ Scepter is a compiled, statically typed language with Python syntax, built to ru
 C, C++, Rust and PyTorch on small machines ("train small, run big"). Solo project by Aaron.
 Apache 2.0. Public from day one. Roadmap: ROADMAP.md. Decisions: docs/decisions.md.
 
-**Current phase: Phase 2 (Stage 0 compiler in Rust, emits C) started 2026-12-21; plan: PHASE2_PROMPT.md.**
+**Current phase: Phase 2 is finished (v0.1.0, 2026-12-21); Phase 3 (Atom Economy, LLVM) is next. Report: docs/phase2-report.md.**
 Phase 1 is finished (2026-12-21).
 Phase 1 was the Python prototype (prototype/): spec v0 frozen, 30 design questions decided, 20 examples.
 The Phase 1 notes below stay valid for changes to the prototype and the spec.
