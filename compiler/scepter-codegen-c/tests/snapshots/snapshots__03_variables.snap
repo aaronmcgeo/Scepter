@@ -7,6 +7,8 @@ expression: "c_for(&name, &text)"
 
 /* ---- types ---- */
 
+/* ---- reference counting ---- */
+
 
 /* ---- where run-time errors point ---- */
 static SCT_UNUSED const sct_loc L0 = {"examples/03_variables.sct", 8, 13, 9, "    count = count + 5         # reassigns it"};
@@ -68,10 +70,17 @@ static SCT_UNUSED void sct_f_main(void) {
     ratio_7 = t6;
     sct_buf_f64(&sct_print_buf, ratio_7);
     sct_print_end();
+    sct_str_drop(t9); t9 = (sct_str){0};
     t9 = SCT_STR("scepter", 7);
+    sct_str_dup(t9);
+    sct_str_drop(name_10); name_10 = (sct_str){0};
     name_10 = t9;
+    sct_str_drop(t11); t11 = (sct_str){0};
     t11 = SCT_STR("!", 1);
+    sct_str_drop(t12); t12 = (sct_str){0};
     t12 = sct_str_concat(name_10, t11);
+    sct_str_dup(t12);
+    sct_str_drop(name_10); name_10 = (sct_str){0};
     name_10 = t12;
     sct_buf_str(&sct_print_buf, name_10, 1);
     sct_print_end();
@@ -104,6 +113,10 @@ b2:;
     sct_buf_putc(&sct_print_buf, ' ');
     sct_buf_i64(&sct_print_buf, (int64_t)b_26);
     sct_print_end();
+    sct_str_drop(t9); t9 = (sct_str){0};
+    sct_str_drop(name_10); name_10 = (sct_str){0};
+    sct_str_drop(t11); t11 = (sct_str){0};
+    sct_str_drop(t12); t12 = (sct_str){0};
     return;
 }
 
@@ -111,5 +124,6 @@ int main(void) {
     sct_rt_init();
     sct_depth = 1; /* `main` is the first call */
     sct_f_main();
+    sct_rt_exit();
     return 0;
 }

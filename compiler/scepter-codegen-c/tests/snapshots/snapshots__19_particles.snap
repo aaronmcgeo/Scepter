@@ -10,11 +10,32 @@ typedef struct sct_s_Particle sct_s_Particle;
 typedef struct sct_l_s_Particle sct_l_s_Particle;
 
 struct sct_s_Particle {
+    sct_obj hdr;
     double f_x;
     double f_v;
 };
 
-SCT_DEFINE_LIST(sct_l_s_Particle, sct_s_Particle *)
+/* ---- reference counting ---- */
+static void sct_dc_s_Particle(sct_obj *o);
+static SCT_UNUSED const sct_type sct_t_s_Particle;
+static void sct_dc_l_s_Particle(sct_obj *o);
+static SCT_UNUSED const sct_type sct_t_l_s_Particle;
+
+#define SCT_DUP_l_s_Particle(x) do { sct_dup((sct_obj *)((x))); } while (0)
+SCT_DEFINE_LIST(sct_l_s_Particle, sct_s_Particle *, sct_t_l_s_Particle, SCT_DUP_l_s_Particle)
+
+static void sct_dc_s_Particle(sct_obj *o) {
+    sct_s_Particle *p = (sct_s_Particle *)o;
+    (void)p;
+}
+static SCT_UNUSED const sct_type sct_t_s_Particle = {"Particle", sct_dc_s_Particle};
+
+static void sct_dc_l_s_Particle(sct_obj *o) {
+    sct_l_s_Particle *l = (sct_l_s_Particle *)o;
+    for (int64_t i = 0; i < l->len; i++) { sct_drop((sct_obj *)(l->data[i])); }
+    free(l->data);
+}
+static SCT_UNUSED const sct_type sct_t_l_s_Particle = {"list[Particle]", sct_dc_l_s_Particle};
 
 /* ---- where run-time errors point ---- */
 static SCT_UNUSED const sct_loc L0 = {"examples/19_particles.sct", 16, 13, 11, "            p.step(0.1)"};
@@ -71,17 +92,24 @@ static SCT_UNUSED void sct_f_main(void) {
     (void)t25; (void)t26; (void)t27; (void)p_28; (void)t29; (void)t30; (void)t31;
     t0 = (0x0p+0);
     t1 = (0x1.4p+3);
-    t2 = (sct_s_Particle *)sct_alloc(sizeof(sct_s_Particle));
+    sct_drop((sct_obj *)(t2)); t2 = NULL;
+    t2 = (sct_s_Particle *)sct_new(sizeof(sct_s_Particle), &sct_t_s_Particle, __func__);
     t2->f_x = t0;
     t2->f_v = t1;
     t3 = (0x1.4p+2);
     t4 = (0x0p+0);
-    t5 = (sct_s_Particle *)sct_alloc(sizeof(sct_s_Particle));
+    sct_drop((sct_obj *)(t5)); t5 = NULL;
+    t5 = (sct_s_Particle *)sct_new(sizeof(sct_s_Particle), &sct_t_s_Particle, __func__);
     t5->f_x = t3;
     t5->f_v = t4;
-    t6 = sct_l_s_Particle_new(2);
+    sct_dup((sct_obj *)(t2));
+    sct_dup((sct_obj *)(t5));
+    sct_drop((sct_obj *)(t6)); t6 = NULL;
+    t6 = sct_l_s_Particle_new(2, __func__);
     t6->data[0] = t2;
     t6->data[1] = t5;
+    sct_dup((sct_obj *)(t6));
+    sct_drop((sct_obj *)(ps_7)); ps_7 = NULL;
     ps_7 = t6;
     t8 = INT64_C(10);
     t9 = t8;
@@ -95,7 +123,8 @@ b1:;
     goto b4;
 b2:;
     step_14 = t12;
-    t15 = sct_l_s_Particle_copy(ps_7);
+    sct_drop((sct_obj *)(t15)); t15 = NULL;
+    t15 = sct_l_s_Particle_copy(ps_7, __func__);
     t16 = t15->len;
     t17 = INT64_C(0);
     t18 = INT64_C(1);
@@ -104,7 +133,8 @@ b3:;
     t12 = (int64_t)(t12 + 1);
     goto b1;
 b4:;
-    t23 = sct_l_s_Particle_copy(ps_7);
+    sct_drop((sct_obj *)(t23)); t23 = NULL;
+    t23 = sct_l_s_Particle_copy(ps_7, __func__);
     t24 = t23->len;
     t25 = INT64_C(0);
     t26 = INT64_C(1);
@@ -114,7 +144,9 @@ b5:;
     if (t19) goto b6;
     goto b3;
 b6:;
+    sct_drop((sct_obj *)(p_20)); p_20 = NULL;
     p_20 = t15->data[t17];
+    sct_dup((sct_obj *)(p_20));
     t21 = (0x1.999999999999ap-4);
     SCT_CALL_ENTER(&L0);
     sct_m_Particle_step(p_20, t21);
@@ -126,7 +158,9 @@ b7:;
     if (t27) goto b8;
     goto b9;
 b8:;
+    sct_drop((sct_obj *)(p_28)); p_28 = NULL;
     p_28 = t23->data[t25];
+    sct_dup((sct_obj *)(p_28));
     t29 = p_28->f_x;
     t30 = p_28->f_v;
     sct_buf_f64(&sct_print_buf, t29);
@@ -136,6 +170,14 @@ b8:;
     t25 = SCT_ADD(i64, int64_t, t25, t26, &L1, "i64");
     goto b7;
 b9:;
+    sct_drop((sct_obj *)(t2)); t2 = NULL;
+    sct_drop((sct_obj *)(t5)); t5 = NULL;
+    sct_drop((sct_obj *)(t6)); t6 = NULL;
+    sct_drop((sct_obj *)(ps_7)); ps_7 = NULL;
+    sct_drop((sct_obj *)(t15)); t15 = NULL;
+    sct_drop((sct_obj *)(p_20)); p_20 = NULL;
+    sct_drop((sct_obj *)(t23)); t23 = NULL;
+    sct_drop((sct_obj *)(p_28)); p_28 = NULL;
     return;
 }
 
@@ -150,6 +192,7 @@ static SCT_UNUSED void sct_m_Particle_step(sct_s_Particle * self_0, double dt_1)
     double t9 = 0.0;
     (void)self_0; (void)dt_1; (void)t2; (void)t3; (void)t4; (void)t5; (void)t6; (void)t7;
     (void)t8; (void)t9;
+    sct_dup((sct_obj *)(self_0));
     t2 = self_0->f_v;
     t3 = (double)(t2 * dt_1);
     t4 = self_0->f_x;
@@ -160,6 +203,7 @@ static SCT_UNUSED void sct_m_Particle_step(sct_s_Particle * self_0, double dt_1)
     t8 = self_0->f_v;
     t9 = (double)(t8 - t7);
     self_0->f_v = t9;
+    sct_drop((sct_obj *)(self_0)); self_0 = NULL;
     return;
 }
 
@@ -167,5 +211,6 @@ int main(void) {
     sct_rt_init();
     sct_depth = 1; /* `main` is the first call */
     sct_f_main();
+    sct_rt_exit();
     return 0;
 }

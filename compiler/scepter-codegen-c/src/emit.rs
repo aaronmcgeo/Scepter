@@ -129,46 +129,227 @@ impl<'a> Gen<'a> {
 
     fn emit_types(&self, out: &mut String) {
         let all = &self.types.all;
+        let boxes = self.box_types();
         out.push_str("/* ---- types ---- */\n");
         for t in all {
-            match t {
-                Type::Struct(_) | Type::List(_) => {
-                    let tag = Types::struct_tag(t);
-                    let _ = writeln!(out, "typedef struct {tag} {tag};");
-                }
-                _ if Types::is_enum_like(t) => {
-                    let tag = Types::struct_tag(t);
-                    let _ = writeln!(out, "typedef struct {tag} {tag};");
-                }
-                _ => {}
+            if matches!(t, Type::Struct(_) | Type::List(_)) || Types::is_enum_like(t) {
+                let tag = Types::struct_tag(t);
+                let _ = writeln!(out, "typedef struct {tag} {tag};");
             }
+        }
+        for b in &boxes {
+            let tag = box_tag(b);
+            let _ = writeln!(out, "typedef struct {tag} {tag};");
         }
         out.push('\n');
         for e in self.types.enums_in_order() {
             self.emit_enum(out, &e);
         }
+        // Structs: a heap object header, then the fields.
         for t in all {
             if let Type::Struct(name) = t
                 && let Some(def) = self.p.structs.iter().find(|s| &s.name == name)
             {
                 let tag = Types::struct_tag(t);
-                let _ = writeln!(out, "struct {tag} {{");
+                let _ = writeln!(out, "struct {tag} {{\n    sct_obj hdr;");
                 for (fname, fty) in &def.fields {
                     let _ = writeln!(out, "    {} f_{fname};", self.ct(fty));
-                }
-                if def.fields.is_empty() {
-                    out.push_str("    char unused;\n");
                 }
                 out.push_str("};\n\n");
             }
         }
+        // Boxes hold one payload of a recursive enum.
+        for b in &boxes {
+            let _ = writeln!(
+                out,
+                "struct {} {{\n    sct_obj hdr;\n    {} v;\n}};\n",
+                box_tag(b),
+                self.ct(b)
+            );
+        }
+        // What each kind of heap object drops when it dies (declarations first: they refer to
+        // each other).
+        out.push_str("/* ---- reference counting ---- */\n");
+        let objects = self.heap_objects(&boxes);
+        for (m, _) in &objects {
+            let _ = writeln!(out, "static void sct_dc_{m}(sct_obj *o);");
+            let _ = writeln!(out, "static SCT_UNUSED const sct_type sct_t_{m};");
+        }
         for t in all {
-            if let Type::List(elem) = t {
-                let tag = Types::struct_tag(t);
-                let _ = writeln!(out, "SCT_DEFINE_LIST({tag}, {})", self.ct(elem));
+            if Types::is_enum_like(t) && self.heap(t) {
+                let (m, ct) = (Types::mangle(t), self.ct(t));
+                let _ = writeln!(out, "static SCT_UNUSED void sct_dup_{m}({ct} v);");
+                let _ = writeln!(out, "static SCT_UNUSED void sct_drop_{m}({ct} v);");
             }
         }
         out.push('\n');
+        for t in all {
+            if let Type::List(elem) = t {
+                let tag = Types::struct_tag(t);
+                let m = Types::mangle(t);
+                let dup = self.dup_code(elem, "(x)").unwrap_or_default();
+                let _ = writeln!(out, "#define SCT_DUP_{m}(x) do {{ {dup} }} while (0)");
+                let _ = writeln!(
+                    out,
+                    "SCT_DEFINE_LIST({tag}, {}, sct_t_{m}, SCT_DUP_{m})",
+                    self.ct(elem)
+                );
+            }
+        }
+        out.push('\n');
+        for (m, body) in &objects {
+            let _ = writeln!(out, "static void sct_dc_{m}(sct_obj *o) {{\n{body}}}");
+            let _ = writeln!(
+                out,
+                "static SCT_UNUSED const sct_type sct_t_{m} = {{{}, sct_dc_{m}}};\n",
+                c_string(self.type_name(m).as_bytes())
+            );
+        }
+        for t in all {
+            if Types::is_enum_like(t) && self.heap(t) {
+                self.emit_enum_rc(out, t);
+            }
+        }
+    }
+
+    /// The name shown in a leak report for a heap object kind.
+    fn type_name(&self, mangled: &str) -> String {
+        for t in &self.types.all {
+            if Types::mangle(t) == mangled {
+                return t.to_string();
+            }
+        }
+        mangled.to_string()
+    }
+
+    /// Payload types stored through a box (recursive enums).
+    fn box_types(&self) -> Vec<Type> {
+        let mut out: Vec<Type> = Vec::new();
+        for t in &self.types.all {
+            let Some(vs) = self.types.variants(t) else {
+                continue;
+            };
+            for (vi, (_, payload)) in vs.iter().enumerate() {
+                for (pi, pty) in payload.iter().enumerate() {
+                    if self.types.is_boxed(t, vi, pi) && !out.contains(pty) {
+                        out.push(pty.clone());
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// Every kind of heap object (structs, lists, boxes) with the body of its drop-children
+    /// function.
+    fn heap_objects(&self, boxes: &[Type]) -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        for t in &self.types.all {
+            match t {
+                Type::Struct(name) => {
+                    let tag = Types::struct_tag(t);
+                    let mut body = format!("    {tag} *p = ({tag} *)o;\n    (void)p;\n");
+                    if let Some(def) = self.p.structs.iter().find(|s| &s.name == name) {
+                        for (fname, fty) in &def.fields {
+                            if let Some(d) = self.drop_code(fty, &format!("p->f_{fname}")) {
+                                let _ = writeln!(body, "    {d}");
+                            }
+                        }
+                    }
+                    out.push((Types::mangle(t), body));
+                }
+                Type::List(elem) => {
+                    let tag = Types::struct_tag(t);
+                    let mut body = format!("    {tag} *l = ({tag} *)o;\n");
+                    if let Some(d) = self.drop_code(elem, "l->data[i]") {
+                        let _ =
+                            writeln!(body, "    for (int64_t i = 0; i < l->len; i++) {{ {d} }}");
+                    }
+                    body.push_str("    free(l->data);\n");
+                    out.push((Types::mangle(t), body));
+                }
+                _ => {}
+            }
+        }
+        for b in boxes {
+            let tag = box_tag(b);
+            let mut body = format!("    {tag} *b = ({tag} *)o;\n    (void)b;\n");
+            if let Some(d) = self.drop_code(b, "b->v") {
+                let _ = writeln!(body, "    {d}");
+            }
+            out.push((format!("box_{}", Types::mangle(b)), body));
+        }
+        out
+    }
+
+    /// `sct_dup_<m>` and `sct_drop_<m>` for an enum-like type that holds references.
+    fn emit_enum_rc(&self, out: &mut String, t: &Type) {
+        let (m, ct) = (Types::mangle(t), self.ct(t));
+        let variants = self.types.variants(t).unwrap_or_default();
+        for (which, name) in [(true, "dup"), (false, "drop")] {
+            let _ = writeln!(
+                out,
+                "static SCT_UNUSED void sct_{name}_{m}({ct} v) {{\n    switch (v.tag) {{"
+            );
+            for (vi, (_, payload)) in variants.iter().enumerate() {
+                let mut lines = Vec::new();
+                for (pi, pty) in payload.iter().enumerate() {
+                    let slot = format!("v.u.v{vi}.f{pi}");
+                    let code = if self.types.is_boxed(t, vi, pi) {
+                        Some(if which {
+                            format!("sct_dup((sct_obj *){slot});")
+                        } else {
+                            format!("sct_drop((sct_obj *){slot});")
+                        })
+                    } else if which {
+                        self.dup_code(pty, &slot)
+                    } else {
+                        self.drop_code(pty, &slot)
+                    };
+                    lines.extend(code);
+                }
+                if !lines.is_empty() {
+                    let _ = writeln!(out, "    case {vi}: {} break;", lines.join(" "));
+                }
+            }
+            out.push_str("    default: break;\n    }\n}\n\n");
+        }
+    }
+
+    fn heap(&self, ty: &Type) -> bool {
+        scepter_ir::needs_rc(ty, self.p)
+    }
+
+    /// A C statement adding a reference held by `e` (of type `ty`), or None for plain values.
+    fn dup_code(&self, ty: &Type, e: &str) -> Option<String> {
+        match ty {
+            Type::Prim(Prim::Str) => Some(format!("sct_str_dup({e});")),
+            Type::List(_) | Type::Struct(_) => Some(format!("sct_dup((sct_obj *)({e}));")),
+            _ if Types::is_enum_like(ty) && self.heap(ty) => {
+                Some(format!("sct_dup_{}({e});", Types::mangle(ty)))
+            }
+            _ => None,
+        }
+    }
+
+    /// A C statement giving up a reference held by `e`, or None for plain values.
+    fn drop_code(&self, ty: &Type, e: &str) -> Option<String> {
+        match ty {
+            Type::Prim(Prim::Str) => Some(format!("sct_str_drop({e});")),
+            Type::List(_) | Type::Struct(_) => Some(format!("sct_drop((sct_obj *)({e}));")),
+            _ if Types::is_enum_like(ty) && self.heap(ty) => {
+                Some(format!("sct_drop_{}({e});", Types::mangle(ty)))
+            }
+            _ => None,
+        }
+    }
+
+    /// The empty value of a type, as a C expression.
+    fn zero_expr(&self, ty: &Type) -> String {
+        match self.types.zero(ty) {
+            "{0}" => format!("({}){{0}}", self.ct(ty)),
+            z => z.to_string(),
+        }
     }
 
     fn emit_enum(&self, out: &mut String, ty: &Type) {
@@ -186,12 +367,12 @@ impl<'a> Gen<'a> {
                 }
                 let _ = writeln!(out, "        struct {{ /* {vname} */");
                 for (pi, pty) in payload.iter().enumerate() {
-                    let star = if self.types.is_boxed(ty, vi, pi) {
-                        " *"
+                    let field = if self.types.is_boxed(ty, vi, pi) {
+                        format!("{} *", box_tag(pty))
                     } else {
-                        ""
+                        self.ct(pty)
                     };
-                    let _ = writeln!(out, "            {}{star} f{pi};", self.ct(pty));
+                    let _ = writeln!(out, "            {field} f{pi};");
                 }
                 let _ = writeln!(out, "        }} v{vi};");
             }
@@ -275,7 +456,16 @@ impl<'a> Gen<'a> {
             );
         }
         let main = &self.p.funcs[self.p.main as usize];
-        let _ = writeln!(out, "    {}();\n    return 0;\n}}", Self::func_name(main));
+        let _ = writeln!(out, "    {}();", Self::func_name(main));
+        // Constants hold references too: give them back, then check for leaks (debug builds).
+        for (i, g) in self.p.globals.iter().enumerate() {
+            if g.literal.is_none()
+                && let Some(d) = self.drop_code(&g.ty, &self.global_name(i as u32))
+            {
+                let _ = writeln!(out, "    {d}");
+            }
+        }
+        out.push_str("    sct_rt_exit();\n    return 0;\n}\n");
     }
 
     // ---- constants ----
@@ -502,7 +692,11 @@ impl<'a> Gen<'a> {
                 };
                 let def = self.p.structs.iter().find(|s| &s.name == sname);
                 let tag = Types::struct_tag(&t);
-                let mut v = vec![format!("{} = ({tag} *)sct_alloc(sizeof({tag}));", n(dst))];
+                let m = Types::mangle(&t);
+                let mut v = vec![format!(
+                    "{} = ({tag} *)sct_new(sizeof({tag}), &sct_t_{m}, __func__);",
+                    n(dst)
+                )];
                 if let Some(def) = def {
                     for ((fname, _), val) in def.fields.iter().zip(fields) {
                         v.push(format!("{}->f_{fname} = {};", n(dst), n(val)));
@@ -516,11 +710,26 @@ impl<'a> Gen<'a> {
             }
             Inst::SetField { obj, field, value } => {
                 let fname = self.field_name(&ty(obj), *field);
-                vec![format!("{}->f_{fname} = {};", n(obj), n(value))]
+                let vt = ty(value);
+                match self.drop_code(&vt, "sct_old") {
+                    // store first, then drop the old value (it may be the same object)
+                    Some(drop) => vec![format!(
+                        "{{ {} sct_old = {}->f_{fname}; {}->f_{fname} = {}; {drop} }}",
+                        self.ct(&vt),
+                        n(obj),
+                        n(obj),
+                        n(value)
+                    )],
+                    None => vec![format!("{}->f_{fname} = {};", n(obj), n(value))],
+                }
             }
             Inst::NewList { dst, elems } => {
                 let tag = Types::struct_tag(&ty(dst));
-                let mut v = vec![format!("{} = {tag}_new({});", n(dst), elems.len())];
+                let mut v = vec![format!(
+                    "{} = {tag}_new({}, __func__);",
+                    n(dst),
+                    elems.len()
+                )];
                 for (i, e) in elems.iter().enumerate() {
                     v.push(format!("{}->data[{i}] = {};", n(dst), n(e)));
                 }
@@ -545,9 +754,22 @@ impl<'a> Gen<'a> {
                 loc,
             } => {
                 let l = self.loc(*loc);
+                let vt = ty(value);
+                let store = match self.drop_code(&vt, "sct_old") {
+                    Some(drop) => format!(
+                        "{{ {} sct_old = {}->data[{}]; {}->data[{}] = {}; {drop} }}",
+                        self.ct(&vt),
+                        n(list),
+                        n(index),
+                        n(list),
+                        n(index),
+                        n(value)
+                    ),
+                    None => format!("{}->data[{}] = {};", n(list), n(index), n(value)),
+                };
                 vec![
                     format!("SCT_CHECK_INDEX({}, {}->len, {l});", n(index), n(list)),
-                    format!("{}->data[{}] = {};", n(list), n(index), n(value)),
+                    store,
                 ]
             }
             Inst::ListAppend { list, value } => {
@@ -556,7 +778,7 @@ impl<'a> Gen<'a> {
             }
             Inst::ListCopy { dst, list } => {
                 let tag = Types::struct_tag(&ty(list));
-                vec![format!("{} = {tag}_copy({});", n(dst), n(list))]
+                vec![format!("{} = {tag}_copy({}, __func__);", n(dst), n(list))]
             }
             Inst::ListGetUnchecked { dst, list, index } => {
                 vec![format!("{} = {}->data[{}];", n(dst), n(list), n(index))]
@@ -576,15 +798,30 @@ impl<'a> Gen<'a> {
                 for (i, p) in payload.iter().enumerate() {
                     let slot = format!("{}.u.v{variant}.f{i}", n(dst));
                     if self.types.is_boxed(&t, *variant, i) {
-                        let pct = self.ct(&ptypes[i]);
-                        v.push(format!("{slot} = ({pct} *)sct_alloc(sizeof({pct}));"));
-                        v.push(format!("*{slot} = {};", n(p)));
+                        let bt = box_tag(&ptypes[i]);
+                        let bm = format!("box_{}", Types::mangle(&ptypes[i]));
+                        v.push(format!(
+                            "{slot} = ({bt} *)sct_new(sizeof({bt}), &sct_t_{bm}, __func__);"
+                        ));
+                        v.push(format!("{slot}->v = {};", n(p)));
                     } else {
                         v.push(format!("{slot} = {};", n(p)));
                     }
                 }
                 v
             }
+            Inst::Dup { src } => self.dup_code(f.ty(*src), &n(src)).into_iter().collect(),
+            Inst::Drop { src } => match self.drop_code(f.ty(*src), &n(src)) {
+                Some(d) => vec![format!("{d} {} = {};", n(src), self.zero_expr(f.ty(*src)))],
+                None => vec![],
+            },
+            Inst::Move { dst, src } => vec![format!(
+                "{} = {}; {} = {};",
+                n(dst),
+                n(src),
+                n(src),
+                self.zero_expr(f.ty(*src))
+            )],
             Inst::EnumTag { dst, src } => vec![format!("{} = (int64_t){}.tag;", n(dst), n(src))],
             Inst::EnumPayload {
                 dst,
@@ -593,13 +830,13 @@ impl<'a> Gen<'a> {
                 index,
             } => {
                 let t = ty(src);
-                let star = if self.types.is_boxed(&t, *variant, *index) {
-                    "*"
+                let boxed = if self.types.is_boxed(&t, *variant, *index) {
+                    "->v"
                 } else {
                     ""
                 };
                 vec![format!(
-                    "{} = {star}{}.u.v{variant}.f{index};",
+                    "{} = {}.u.v{variant}.f{index}{boxed};",
                     n(dst),
                     n(src)
                 )]
@@ -996,15 +1233,15 @@ impl<'a> Gen<'a> {
                             if pi > 0 {
                                 s.push_str("        sct_buf_puts(b, \", \");\n");
                             }
-                            let star = if self.types.is_boxed(ty, vi, pi) {
-                                "*"
+                            let boxed = if self.types.is_boxed(ty, vi, pi) {
+                                "->v"
                             } else {
                                 ""
                             };
                             let item = self.fmt_stmt(
                                 pty,
                                 "b",
-                                &format!("{star}v.u.v{vi}.f{pi}"),
+                                &format!("v.u.v{vi}.f{pi}{boxed}"),
                                 "0",
                                 "0",
                             );
@@ -1019,6 +1256,11 @@ impl<'a> Gen<'a> {
         }
         s
     }
+}
+
+/// The C struct tag of the box that holds one value of `ty` (for recursive enums).
+fn box_tag(ty: &Type) -> String {
+    format!("sct_box_{}", Types::mangle(ty))
 }
 
 fn i128_expr(v: i128) -> String {

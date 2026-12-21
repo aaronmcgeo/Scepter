@@ -10,15 +10,35 @@ typedef struct sct_s_Counter sct_s_Counter;
 typedef struct sct_s_Vec2 sct_s_Vec2;
 
 struct sct_s_Counter {
+    sct_obj hdr;
     int64_t f_count;
     int64_t f_step;
 };
 
 struct sct_s_Vec2 {
+    sct_obj hdr;
     double f_x;
     double f_y;
 };
 
+/* ---- reference counting ---- */
+static void sct_dc_s_Counter(sct_obj *o);
+static SCT_UNUSED const sct_type sct_t_s_Counter;
+static void sct_dc_s_Vec2(sct_obj *o);
+static SCT_UNUSED const sct_type sct_t_s_Vec2;
+
+
+static void sct_dc_s_Counter(sct_obj *o) {
+    sct_s_Counter *p = (sct_s_Counter *)o;
+    (void)p;
+}
+static SCT_UNUSED const sct_type sct_t_s_Counter = {"Counter", sct_dc_s_Counter};
+
+static void sct_dc_s_Vec2(sct_obj *o) {
+    sct_s_Vec2 *p = (sct_s_Vec2 *)o;
+    (void)p;
+}
+static SCT_UNUSED const sct_type sct_t_s_Vec2 = {"Vec2", sct_dc_s_Vec2};
 
 /* ---- where run-time errors point ---- */
 static SCT_UNUSED const sct_loc L0 = {"examples/12_methods.sct", 26, 5, 13, "    c.increment()"};
@@ -84,9 +104,12 @@ static SCT_UNUSED void sct_f_main(void) {
     (void)t25; (void)t26; (void)t27; (void)t28; (void)t29;
     t0 = INT64_C(0);
     t1 = INT64_C(1);
-    t2 = (sct_s_Counter *)sct_alloc(sizeof(sct_s_Counter));
+    sct_drop((sct_obj *)(t2)); t2 = NULL;
+    t2 = (sct_s_Counter *)sct_new(sizeof(sct_s_Counter), &sct_t_s_Counter, __func__);
     t2->f_count = t0;
     t2->f_step = t1;
+    sct_dup((sct_obj *)(t2));
+    sct_drop((sct_obj *)(c_3)); c_3 = NULL;
     c_3 = t2;
     SCT_CALL_ENTER(&L0);
     sct_m_Counter_increment(c_3);
@@ -101,9 +124,12 @@ static SCT_UNUSED void sct_f_main(void) {
     sct_print_end();
     t8 = INT64_C(10);
     t9 = INT64_C(5);
-    t10 = (sct_s_Counter *)sct_alloc(sizeof(sct_s_Counter));
+    sct_drop((sct_obj *)(t10)); t10 = NULL;
+    t10 = (sct_s_Counter *)sct_new(sizeof(sct_s_Counter), &sct_t_s_Counter, __func__);
     t10->f_count = t8;
     t10->f_step = t9;
+    sct_dup((sct_obj *)(t10));
+    sct_drop((sct_obj *)(d_11)); d_11 = NULL;
     d_11 = t10;
     SCT_CALL_ENTER(&L3);
     sct_m_Counter_increment(d_11);
@@ -115,9 +141,12 @@ static SCT_UNUSED void sct_f_main(void) {
     sct_print_end();
     t15 = (0x1.8p+1);
     t16 = (0x1p+2);
-    t17 = (sct_s_Vec2 *)sct_alloc(sizeof(sct_s_Vec2));
+    sct_drop((sct_obj *)(t17)); t17 = NULL;
+    t17 = (sct_s_Vec2 *)sct_new(sizeof(sct_s_Vec2), &sct_t_s_Vec2, __func__);
     t17->f_x = t15;
     t17->f_y = t16;
+    sct_dup((sct_obj *)(t17));
+    sct_drop((sct_obj *)(v_18)); v_18 = NULL;
     v_18 = t17;
     SCT_CALL_ENTER(&L5);
     t19 = sct_m_Vec2_length_squared(v_18);
@@ -125,9 +154,12 @@ static SCT_UNUSED void sct_f_main(void) {
     sct_buf_f64(&sct_print_buf, t19);
     sct_print_end();
     t21 = (0x1p+1);
+    sct_drop((sct_obj *)(t22)); t22 = NULL;
     SCT_CALL_ENTER(&L6);
     t22 = sct_m_Vec2_scale(v_18, t21);
     SCT_CALL_EXIT();
+    sct_dup((sct_obj *)(t22));
+    sct_drop((sct_obj *)(w_23)); w_23 = NULL;
     w_23 = t22;
     t24 = w_23->f_x;
     t25 = w_23->f_y;
@@ -142,6 +174,14 @@ static SCT_UNUSED void sct_f_main(void) {
     t28 = (double)sqrt((double)t27);
     sct_buf_f64(&sct_print_buf, t28);
     sct_print_end();
+    sct_drop((sct_obj *)(t2)); t2 = NULL;
+    sct_drop((sct_obj *)(c_3)); c_3 = NULL;
+    sct_drop((sct_obj *)(t10)); t10 = NULL;
+    sct_drop((sct_obj *)(d_11)); d_11 = NULL;
+    sct_drop((sct_obj *)(t17)); t17 = NULL;
+    sct_drop((sct_obj *)(v_18)); v_18 = NULL;
+    sct_drop((sct_obj *)(t22)); t22 = NULL;
+    sct_drop((sct_obj *)(w_23)); w_23 = NULL;
     return;
 }
 
@@ -150,17 +190,21 @@ static SCT_UNUSED void sct_m_Counter_increment(sct_s_Counter * self_0) {
     int64_t t2 = 0;
     int64_t t3 = 0;
     (void)self_0; (void)t1; (void)t2; (void)t3;
+    sct_dup((sct_obj *)(self_0));
     t1 = self_0->f_step;
     t2 = self_0->f_count;
     t3 = SCT_ADD(i64, int64_t, t2, t1, &L8, "i64");
     self_0->f_count = t3;
+    sct_drop((sct_obj *)(self_0)); self_0 = NULL;
     return;
 }
 
 static SCT_UNUSED int64_t sct_m_Counter_value(sct_s_Counter * self_0) {
     int64_t t1 = 0;
     (void)self_0; (void)t1;
+    sct_dup((sct_obj *)(self_0));
     t1 = self_0->f_count;
+    sct_drop((sct_obj *)(self_0)); self_0 = NULL;
     return t1;
 }
 
@@ -173,6 +217,7 @@ static SCT_UNUSED double sct_m_Vec2_length_squared(sct_s_Vec2 * self_0) {
     double t6 = 0.0;
     double t7 = 0.0;
     (void)self_0; (void)t1; (void)t2; (void)t3; (void)t4; (void)t5; (void)t6; (void)t7;
+    sct_dup((sct_obj *)(self_0));
     t1 = self_0->f_x;
     t2 = self_0->f_x;
     t3 = (double)(t1 * t2);
@@ -180,6 +225,7 @@ static SCT_UNUSED double sct_m_Vec2_length_squared(sct_s_Vec2 * self_0) {
     t5 = self_0->f_y;
     t6 = (double)(t4 * t5);
     t7 = (double)(t3 + t6);
+    sct_drop((sct_obj *)(self_0)); self_0 = NULL;
     return t7;
 }
 
@@ -189,20 +235,27 @@ static SCT_UNUSED sct_s_Vec2 * sct_m_Vec2_scale(sct_s_Vec2 * self_0, double k_1)
     double t4 = 0.0;
     double t5 = 0.0;
     sct_s_Vec2 * t6 = NULL;
-    (void)self_0; (void)k_1; (void)t2; (void)t3; (void)t4; (void)t5; (void)t6;
+    sct_s_Vec2 * t7 = NULL;
+    (void)self_0; (void)k_1; (void)t2; (void)t3; (void)t4; (void)t5; (void)t6; (void)t7;
+    sct_dup((sct_obj *)(self_0));
     t2 = self_0->f_x;
     t3 = (double)(t2 * k_1);
     t4 = self_0->f_y;
     t5 = (double)(t4 * k_1);
-    t6 = (sct_s_Vec2 *)sct_alloc(sizeof(sct_s_Vec2));
+    sct_drop((sct_obj *)(t6)); t6 = NULL;
+    t6 = (sct_s_Vec2 *)sct_new(sizeof(sct_s_Vec2), &sct_t_s_Vec2, __func__);
     t6->f_x = t3;
     t6->f_y = t5;
-    return t6;
+    t7 = t6; t6 = NULL;
+    sct_drop((sct_obj *)(self_0)); self_0 = NULL;
+    sct_drop((sct_obj *)(t6)); t6 = NULL;
+    return t7;
 }
 
 int main(void) {
     sct_rt_init();
     sct_depth = 1; /* `main` is the first call */
     sct_f_main();
+    sct_rt_exit();
     return 0;
 }

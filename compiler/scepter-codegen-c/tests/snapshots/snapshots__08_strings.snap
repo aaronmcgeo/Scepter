@@ -7,6 +7,8 @@ expression: "c_for(&name, &text)"
 
 /* ---- types ---- */
 
+/* ---- reference counting ---- */
+
 
 /* ---- where run-time errors point ---- */
 
@@ -63,43 +65,62 @@ static SCT_UNUSED void sct_f_main(void) {
     (void)t17; (void)t18; (void)t19; (void)t20; (void)t21; (void)t22; (void)t23; (void)t24;
     (void)t25; (void)t26; (void)t27; (void)t28; (void)t29; (void)t30; (void)t31; (void)t32;
     (void)t33; (void)t34; (void)t35; (void)t36; (void)t37; (void)t38; (void)t39;
+    sct_str_drop(t0); t0 = (sct_str){0};
     t0 = SCT_STR("Scepter", 7);
+    sct_str_dup(t0);
+    sct_str_drop(s_1); s_1 = (sct_str){0};
     s_1 = t0;
+    sct_str_drop(t2); t2 = (sct_str){0};
     t2 = SCT_STR(" v", 2);
+    sct_str_drop(t3); t3 = (sct_str){0};
     t3 = sct_str_concat(s_1, t2);
     t4 = INT64_C(0);
+    sct_str_drop(t5); t5 = (sct_str){0};
     {
         sct_buf sct_b = {NULL, 0, 0};
         sct_buf_i64(&sct_b, (int64_t)t4);
         t5 = sct_buf_take(&sct_b);
         free(sct_b.data);
     }
+    sct_str_drop(t6); t6 = (sct_str){0};
     t6 = sct_str_concat(t3, t5);
+    sct_str_dup(t6);
+    sct_str_drop(t_7); t_7 = (sct_str){0};
     t_7 = t6;
     sct_buf_str(&sct_print_buf, t_7, 1);
     sct_print_end();
     t9 = sct_str_len(s_1);
+    sct_str_drop(t10); t10 = (sct_str){0};
     t10 = SCT_STR("", 0);
     t11 = sct_str_len(t10);
     sct_buf_i64(&sct_print_buf, (int64_t)t9);
     sct_buf_putc(&sct_print_buf, ' ');
     sct_buf_i64(&sct_print_buf, (int64_t)t11);
     sct_print_end();
+    sct_str_drop(t13); t13 = (sct_str){0};
     t13 = SCT_STR("one\012two", 7);
     sct_buf_str(&sct_print_buf, t13, 1);
     sct_print_end();
+    sct_str_drop(t15); t15 = (sct_str){0};
     t15 = SCT_STR("back\\slash", 10);
+    sct_str_drop(t16); t16 = (sct_str){0};
     t16 = SCT_STR("C:\\new", 6);
     sct_buf_str(&sct_print_buf, t15, 1);
     sct_buf_putc(&sct_print_buf, ' ');
     sct_buf_str(&sct_print_buf, t16, 1);
     sct_print_end();
+    sct_str_drop(t18); t18 = (sct_str){0};
     t18 = SCT_STR("a", 1);
+    sct_str_drop(t19); t19 = (sct_str){0};
     t19 = SCT_STR("b", 1);
+    sct_str_drop(t20); t20 = (sct_str){0};
     t20 = sct_str_concat(t18, t19);
+    sct_str_drop(t21); t21 = (sct_str){0};
     t21 = SCT_STR("ab", 2);
     t22 = sct_str_eq(t20, t21);
+    sct_str_drop(t23); t23 = (sct_str){0};
     t23 = SCT_STR("apple", 5);
+    sct_str_drop(t24); t24 = (sct_str){0};
     t24 = SCT_STR("banana", 6);
     t25 = sct_str_cmp(t23, t24) < 0;
     sct_buf_bool(&sct_print_buf, t22);
@@ -107,34 +128,69 @@ static SCT_UNUSED void sct_f_main(void) {
     sct_buf_bool(&sct_print_buf, t25);
     sct_print_end();
     t27 = (0x1.cp+1);
+    sct_str_drop(t28); t28 = (sct_str){0};
     {
         sct_buf sct_b = {NULL, 0, 0};
         sct_buf_f64(&sct_b, t27);
         t28 = sct_buf_take(&sct_b);
         free(sct_b.data);
     }
+    sct_str_drop(t29); t29 = (sct_str){0};
     t29 = SCT_STR("|", 1);
+    sct_str_drop(t30); t30 = (sct_str){0};
     t30 = sct_str_concat(t28, t29);
     t31 = true;
+    sct_str_drop(t32); t32 = (sct_str){0};
     {
         sct_buf sct_b = {NULL, 0, 0};
         sct_buf_bool(&sct_b, t31);
         t32 = sct_buf_take(&sct_b);
         free(sct_b.data);
     }
+    sct_str_drop(t33); t33 = (sct_str){0};
     t33 = sct_str_concat(t30, t32);
+    sct_str_drop(t34); t34 = (sct_str){0};
     t34 = SCT_STR("|", 1);
+    sct_str_drop(t35); t35 = (sct_str){0};
     t35 = sct_str_concat(t33, t34);
     t36 = 0;
+    sct_str_drop(t37); t37 = (sct_str){0};
     {
         sct_buf sct_b = {NULL, 0, 0};
         sct_buf_puts(&sct_b, "None"); (void)t36;
         t37 = sct_buf_take(&sct_b);
         free(sct_b.data);
     }
+    sct_str_drop(t38); t38 = (sct_str){0};
     t38 = sct_str_concat(t35, t37);
     sct_buf_str(&sct_print_buf, t38, 1);
     sct_print_end();
+    sct_str_drop(t0); t0 = (sct_str){0};
+    sct_str_drop(s_1); s_1 = (sct_str){0};
+    sct_str_drop(t2); t2 = (sct_str){0};
+    sct_str_drop(t3); t3 = (sct_str){0};
+    sct_str_drop(t5); t5 = (sct_str){0};
+    sct_str_drop(t6); t6 = (sct_str){0};
+    sct_str_drop(t_7); t_7 = (sct_str){0};
+    sct_str_drop(t10); t10 = (sct_str){0};
+    sct_str_drop(t13); t13 = (sct_str){0};
+    sct_str_drop(t15); t15 = (sct_str){0};
+    sct_str_drop(t16); t16 = (sct_str){0};
+    sct_str_drop(t18); t18 = (sct_str){0};
+    sct_str_drop(t19); t19 = (sct_str){0};
+    sct_str_drop(t20); t20 = (sct_str){0};
+    sct_str_drop(t21); t21 = (sct_str){0};
+    sct_str_drop(t23); t23 = (sct_str){0};
+    sct_str_drop(t24); t24 = (sct_str){0};
+    sct_str_drop(t28); t28 = (sct_str){0};
+    sct_str_drop(t29); t29 = (sct_str){0};
+    sct_str_drop(t30); t30 = (sct_str){0};
+    sct_str_drop(t32); t32 = (sct_str){0};
+    sct_str_drop(t33); t33 = (sct_str){0};
+    sct_str_drop(t34); t34 = (sct_str){0};
+    sct_str_drop(t35); t35 = (sct_str){0};
+    sct_str_drop(t37); t37 = (sct_str){0};
+    sct_str_drop(t38); t38 = (sct_str){0};
     return;
 }
 
@@ -142,5 +198,6 @@ int main(void) {
     sct_rt_init();
     sct_depth = 1; /* `main` is the first call */
     sct_f_main();
+    sct_rt_exit();
     return 0;
 }

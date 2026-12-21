@@ -9,8 +9,29 @@ expression: "c_for(&name, &text)"
 typedef struct sct_l_l_f64 sct_l_l_f64;
 typedef struct sct_l_f64 sct_l_f64;
 
-SCT_DEFINE_LIST(sct_l_l_f64, sct_l_f64 *)
-SCT_DEFINE_LIST(sct_l_f64, double)
+/* ---- reference counting ---- */
+static void sct_dc_l_l_f64(sct_obj *o);
+static SCT_UNUSED const sct_type sct_t_l_l_f64;
+static void sct_dc_l_f64(sct_obj *o);
+static SCT_UNUSED const sct_type sct_t_l_f64;
+
+#define SCT_DUP_l_l_f64(x) do { sct_dup((sct_obj *)((x))); } while (0)
+SCT_DEFINE_LIST(sct_l_l_f64, sct_l_f64 *, sct_t_l_l_f64, SCT_DUP_l_l_f64)
+#define SCT_DUP_l_f64(x) do {  } while (0)
+SCT_DEFINE_LIST(sct_l_f64, double, sct_t_l_f64, SCT_DUP_l_f64)
+
+static void sct_dc_l_l_f64(sct_obj *o) {
+    sct_l_l_f64 *l = (sct_l_l_f64 *)o;
+    for (int64_t i = 0; i < l->len; i++) { sct_drop((sct_obj *)(l->data[i])); }
+    free(l->data);
+}
+static SCT_UNUSED const sct_type sct_t_l_l_f64 = {"list[list[f64]]", sct_dc_l_l_f64};
+
+static void sct_dc_l_f64(sct_obj *o) {
+    sct_l_f64 *l = (sct_l_f64 *)o;
+    free(l->data);
+}
+static SCT_UNUSED const sct_type sct_t_l_f64 = {"list[f64]", sct_dc_l_f64};
 
 /* ---- where run-time errors point ---- */
 static SCT_UNUSED const sct_loc L0 = {"examples/15_matmul_lists.sct", 6, 15, 1, "    m = len(b[0])"};
@@ -72,22 +93,30 @@ static SCT_UNUSED sct_l_l_f64 * sct_f_matmul(sct_l_l_f64 * a_0, sct_l_l_f64 * b_
     double t38 = 0.0;
     sct_none t39 = 0;
     sct_none t40 = 0;
+    sct_l_l_f64 * t41 = NULL;
     (void)a_0; (void)b_1; (void)t2; (void)n_3; (void)t4; (void)t5; (void)t6; (void)m_7;
     (void)t8; (void)k_9; (void)t10; (void)out_11; (void)t12; (void)t13; (void)t14; (void)t15;
     (void)t16; (void)i_17; (void)t18; (void)row_19; (void)t20; (void)t21; (void)t22; (void)t23;
     (void)t24; (void)j_25; (void)t26; (void)acc_27; (void)t28; (void)t29; (void)t30; (void)t31;
     (void)t32; (void)t_33; (void)t34; (void)t35; (void)t36; (void)t37; (void)t38; (void)t39;
-    (void)t40;
+    (void)t40; (void)t41;
+    sct_dup((sct_obj *)(a_0));
+    sct_dup((sct_obj *)(b_1));
     t2 = a_0->len;
     n_3 = t2;
     t4 = INT64_C(0);
+    sct_drop((sct_obj *)(t5)); t5 = NULL;
     SCT_CHECK_INDEX(t4, b_1->len, &L0);
     t5 = b_1->data[t4];
+    sct_dup((sct_obj *)(t5));
     t6 = t5->len;
     m_7 = t6;
     t8 = b_1->len;
     k_9 = t8;
-    t10 = sct_l_l_f64_new(0);
+    sct_drop((sct_obj *)(t10)); t10 = NULL;
+    t10 = sct_l_l_f64_new(0, __func__);
+    sct_dup((sct_obj *)(t10));
+    sct_drop((sct_obj *)(out_11)); out_11 = NULL;
     out_11 = t10;
     t12 = n_3;
     t13 = INT64_C(0);
@@ -100,7 +129,10 @@ b1:;
     goto b3;
 b2:;
     i_17 = t15;
-    t18 = sct_l_f64_new(0);
+    sct_drop((sct_obj *)(t18)); t18 = NULL;
+    t18 = sct_l_f64_new(0, __func__);
+    sct_dup((sct_obj *)(t18));
+    sct_drop((sct_obj *)(row_19)); row_19 = NULL;
     row_19 = t18;
     t20 = m_7;
     t21 = INT64_C(0);
@@ -108,7 +140,17 @@ b2:;
     t23 = t21;
     goto b4;
 b3:;
-    return out_11;
+    t41 = out_11; out_11 = NULL;
+    sct_drop((sct_obj *)(a_0)); a_0 = NULL;
+    sct_drop((sct_obj *)(b_1)); b_1 = NULL;
+    sct_drop((sct_obj *)(t5)); t5 = NULL;
+    sct_drop((sct_obj *)(t10)); t10 = NULL;
+    sct_drop((sct_obj *)(out_11)); out_11 = NULL;
+    sct_drop((sct_obj *)(t18)); t18 = NULL;
+    sct_drop((sct_obj *)(row_19)); row_19 = NULL;
+    sct_drop((sct_obj *)(t34)); t34 = NULL;
+    sct_drop((sct_obj *)(t36)); t36 = NULL;
+    return t41;
 b4:;
     t24 = t23 < t20;
     if (t24) goto b5;
@@ -123,6 +165,7 @@ b5:;
     t31 = t29;
     goto b7;
 b6:;
+    sct_dup((sct_obj *)(row_19));
     sct_l_l_f64_append(out_11, row_19);
     t15 = (int64_t)(t15 + 1);
     goto b1;
@@ -132,12 +175,16 @@ b7:;
     goto b9;
 b8:;
     t_33 = t31;
+    sct_drop((sct_obj *)(t34)); t34 = NULL;
     SCT_CHECK_INDEX(i_17, a_0->len, &L1);
     t34 = a_0->data[i_17];
+    sct_dup((sct_obj *)(t34));
     SCT_CHECK_INDEX(t_33, t34->len, &L2);
     t35 = t34->data[t_33];
+    sct_drop((sct_obj *)(t36)); t36 = NULL;
     SCT_CHECK_INDEX(t_33, b_1->len, &L3);
     t36 = b_1->data[t_33];
+    sct_dup((sct_obj *)(t36));
     SCT_CHECK_INDEX(j_25, t36->len, &L4);
     t37 = t36->data[j_25];
     t38 = (double)(t35 * t37);
@@ -175,38 +222,65 @@ static SCT_UNUSED void sct_f_main(void) {
     (void)c_17; (void)t18;
     t0 = (0x1p+0);
     t1 = (0x1p+1);
-    t2 = sct_l_f64_new(2);
+    sct_drop((sct_obj *)(t2)); t2 = NULL;
+    t2 = sct_l_f64_new(2, __func__);
     t2->data[0] = t0;
     t2->data[1] = t1;
     t3 = (0x1.8p+1);
     t4 = (0x1p+2);
-    t5 = sct_l_f64_new(2);
+    sct_drop((sct_obj *)(t5)); t5 = NULL;
+    t5 = sct_l_f64_new(2, __func__);
     t5->data[0] = t3;
     t5->data[1] = t4;
-    t6 = sct_l_l_f64_new(2);
+    sct_dup((sct_obj *)(t2));
+    sct_dup((sct_obj *)(t5));
+    sct_drop((sct_obj *)(t6)); t6 = NULL;
+    t6 = sct_l_l_f64_new(2, __func__);
     t6->data[0] = t2;
     t6->data[1] = t5;
+    sct_dup((sct_obj *)(t6));
+    sct_drop((sct_obj *)(a_7)); a_7 = NULL;
     a_7 = t6;
     t8 = (0x1.4p+2);
     t9 = (0x1.8p+2);
-    t10 = sct_l_f64_new(2);
+    sct_drop((sct_obj *)(t10)); t10 = NULL;
+    t10 = sct_l_f64_new(2, __func__);
     t10->data[0] = t8;
     t10->data[1] = t9;
     t11 = (0x1.cp+2);
     t12 = (0x1p+3);
-    t13 = sct_l_f64_new(2);
+    sct_drop((sct_obj *)(t13)); t13 = NULL;
+    t13 = sct_l_f64_new(2, __func__);
     t13->data[0] = t11;
     t13->data[1] = t12;
-    t14 = sct_l_l_f64_new(2);
+    sct_dup((sct_obj *)(t10));
+    sct_dup((sct_obj *)(t13));
+    sct_drop((sct_obj *)(t14)); t14 = NULL;
+    t14 = sct_l_l_f64_new(2, __func__);
     t14->data[0] = t10;
     t14->data[1] = t13;
+    sct_dup((sct_obj *)(t14));
+    sct_drop((sct_obj *)(b_15)); b_15 = NULL;
     b_15 = t14;
+    sct_drop((sct_obj *)(t16)); t16 = NULL;
     SCT_CALL_ENTER(&L7);
     t16 = sct_f_matmul(a_7, b_15);
     SCT_CALL_EXIT();
+    sct_dup((sct_obj *)(t16));
+    sct_drop((sct_obj *)(c_17)); c_17 = NULL;
     c_17 = t16;
     sct_fmt_l_l_f64(&sct_print_buf, c_17, 1, 1);
     sct_print_end();
+    sct_drop((sct_obj *)(t2)); t2 = NULL;
+    sct_drop((sct_obj *)(t5)); t5 = NULL;
+    sct_drop((sct_obj *)(t6)); t6 = NULL;
+    sct_drop((sct_obj *)(a_7)); a_7 = NULL;
+    sct_drop((sct_obj *)(t10)); t10 = NULL;
+    sct_drop((sct_obj *)(t13)); t13 = NULL;
+    sct_drop((sct_obj *)(t14)); t14 = NULL;
+    sct_drop((sct_obj *)(b_15)); b_15 = NULL;
+    sct_drop((sct_obj *)(t16)); t16 = NULL;
+    sct_drop((sct_obj *)(c_17)); c_17 = NULL;
     return;
 }
 
@@ -236,5 +310,6 @@ int main(void) {
     sct_rt_init();
     sct_depth = 1; /* `main` is the first call */
     sct_f_main();
+    sct_rt_exit();
     return 0;
 }

@@ -8,7 +8,19 @@ expression: "c_for(&name, &text)"
 /* ---- types ---- */
 typedef struct sct_l_str sct_l_str;
 
-SCT_DEFINE_LIST(sct_l_str, sct_str)
+/* ---- reference counting ---- */
+static void sct_dc_l_str(sct_obj *o);
+static SCT_UNUSED const sct_type sct_t_l_str;
+
+#define SCT_DUP_l_str(x) do { sct_str_dup((x)); } while (0)
+SCT_DEFINE_LIST(sct_l_str, sct_str, sct_t_l_str, SCT_DUP_l_str)
+
+static void sct_dc_l_str(sct_obj *o) {
+    sct_l_str *l = (sct_l_str *)o;
+    for (int64_t i = 0; i < l->len; i++) { sct_str_drop(l->data[i]); }
+    free(l->data);
+}
+static SCT_UNUSED const sct_type sct_t_l_str = {"list[str]", sct_dc_l_str};
 
 /* ---- where run-time errors point ---- */
 static SCT_UNUSED const sct_loc L0 = {"examples/05_loops.sct", 8, 9, 6, "        i += 1"};
@@ -143,6 +155,7 @@ b5:;
     goto b7;
 b6:;
     k_16 = t14;
+    sct_str_drop(t17); t17 = (sct_str){0};
     t17 = SCT_STR("k =", 3);
     sct_buf_str(&sct_print_buf, t17, 1);
     sct_buf_putc(&sct_print_buf, ' ');
@@ -232,17 +245,27 @@ b20:;
 b21:;
     sct_buf_i64(&sct_print_buf, (int64_t)found_44);
     sct_print_end();
+    sct_str_drop(t56); t56 = (sct_str){0};
     t56 = SCT_STR("a", 1);
+    sct_str_drop(t57); t57 = (sct_str){0};
     t57 = SCT_STR("bb", 2);
+    sct_str_drop(t58); t58 = (sct_str){0};
     t58 = SCT_STR("ccc", 3);
-    t59 = sct_l_str_new(3);
+    sct_str_dup(t56);
+    sct_str_dup(t57);
+    sct_str_dup(t58);
+    sct_drop((sct_obj *)(t59)); t59 = NULL;
+    t59 = sct_l_str_new(3, __func__);
     t59->data[0] = t56;
     t59->data[1] = t57;
     t59->data[2] = t58;
+    sct_dup((sct_obj *)(t59));
+    sct_drop((sct_obj *)(words_60)); words_60 = NULL;
     words_60 = t59;
     t61 = INT64_C(0);
     lens_62 = t61;
-    t63 = sct_l_str_copy(words_60);
+    sct_drop((sct_obj *)(t63)); t63 = NULL;
+    t63 = sct_l_str_copy(words_60, __func__);
     t64 = t63->len;
     t65 = INT64_C(0);
     t66 = INT64_C(1);
@@ -255,7 +278,9 @@ b23:;
     if (t67) goto b24;
     goto b25;
 b24:;
+    sct_str_drop(w_68); w_68 = (sct_str){0};
     w_68 = t63->data[t65];
+    sct_str_dup(w_68);
     t69 = sct_str_len(w_68);
     lens_62 = SCT_ADD(i64, int64_t, lens_62, t69, &L5, "i64");
     t65 = SCT_ADD(i64, int64_t, t65, t66, &L6, "i64");
@@ -263,6 +288,14 @@ b24:;
 b25:;
     sct_buf_i64(&sct_print_buf, (int64_t)lens_62);
     sct_print_end();
+    sct_str_drop(t17); t17 = (sct_str){0};
+    sct_str_drop(t56); t56 = (sct_str){0};
+    sct_str_drop(t57); t57 = (sct_str){0};
+    sct_str_drop(t58); t58 = (sct_str){0};
+    sct_drop((sct_obj *)(t59)); t59 = NULL;
+    sct_drop((sct_obj *)(words_60)); words_60 = NULL;
+    sct_drop((sct_obj *)(t63)); t63 = NULL;
+    sct_str_drop(w_68); w_68 = (sct_str){0};
     return;
 }
 
@@ -270,5 +303,6 @@ int main(void) {
     sct_rt_init();
     sct_depth = 1; /* `main` is the first call */
     sct_f_main();
+    sct_rt_exit();
     return 0;
 }

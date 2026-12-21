@@ -7,6 +7,8 @@ expression: "c_for(&name, &text)"
 
 /* ---- types ---- */
 
+/* ---- reference counting ---- */
+
 
 /* ---- where run-time errors point ---- */
 
@@ -21,9 +23,11 @@ static SCT_UNUSED void sct_f_main(void) {
     sct_str t0 = {0};
     sct_none t1 = 0;
     (void)t0; (void)t1;
+    sct_str_drop(t0); t0 = (sct_str){0};
     t0 = SCT_STR("Hello, Scepter!", 15);
     sct_buf_str(&sct_print_buf, t0, 1);
     sct_print_end();
+    sct_str_drop(t0); t0 = (sct_str){0};
     return;
 }
 
@@ -31,5 +35,6 @@ int main(void) {
     sct_rt_init();
     sct_depth = 1; /* `main` is the first call */
     sct_f_main();
+    sct_rt_exit();
     return 0;
 }

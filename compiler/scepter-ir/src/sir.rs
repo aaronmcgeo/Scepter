@@ -181,6 +181,12 @@ pub enum Inst {
         stop: LocalId,
         step: LocalId,
     },
+    /// Add a reference to the heap value(s) held by `src` (Atom Economy, docs/memory-model.md).
+    Dup { src: LocalId },
+    /// Give up the reference held by `src` and set `src` to empty. On an empty local: nothing.
+    Drop { src: LocalId },
+    /// `dst = src` handing over the reference: `src` is empty afterwards (no count changes).
+    Move { dst: LocalId, src: LocalId },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -410,6 +416,9 @@ impl Program {
                     n(step)
                 )
             }
+            Inst::Dup { src } => format!("dup {}", n(src)),
+            Inst::Drop { src } => format!("drop {}", n(src)),
+            Inst::Move { dst, src } => format!("{} = move {}", n(dst), n(src)),
         }
     }
 

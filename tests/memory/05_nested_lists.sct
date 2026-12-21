@@ -1,0 +1,28 @@
+# Shows: lists of lists of strings: copies, aliasing and replacement.
+# Expected output comes from the Python prototype (the reference).
+
+def grid(n: i64) -> list[list[str]]:
+    rows: list[list[str]] = []
+    for i in range(n):
+        row: list[str] = []
+        for j in range(n):
+            row.append(str(i * n + j))
+        rows.append(row)
+    return rows
+
+def main():
+    g = grid(3)
+    alias = g[1]
+    g[1] = ["x"]
+    print(alias, g)
+    g[0][0] = "zero"
+    h = g
+    h.append(alias)
+    print(len(g), g[3])
+    for r in g:
+        r.append("!")
+    print(g)
+
+# expect: ["3", "4", "5"] [["0", "1", "2"], ["x"], ["6", "7", "8"]]
+# expect: 4 ["3", "4", "5"]
+# expect: [["zero", "1", "2", "!"], ["x", "!"], ["6", "7", "8", "!"], ["3", "4", "5", "!"]]

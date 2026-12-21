@@ -1,0 +1,34 @@
+# Shows: heap values returned through several calls, kept or thrown away.
+# Expected output comes from the Python prototype (the reference).
+
+struct Pair:
+    a: str
+    b: list[i64]
+
+def make(n: i64) -> Pair:
+    return Pair("n" + str(n), [n, n * 2])
+
+def pass_through(p: Pair) -> Pair:
+    return p
+
+def first_list(p: Pair) -> list[i64]:
+    return p.b
+
+def label(n: i64) -> str:
+    if n > 0:
+        return "pos"
+    return "non-pos"
+
+def main():
+    p = pass_through(make(3))
+    print(p.a, p.b)
+    make(4)
+    label(1)
+    xs = first_list(make(5))
+    xs.append(99)
+    print(xs, label(-1), label(1))
+    print(pass_through(pass_through(p)).b)
+
+# expect: n3 [3, 6]
+# expect: [5, 10, 99] non-pos pos
+# expect: [3, 6]

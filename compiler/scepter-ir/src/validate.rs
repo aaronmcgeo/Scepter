@@ -43,7 +43,10 @@ pub fn uses(inst: &Inst) -> Vec<LocalId> {
         | Inst::Convert { src, .. }
         | Inst::EnumTag { src, .. }
         | Inst::EnumPayload { src, .. }
-        | Inst::StoreGlobal { src, .. } => vec![*src],
+        | Inst::StoreGlobal { src, .. }
+        | Inst::Dup { src }
+        | Inst::Drop { src }
+        | Inst::Move { src, .. } => vec![*src],
         Inst::Binary { lhs, rhs, .. } => vec![*lhs, *rhs],
         Inst::Builtin { args, .. } | Inst::Call { args, .. } => args.clone(),
         Inst::NewStruct { fields, .. } => fields.clone(),
@@ -90,12 +93,15 @@ pub fn def(inst: &Inst) -> Option<LocalId> {
         | Inst::LoadGlobal { dst, .. }
         | Inst::FuncValue { dst, .. }
         | Inst::RangeContinues { dst, .. }
-        | Inst::RangeAdvance { dst, .. } => Some(*dst),
+        | Inst::RangeAdvance { dst, .. }
+        | Inst::Move { dst, .. } => Some(*dst),
         Inst::Builtin { dst, .. } | Inst::Call { dst, .. } => *dst,
         Inst::SetField { .. }
         | Inst::ListSet { .. }
         | Inst::ListAppend { .. }
-        | Inst::StoreGlobal { .. } => None,
+        | Inst::StoreGlobal { .. }
+        | Inst::Dup { .. }
+        | Inst::Drop { .. } => None,
     }
 }
 
@@ -457,7 +463,8 @@ impl FuncValidator<'_> {
                 same(self, *cur, *stop, "range bounds");
                 same(self, *cur, *step, "range step");
             }
-            Inst::FuncValue { .. } => {}
+            Inst::Move { dst, src } => same(self, *dst, *src, "move between different types"),
+            Inst::FuncValue { .. } | Inst::Dup { .. } | Inst::Drop { .. } => {}
         }
     }
 
@@ -529,7 +536,13 @@ impl FuncValidator<'_> {
                 continue;
             }; // an unreachable block
             for inst in &block.insts {
-                for u in uses(inst) {
+                // A drop of a local that was never assigned is fine: it holds nothing.
+                let reads = if matches!(inst, Inst::Drop { .. }) {
+                    vec![]
+                } else {
+                    uses(inst)
+                };
+                for u in reads {
                     if !cur[u as usize] {
                         let msg = format!("`{}` is read before it is assigned", self.describe(u));
                         self.fail(bi, msg);

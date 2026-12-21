@@ -1,0 +1,43 @@
+# Shows: Option and Result carrying heap payloads.
+# Expected output comes from the Python prototype (the reference).
+
+struct Rec:
+    id: i64
+    tags: list[str]
+
+def lookup(xs: list[Rec], id: i64) -> Option[Rec]:
+    for r in xs:
+        if r.id == id:
+            return Some(r)
+    return Nothing
+
+def parse(s: str) -> Result[i64, str]:
+    if s == "one":
+        return Ok(1)
+    return Err("bad input: " + s)
+
+def main():
+    xs = [Rec(1, ["a"]), Rec(2, ["b", "c"])]
+    o = lookup(xs, 2)
+    match o:
+        case Some(r):
+            r.tags.append("d")
+            print(r.tags)
+        case _:
+            print("none")
+    o = lookup(xs, 9)
+    print(o)
+    for s in ["one", "two"]:
+        match parse(s):
+            case Ok(v):
+                print("ok", v)
+            case Err(e):
+                print(e)
+    nested: Option[Option[str]] = Some(Some("deep"))
+    print(nested)
+
+# expect: ["b", "c", "d"]
+# expect: Nothing
+# expect: ok 1
+# expect: bad input: two
+# expect: Some(Some("deep"))

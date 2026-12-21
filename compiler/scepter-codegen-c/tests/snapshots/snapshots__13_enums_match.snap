@@ -22,7 +22,18 @@ struct sct_e_Shape {
     } u;
 };
 
-SCT_DEFINE_LIST(sct_l_e_Shape, sct_e_Shape)
+/* ---- reference counting ---- */
+static void sct_dc_l_e_Shape(sct_obj *o);
+static SCT_UNUSED const sct_type sct_t_l_e_Shape;
+
+#define SCT_DUP_l_e_Shape(x) do {  } while (0)
+SCT_DEFINE_LIST(sct_l_e_Shape, sct_e_Shape, sct_t_l_e_Shape, SCT_DUP_l_e_Shape)
+
+static void sct_dc_l_e_Shape(sct_obj *o) {
+    sct_l_e_Shape *l = (sct_l_e_Shape *)o;
+    free(l->data);
+}
+static SCT_UNUSED const sct_type sct_t_l_e_Shape = {"list[Shape]", sct_dc_l_e_Shape};
 
 /* ---- where run-time errors point ---- */
 static SCT_UNUSED const sct_loc L0 = {"examples/13_enums_match.sct", 12, 20, 7, "            return 3.0 * r * r"};
@@ -89,7 +100,9 @@ static SCT_UNUSED sct_str sct_f_describe(sct_e_Shape s_0) {
     int64_t t1 = 0;
     sct_str t2 = {0};
     sct_str t3 = {0};
-    (void)s_0; (void)t1; (void)t2; (void)t3;
+    sct_str t4 = {0};
+    sct_str t5 = {0};
+    (void)s_0; (void)t1; (void)t2; (void)t3; (void)t4; (void)t5;
     t1 = (int64_t)s_0.tag;
     switch (t1) {
     case 0: goto b1;
@@ -98,11 +111,19 @@ static SCT_UNUSED sct_str sct_f_describe(sct_e_Shape s_0) {
     default: goto b3;
     }
 b1:;
+    sct_str_drop(t2); t2 = (sct_str){0};
     t2 = SCT_STR("circle", 6);
-    return t2;
+    t4 = t2; t2 = (sct_str){0};
+    sct_str_drop(t2); t2 = (sct_str){0};
+    sct_str_drop(t3); t3 = (sct_str){0};
+    return t4;
 b2:;
+    sct_str_drop(t3); t3 = (sct_str){0};
     t3 = SCT_STR("other", 5);
-    return t3;
+    t5 = t3; t3 = (sct_str){0};
+    sct_str_drop(t2); t2 = (sct_str){0};
+    sct_str_drop(t3); t3 = (sct_str){0};
+    return t5;
 b3:;
     sct_panic("E0405", "no case matched", &L4, "the match is not exhaustive");
 }
@@ -118,29 +139,55 @@ static SCT_UNUSED sct_str sct_f_sign(int64_t n_0) {
     sct_str t8 = {0};
     sct_str t9 = {0};
     sct_str t10 = {0};
+    sct_str t11 = {0};
+    sct_str t12 = {0};
+    sct_str t13 = {0};
     (void)n_0; (void)t1; (void)t2; (void)t3; (void)t4; (void)t5; (void)t6; (void)x_7; (void)t8;
-    (void)t9; (void)t10;
+    (void)t9; (void)t10; (void)t11; (void)t12; (void)t13;
     t1 = INT64_C(0);
     t2 = t1 == n_0;
     if (t2) goto b1;
     goto b4;
 b1:;
+    sct_str_drop(t5); t5 = (sct_str){0};
     t5 = SCT_STR("zero", 4);
-    return t5;
+    t11 = t5; t5 = (sct_str){0};
+    sct_str_drop(t5); t5 = (sct_str){0};
+    sct_str_drop(t6); t6 = (sct_str){0};
+    sct_str_drop(t8); t8 = (sct_str){0};
+    sct_str_drop(t9); t9 = (sct_str){0};
+    sct_str_drop(t10); t10 = (sct_str){0};
+    return t11;
 b2:;
+    sct_str_drop(t6); t6 = (sct_str){0};
     t6 = SCT_STR("minus one", 9);
-    return t6;
+    t12 = t6; t6 = (sct_str){0};
+    sct_str_drop(t5); t5 = (sct_str){0};
+    sct_str_drop(t6); t6 = (sct_str){0};
+    sct_str_drop(t8); t8 = (sct_str){0};
+    sct_str_drop(t9); t9 = (sct_str){0};
+    sct_str_drop(t10); t10 = (sct_str){0};
+    return t12;
 b3:;
     x_7 = n_0;
+    sct_str_drop(t8); t8 = (sct_str){0};
     t8 = SCT_STR("other ", 6);
+    sct_str_drop(t9); t9 = (sct_str){0};
     {
         sct_buf sct_b = {NULL, 0, 0};
         sct_buf_i64(&sct_b, (int64_t)x_7);
         t9 = sct_buf_take(&sct_b);
         free(sct_b.data);
     }
+    sct_str_drop(t10); t10 = (sct_str){0};
     t10 = sct_str_concat(t8, t9);
-    return t10;
+    t13 = t10; t10 = (sct_str){0};
+    sct_str_drop(t5); t5 = (sct_str){0};
+    sct_str_drop(t6); t6 = (sct_str){0};
+    sct_str_drop(t8); t8 = (sct_str){0};
+    sct_str_drop(t9); t9 = (sct_str){0};
+    sct_str_drop(t10); t10 = (sct_str){0};
+    return t13;
 b4:;
     t3 = INT64_C(-1);
     t4 = t3 == n_0;
@@ -190,12 +237,16 @@ static SCT_UNUSED void sct_f_main(void) {
     t4.u.v1.f0 = t2;
     t4.u.v1.f1 = t3;
     t5.tag = 2;
-    t6 = sct_l_e_Shape_new(3);
+    sct_drop((sct_obj *)(t6)); t6 = NULL;
+    t6 = sct_l_e_Shape_new(3, __func__);
     t6->data[0] = t1;
     t6->data[1] = t4;
     t6->data[2] = t5;
+    sct_dup((sct_obj *)(t6));
+    sct_drop((sct_obj *)(shapes_7)); shapes_7 = NULL;
     shapes_7 = t6;
-    t8 = sct_l_e_Shape_copy(shapes_7);
+    sct_drop((sct_obj *)(t8)); t8 = NULL;
+    t8 = sct_l_e_Shape_copy(shapes_7, __func__);
     t9 = t8->len;
     t10 = INT64_C(0);
     t11 = INT64_C(1);
@@ -206,6 +257,7 @@ b1:;
     goto b3;
 b2:;
     s_13 = t8->data[t10];
+    sct_str_drop(t14); t14 = (sct_str){0};
     SCT_CALL_ENTER(&L5);
     t14 = sct_f_describe(s_13);
     SCT_CALL_EXIT();
@@ -220,14 +272,17 @@ b2:;
     goto b1;
 b3:;
     t17 = INT64_C(0);
+    sct_str_drop(t18); t18 = (sct_str){0};
     SCT_CALL_ENTER(&L8);
     t18 = sct_f_sign(t17);
     SCT_CALL_EXIT();
     t19 = INT64_C(-1);
+    sct_str_drop(t20); t20 = (sct_str){0};
     SCT_CALL_ENTER(&L9);
     t20 = sct_f_sign(t19);
     SCT_CALL_EXIT();
     t21 = INT64_C(5);
+    sct_str_drop(t22); t22 = (sct_str){0};
     SCT_CALL_ENTER(&L10);
     t22 = sct_f_sign(t21);
     SCT_CALL_EXIT();
@@ -244,6 +299,13 @@ b3:;
     t26.u.v1.f1 = t25;
     sct_fmt_e_Shape(&sct_print_buf, t26, 1, 1);
     sct_print_end();
+    sct_drop((sct_obj *)(t6)); t6 = NULL;
+    sct_drop((sct_obj *)(shapes_7)); shapes_7 = NULL;
+    sct_drop((sct_obj *)(t8)); t8 = NULL;
+    sct_str_drop(t14); t14 = (sct_str){0};
+    sct_str_drop(t18); t18 = (sct_str){0};
+    sct_str_drop(t20); t20 = (sct_str){0};
+    sct_str_drop(t22); t22 = (sct_str){0};
     return;
 }
 
@@ -276,5 +338,6 @@ int main(void) {
     sct_rt_init();
     sct_depth = 1; /* `main` is the first call */
     sct_f_main();
+    sct_rt_exit();
     return 0;
 }

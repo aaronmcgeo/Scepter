@@ -1,0 +1,32 @@
+# Shows: methods that replace heap fields of self.
+# Expected output comes from the Python prototype (the reference).
+
+struct Log:
+    lines: list[str]
+    last: str
+
+    def add(self, s: str):
+        self.lines.append(s)
+        self.last = s
+
+    def clear(self):
+        self.lines = []
+        self.last = ""
+
+    def summary(self) -> str:
+        return str(len(self.lines)) + ":" + self.last
+
+def main():
+    log = Log([], "")
+    for i in range(10):
+        log.add("line " + str(i))
+    print(log.summary())
+    keep = log.lines
+    log.clear()
+    print(log.summary(), len(keep))
+    log.add("again")
+    print(log.summary(), keep[9])
+
+# expect: 10:line 9
+# expect: 0: 10
+# expect: 1:again line 9

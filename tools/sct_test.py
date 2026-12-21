@@ -32,7 +32,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_DIRS = [ROOT / "examples", ROOT / "tests" / "conformance", ROOT / "tests" / "modules"]
+DEFAULT_DIRS = [
+    ROOT / "examples",
+    ROOT / "tests" / "conformance",
+    ROOT / "tests" / "modules",
+    ROOT / "tests" / "memory",
+]
 EXE = ROOT / "target" / "debug" / ("scepter.exe" if os.name == "nt" else "scepter")
 TIMEOUT_S = {"proto": 30, "native": 60}
 

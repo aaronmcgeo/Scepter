@@ -7,10 +7,12 @@
 
 pub mod lower;
 pub mod passes;
+pub mod rc;
 pub mod sir;
 pub mod validate;
 
 pub use lower::lower;
 pub use passes::optimize;
+pub use rc::{insert_rc, needs_rc};
 pub use sir::*;
 pub use validate::validate;

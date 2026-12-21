@@ -10,11 +10,32 @@ typedef struct sct_s_Point sct_s_Point;
 typedef struct sct_l_s_Point sct_l_s_Point;
 
 struct sct_s_Point {
+    sct_obj hdr;
     double f_x;
     double f_y;
 };
 
-SCT_DEFINE_LIST(sct_l_s_Point, sct_s_Point *)
+/* ---- reference counting ---- */
+static void sct_dc_s_Point(sct_obj *o);
+static SCT_UNUSED const sct_type sct_t_s_Point;
+static void sct_dc_l_s_Point(sct_obj *o);
+static SCT_UNUSED const sct_type sct_t_l_s_Point;
+
+#define SCT_DUP_l_s_Point(x) do { sct_dup((sct_obj *)((x))); } while (0)
+SCT_DEFINE_LIST(sct_l_s_Point, sct_s_Point *, sct_t_l_s_Point, SCT_DUP_l_s_Point)
+
+static void sct_dc_s_Point(sct_obj *o) {
+    sct_s_Point *p = (sct_s_Point *)o;
+    (void)p;
+}
+static SCT_UNUSED const sct_type sct_t_s_Point = {"Point", sct_dc_s_Point};
+
+static void sct_dc_l_s_Point(sct_obj *o) {
+    sct_l_s_Point *l = (sct_l_s_Point *)o;
+    for (int64_t i = 0; i < l->len; i++) { sct_drop((sct_obj *)(l->data[i])); }
+    free(l->data);
+}
+static SCT_UNUSED const sct_type sct_t_l_s_Point = {"list[Point]", sct_dc_l_s_Point};
 
 /* ---- where run-time errors point ---- */
 static SCT_UNUSED const sct_loc L0 = {"examples/11_structs.sct", 13, 5, 10, "    p.y += 0.5"};
@@ -65,15 +86,21 @@ static SCT_UNUSED void sct_f_main(void) {
     (void)t25; (void)t26; (void)t27; (void)t28; (void)t29;
     t0 = (0x1p+0);
     t1 = (0x1p+1);
-    t2 = (sct_s_Point *)sct_alloc(sizeof(sct_s_Point));
+    sct_drop((sct_obj *)(t2)); t2 = NULL;
+    t2 = (sct_s_Point *)sct_new(sizeof(sct_s_Point), &sct_t_s_Point, __func__);
     t2->f_x = t0;
     t2->f_y = t1;
+    sct_dup((sct_obj *)(t2));
+    sct_drop((sct_obj *)(p_3)); p_3 = NULL;
     p_3 = t2;
     t4 = (0x1.8p+1);
     t5 = (0x1p+2);
-    t6 = (sct_s_Point *)sct_alloc(sizeof(sct_s_Point));
+    sct_drop((sct_obj *)(t6)); t6 = NULL;
+    t6 = (sct_s_Point *)sct_new(sizeof(sct_s_Point), &sct_t_s_Point, __func__);
     t6->f_x = t4;
     t6->f_y = t5;
+    sct_dup((sct_obj *)(t6));
+    sct_drop((sct_obj *)(q_7)); q_7 = NULL;
     q_7 = t6;
     t8 = p_3->f_x;
     t9 = p_3->f_y;
@@ -93,6 +120,8 @@ static SCT_UNUSED void sct_f_main(void) {
     sct_buf_putc(&sct_print_buf, ' ');
     sct_buf_f64(&sct_print_buf, t16);
     sct_print_end();
+    sct_dup((sct_obj *)(p_3));
+    sct_drop((sct_obj *)(r_18)); r_18 = NULL;
     r_18 = p_3;
     t19 = (0x1.8cp+6);
     r_18->f_x = t19;
@@ -101,19 +130,34 @@ static SCT_UNUSED void sct_f_main(void) {
     sct_print_end();
     sct_fmt_s_Point(&sct_print_buf, q_7, 1, 1);
     sct_print_end();
-    t23 = sct_l_s_Point_new(2);
+    sct_dup((sct_obj *)(p_3));
+    sct_dup((sct_obj *)(q_7));
+    sct_drop((sct_obj *)(t23)); t23 = NULL;
+    t23 = sct_l_s_Point_new(2, __func__);
     t23->data[0] = p_3;
     t23->data[1] = q_7;
+    sct_dup((sct_obj *)(t23));
+    sct_drop((sct_obj *)(pts_24)); pts_24 = NULL;
     pts_24 = t23;
     t25 = pts_24->len;
     t26 = INT64_C(1);
+    sct_drop((sct_obj *)(t27)); t27 = NULL;
     SCT_CHECK_INDEX(t26, pts_24->len, &L1);
     t27 = pts_24->data[t26];
+    sct_dup((sct_obj *)(t27));
     t28 = t27->f_y;
     sct_buf_i64(&sct_print_buf, (int64_t)t25);
     sct_buf_putc(&sct_print_buf, ' ');
     sct_buf_f64(&sct_print_buf, t28);
     sct_print_end();
+    sct_drop((sct_obj *)(t2)); t2 = NULL;
+    sct_drop((sct_obj *)(p_3)); p_3 = NULL;
+    sct_drop((sct_obj *)(t6)); t6 = NULL;
+    sct_drop((sct_obj *)(q_7)); q_7 = NULL;
+    sct_drop((sct_obj *)(r_18)); r_18 = NULL;
+    sct_drop((sct_obj *)(t23)); t23 = NULL;
+    sct_drop((sct_obj *)(pts_24)); pts_24 = NULL;
+    sct_drop((sct_obj *)(t27)); t27 = NULL;
     return;
 }
 
@@ -132,5 +176,6 @@ int main(void) {
     sct_rt_init();
     sct_depth = 1; /* `main` is the first call */
     sct_f_main();
+    sct_rt_exit();
     return 0;
 }

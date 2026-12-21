@@ -8,7 +8,18 @@ expression: "c_for(&name, &text)"
 /* ---- types ---- */
 typedef struct sct_l_i64 sct_l_i64;
 
-SCT_DEFINE_LIST(sct_l_i64, int64_t)
+/* ---- reference counting ---- */
+static void sct_dc_l_i64(sct_obj *o);
+static SCT_UNUSED const sct_type sct_t_l_i64;
+
+#define SCT_DUP_l_i64(x) do {  } while (0)
+SCT_DEFINE_LIST(sct_l_i64, int64_t, sct_t_l_i64, SCT_DUP_l_i64)
+
+static void sct_dc_l_i64(sct_obj *o) {
+    sct_l_i64 *l = (sct_l_i64 *)o;
+    free(l->data);
+}
+static SCT_UNUSED const sct_type sct_t_l_i64 = {"list[i64]", sct_dc_l_i64};
 
 /* ---- where run-time errors point ---- */
 static SCT_UNUSED const sct_loc L0 = {"examples/06_functions.sct", 5, 12, 5, "    return a + b"};
@@ -65,11 +76,15 @@ static SCT_UNUSED void sct_f_greet(sct_str name_0) {
     sct_str t1 = {0};
     sct_none t2 = 0;
     (void)name_0; (void)t1; (void)t2;
+    sct_str_dup(name_0);
+    sct_str_drop(t1); t1 = (sct_str){0};
     t1 = SCT_STR("hello,", 6);
     sct_buf_str(&sct_print_buf, t1, 1);
     sct_buf_putc(&sct_print_buf, ' ');
     sct_buf_str(&sct_print_buf, name_0, 1);
     sct_print_end();
+    sct_str_drop(name_0); name_0 = (sct_str){0};
+    sct_str_drop(t1); t1 = (sct_str){0};
     return;
 }
 
@@ -85,7 +100,9 @@ static SCT_UNUSED int64_t sct_f_first_negative(sct_l_i64 * xs_0) {
     int64_t t9 = 0;
     (void)xs_0; (void)t1; (void)t2; (void)t3; (void)t4; (void)t5; (void)x_6; (void)t7; (void)t8;
     (void)t9;
-    t1 = sct_l_i64_copy(xs_0);
+    sct_dup((sct_obj *)(xs_0));
+    sct_drop((sct_obj *)(t1)); t1 = NULL;
+    t1 = sct_l_i64_copy(xs_0, __func__);
     t2 = t1->len;
     t3 = INT64_C(0);
     t4 = INT64_C(1);
@@ -105,8 +122,12 @@ b3:;
     goto b1;
 b4:;
     t9 = INT64_C(0);
+    sct_drop((sct_obj *)(xs_0)); xs_0 = NULL;
+    sct_drop((sct_obj *)(t1)); t1 = NULL;
     return t9;
 b5:;
+    sct_drop((sct_obj *)(xs_0)); xs_0 = NULL;
+    sct_drop((sct_obj *)(t1)); t1 = NULL;
     return x_6;
 }
 
@@ -186,6 +207,7 @@ static SCT_UNUSED void sct_f_main(void) {
     sct_buf_putc(&sct_print_buf, ' ');
     sct_buf_f64(&sct_print_buf, t15);
     sct_print_end();
+    sct_str_drop(t17); t17 = (sct_str){0};
     t17 = SCT_STR("world", 5);
     SCT_CALL_ENTER(&L6);
     sct_f_greet(t17);
@@ -194,7 +216,8 @@ static SCT_UNUSED void sct_f_main(void) {
     t20 = INT64_C(4);
     t21 = INT64_C(-7);
     t22 = INT64_C(-9);
-    t23 = sct_l_i64_new(4);
+    sct_drop((sct_obj *)(t23)); t23 = NULL;
+    t23 = sct_l_i64_new(4, __func__);
     t23->data[0] = t19;
     t23->data[1] = t20;
     t23->data[2] = t21;
@@ -204,7 +227,8 @@ static SCT_UNUSED void sct_f_main(void) {
     SCT_CALL_EXIT();
     t25 = INT64_C(1);
     t26 = INT64_C(2);
-    t27 = sct_l_i64_new(2);
+    sct_drop((sct_obj *)(t27)); t27 = NULL;
+    t27 = sct_l_i64_new(2, __func__);
     t27->data[0] = t25;
     t27->data[1] = t26;
     SCT_CALL_ENTER(&L8);
@@ -230,6 +254,9 @@ static SCT_UNUSED void sct_f_main(void) {
     total_37 = t36;
     sct_buf_i64(&sct_print_buf, (int64_t)total_37);
     sct_print_end();
+    sct_str_drop(t17); t17 = (sct_str){0};
+    sct_drop((sct_obj *)(t23)); t23 = NULL;
+    sct_drop((sct_obj *)(t27)); t27 = NULL;
     return;
 }
 
@@ -237,5 +264,6 @@ int main(void) {
     sct_rt_init();
     sct_depth = 1; /* `main` is the first call */
     sct_f_main();
+    sct_rt_exit();
     return 0;
 }

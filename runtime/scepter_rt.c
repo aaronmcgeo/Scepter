@@ -82,28 +82,131 @@ void sct_rt_init(void) {
     setvbuf(stdout, out_buffer, _IOFBF, sizeof out_buffer);
 }
 
-/* ---- the arena ---- */
+/* ---- the allocator: size classes with free lists (Atom Economy reuses memory in place) ---- */
 
-char *sct_arena_ptr = NULL;
-char *sct_arena_end = NULL;
+/* Objects up to SCT_MAX_SMALL bytes are rounded up to a multiple of 16 and kept on a free list
+ * per size, so the next object of that size reuses the memory at once. Bigger objects use malloc.
+ * SCT_NO_POOL (sanitizer builds) turns the free lists off, so AddressSanitizer sees every free. */
+#define SCT_MAX_SMALL 512
+#define SCT_CLASSES (SCT_MAX_SMALL / 16 + 1)
 
-#define SCT_CHUNK ((size_t)1 << 20)
+static void *free_lists[SCT_CLASSES];
 
-void *sct_alloc_slow(size_t n) {
-    size_t size = n > SCT_CHUNK ? n : SCT_CHUNK;
-    char *chunk = (char *)malloc(size);
-    if (chunk == NULL) {
-        fflush(stdout);
-        fputs("error: out of memory\n", stderr);
-        exit(70);
+uint64_t sct_stat_allocs = 0, sct_stat_frees = 0, sct_stat_reuses = 0, sct_stat_live = 0,
+         sct_stat_peak = 0;
+
+#ifndef SCT_RELEASE
+static sct_obj *live_objects = NULL; /* debug builds: every object that is alive, for leaks */
+#endif
+
+static SCT_NORETURN void out_of_memory(void) {
+    fflush(stdout);
+    fputs("error: out of memory\n", stderr);
+    exit(70);
+}
+
+void *sct_xrealloc(void *p, size_t n) {
+    void *q = realloc(p, n == 0 ? 1 : n);
+    if (q == NULL) out_of_memory();
+    return q;
+}
+
+void *sct_new(size_t size, const sct_type *type, const char *site) {
+    sct_obj *o;
+    size_t cls = (size + 15) / 16;
+#ifdef SCT_NO_POOL
+    cls = 0;
+#endif
+    if (cls > 0 && cls < SCT_CLASSES) {
+        if (free_lists[cls] != NULL) {
+            o = (sct_obj *)free_lists[cls];
+            free_lists[cls] = *(void **)o;
+            sct_stat_reuses++;
+        } else {
+            o = (sct_obj *)malloc(cls * 16);
+            if (o == NULL) out_of_memory();
+        }
+    } else {
+        cls = 0;
+        o = (sct_obj *)malloc(size);
+        if (o == NULL) out_of_memory();
     }
-    if (n > SCT_CHUNK) {
-        /* A big object gets a chunk of its own; the current chunk keeps serving small requests. */
-        return chunk;
+    o->rc = 1;
+    o->flags = 0;
+    o->cls = (uint16_t)cls;
+    o->type = type;
+    sct_stat_allocs++;
+    if (++sct_stat_live > sct_stat_peak) sct_stat_peak = sct_stat_live;
+#ifndef SCT_RELEASE
+    o->dbg_site = site;
+    o->dbg_prev = NULL;
+    o->dbg_next = live_objects;
+    if (live_objects != NULL) live_objects->dbg_prev = o;
+    live_objects = o;
+#else
+    (void)site;
+#endif
+    return o;
+}
+
+void sct_free_obj(sct_obj *o) {
+    if (o->type->drop_children != NULL) o->type->drop_children(o);
+#ifndef SCT_RELEASE
+    if (o->dbg_prev != NULL) o->dbg_prev->dbg_next = o->dbg_next;
+    else live_objects = o->dbg_next;
+    if (o->dbg_next != NULL) o->dbg_next->dbg_prev = o->dbg_prev;
+#endif
+    sct_stat_frees++;
+    sct_stat_live--;
+    if (o->cls != 0) {
+        *(void **)o = free_lists[o->cls];
+        free_lists[o->cls] = o;
+    } else {
+        free(o);
     }
-    sct_arena_ptr = chunk + n;
-    sct_arena_end = chunk + size;
-    return chunk;
+}
+
+void sct_rt_exit(void) {
+    fflush(stdout);
+    if (getenv("SCEPTER_STATS") != NULL) {
+        fprintf(stderr,
+                "scepter stats: %llu allocations, %llu frees, %llu reused from a free list, "
+                "peak %llu objects alive\n",
+                (unsigned long long)sct_stat_allocs, (unsigned long long)sct_stat_frees,
+                (unsigned long long)sct_stat_reuses, (unsigned long long)sct_stat_peak);
+    }
+#ifndef SCT_RELEASE
+    if (live_objects == NULL) return;
+    size_t count = 0;
+    for (sct_obj *o = live_objects; o != NULL; o = o->dbg_next) count++;
+    fprintf(stderr, "error: memory leak: %zu object%s never freed\n", count, count == 1 ? " was" : "s were");
+    /* one line per (type, site), at most 10 */
+    int shown = 0;
+    for (sct_obj *o = live_objects; o != NULL && shown < 10; o = o->dbg_next) {
+        int seen = 0;
+        for (sct_obj *p = live_objects; p != o; p = p->dbg_next) {
+            if (p->type == o->type && p->dbg_site == o->dbg_site) seen = 1;
+        }
+        if (seen) continue;
+        size_t n = 0;
+        for (sct_obj *p = o; p != NULL; p = p->dbg_next) {
+            if (p->type == o->type && p->dbg_site == o->dbg_site) n++;
+        }
+        fprintf(stderr, "  %zu x %s, allocated in %s\n", n, o->type->name, o->dbg_site);
+        shown++;
+    }
+    exit(71);
+#endif
+}
+
+const sct_type sct_type_str = {"str", NULL};
+
+/* A new string object of `n` bytes, copied from `bytes` (left for the caller to fill if NULL). */
+static sct_str new_str(const char *bytes, size_t n) {
+    sct_obj *o = (sct_obj *)sct_new(sizeof(sct_obj) + n, &sct_type_str, "str");
+    char *p = (char *)(o + 1);
+    if (n > 0 && bytes != NULL) memcpy(p, bytes, n);
+    return (sct_str){p, (int64_t)n, o};
 }
 
 /* ---- errors ---- */
@@ -276,13 +379,20 @@ double sct_pow_f64(double v, double w, const sct_loc *l) {
 
 /* ---- strings ---- */
 
+/* The result always carries one reference of its own (the caller drops it). */
 sct_str sct_str_concat(sct_str a, sct_str b) {
-    if (a.len == 0) return b;
-    if (b.len == 0) return a;
-    char *p = (char *)sct_alloc((size_t)(a.len + b.len));
-    memcpy(p, a.ptr, (size_t)a.len);
-    memcpy(p + a.len, b.ptr, (size_t)b.len);
-    return (sct_str){p, a.len + b.len};
+    if (a.len == 0) {
+        sct_str_dup(b);
+        return b;
+    }
+    if (b.len == 0) {
+        sct_str_dup(a);
+        return a;
+    }
+    sct_str r = new_str(NULL, (size_t)(a.len + b.len));
+    memcpy((char *)r.ptr, a.ptr, (size_t)a.len);
+    memcpy((char *)r.ptr + a.len, b.ptr, (size_t)b.len);
+    return r;
 }
 
 int64_t sct_str_len(sct_str s) {
@@ -317,9 +427,7 @@ void sct_print_end(void) {
 }
 
 sct_str sct_buf_take(sct_buf *b) {
-    char *p = (char *)sct_alloc(b->len > 0 ? b->len : 1);
-    if (b->len > 0) memcpy(p, b->data, b->len);
-    sct_str s = {p, (int64_t)b->len};
+    sct_str s = new_str(b->data, b->len);
     b->len = 0;
     return s;
 }

@@ -8,15 +8,15 @@ Plan: PHASE3_PROMPT.md. Started 2026-12-22. Rules: CLAUDE.md "Working mode: auto
 
 ## Resume point
 
-**Now:** P3-M2 (memory foundation: RC, size-class allocator, dup/drop, leak tracker) is next.
-**Last completed task:** P3-M1 modules: loader in prototype and compiler, std package seed, tests/modules.
+**Now:** P3-M3 (Atom Economy optimizations: borrow inference, pair cancelling, reuse, escape analysis, atom-economy-report.md) is next.
+**Last completed task:** P3-M2 memory foundation: RC pass, object header, size-class allocator, leak tracker (exit 71), tests/memory, rc_fuzz (300 seeds), ASan/LSan/UBSan green in WSL.
 **Next task:** design RC runtime (header, allocator, leak tracker) and the dup/drop insertion pass in scepter-ir.
 
 ## Milestones
 
 - [x] P3-M0 Gate and decisions
 - [x] P3-M1 Modules: import / from-import, qualified names, E0306 to E0308, 6 multi-file programs identical on both backends
-- [ ] P3-M2 Memory foundation (RC, allocator, leak tracker; arena removed)
+- [x] P3-M2 Memory foundation (RC, allocator, leak tracker; arena removed): all programs leak-free, rc_fuzz 300/300, ASan/LSan/UBSan 107/107 + 100 fuzz
 - [ ] P3-M3 Atom Economy optimizations
 - [ ] P3-M4 Cycles
 - [ ] P3-M5 Standard library

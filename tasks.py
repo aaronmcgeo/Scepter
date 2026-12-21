@@ -100,9 +100,11 @@ def conformance(args: list[str]) -> None:
     """Build `scepter`, then make it agree with the Python prototype on everything.
 
     1. the front end: tokens, AST and type-checker output of every program and 150 mutated ones;
-    2. examples/ and tests/conformance/ on both backends: same stdout, stderr and exit code;
+    2. examples/ and tests/{conformance,modules,memory}/ on both backends: same stdout, stderr
+       and exit code;
     3. the same programs compiled with --release (debug-only error cases skipped);
-    4. every runnable program of the prototype's own tests (tests/corpus) on both backends.
+    4. every runnable program of the prototype's own tests (tests/corpus) on both backends;
+    5. RC fuzzing (see `memory`).
     Pass --full to also fuzz running programs (several minutes)."""
     run("cargo", "build", "-p", "scepter-driver")
     run(py(), str(ROOT / "tools" / "frontend_diff.py"), "--fuzz", "150")
@@ -110,6 +112,15 @@ def conformance(args: list[str]) -> None:
     run(py(), str(ROOT / "tools" / "sct_test.py"), "--backend", "native", "--release")
     fuzz = ["--fuzz", "300"] if "--full" in args else []
     run(py(), str(ROOT / "tools" / "run_diff.py"), *fuzz)
+    memory(args)
+
+
+def memory(args: list[str]) -> None:
+    """RC fuzzing: random programs that share and mutate heap values must be leak-free (the debug
+    leak tracker) and match the prototype. tests/memory/ runs with the other programs above.
+    100 programs by default; --full runs 300 (as CI does)."""
+    count = "300" if "--full" in args else "100"
+    run(py(), str(ROOT / "tools" / "rc_fuzz.py"), "--count", count)
 
 
 def bench(args: list[str]) -> None:
@@ -155,6 +166,7 @@ TASKS: dict[str, tuple[Callable[[list[str]], None], str]] = {
         conformance,
         "the Rust compiler against the prototype (front end now; more per milestone)",
     ),
+    "memory": (memory, "RC fuzzing: random programs must be leak-free and match the prototype"),
     "bench": (bench, "build and time the benchmarks (bench/run_bench.py); writes bench/RESULTS.md"),
     "lox": (lox, "run the Lox suite, e.g. lox --upto 8 (also --only NN, -v)"),
     "examples": (examples, "run examples/*.sct against their # expect lines (--only NN, -v)"),

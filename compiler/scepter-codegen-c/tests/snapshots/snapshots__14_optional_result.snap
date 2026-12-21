@@ -31,7 +31,34 @@ struct sct_r_i64_str {
     } u;
 };
 
-SCT_DEFINE_LIST(sct_l_i64, int64_t)
+/* ---- reference counting ---- */
+static void sct_dc_l_i64(sct_obj *o);
+static SCT_UNUSED const sct_type sct_t_l_i64;
+static SCT_UNUSED void sct_dup_r_i64_str(sct_r_i64_str v);
+static SCT_UNUSED void sct_drop_r_i64_str(sct_r_i64_str v);
+
+#define SCT_DUP_l_i64(x) do {  } while (0)
+SCT_DEFINE_LIST(sct_l_i64, int64_t, sct_t_l_i64, SCT_DUP_l_i64)
+
+static void sct_dc_l_i64(sct_obj *o) {
+    sct_l_i64 *l = (sct_l_i64 *)o;
+    free(l->data);
+}
+static SCT_UNUSED const sct_type sct_t_l_i64 = {"list[i64]", sct_dc_l_i64};
+
+static SCT_UNUSED void sct_dup_r_i64_str(sct_r_i64_str v) {
+    switch (v.tag) {
+    case 1: sct_str_dup(v.u.v1.f0); break;
+    default: break;
+    }
+}
+
+static SCT_UNUSED void sct_drop_r_i64_str(sct_r_i64_str v) {
+    switch (v.tag) {
+    case 1: sct_str_drop(v.u.v1.f0); break;
+    default: break;
+    }
+}
 
 /* ---- where run-time errors point ---- */
 static SCT_UNUSED const sct_loc L0 = {"examples/14_optional_result.sct", 6, 15, 1, "        if xs[i] == target:"};
@@ -68,6 +95,7 @@ static SCT_UNUSED sct_o_i64 sct_f_find(sct_l_i64 * xs_0, int64_t target_1) {
     sct_o_i64 t12 = {0};
     (void)xs_0; (void)target_1; (void)t2; (void)t3; (void)t4; (void)t5; (void)t6; (void)t7;
     (void)i_8; (void)t9; (void)t10; (void)t11; (void)t12;
+    sct_dup((sct_obj *)(xs_0));
     t2 = xs_0->len;
     t3 = t2;
     t4 = INT64_C(0);
@@ -90,10 +118,12 @@ b3:;
     goto b1;
 b4:;
     t12.tag = 1;
+    sct_drop((sct_obj *)(xs_0)); xs_0 = NULL;
     return t12;
 b5:;
     t11.tag = 0;
     t11.u.v0.f0 = i_8;
+    sct_drop((sct_obj *)(xs_0)); xs_0 = NULL;
     return t11;
 }
 
@@ -104,21 +134,36 @@ static SCT_UNUSED sct_r_i64_str sct_f_divide(int64_t a_0, int64_t b_1) {
     sct_r_i64_str t5 = {0};
     int64_t t6 = 0;
     sct_r_i64_str t7 = {0};
-    (void)a_0; (void)b_1; (void)t2; (void)t3; (void)t4; (void)t5; (void)t6; (void)t7;
+    sct_r_i64_str t8 = {0};
+    sct_r_i64_str t9 = {0};
+    (void)a_0; (void)b_1; (void)t2; (void)t3; (void)t4; (void)t5; (void)t6; (void)t7; (void)t8;
+    (void)t9;
     t2 = INT64_C(0);
     t3 = b_1 == t2;
     if (t3) goto b1;
     goto b2;
 b1:;
+    sct_str_drop(t4); t4 = (sct_str){0};
     t4 = SCT_STR("division by zero", 16);
+    sct_str_dup(t4);
+    sct_drop_r_i64_str(t5); t5 = (sct_r_i64_str){0};
     t5.tag = 1;
     t5.u.v1.f0 = t4;
-    return t5;
+    t8 = t5; t5 = (sct_r_i64_str){0};
+    sct_str_drop(t4); t4 = (sct_str){0};
+    sct_drop_r_i64_str(t5); t5 = (sct_r_i64_str){0};
+    sct_drop_r_i64_str(t7); t7 = (sct_r_i64_str){0};
+    return t8;
 b2:;
     t6 = sct_fdiv_i64(a_0, b_1, &L1);
+    sct_drop_r_i64_str(t7); t7 = (sct_r_i64_str){0};
     t7.tag = 0;
     t7.u.v0.f0 = t6;
-    return t7;
+    t9 = t7; t7 = (sct_r_i64_str){0};
+    sct_str_drop(t4); t4 = (sct_str){0};
+    sct_drop_r_i64_str(t5); t5 = (sct_r_i64_str){0};
+    sct_drop_r_i64_str(t7); t7 = (sct_r_i64_str){0};
+    return t9;
 }
 
 static SCT_UNUSED void sct_f_show_find(sct_l_i64 * xs_0, int64_t t_1) {
@@ -131,6 +176,7 @@ static SCT_UNUSED void sct_f_show_find(sct_l_i64 * xs_0, int64_t t_1) {
     sct_none t8 = 0;
     (void)xs_0; (void)t_1; (void)t2; (void)t3; (void)i_4; (void)t5; (void)t6; (void)t7;
     (void)t8;
+    sct_dup((sct_obj *)(xs_0));
     SCT_CALL_ENTER(&L2);
     t2 = sct_f_find(xs_0, t_1);
     SCT_CALL_EXIT();
@@ -141,9 +187,13 @@ static SCT_UNUSED void sct_f_show_find(sct_l_i64 * xs_0, int64_t t_1) {
     default: goto b4;
     }
 b1:;
+    sct_drop((sct_obj *)(xs_0)); xs_0 = NULL;
+    sct_str_drop(t5); t5 = (sct_str){0};
+    sct_str_drop(t7); t7 = (sct_str){0};
     return;
 b2:;
     i_4 = t2.u.v0.f0;
+    sct_str_drop(t5); t5 = (sct_str){0};
     t5 = SCT_STR("found at", 8);
     sct_buf_str(&sct_print_buf, t5, 1);
     sct_buf_putc(&sct_print_buf, ' ');
@@ -151,6 +201,7 @@ b2:;
     sct_print_end();
     goto b1;
 b3:;
+    sct_str_drop(t7); t7 = (sct_str){0};
     t7 = SCT_STR("not found", 9);
     sct_buf_str(&sct_print_buf, t7, 1);
     sct_print_end();
@@ -194,10 +245,13 @@ static SCT_UNUSED void sct_f_main(void) {
     t0 = INT64_C(10);
     t1 = INT64_C(20);
     t2 = INT64_C(30);
-    t3 = sct_l_i64_new(3);
+    sct_drop((sct_obj *)(t3)); t3 = NULL;
+    t3 = sct_l_i64_new(3, __func__);
     t3->data[0] = t0;
     t3->data[1] = t1;
     t3->data[2] = t2;
+    sct_dup((sct_obj *)(t3));
+    sct_drop((sct_obj *)(nums_4)); nums_4 = NULL;
     nums_4 = t3;
     t5 = INT64_C(20);
     SCT_CALL_ENTER(&L4);
@@ -209,10 +263,12 @@ static SCT_UNUSED void sct_f_main(void) {
     SCT_CALL_EXIT();
     t9 = INT64_C(2);
     t10 = INT64_C(0);
-    t11 = sct_l_i64_new(2);
+    sct_drop((sct_obj *)(t11)); t11 = NULL;
+    t11 = sct_l_i64_new(2, __func__);
     t11->data[0] = t9;
     t11->data[1] = t10;
-    t12 = sct_l_i64_copy(t11);
+    sct_drop((sct_obj *)(t12)); t12 = NULL;
+    t12 = sct_l_i64_copy(t11, __func__);
     t13 = t12->len;
     t14 = INT64_C(0);
     t15 = INT64_C(1);
@@ -224,6 +280,7 @@ b1:;
 b2:;
     d_17 = t12->data[t14];
     t18 = INT64_C(10);
+    sct_drop_r_i64_str(t19); t19 = (sct_r_i64_str){0};
     SCT_CALL_ENTER(&L6);
     t19 = sct_f_divide(t18, d_17);
     SCT_CALL_EXIT();
@@ -237,9 +294,18 @@ b3:;
     t14 = SCT_ADD(i64, int64_t, t14, t15, &L7, "i64");
     goto b1;
 b4:;
+    sct_drop((sct_obj *)(t3)); t3 = NULL;
+    sct_drop((sct_obj *)(nums_4)); nums_4 = NULL;
+    sct_drop((sct_obj *)(t11)); t11 = NULL;
+    sct_drop((sct_obj *)(t12)); t12 = NULL;
+    sct_drop_r_i64_str(t19); t19 = (sct_r_i64_str){0};
+    sct_str_drop(t22); t22 = (sct_str){0};
+    sct_str_drop(msg_24); msg_24 = (sct_str){0};
+    sct_str_drop(t25); t25 = (sct_str){0};
     return;
 b5:;
     q_21 = t19.u.v0.f0;
+    sct_str_drop(t22); t22 = (sct_str){0};
     t22 = SCT_STR("quotient", 8);
     sct_buf_str(&sct_print_buf, t22, 1);
     sct_buf_putc(&sct_print_buf, ' ');
@@ -247,7 +313,10 @@ b5:;
     sct_print_end();
     goto b3;
 b6:;
+    sct_str_drop(msg_24); msg_24 = (sct_str){0};
     msg_24 = t19.u.v1.f0;
+    sct_str_dup(msg_24);
+    sct_str_drop(t25); t25 = (sct_str){0};
     t25 = SCT_STR("error:", 6);
     sct_buf_str(&sct_print_buf, t25, 1);
     sct_buf_putc(&sct_print_buf, ' ');
@@ -262,5 +331,6 @@ int main(void) {
     sct_rt_init();
     sct_depth = 1; /* `main` is the first call */
     sct_f_main();
+    sct_rt_exit();
     return 0;
 }

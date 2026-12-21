@@ -7,6 +7,8 @@ expression: "c_for(&name, &text)"
 
 /* ---- types ---- */
 
+/* ---- reference counting ---- */
+
 
 /* ---- where run-time errors point ---- */
 static SCT_UNUSED const sct_loc L0 = {"examples/07_recursion_fib.sct", 7, 16, 5, "    return fib(n - 1) + fib(n - 2)"};
@@ -115,5 +117,6 @@ int main(void) {
     sct_rt_init();
     sct_depth = 1; /* `main` is the first call */
     sct_f_main();
+    sct_rt_exit();
     return 0;
 }

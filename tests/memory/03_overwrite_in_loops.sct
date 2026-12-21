@@ -1,0 +1,40 @@
+# Shows: heap locals overwritten many times, with early exits.
+# Expected output comes from the Python prototype (the reference).
+
+struct P:
+    x: i64
+
+def find(xs: list[P], want: i64) -> Option[P]:
+    for p in xs:
+        if p.x == want:
+            return Some(p)
+    return Nothing
+
+def main():
+    xs: list[P] = []
+    for i in range(100):
+        xs.append(P(i))
+    cur = P(-1)
+    for i in range(50):
+        cur = xs[i]
+        if i == 40:
+            break
+    print(cur.x)
+    for w in [5, 500]:
+        match find(xs, w):
+            case Some(p):
+                print("found", p.x)
+            case _:
+                print("missing", w)
+    i = 0
+    while True:
+        tmp = [i, i + 1]
+        i += 1
+        if i > 10:
+            print(tmp)
+            break
+
+# expect: 40
+# expect: found 5
+# expect: missing 500
+# expect: [10, 11]

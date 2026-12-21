@@ -222,6 +222,10 @@ fn run(opts: &Options) -> u8 {
     if let Err(problems) = scepter_ir::optimize(&mut program) {
         return internal_error("the SIR is invalid after a pass", &problems);
     }
+    scepter_ir::insert_rc(&mut program);
+    if let Err(problems) = scepter_ir::validate(&program) {
+        return internal_error("the SIR is invalid after reference counting", &problems);
+    }
     if opts.dump_sir {
         print!("{}", program.dump());
         return EXIT_OK;

@@ -60,6 +60,9 @@ jobs:
       - name: Conformance (Rust compiler vs prototype)
         run: python tasks.py conformance
 
+      - name: RC fuzzing (300 programs, leak-free and identical to the prototype)
+        run: python tasks.py memory --full
+
       # The same programs with the other C compiler on Linux, so the generated C is checked on both.
       - name: Conformance with gcc (Linux)
         if: matrix.os == 'ubuntu-latest'
@@ -81,15 +84,16 @@ jobs:
       # - name: Lox tests
       #   run: python tasks.py lox --upto 8
 
-  # Compiled programs under AddressSanitizer and UndefinedBehaviorSanitizer (Linux, clang).
-  # Leak detection joins when the arena is replaced by reference counting (Phase 3, M2).
+  # Compiled programs under AddressSanitizer, LeakSanitizer and UndefinedBehaviorSanitizer (Linux,
+  # clang). SCT_NO_POOL turns off the free lists so every object goes back to malloc/free, where
+  # ASan sees use-after-free and LSan sees leaks.
   sanitizers:
     name: sanitizers (ubuntu-latest)
     runs-on: ubuntu-latest
     env:
       SCEPTER_CC: clang
-      SCEPTER_CFLAGS: -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all
-      ASAN_OPTIONS: detect_leaks=0
+      SCEPTER_CFLAGS: -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all -DSCT_NO_POOL
+      ASAN_OPTIONS: detect_leaks=1
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -99,5 +103,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Build the compiler
         run: cargo build -p scepter-driver
-      - name: Examples and conformance under ASan and UBSan
+      - name: Examples, conformance, modules and memory tests under ASan, LSan and UBSan
         run: python tools/sct_test.py --backend native
+      - name: RC fuzzing under the sanitizers (300 programs)
+        run: python tools/rc_fuzz.py --count 300

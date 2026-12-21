@@ -7,6 +7,8 @@ expression: "c_for(&name, &text)"
 
 /* ---- types ---- */
 
+/* ---- reference counting ---- */
+
 
 /* ---- where run-time errors point ---- */
 static SCT_UNUSED const sct_loc L0 = {"examples/09_fizzbuzz.sct", 6, 12, 6, "        if i % 15 == 0:"};
@@ -75,8 +77,12 @@ b3:;
     t5 = (int64_t)(t5 + 1);
     goto b1;
 b4:;
+    sct_str_drop(t12); t12 = (sct_str){0};
+    sct_str_drop(t18); t18 = (sct_str){0};
+    sct_str_drop(t24); t24 = (sct_str){0};
     return;
 b5:;
+    sct_str_drop(t12); t12 = (sct_str){0};
     t12 = SCT_STR("FizzBuzz", 8);
     sct_buf_str(&sct_print_buf, t12, 1);
     sct_print_end();
@@ -89,6 +95,7 @@ b6:;
     if (t17) goto b7;
     goto b8;
 b7:;
+    sct_str_drop(t18); t18 = (sct_str){0};
     t18 = SCT_STR("Fizz", 4);
     sct_buf_str(&sct_print_buf, t18, 1);
     sct_print_end();
@@ -101,6 +108,7 @@ b8:;
     if (t23) goto b9;
     goto b10;
 b9:;
+    sct_str_drop(t24); t24 = (sct_str){0};
     t24 = SCT_STR("Buzz", 4);
     sct_buf_str(&sct_print_buf, t24, 1);
     sct_print_end();
@@ -115,5 +123,6 @@ int main(void) {
     sct_rt_init();
     sct_depth = 1; /* `main` is the first call */
     sct_f_main();
+    sct_rt_exit();
     return 0;
 }

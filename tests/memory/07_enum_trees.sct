@@ -1,0 +1,31 @@
+# Shows: recursive enum trees built, shared and discarded.
+# Expected output comes from the Python prototype (the reference).
+
+enum Tree:
+    Leaf(str)
+    Node(Tree, Tree)
+
+def build(d: i64) -> Tree:
+    if d == 0:
+        return Tree.Leaf("x" + str(d))
+    return Tree.Node(build(d - 1), build(d - 1))
+
+def count(t: Tree) -> i64:
+    match t:
+        case Leaf(s):
+            return len(s)
+        case Node(a, b):
+            return count(a) + count(b)
+
+def main():
+    total = 0
+    for i in range(30):
+        t = build(6)
+        total += count(t)
+    print(total)
+    small = build(1)
+    both = Tree.Node(small, small)
+    print(both)
+
+# expect: 3840
+# expect: Tree.Node(Tree.Node(Tree.Leaf("x0"), Tree.Leaf("x0")), Tree.Node(Tree.Leaf("x0"), Tree.Leaf("x0")))

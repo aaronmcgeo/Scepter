@@ -9,10 +9,21 @@ expression: "c_for(&name, &text)"
 typedef struct sct_s_Net sct_s_Net;
 
 struct sct_s_Net {
+    sct_obj hdr;
     sct_tensor f_w;
     sct_tensor f_b;
 };
 
+/* ---- reference counting ---- */
+static void sct_dc_s_Net(sct_obj *o);
+static SCT_UNUSED const sct_type sct_t_s_Net;
+
+
+static void sct_dc_s_Net(sct_obj *o) {
+    sct_s_Net *p = (sct_s_Net *)o;
+    (void)p;
+}
+static SCT_UNUSED const sct_type sct_t_s_Net = {"Net", sct_dc_s_Net};
 
 /* ---- where run-time errors point ---- */
 static SCT_UNUSED const sct_loc L0 = {"examples/20_tensor_syntax.sct", 6, 12, 5, "    return x * x"};
@@ -117,6 +128,7 @@ b1:;
     goto b3;
 b2:;
     i_14 = t12;
+    sct_str_drop(t15); t15 = (sct_str){0};
     t15 = SCT_STR("batch", 5);
     sct_buf_str(&sct_print_buf, t15, 1);
     sct_buf_putc(&sct_print_buf, ' ');
@@ -125,12 +137,17 @@ b2:;
     t12 = (int64_t)(t12 + 1);
     goto b1;
 b3:;
+    sct_str_drop(t17); t17 = (sct_str){0};
     t17 = SCT_STR("a comptime block runs like any block", 36);
     sct_buf_str(&sct_print_buf, t17, 1);
     sct_print_end();
+    sct_str_drop(t19); t19 = (sct_str){0};
     t19 = SCT_STR("model defined, tensors not executed", 35);
     sct_buf_str(&sct_print_buf, t19, 1);
     sct_print_end();
+    sct_str_drop(t15); t15 = (sct_str){0};
+    sct_str_drop(t17); t17 = (sct_str){0};
+    sct_str_drop(t19); t19 = (sct_str){0};
     return;
 }
 
@@ -140,6 +157,7 @@ static SCT_UNUSED sct_tensor sct_m_Net_forward(sct_s_Net * self_0, sct_tensor x_
     sct_tensor t4 = NULL;
     sct_tensor t5 = NULL;
     (void)self_0; (void)x_1; (void)t2; (void)t3; (void)t4; (void)t5;
+    sct_dup((sct_obj *)(self_0));
     sct_panic("E0506", "operator `@` is not implemented", &L5, "");
 }
 
@@ -147,5 +165,6 @@ int main(void) {
     sct_rt_init();
     sct_depth = 1; /* `main` is the first call */
     sct_f_main();
+    sct_rt_exit();
     return 0;
 }

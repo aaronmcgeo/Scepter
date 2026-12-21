@@ -191,3 +191,69 @@ fn loops_pass_the_validator_after_every_pass() {
         "def main():\n    total = 0\n    for i in range(10):\n        if i % 2 == 0:\n            continue\n        total += i\n    while total > 3:\n        total -= 1\n        if total == 5:\n            break\n    print(total)\n",
     );
 }
+
+fn with_rc(text: &str) -> Program {
+    let mut p = optimized(text);
+    scepter_ir::insert_rc(&mut p);
+    validate(&p).unwrap_or_else(|e| panic!("{e:#?}"));
+    p
+}
+
+#[test]
+fn rc_leaves_plain_values_alone() {
+    let p = with_rc("def main():\n    x = 1 + 2\n    print(x * 3)\n");
+    assert_eq!(
+        count(&p, |i| matches!(i, Inst::Dup { .. } | Inst::Drop { .. })),
+        0
+    );
+}
+
+#[test]
+fn rc_drops_an_overwritten_string_and_everything_at_return() {
+    let p = with_rc("def main():\n    s = \"a\"\n    s = s + \"b\"\n    print(s)\n");
+    let main = main_of(&p);
+    let dump = p.dump();
+    // `s` is dropped before each assignment (the old value) and once more at the return.
+    let s = main.locals.iter().position(|l| l.name == "s").unwrap() as scepter_ir::LocalId;
+    let drops_of_s = main
+        .blocks
+        .iter()
+        .flat_map(|b| &b.insts)
+        .filter(|i| matches!(i, Inst::Drop { src } if *src == s))
+        .count();
+    assert_eq!(drops_of_s, 3, "{dump}");
+}
+
+#[test]
+fn rc_dups_parameters_reads_and_stored_values() {
+    let p = with_rc(
+        "struct B:\n    s: str\ndef get(b: B) -> str:\n    return b.s\ndef main():\n    t = \"x\"\n    b = B(t)\n    print(get(b))\n",
+    );
+    let get = p.funcs.iter().find(|f| f.name == "get").unwrap();
+    let dups = get
+        .blocks
+        .iter()
+        .flat_map(|b| &b.insts)
+        .filter(|i| matches!(i, Inst::Dup { .. }))
+        .count();
+    // One for the parameter on entry, one for the field read.
+    assert_eq!(dups, 2, "{}", p.dump());
+    // The returned value is moved out, so the caller owns exactly one reference.
+    let Term::Return(Some(r)) = get
+        .blocks
+        .iter()
+        .find_map(|b| match b.term {
+            Term::Return(v) => Some(Term::Return(v)),
+            _ => None,
+        })
+        .unwrap()
+    else {
+        panic!()
+    };
+    assert!(
+        get.blocks
+            .iter()
+            .flat_map(|b| &b.insts)
+            .all(|i| !matches!(i, Inst::Drop { src } if *src == r))
+    );
+}

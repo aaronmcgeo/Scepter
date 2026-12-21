@@ -52,13 +52,62 @@ typedef uint8_t sct_none;           /* the type of `None` (always 0) */
 typedef void (*sct_fn)(void);       /* a function value (`grad(f)`); it cannot be called in v0 */
 typedef void *sct_tensor;           /* tensors are syntax-only in v0 */
 
-/* An immutable UTF-8 string: a pointer and a length in bytes. Not zero-terminated. */
+/* ---- heap objects: Atom Economy, layer 1 (precise reference counting) ---- */
+
+struct sct_obj;
+
+/* What the runtime needs to know about a kind of heap object: its name (for the leak report) and
+ * how to drop the references it holds when it dies (NULL: it holds none). */
+typedef struct sct_type {
+    const char *name;
+    void (*drop_children)(struct sct_obj *o);
+} sct_type;
+
+/* The header at the start of every heap object (structs, lists, string buffers, enum boxes). */
+typedef struct sct_obj {
+    uint32_t rc;      /* the number of references; the object is freed when it drops to 0 */
+    uint16_t flags;   /* reserved for the cycle collector and thread sharing */
+    uint16_t cls;     /* size class of the allocator (0: allocated with malloc directly) */
+    const sct_type *type;
+#ifndef SCT_RELEASE
+    /* debug builds: every live object is on a list, so a leak can be reported at exit */
+    struct sct_obj *dbg_prev;
+    struct sct_obj *dbg_next;
+    const char *dbg_site;
+#endif
+} sct_obj;
+
+/* A new object of `size` bytes (header included) with one reference. `site` names the function
+ * that allocated it, for the leak report. */
+void *sct_new(size_t size, const sct_type *type, const char *site);
+void sct_free_obj(sct_obj *o);
+
+static inline void sct_dup(sct_obj *o) {
+    if (o != NULL) o->rc++;
+}
+
+static inline void sct_drop(sct_obj *o) {
+    if (o != NULL && --o->rc == 0) sct_free_obj(o);
+}
+
+/* Debug builds: at the end of `main`, report every object still alive and exit with 71. */
+void sct_rt_exit(void);
+
+/* Statistics for docs/atom-economy-report.md (debug builds count, release builds do not). */
+extern uint64_t sct_stat_allocs, sct_stat_frees, sct_stat_reuses, sct_stat_live, sct_stat_peak;
+
+/* An immutable UTF-8 string: a pointer and a length in bytes, not zero-terminated, and the heap
+ * object that owns the bytes (NULL for a literal in the program, which lives forever). */
 typedef struct sct_str {
     const char *ptr;
     int64_t len;
+    sct_obj *owner;
 } sct_str;
 
-#define SCT_STR(literal, n) ((sct_str){(literal), (n)})
+#define SCT_STR(literal, n) ((sct_str){(literal), (n), NULL})
+
+static inline void sct_str_dup(sct_str s) { sct_dup(s.owner); }
+static inline void sct_str_drop(sct_str s) { sct_drop(s.owner); }
 
 /* ---- source locations and run-time errors ---- */
 
@@ -112,33 +161,8 @@ extern int64_t sct_depth;
 #define sct_unreachable() sct_internal("unreachable code was reached")
 #endif
 
-/* ---- memory: a bump allocator whose memory is freed at exit (v0.1; Phase 3 replaces it) ---- */
-
-extern char *sct_arena_ptr;
-extern char *sct_arena_end;
-void *sct_alloc_slow(size_t n);
-
-static inline void *sct_alloc(size_t n) {
-    n = (n + 15u) & ~(size_t)15u;
-    if (SCT_LIKELY((size_t)(sct_arena_end - sct_arena_ptr) >= n)) {
-        void *p = sct_arena_ptr;
-        sct_arena_ptr += n;
-        return p;
-    }
-    return sct_alloc_slow(n);
-}
-
-/* Grow the allocation `data` (`old_bytes` long) to `new_bytes` in place, if it is the most recent
- * allocation and the arena has room. A list that is appended to in a loop then ends up contiguous,
- * with no copies and no garbage behind it, which also keeps rows of a matrix packed together. */
-static inline bool sct_arena_extend(const void *data, size_t old_bytes, size_t new_bytes) {
-    size_t o = (old_bytes + 15u) & ~(size_t)15u;
-    size_t n = (new_bytes + 15u) & ~(size_t)15u;
-    if (data == NULL || (const char *)data + o != sct_arena_ptr) return false;
-    if ((size_t)(sct_arena_end - sct_arena_ptr) < n - o) return false;
-    sct_arena_ptr += n - o;
-    return true;
-}
+/* Memory for list buffers (not objects themselves): malloc that stops the program when it fails. */
+void *sct_xrealloc(void *p, size_t n);
 
 /* Start-up: binary stdout, a big buffer. Called by the generated `main`. */
 void sct_rt_init(void);
@@ -193,44 +217,44 @@ void sct_buf_str(sct_buf *b, sct_str s, int top); /* raw at the top level, quote
 /* The shared buffer `print` writes a line into; `sct_print_end` writes it and a newline. */
 extern sct_buf sct_print_buf;
 void sct_print_end(void);
-/* Turn the contents of `b` into a string (copied into the arena) and clear `b`. */
+/* Turn the contents of `b` into a new string (one reference) and clear `b`. */
 sct_str sct_buf_take(sct_buf *b);
 
 /* ---- lists: one typed list per element type, defined by SCT_DEFINE_LIST ---- */
 
-/* `NAME` has been forward-declared as `typedef struct NAME NAME;`. A list is used through a
- * pointer, so `ys = xs` makes two names for the same list, like a Python list. */
-#define SCT_DEFINE_LIST(NAME, T)                                                          \
+/* `NAME` has been forward-declared as `typedef struct NAME NAME;`. A list is a heap object used
+ * through a pointer, so `ys = xs` makes two names for the same list, like a Python list. `TYPE` is
+ * its `sct_type` (whose drop_children drops the elements and frees `data`), `DUP` a statement-like
+ * macro that adds a reference to one element (empty for numbers). */
+#define SCT_DEFINE_LIST(NAME, T, TYPE, DUP)                                               \
     struct NAME {                                                                         \
+        sct_obj hdr;                                                                      \
         T *data;                                                                          \
         int64_t len;                                                                      \
         int64_t cap;                                                                      \
     };                                                                                    \
-    static inline SCT_UNUSED NAME *NAME##_new(int64_t n) {                                           \
-        NAME *l = (NAME *)sct_alloc(sizeof(NAME));                                        \
-        l->data = n > 0 ? (T *)sct_alloc((size_t)n * sizeof(T)) : NULL;                   \
+    static inline SCT_UNUSED NAME *NAME##_new(int64_t n, const char *site) {              \
+        NAME *l = (NAME *)sct_new(sizeof(NAME), &TYPE, site);                             \
+        l->data = n > 0 ? (T *)sct_xrealloc(NULL, (size_t)n * sizeof(T)) : NULL;          \
         l->len = n;                                                                       \
         l->cap = n;                                                                       \
         return l;                                                                         \
     }                                                                                     \
-    static inline SCT_UNUSED void NAME##_grow(NAME *l) {                                             \
+    static inline SCT_UNUSED void NAME##_grow(NAME *l) {                                  \
         int64_t nc = l->cap > 0 ? l->cap * 2 : 4;                                         \
-        if (sct_arena_extend(l->data, (size_t)l->cap * sizeof(T), (size_t)nc * sizeof(T))) { \
-            l->cap = nc;                                                                  \
-            return;                                                                       \
-        }                                                                                 \
-        T *nd = (T *)sct_alloc((size_t)nc * sizeof(T));                                   \
-        if (l->len > 0) memcpy(nd, l->data, (size_t)l->len * sizeof(T));                  \
-        l->data = nd;                                                                     \
+        l->data = (T *)sct_xrealloc(l->data, (size_t)nc * sizeof(T));                     \
         l->cap = nc;                                                                      \
     }                                                                                     \
-    static inline SCT_UNUSED void NAME##_append(NAME *l, T v) {                                      \
+    static inline SCT_UNUSED void NAME##_append(NAME *l, T v) {                           \
         if (SCT_UNLIKELY(l->len == l->cap)) NAME##_grow(l);                               \
         l->data[l->len++] = v;                                                            \
     }                                                                                     \
-    static inline SCT_UNUSED NAME *NAME##_copy(const NAME *l) {                                      \
-        NAME *c = NAME##_new(l->len);                                                     \
-        if (l->len > 0) memcpy(c->data, l->data, (size_t)l->len * sizeof(T));             \
+    static inline SCT_UNUSED NAME *NAME##_copy(const NAME *l, const char *site) {         \
+        NAME *c = NAME##_new(l->len, site);                                               \
+        for (int64_t i = 0; i < l->len; i++) {                                            \
+            c->data[i] = l->data[i];                                                      \
+            DUP(c->data[i]);                                                              \
+        }                                                                                 \
         return c;                                                                         \
     }
 

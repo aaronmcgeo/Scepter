@@ -1,0 +1,17 @@
+# Shows: module constants holding strings and lists.
+# Expected output comes from the Python prototype (the reference).
+
+NAME: str = "scepter"
+WORDS: list[str] = ["atom", "economy"]
+GREETING: str = NAME + "!"
+
+def main():
+    w = WORDS
+    w.append("rc")
+    print(WORDS, GREETING, len(NAME))
+    s = GREETING
+    s += "?"
+    print(s, GREETING)
+
+# expect: ["atom", "economy", "rc"] scepter! 7
+# expect: scepter!? scepter!
