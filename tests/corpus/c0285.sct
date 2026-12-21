@@ -1,5 +1,7 @@
-def nothing():
-    pass
+def noisy(v: bool) -> bool:
+    print("evaluated")
+    return v
 
 def main():
-    x = nothing()
+    x = False and noisy(True)
+    print(x)

@@ -1,8 +1,24 @@
-def fill(xs: list[i64], n: i64):
-    for i in range(n):
-        xs.append(i * i)
+def f(n: i64) -> str:
+    match n:
+        case 0:
+            return "zero"
+        case -3:
+            return "minus three"
+        case other:
+            return "n=" + str(other)
+
+def g(s: str, b: bool) -> str:
+    match s:
+        case "hi":
+            match b:
+                case True:
+                    return "hi true"
+                case False:
+                    return "hi false"
+        case _:
+            return "other"
+    return ""
 
 def main():
-    xs = [100]
-    fill(xs, 4)
-    print(xs)
+    print(f(0), f(-3), f(8))
+    print(g("hi", True), g("hi", False), g("yo", True))

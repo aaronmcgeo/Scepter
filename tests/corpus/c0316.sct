@@ -1,8 +1,3 @@
-model Net:
-    w: f64
-
-    def forward(self, x: f64) -> f64:
-        return self.w * x
-
-def main():
-    print(Net(2.0).forward(4.0))
+if x:
+    y
+z

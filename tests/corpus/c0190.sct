@@ -9,4 +9,4 @@ struct Point:
         return self.x * self.x + self.y * self.y
 
 def main():
-    xs: list[i64] = [1, 2.5]
+    x: bool = 1

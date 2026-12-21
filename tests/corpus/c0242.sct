@@ -1,2 +1,2 @@
 def f():
-    x = a if c else b
+    x = a - b - c

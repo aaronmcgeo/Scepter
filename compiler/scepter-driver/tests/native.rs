@@ -54,7 +54,7 @@ fn expectations(text: &str) -> Expect {
 
 fn programs() -> Vec<PathBuf> {
     let mut out = Vec::new();
-    for dir in ["examples", "tests/conformance"] {
+    for dir in ["examples", "tests/conformance", "tests/modules"] {
         let mut files: Vec<_> = fs::read_dir(root().join(dir))
             .unwrap()
             .filter_map(Result::ok)

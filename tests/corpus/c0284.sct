@@ -1,5 +1,8 @@
-def nothing():
-    pass
+def next(xs: list[i64]) -> i64:
+    xs.append(0)
+    return len(xs) - 2
 
 def main():
-    print(nothing())
+    xs = [10, 20, 30]
+    xs[next(xs)] += 1
+    print(xs)

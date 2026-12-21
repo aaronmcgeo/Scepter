@@ -1,8 +1,2 @@
-struct Bag:
-    items: list[i64] = []
-
-def main():
-    a = Bag()
-    b = Bag()
-    a.items.append(1)
-    print(a.items, b.items)
+model N:
+    w: Tensor[f32, 784, B]

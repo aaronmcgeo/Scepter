@@ -1,15 +1,6 @@
-enum Shape:
-    Circle(f64)
-    Rect(f64, f64)
-    Empty
-
-def f(s: Shape) -> str:
-    match s:
-        case Empty:
-            return "empty variant"
-        case whole:
-            return "bound " + str(whole)
+def square(x: f64) -> f64:
+    return x * x
 
 def main():
-    print(f(Shape.Empty))
-    print(f(Shape.Circle(1.0)))
+    g = grad(square)
+    print(1)

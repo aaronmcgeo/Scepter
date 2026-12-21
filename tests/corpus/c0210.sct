@@ -1,8 +1,2 @@
 def f():
-    pass
-
-def f():
-    pass
-
-def main():
-    pass
+    p.x = 1

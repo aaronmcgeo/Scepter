@@ -1,5 +1,2 @@
-def double(n: i64) -> i64:
-    return n
-
-def main():
-    f = double
+def add(a: i64, b: list[f64]) -> i64:
+    return 1

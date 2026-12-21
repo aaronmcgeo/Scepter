@@ -1,2 +1,4 @@
 def f():
-    x **= 2
+    pass
+    return
+    return 1

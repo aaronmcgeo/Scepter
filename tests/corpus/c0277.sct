@@ -1,3 +1,2 @@
-def main():
-    a = nope1
-    b = nope2
+def helper():
+    pass

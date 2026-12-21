@@ -363,3 +363,26 @@ def test_every_example_parses(path: Path):
     source = Source(path.name, path.read_text(encoding="utf-8"))
     tree = parse(lex(source), source)
     assert tree.items  # each example defines at least `main`
+
+
+def test_imports_and_dotted_types():
+    nl = chr(10)
+    m = module(
+        "import geo.shapes"
+        + nl
+        + "from a.b import x, y"
+        + nl
+        + "def f(p: geo.shapes.Point):"
+        + nl
+        + "    pass"
+        + nl
+    )
+    imp, frm, fn = m.items
+    assert isinstance(imp, ast.Import) and imp.path == ["geo", "shapes"] and imp.names is None
+    assert isinstance(frm, ast.Import) and frm.path == ["a", "b"] and frm.names == ["x", "y"]
+    assert isinstance(fn, ast.FuncDef) and fn.params[0].type.name == "geo.shapes.Point"
+
+
+def test_import_inside_a_function_is_an_error():
+    nl = chr(10)
+    assert codes("def f():" + nl + "    import x" + nl) == ["E0209"]

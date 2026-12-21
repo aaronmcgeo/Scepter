@@ -7,4 +7,4 @@ struct Point:
 
 def main():
     p = Point(1.0, 2.0)
-    print(p.z)
+    p.z = 1.0

@@ -1,8 +1,5 @@
-def f(c: bool) -> i64:
-    if c:
-        return 1
-    else:
-        return 2
+def f(a: i64) -> i64:
+    return a
 
 def main():
-    pass
+    print(f(a=1))

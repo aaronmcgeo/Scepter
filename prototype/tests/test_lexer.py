@@ -39,7 +39,8 @@ def test_keywords_are_case_sensitive():
 
 
 def test_reserved_word_cannot_be_used():
-    assert error_code("import = 1\n") == "E0108"
+    assert error_code("class = 1\n") == "E0108"
+    assert error_code("as = 1\n") == "E0108"
 
 
 def test_unexpected_character():

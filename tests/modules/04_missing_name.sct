@@ -1,0 +1,7 @@
+# Shows: importing a name the module does not define is E0308.
+from geo.points import Pointy
+
+def main():
+    print(1)
+
+# expect error[E0308]

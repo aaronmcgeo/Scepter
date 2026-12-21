@@ -1,6 +1,6 @@
-def f(xs: list[i64]) -> i64:
-    for x in xs:
-        return x
+def f(c: bool) -> i64:
+    if c:
+        return 1
 
 def main():
     pass

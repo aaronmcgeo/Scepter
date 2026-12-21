@@ -73,7 +73,7 @@ impl<'a> Lowering<'a> {
             {
                 for m in &s.methods {
                     func_ids
-                        .entry(format!("{}.{}", s.name, m.name))
+                        .entry(format!("{}::{}", s.name, m.name))
                         .or_insert_with(|| {
                             next += 1;
                             next - 1
@@ -164,7 +164,7 @@ impl<'a> Lowering<'a> {
                         continue;
                     };
                     for m in &s.methods {
-                        let key = format!("{}.{}", s.name, m.name);
+                        let key = format!("{}::{}", s.name, m.name);
                         if let Some(&id) = self.shared.func_ids.get(&key)
                             && funcs[id as usize].is_none()
                             && let Some(sig) = info.method(&m.name)
@@ -1182,7 +1182,7 @@ impl<'a> FnLower<'a> {
                 let id = self
                     .sh
                     .func_ids
-                    .get(&format!("{struct_name}.{method}"))
+                    .get(&format!("{struct_name}::{method}"))
                     .copied()
                     .unwrap_or(0);
                 let dst = self.temp(ty);

@@ -1,0 +1,7 @@
+# Shows: an error inside an imported module points into that module's file.
+import bad.mod
+
+def main():
+    print(bad.mod.f())
+
+# expect error[E0403]

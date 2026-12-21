@@ -1,5 +1,2 @@
-def f() -> i64:
-    return
-
-def main():
+def f() -> None:
     pass

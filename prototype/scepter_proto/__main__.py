@@ -15,6 +15,7 @@ from .debug import dump_ast, dump_tokens
 from .diagnostics import CompileError, RuntimeFailure, render
 from .interpreter import interpret
 from .lexer import lex
+from .modules import SourceMap, load_program
 from .parser import parse
 from .source import Source
 
@@ -48,12 +49,14 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_USAGE
     # Forward slashes so messages look the same on Windows and Linux (the golden tests rely on it).
     source = Source(path.as_posix(), text)
+    smap = SourceMap()
+    smap.add(source)  # the loader adds the imported files
 
     try:
-        return _run(args.command, source)
+        return _run(args.command, source, smap)
     except CompileError as err:
         for diagnostic in err.diagnostics:
-            print(render(diagnostic, source), file=sys.stderr, end="\n\n")
+            print(render(diagnostic, smap.for_span(diagnostic.span)), file=sys.stderr, end="\n\n")
         count = len(err.diagnostics)
         if count > 1:
             print(
@@ -61,22 +64,22 @@ def main(argv: list[str] | None = None) -> int:
             )
         return EXIT_COMPILE_ERROR
     except RuntimeFailure as err:
-        print(render(err.diagnostic, source), file=sys.stderr)
+        print(render(err.diagnostic, smap.for_span(err.diagnostic.span)), file=sys.stderr)
         return EXIT_RUNTIME_ERROR
     except NotImplementedError:
         print("this stage is not written yet (TODO(human))", file=sys.stderr)
         return EXIT_UNIMPLEMENTED
 
 
-def _run(command: str, source: Source) -> int:
+def _run(command: str, source: Source, smap: SourceMap) -> int:
     tokens = lex(source)
     if command == "tokens":
         print(dump_tokens(tokens))
         return EXIT_OK
-    module = parse(tokens, source)
     if command == "ast":
-        print(dump_ast(module))
+        print(dump_ast(parse(tokens, source)))
         return EXIT_OK
+    module, _ = load_program(source, smap)
     check(module, source)
     if command == "check":
         print("ok")

@@ -1,4 +1,5 @@
-if a:
-   if b:
-      c
-d
+f(
+    1,
+        2,   # comment
+)
+x

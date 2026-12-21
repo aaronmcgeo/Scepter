@@ -1,2 +1,2 @@
 def f():
-    x = a if c else b if d else e
+    x = a < b < c

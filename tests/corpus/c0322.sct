@@ -1,6 +1,8 @@
-struct P:
-    x: f64
-    n: i64 = 1
+struct Bag:
+    items: list[i64] = []
 
-    def get(self) -> f64:
-        return 1.0
+def main():
+    a = Bag()
+    b = Bag()
+    a.items.append(1)
+    print(a.items, b.items)

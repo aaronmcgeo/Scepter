@@ -2,14 +2,9 @@ struct Point:
     x: f64
     y: f64
 
+    def norm2(self) -> f64:
+        return self.x * self.x + self.y * self.y
+
 def main():
-    grid = [[0, 0], [0, 0]]
-    for i in range(2):
-        for j in range(2):
-            grid[i][j] = i * 2 + j
-    print(grid, len(grid[0]))
-    pts = [Point(1.0, 2.0), Point(3.0, 4.0)]
-    total = 0.0
-    for p in pts:
-        total += p.x + p.y
-    print(total)
+    p = Point(1.0, 2.0)
+    print(p.z)

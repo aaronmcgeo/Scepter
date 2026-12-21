@@ -45,7 +45,7 @@ fn main() -> None {
   b6:
     p#20 = t15[t17] (in range)
     t21 = const 0.1
-    call Particle.step(p#20, t21)
+    call Particle::step(p#20, t21)
     t17 = t17 + t18
     jump b5
   b7:
@@ -62,7 +62,7 @@ fn main() -> None {
     return
 }
 
-fn Particle.step(self#0: Particle, dt#1: f64) -> None {
+fn Particle::step(self#0: Particle, dt#1: f64) -> None {
   b0:
     t2 = self#0.field1
     t3 = t2 * dt#1

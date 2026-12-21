@@ -1,8 +1,11 @@
-struct V:
+struct Point:
     x: f64
-
-    def doubled(self) -> V:
-        return V(self.x * 2.0)
+    y: f64
 
 def main():
-    print(V(1.5).doubled().doubled())
+    p = Point(1.0, 2.0)
+    q = p
+    q.x = 9.0
+    pts = [p]
+    pts[0].y = 7.0
+    print(p)

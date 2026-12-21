@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use scepter_sema::check;
 use scepter_syntax::diagnostics::{Diagnostic, render_all};
 use scepter_syntax::lexer::lex;
-use scepter_syntax::parser::parse;
+use scepter_syntax::modules::{SourceMap, load_program, shown_name};
 use scepter_syntax::source::Source;
 
 fn root() -> PathBuf {
@@ -22,17 +22,19 @@ fn root() -> PathBuf {
 fn run_check(name: &str, text: &str) -> (i32, String) {
     let source = Source::new(name, text);
     let fail = |diags: &[Diagnostic]| (65, render_all(diags, &source));
-    let tokens = match lex(&source) {
-        Ok(t) => t,
-        Err(e) => return fail(&e.diagnostics),
-    };
-    let module = match parse(tokens) {
+    if let Err(e) = lex(&source) {
+        return fail(&e.diagnostics);
+    }
+    // Like the driver: load any imported modules (none of them exist next to the corpus).
+    let mut smap = SourceMap::new(Source::new(name, text));
+    let reader = |path: &[String]| Err(shown_name(path, name));
+    let module = match load_program(&mut smap, &reader) {
         Ok(m) => m,
-        Err(e) => return fail(&e.diagnostics),
+        Err(e) => return (65, smap.render_all(&e.diagnostics)),
     };
     match check(&module) {
         Ok(_) => (0, "ok\n".to_string()),
-        Err(e) => fail(&e.diagnostics),
+        Err(e) => (65, smap.render_all(&e.diagnostics)),
     }
 }
 

@@ -1,0 +1,26 @@
+# A module used by the module tests: geo.shapes
+from geo.points import Point
+
+UNIT: f64 = 1.0
+
+struct Rect:
+    corner: Point
+    w: f64
+    h: f64
+
+    def area(self) -> f64:
+        return self.w * self.h
+
+enum Shape:
+    Circle(f64)
+    Box(Rect)
+
+def area(s: Shape) -> f64:
+    match s:
+        case Circle(r):
+            return 3.0 * r * r
+        case Box(b):
+            return b.area()
+
+def make_box(w: f64, h: f64) -> Shape:
+    return Shape.Box(Rect(Point(0.0, 0.0), w, h))

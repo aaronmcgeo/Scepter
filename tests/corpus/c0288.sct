@@ -1,6 +1,5 @@
-enum E:
-    A
-    A
+def nothing():
+    pass
 
 def main():
-    pass
+    print(nothing())

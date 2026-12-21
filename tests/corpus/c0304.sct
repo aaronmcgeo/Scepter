@@ -1,5 +1,12 @@
-f(
-    1,
-        2,   # comment
-)
-x
+enum Shape:
+    Circle(f64)
+    Rect(f64, f64)
+    Empty
+
+def main():
+    s = Shape.Circle(1.0)
+    match s:
+        case Other.Empty():
+            pass
+        case _:
+            pass

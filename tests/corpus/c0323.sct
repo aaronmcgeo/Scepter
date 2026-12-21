@@ -1,9 +1,6 @@
-struct Point:
-    x: f64
-    y: f64
-
-    def norm2(self) -> f64:
-        return self.x * self.x + self.y * self.y
+struct Config:
+    a: i64
+    b: i64 = 2
 
 def main():
-    p = Point(1.0)
+    c = Config(1)

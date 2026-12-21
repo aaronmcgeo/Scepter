@@ -1,5 +1,5 @@
-def double(n: i64) -> i64:
-    return n
+def boom() -> i64:
+    return 1 // 0
 
 def main():
-    print(doubel(2))
+    print(5 if True else boom())

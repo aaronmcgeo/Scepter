@@ -1,10 +1,6 @@
-struct Point:
+struct P:
     x: f64
-    y: f64
+    n: i64 = 1
 
-    def norm2(self) -> f64:
-        return self.x * self.x + self.y * self.y
-
-def main():
-    p = Point(1.0, 2.0)
-    print(p.nrom2())
+    def get(self) -> f64:
+        return 1.0

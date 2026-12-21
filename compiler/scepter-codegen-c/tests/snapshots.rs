@@ -10,6 +10,7 @@ use scepter_codegen_c::{Options, generate};
 use scepter_ir::{lower, optimize};
 use scepter_sema::check;
 use scepter_syntax::lexer::lex;
+use scepter_syntax::modules::SourceMap;
 use scepter_syntax::parser::parse;
 use scepter_syntax::source::Source;
 
@@ -23,7 +24,7 @@ fn c_for(name: &str, text: &str) -> String {
         debug_lines: false,
         version: "test".to_string(),
     };
-    generate(&program, &source, &options)
+    generate(&program, &SourceMap::new(source), &options)
 }
 
 fn examples() -> Vec<(String, String)> {

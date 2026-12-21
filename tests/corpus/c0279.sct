@@ -1,2 +1,2 @@
-def main(x: i64):
-    pass
+def main() -> i64:
+    return 1

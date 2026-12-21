@@ -1,0 +1,6 @@
+# std.math: numbers. (P3-M1 seed; the full module comes with the standard library in P3-M5.)
+
+PI: f64 = 3.141592653589793
+
+def square(x: f64) -> f64:
+    return x * x

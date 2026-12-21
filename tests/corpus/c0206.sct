@@ -1,4 +1,7 @@
 def f():
-    match x:
-        case 1.5:
-            pass
+    if a:
+        pass
+    elif b:
+        pass
+    else:
+        pass

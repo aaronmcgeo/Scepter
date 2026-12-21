@@ -1,5 +1,5 @@
-def f(a: i64, a: i64):
-    pass
+def f(a: Tensor[f32, 2, 3], b: Tensor[f32, 4, 5]) -> Tensor[f32, 2, 5]:
+    return a @ b
 
 def main():
     pass

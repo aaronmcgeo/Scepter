@@ -320,6 +320,14 @@ class ConstDef(Node):
 
 
 @dataclass(eq=False)
+class Import(Node):
+    """`import a.b` (names is None) or `from a.b import x, y` (names is ["x", "y"])."""
+
+    path: list[str]
+    names: list[str] | None
+
+
+@dataclass(eq=False)
 class Module(Node):
     """A whole source file: a list of FuncDef, StructDef, EnumDef and ConstDef."""
 

@@ -1,24 +1,5 @@
-def f(n: i64) -> str:
-    match n:
-        case 0:
-            return "zero"
-        case -3:
-            return "minus three"
-        case other:
-            return "n=" + str(other)
-
-def g(s: str, b: bool) -> str:
-    match s:
-        case "hi":
-            match b:
-                case True:
-                    return "hi true"
-                case False:
-                    return "hi false"
-        case _:
-            return "other"
-    return ""
+def f(a: i64, a: i64):
+    pass
 
 def main():
-    print(f(0), f(-3), f(8))
-    print(g("hi", True), g("hi", False), g("yo", True))
+    pass

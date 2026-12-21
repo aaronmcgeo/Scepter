@@ -536,7 +536,8 @@ import geometry.shapes  # qualified access: geometry.shapes.area(s)
 from geometry.shapes import Shape, area
 ```
 
-- Imports come first in a file, before any definition. `import` makes the module's functions,
+- Imports are written at the top level of a file (by convention first; an `import` inside a
+  function is E0209). `import` makes the module's functions,
   constants, structs and enums usable as `a.b.name` (also in type annotations: `x: a.b.Point`);
   `from a.b import x, y` makes `x` and `y` usable unqualified.
 - Only the main file needs `main`. Names of different modules never clash.

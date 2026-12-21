@@ -27,6 +27,7 @@ impl Span {
 }
 
 /// One source file: its name (as shown in error messages) and its characters.
+#[derive(Debug)]
 pub struct Source {
     pub name: String,
     chars: Vec<char>,

@@ -1,5 +1,12 @@
-def boom() -> i64:
-    return 1 // 0
+def add(a: i64, b: i64) -> i64:
+    return a + b
+
+struct Point:
+    x: f64
+    y: f64
+
+    def norm2(self) -> f64:
+        return self.x * self.x + self.y * self.y
 
 def main():
-    print(5 if True else boom())
+    print(add(1, 2, 3))

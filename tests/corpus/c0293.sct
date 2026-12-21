@@ -1,7 +1,3 @@
-enum Shape:
-    Circle(f64)
-    Rect(f64, f64)
-    Empty
-
-def main():
-    print(Shape(1.0))
+enum S:
+    A(f64, i64)
+    B

@@ -1,5 +1,1 @@
-def half(x: f64) -> f64:
-    return x / 2
-
-def main():
-    print(half(3))
+def foo_1 True None

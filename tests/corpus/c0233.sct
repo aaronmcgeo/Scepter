@@ -1,2 +1,2 @@
 def f():
-    x = True
+    x = 10u8

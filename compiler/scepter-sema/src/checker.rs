@@ -516,6 +516,7 @@ impl<'m> Checker<'m> {
         let module = self.module;
         for (index, item) in module.items.iter().enumerate() {
             match item {
+                Item::Import { .. } => {} // the module loader has merged the imports already
                 Item::Func(f) => {
                     if self.declare_global(&f.name, f.name_span) {
                         let sig = FuncSig {

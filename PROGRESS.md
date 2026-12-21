@@ -8,14 +8,14 @@ Plan: PHASE3_PROMPT.md. Started 2026-12-22. Rules: CLAUDE.md "Working mode: auto
 
 ## Resume point
 
-**Now:** P3-M1 (modules) is next.
-**Last completed task:** P3-M0: gate, decisions DQ-31 to DQ-40, spec v0.2 additions, CI sanitizer job.
-**Next task:** module loader (Python and Rust), dotted names, E0306 to E0308, multi-file tests.
+**Now:** P3-M2 (memory foundation: RC, size-class allocator, dup/drop, leak tracker) is next.
+**Last completed task:** P3-M1 modules: loader in prototype and compiler, std package seed, tests/modules.
+**Next task:** design RC runtime (header, allocator, leak tracker) and the dup/drop insertion pass in scepter-ir.
 
 ## Milestones
 
 - [x] P3-M0 Gate and decisions
-- [ ] P3-M1 Modules
+- [x] P3-M1 Modules: import / from-import, qualified names, E0306 to E0308, 6 multi-file programs identical on both backends
 - [ ] P3-M2 Memory foundation (RC, allocator, leak tracker; arena removed)
 - [ ] P3-M3 Atom Economy optimizations
 - [ ] P3-M4 Cycles

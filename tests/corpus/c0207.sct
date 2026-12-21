@@ -1,2 +1,2 @@
 def f():
-    p.x = 1
+    import x

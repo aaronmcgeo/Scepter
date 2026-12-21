@@ -1,2 +1,2 @@
 def f():
-    x = a or b and not c
+    x = a @ b + c

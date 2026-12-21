@@ -1,3 +1,5 @@
-enum S:
-    A(f64, i64)
-    B
+def nothing():
+    pass
+
+def main():
+    x = nothing()

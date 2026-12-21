@@ -1,20 +1,4 @@
 def f():
-    match v:
-        case _:
-            pass
-        case 0:
-            pass
-        case -1:
-            pass
-        case "a":
-            pass
-        case True:
-            pass
-        case x:
-            pass
-        case Circle(r, _):
-            pass
-        case Shape.Rect(w, h):
-            pass
-        case Empty():
-            pass
+    if :
+        1 = 2
+    return 1

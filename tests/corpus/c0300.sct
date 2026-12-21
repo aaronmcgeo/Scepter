@@ -4,9 +4,4 @@ enum Shape:
     Empty
 
 def main():
-    s = Shape.Circle(1.0)
-    match s:
-        case Other.Empty():
-            pass
-        case _:
-            pass
+    print(Shape.Square)

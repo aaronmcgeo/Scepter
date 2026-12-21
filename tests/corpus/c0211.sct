@@ -1,4 +1,3 @@
 def f():
-    pass
-    return
-    return 1
+    par for i in xs:
+        pass

@@ -1,1 +1,12 @@
-f(1,
+enum Shape:
+    Circle(f64)
+    Rect(f64, f64)
+    Empty
+
+def main():
+    s = Shape.Empty
+    match s:
+        case Circel(r):
+            pass
+        case _:
+            pass

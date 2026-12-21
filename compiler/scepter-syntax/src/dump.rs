@@ -192,6 +192,13 @@ fn module_v(m: &Module) -> V {
 
 fn item_v(item: &Item) -> V {
     match item {
+        Item::Import { path, names, .. } => V::Node(
+            "Import",
+            vec![
+                ("path", list(path, |p| s(p))),
+                ("names", opt(names, |ns| list(ns, |n| s(n)))),
+            ],
+        ),
         Item::Func(f) => func_v(f),
         Item::Struct(st) => struct_v(st),
         Item::Enum(e) => enum_v(e),

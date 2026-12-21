@@ -1,0 +1,3 @@
+# Has a type error, for the module tests.
+def f() -> i64:
+    return "not a number"

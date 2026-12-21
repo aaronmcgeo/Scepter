@@ -62,7 +62,7 @@ fn main() -> None {
     return
 }
 
-fn Net.forward(self#0: Net, x#1: Tensor[f32, B, 784]) -> Tensor[f32, B, 10] {
+fn Net::forward(self#0: Net, x#1: Tensor[f32, B, 784]) -> Tensor[f32, B, 10] {
   b0:
     trap E0506 "operator `@` is not implemented"
 }

@@ -3,6 +3,13 @@ enum Shape:
     Rect(f64, f64)
     Empty
 
+def f(s: Shape) -> str:
+    match s:
+        case Empty:
+            return "empty variant"
+        case whole:
+            return "bound " + str(whole)
+
 def main():
-    print(Shape.Circle(1.0), Shape.Rect(1.0, 2.0), Shape.Empty)
-    print([Shape.Empty])
+    print(f(Shape.Empty))
+    print(f(Shape.Circle(1.0)))

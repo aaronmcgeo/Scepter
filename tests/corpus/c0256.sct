@@ -1,2 +1,2 @@
-def f(a):
-    pass
+def f():
+    xs[0] = 1

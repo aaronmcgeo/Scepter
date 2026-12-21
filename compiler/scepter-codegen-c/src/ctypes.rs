@@ -132,8 +132,8 @@ impl<'a> Types<'a> {
             Type::List(e) => format!("l_{}", Self::mangle(e)),
             Type::Option(e) => format!("o_{}", Self::mangle(e)),
             Type::Result(a, b) => format!("r_{}_{}", Self::mangle(a), Self::mangle(b)),
-            Type::Struct(n) => format!("s_{n}"),
-            Type::Enum(n) => format!("e_{n}"),
+            Type::Struct(n) => format!("s_{}", c_ident(n)),
+            Type::Enum(n) => format!("e_{}", c_ident(n)),
             Type::Tensor { .. } => "tensor".to_string(),
             Type::Func { .. } => "fn".to_string(),
             Type::Error => "error".to_string(),
@@ -260,6 +260,11 @@ impl<'a> Types<'a> {
         }
         out.push(ty.clone());
     }
+}
+
+/// A Scepter name as part of a C identifier: module names contain dots (`geo.Point`).
+pub fn c_ident(name: &str) -> String {
+    name.replace('.', "__")
 }
 
 // ---- C literals ----

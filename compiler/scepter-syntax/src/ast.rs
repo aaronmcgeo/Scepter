@@ -326,6 +326,12 @@ pub struct ConstDef {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Item {
+    /// `import a.b` (`names` is None) or `from a.b import x, y`.
+    Import {
+        span: Span,
+        path: Vec<String>,
+        names: Option<Vec<String>>,
+    },
     Func(FuncDef),
     Struct(StructDef),
     Enum(EnumDef),
@@ -335,6 +341,7 @@ pub enum Item {
 impl Item {
     pub fn span(&self) -> Span {
         match self {
+            Item::Import { span, .. } => *span,
             Item::Func(f) => f.span,
             Item::Struct(s) => s.span,
             Item::Enum(e) => e.span,
@@ -369,7 +376,7 @@ pub fn walk_exprs(module: &Module, f: &mut impl FnMut(&Expr)) {
                     walk_func(m, f);
                 }
             }
-            Item::Enum(_) => {}
+            Item::Enum(_) | Item::Import { .. } => {}
             Item::Const(c) => walk_expr(&c.value, f),
         }
     }

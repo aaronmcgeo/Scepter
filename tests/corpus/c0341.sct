@@ -1,1 +1,6 @@
-x = $
+struct S:
+    x: i64
+    x: i64
+
+def main():
+    pass

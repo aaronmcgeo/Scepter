@@ -1,1 +1,4 @@
-r"C:\data\x.bin"
+import geo.shapes
+from a.b import x, y
+def f(p: geo.shapes.Point):
+    pass

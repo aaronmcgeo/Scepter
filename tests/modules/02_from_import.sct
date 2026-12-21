@@ -1,0 +1,21 @@
+# Shows: `from a.b import x, y` brings names in; a local name shadows nothing.
+from geo.points import Point, origin, describe
+from geo.shapes import Shape, area
+
+def area2(s: Shape) -> f64:
+    return area(s) * 2.0
+
+def main():
+    p = origin()
+    q = Point(3.0, 4.0)
+    print(describe(p), describe(q))
+    print(area2(Shape.Circle(2.0)))
+    match Shape.Circle(1.0):
+        case Circle(r):
+            print("circle", r)
+        case _:
+            print("other")
+
+# expect: (0.0, 0.0) (3.0, 4.0)
+# expect: 24.0
+# expect: circle 1.0

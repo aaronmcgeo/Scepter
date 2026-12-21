@@ -9,4 +9,6 @@ struct Point:
         return self.x * self.x + self.y * self.y
 
 def main():
-    print("ten" + 3)
+    a: i32 = 1
+    b: i64 = 2
+    print(a + b)

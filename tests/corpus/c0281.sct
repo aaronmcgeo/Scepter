@@ -1,7 +1,7 @@
-def noisy(v: bool) -> bool:
-    print("evaluated")
-    return v
-
 def main():
-    x = False and noisy(True)
-    print(x)
+    a: u8 = 5
+    print(~a)
+    b: i8 = 5
+    print(~b)
+    c: u64 = 0
+    print(~c)

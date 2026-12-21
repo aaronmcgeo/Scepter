@@ -188,6 +188,8 @@ class _Parser:
 
     def item(self) -> ast.Node:
         token = self.peek()
+        if token.kind in (K.IMPORT, K.FROM):
+            return self.import_item()
         if token.kind == K.DEF:
             return self.function()
         if token.kind in (K.STRUCT, K.MODEL):
@@ -204,9 +206,34 @@ class _Parser:
             "E0208",
             "statement not allowed at the top level",
             token.span,
-            "only `def`, `struct`, `enum`, `model` and constants may appear here",
+            "only imports, `def`, `struct`, `enum`, `model` and constants may appear here",
             "put the code inside `def main():`",
         )
+
+    def dotted_name(self, what: str) -> tuple[list[str], Span]:
+        """`a.b.c`: the parts and the span of the last one."""
+        first = self.expect(K.NAME, what)
+        parts, end = [first.text], first.span
+        while self.accept(K.DOT):
+            part = self.expect(K.NAME, "a name after `.`")
+            parts.append(part.text)
+            end = part.span
+        return parts, end
+
+    def import_item(self) -> ast.Import:
+        start = self.advance()  # `import` or `from`
+        path, end = self.dotted_name("a module name")
+        names: list[str] | None = None
+        if start.kind == K.FROM:
+            self.expect(K.IMPORT, "`import`")
+            first = self.expect(K.NAME, "a name to import")
+            names, end = [first.text], first.span
+            while self.accept(K.COMMA):
+                name = self.expect(K.NAME, "a name to import")
+                names.append(name.text)
+                end = name.span
+        self.expect_newline()
+        return ast.Import(join(start.span, end), path, names)
 
     def constant(self) -> ast.ConstDef:
         name = self.expect(K.NAME, "a constant name")
@@ -322,14 +349,18 @@ class _Parser:
             token = self.peek()
             raise self.fail("E0206", "expected a type", token.span, f"found {self.describe(token)}")
         name = self.advance()
+        text, end = name.text, name.span
+        while self.at(K.DOT) and self.peek(1).kind == K.NAME:  # a type from a module: geo.Point
+            self.advance()
+            part = self.advance()
+            text, end = f"{text}.{part.text}", part.span
         args: list[ast.TypeRef | ast.IntDim] = []
-        end = name.span
         if self.accept(K.LBRACKET):
             args.append(self.type_arg())
             while self.accept(K.COMMA):
                 args.append(self.type_arg())
             end = self.expect(K.RBRACKET, "`]`").span
-        return ast.TypeRef(join(name.span, end), name.text, args)
+        return ast.TypeRef(join(name.span, end), text, args)
 
     def type_arg(self) -> ast.TypeRef | ast.IntDim:
         if self.at(K.INT):
@@ -395,6 +426,14 @@ class _Parser:
             token = self.peek()
             raise self.fail(
                 "E0203", "unexpected indent", token.span, "this line is indented for no reason"
+            )
+        if kind in (K.IMPORT, K.FROM):
+            token = self.peek()
+            raise self.fail(
+                "E0209",
+                "imports are only allowed at the top level",
+                token.span,
+                "move it to the top of the file",
             )
         if kind in (K.DEF, K.STRUCT, K.ENUM, K.MODEL):
             token = self.peek()

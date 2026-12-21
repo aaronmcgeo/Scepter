@@ -1,1 +1,8 @@
-x = 1
+struct V:
+    x: f64
+
+    def doubled(self) -> V:
+        return V(self.x * 2.0)
+
+def main():
+    print(V(1.5).doubled().doubled())

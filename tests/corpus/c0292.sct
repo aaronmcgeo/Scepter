@@ -1,11 +1,6 @@
-enum Shape:
-    Circle(f64)
-    Rect(f64, f64)
-    Empty
+enum E:
+    A
+    A
 
 def main():
-    match 5:
-        case Shape.Empty():
-            pass
-        case _:
-            pass
+    pass

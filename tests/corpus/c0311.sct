@@ -1,6 +1,4 @@
-if x:
-    y
-
-        
-  # odd comment
-    z
+if a:
+    if b:
+        c
+d

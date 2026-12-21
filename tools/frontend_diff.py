@@ -28,6 +28,7 @@ from scepter_proto.checker import check  # noqa: E402
 from scepter_proto.debug import dump_ast, dump_tokens  # noqa: E402
 from scepter_proto.diagnostics import CompileError, render  # noqa: E402
 from scepter_proto.lexer import lex  # noqa: E402
+from scepter_proto.modules import SourceMap, load_program  # noqa: E402
 from scepter_proto.parser import parse  # noqa: E402
 from scepter_proto.source import Source  # noqa: E402
 
@@ -37,19 +38,21 @@ EXE = ROOT / "target" / "debug" / ("scepter.exe" if os.name == "nt" else "scepte
 def proto(name: str, text: str, mode: str) -> tuple[int, str, str]:
     """Run the prototype front end: (exit code, stdout, stderr) like `python -m scepter_proto`."""
     source = Source(name, text)
+    smap = SourceMap()
+    smap.add(source)
     err = io.StringIO()
     try:
         tokens = lex(source)
         if mode == "tokens":
             return 0, dump_tokens(tokens) + "\n", ""
-        module = parse(tokens, source)
         if mode == "check":
+            module, _ = load_program(source, smap)
             check(module, source)
             return 0, "ok\n", ""
-        return 0, dump_ast(module) + "\n", ""
+        return 0, dump_ast(parse(tokens, source)) + "\n", ""
     except CompileError as e:
         for d in e.diagnostics:
-            err.write(render(d, source) + "\n\n")
+            err.write(render(d, smap.for_span(d.span)) + "\n\n")
         if len(e.diagnostics) > 1:
             err.write(f"error: could not run `{name}` because of {len(e.diagnostics)} errors\n")
         return 65, "", err.getvalue()

@@ -1,2 +1,2 @@
 def f():
-    x = not a < b
+    x = a or b and not c

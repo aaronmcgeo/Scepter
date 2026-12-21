@@ -92,7 +92,15 @@ fn is_comparison(kind: TokenKind) -> bool {
 
 /// Build the AST for a whole file. Returns every syntax error found (at most `MAX_ERRORS`).
 pub fn parse(tokens: Vec<Token>) -> Result<Module, CompileError> {
-    Parser::new(tokens).parse_module()
+    parse_from(tokens, 0)
+}
+
+/// Like `parse`, numbering expressions from `first_id` (the files of one program share one
+/// numbering, so ids stay unique after the modules are merged).
+pub fn parse_from(tokens: Vec<Token>, first_id: ExprId) -> Result<Module, CompileError> {
+    let mut parser = Parser::new(tokens);
+    parser.next_id = first_id;
+    parser.parse_module()
 }
 
 struct Parser {
@@ -288,6 +296,7 @@ impl Parser {
     fn item(&mut self) -> PResult<Item> {
         let token = self.peek().clone();
         match token.kind {
+            K::IMPORT | K::FROM => self.import_item(),
             K::DEF => Ok(Item::Func(self.function()?)),
             K::STRUCT | K::MODEL => Ok(Item::Struct(self.struct_def()?)),
             K::ENUM => Ok(Item::Enum(self.enum_def()?)),
@@ -303,7 +312,7 @@ impl Parser {
                 "E0208",
                 "statement not allowed at the top level",
                 token.span,
-                "only `def`, `struct`, `enum`, `model` and constants may appear here",
+                "only imports, `def`, `struct`, `enum`, `model` and constants may appear here",
                 "put the code inside `def main():`",
             )),
         }
@@ -499,8 +508,16 @@ impl Parser {
             ));
         }
         let name = self.advance();
-        let mut args = Vec::new();
+        let mut text = name.text.clone();
         let mut end = name.span;
+        while self.at(K::DOT) && self.peek_at(1).kind == K::NAME {
+            // a type from a module: geo.Point
+            self.advance();
+            let part = self.advance();
+            text = format!("{text}.{}", part.text);
+            end = part.span;
+        }
+        let mut args = Vec::new();
         if self.accept(K::LBRACKET).is_some() {
             args.push(self.type_arg()?);
             while self.accept(K::COMMA).is_some() {
@@ -510,8 +527,45 @@ impl Parser {
         }
         Ok(TypeRef {
             span: name.span.join(end),
-            name: name.text,
+            name: text,
             args,
+        })
+    }
+
+    /// `a.b.c`: the parts and the span of the last one.
+    fn dotted_name(&mut self, what: &str) -> PResult<(Vec<String>, Span)> {
+        let first = self.expect(K::NAME, what)?;
+        let mut end = first.span;
+        let mut parts = vec![first.text];
+        while self.accept(K::DOT).is_some() {
+            let part = self.expect(K::NAME, "a name after `.`")?;
+            end = part.span;
+            parts.push(part.text);
+        }
+        Ok((parts, end))
+    }
+
+    fn import_item(&mut self) -> PResult<Item> {
+        let start = self.advance(); // `import` or `from`
+        let (path, mut end) = self.dotted_name("a module name")?;
+        let mut names = None;
+        if start.kind == K::FROM {
+            self.expect(K::IMPORT, "`import`")?;
+            let first = self.expect(K::NAME, "a name to import")?;
+            end = first.span;
+            let mut list = vec![first.text];
+            while self.accept(K::COMMA).is_some() {
+                let name = self.expect(K::NAME, "a name to import")?;
+                end = name.span;
+                list.push(name.text);
+            }
+            names = Some(list);
+        }
+        self.expect_newline()?;
+        Ok(Item::Import {
+            span: start.span.join(end),
+            path,
+            names,
         })
     }
 
@@ -591,6 +645,15 @@ impl Parser {
                     "unexpected indent",
                     self.peek().span,
                     "this line is indented for no reason",
+                    "",
+                ));
+            }
+            K::IMPORT | K::FROM => {
+                return Err(Diagnostic::new(
+                    "E0209",
+                    "imports are only allowed at the top level",
+                    self.peek().span,
+                    "move it to the top of the file",
                     "",
                 ));
             }

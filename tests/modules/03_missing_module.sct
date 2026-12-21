@@ -1,0 +1,7 @@
+# Shows: importing a module that does not exist is E0306.
+import geo.nothing
+
+def main():
+    print(1)
+
+# expect error[E0306]

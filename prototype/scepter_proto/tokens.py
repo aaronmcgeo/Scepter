@@ -51,6 +51,8 @@ class TokenKind(Enum):
     TRUE = auto()
     FALSE = auto()
     NONE = auto()
+    IMPORT = auto()
+    FROM = auto()
 
     # -- brackets and punctuation --
     LPAREN = auto()
@@ -124,11 +126,13 @@ KEYWORDS: dict[str, TokenKind] = {
     "True": TokenKind.TRUE,
     "False": TokenKind.FALSE,
     "None": TokenKind.NONE,
+    "import": TokenKind.IMPORT,
+    "from": TokenKind.FROM,
 }
 
 # Words that may become keywords later. Using one as a name is an error today (DQ-06).
 RESERVED = frozenset(
-    "import from as impl trait const mut var let class try except raise with yield async "
+    "as impl trait const mut var let class try except raise with yield async "
     "await global lambda del is assert fn type unsafe".split()
 )
 

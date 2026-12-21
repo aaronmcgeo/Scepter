@@ -1,10 +1,14 @@
-struct Point:
-    x: f64
-    y: f64
+struct Counter:
+    n: i64 = 0
 
-    def norm2(self) -> f64:
-        return self.x * self.x + self.y * self.y
+    def bump(self, by: i64) -> i64:
+        self.n += by
+        return self.n
+
+    def twice(self) -> i64:
+        self.bump(1)
+        return self.bump(1)
 
 def main():
-    p = Point(1.0, 2.0)
-    print(p.norm2)
+    c = Counter()
+    print(c.twice(), c.n)

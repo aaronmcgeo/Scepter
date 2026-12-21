@@ -1,2 +1,2 @@
 def f():
-    x = a.b(1)[2].c
+    x = a if c else b if d else e

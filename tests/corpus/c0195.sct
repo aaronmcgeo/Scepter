@@ -1,5 +1,5 @@
 def f() -> i64:
-    return "a"
+    pass
 
 def main():
     pass

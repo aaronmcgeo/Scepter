@@ -13,6 +13,7 @@
 
 mod build;
 mod cc;
+mod stdlib;
 
 use std::fs;
 use std::path::PathBuf;
@@ -23,6 +24,7 @@ use scepter_syntax::ast::walk_exprs;
 use scepter_syntax::diagnostics::{Diagnostic, render_all};
 use scepter_syntax::dump::{dump_ast, dump_tokens};
 use scepter_syntax::lexer::lex;
+use scepter_syntax::modules::{SourceMap, load_program, shown_name};
 use scepter_syntax::parser::parse;
 use scepter_syntax::source::Source;
 
@@ -176,18 +178,25 @@ fn run(opts: &Options) -> u8 {
         println!("{}", dump_tokens(&tokens));
         return EXIT_OK;
     }
-    let module = match parse(tokens) {
-        Ok(m) => m,
-        Err(e) => return compile_error(&e.diagnostics, &source),
-    };
     if opts.dump_ast {
-        println!("{}", dump_ast(&module));
+        match parse(tokens) {
+            Ok(m) => println!("{}", dump_ast(&m)),
+            Err(e) => return compile_error(&e.diagnostics, &source),
+        }
         return EXIT_OK;
     }
 
+    // The main file and everything it imports, merged into one module (P3-M1).
+    let main_name = source.name.clone();
+    let mut smap = SourceMap::new(source);
+    let reader = |path: &[String]| read_module(path, &main_name);
+    let module = match load_program(&mut smap, &reader) {
+        Ok(m) => m,
+        Err(e) => return compile_errors(&e.diagnostics, &smap),
+    };
     let checked = match scepter_sema::check(&module) {
         Ok(c) => c,
-        Err(e) => return compile_error(&e.diagnostics, &source),
+        Err(e) => return compile_errors(&e.diagnostics, &smap),
     };
     if opts.dump_types {
         walk_exprs(&module, &mut |e| {
@@ -195,7 +204,7 @@ fn run(opts: &Options) -> u8 {
                 "{}:{:<4} {:<30} : {}",
                 e.span.line,
                 e.span.col,
-                source.slice(e.span),
+                smap.slice(e.span),
                 checked.ty(e)
             );
         });
@@ -222,7 +231,7 @@ fn run(opts: &Options) -> u8 {
         debug_lines: opts.debug_lines,
         version: VERSION.to_string(),
     };
-    let c_source = generate(&program, &source, &c_options);
+    let c_source = generate(&program, &smap, &c_options);
     if opts.command == "emit-c" {
         print!("{c_source}");
         return EXIT_OK;
@@ -306,6 +315,29 @@ fn internal_error(what: &str, problems: &[String]) -> u8 {
         eprintln!("  {p}");
     }
     EXIT_INTERNAL
+}
+
+fn compile_errors(diagnostics: &[Diagnostic], smap: &SourceMap) -> u8 {
+    eprint!("{}", smap.render_all(diagnostics));
+    EXIT_COMPILE_ERROR
+}
+
+/// Find an imported module: `std.*` from the standard library built into the compiler, anything
+/// else next to the main file.
+fn read_module(path: &[String], main_name: &str) -> Result<(String, String), String> {
+    let shown = shown_name(path, main_name);
+    if path.first().is_some_and(|p| p == "std") {
+        return stdlib::find(&shown)
+            .map(|text| (shown.clone(), text.to_string()))
+            .ok_or(shown);
+    }
+    match fs::read(&shown)
+        .ok()
+        .and_then(|b| String::from_utf8(b).ok())
+    {
+        Some(text) => Ok((shown, text)),
+        None => Err(shown),
+    }
 }
 
 fn compile_error(diagnostics: &[Diagnostic], source: &Source) -> u8 {

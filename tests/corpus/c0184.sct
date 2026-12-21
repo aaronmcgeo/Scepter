@@ -9,4 +9,6 @@ struct Point:
         return self.x * self.x + self.y * self.y
 
 def main():
-    double(2.5)
+    a: f32 = 1.0
+    b: f64 = 2.0
+    print(a < b)

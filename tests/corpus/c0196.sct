@@ -1,2 +1,5 @@
-def f():
-    1 = x
+def f() -> i64:
+    return
+
+def main():
+    pass

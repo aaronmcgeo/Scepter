@@ -1,2 +1,1 @@
-count = 3
-    total = "ten" + count
+bar "x"

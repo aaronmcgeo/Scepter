@@ -1,0 +1,5 @@
+# Part of the import-cycle test.
+import cyc.a
+
+def fb() -> i64:
+    return 2

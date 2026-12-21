@@ -1,0 +1,10 @@
+# A module used by the module tests: geo.points
+struct Point:
+    x: f64
+    y: f64
+
+def origin() -> Point:
+    return Point(0.0, 0.0)
+
+def describe(p: Point) -> str:
+    return "(" + str(p.x) + ", " + str(p.y) + ")"

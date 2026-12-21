@@ -48,7 +48,7 @@ fn keywords_are_case_sensitive() {
 
 #[test]
 fn reserved_words_cannot_be_used() {
-    for word in ["import", "class", "lambda", "fn", "unsafe", "let"] {
+    for word in ["as", "class", "lambda", "fn", "unsafe", "let"] {
         assert_eq!(error_code(&format!("{word} = 1\n")), "E0108", "{word}");
     }
 }

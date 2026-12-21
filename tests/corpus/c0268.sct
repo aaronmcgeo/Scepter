@@ -1,22 +1,6 @@
-def first(xs: list[i64]) -> Option[i64]:
-    if len(xs) == 0:
-        return Nothing
-    return Some(xs[0])
-
-def safe_div(a: i64, b: i64) -> Result[i64, str]:
-    if b == 0:
-        return Err("zero")
-    return Ok(a // b)
+def f(xs: list[i64]) -> i64:
+    for x in xs:
+        return x
 
 def main():
-    print(first([4, 5]), first([]), safe_div(7, 2), safe_div(1, 0))
-    match first([9]):
-        case Some(v):
-            print("got", v)
-        case Nothing:
-            print("none")
-    match safe_div(1, 0):
-        case Ok(v):
-            print("ok", v)
-        case Err(e):
-            print("error", e)
+    pass

@@ -1,4 +1,12 @@
-if a:
-    if b:
-        c
-d
+enum Shape:
+    Circle(f64)
+    Rect(f64, f64)
+    Empty
+
+def main():
+    s = Shape.Empty
+    match s:
+        case Circle(r):
+            print(r)
+        case Empty:
+            print(0)

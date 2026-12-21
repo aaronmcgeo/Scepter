@@ -1,10 +1,12 @@
-struct Point:
-    x: f64
-    y: f64
-
-    def norm2(self) -> f64:
-        return self.x * self.x + self.y * self.y
+struct Config:
+    size: i64
+    scale: f64 = 1.5
+    name: str = "cfg"
 
 def main():
-    p = Point(1.0, 2.0)
-    p.z = 1.0
+    a = Config(1)
+    b = Config(2, 3.0, "b")
+    c = Config(name="c", size=4)
+    print(a)
+    print(b)
+    print(c)

@@ -1,2 +1,2 @@
 def f():
-    x = a | b ^ c & d << e + f * g
+    x = a if c else b

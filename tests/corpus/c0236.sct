@@ -1,2 +1,2 @@
 def f():
-    x = a ** -1
+    x = True

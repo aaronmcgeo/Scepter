@@ -9,4 +9,4 @@ struct Point:
         return self.x * self.x + self.y * self.y
 
 def main():
-    print(add(1))
+    p = Point(1.0, 2.0, 3.0)

@@ -1,2 +1,4 @@
-model N:
-    w: Tensor[f32, 784, B]
+if a:
+ if b:
+  c
+d
