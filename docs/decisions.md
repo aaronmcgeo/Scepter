@@ -4,6 +4,7 @@ Newest first. Add rows with `/decision`.
 
 | Date | Decision | Reason |
 | --- | --- | --- |
+| 2026-12-22 | Release builds with GCC on Windows add `-Wa,-muse-unaligned-vector-move`: MinGW GCC cannot align the stack to 32 bytes (GCC bug 54412) and `-march=native` AVX code crashed on misaligned `vmovdqa` (found by Windows CI after M2) | Keeps `-march=native` speed without the crash; autonomous default |
 | 2026-12-22 | Reference counting, layer 1: every heap local owns one reference; reads and stores `dup`, overwrites `drop` first, parameters are `dup`'d on entry, `return` moves the result out and drops every other local. Inserted by a SIR pass (`insert_rc`) after the optimizer; the redundant pairs are left for P3-M3 | Simple rules that are easy to prove leak-free first; autonomous default |
 | 2026-12-22 | Object header `{u32 rc, u16 flags, u16 size class, type descriptor}` (+ live-list links in debug builds); a size-class allocator (16-byte classes up to 512 bytes, free lists) replaces the arena; `-DSCT_NO_POOL` turns the pools off for the sanitizers | Fast reuse of same-sized objects; sanitizers still see every free; autonomous default |
 | 2026-12-22 | Debug builds report leaked objects at a normal exit and exit with code 71; release builds have no tracker; a run-time error (70) exits without freeing. Constants are dropped before the check. `SCEPTER_STATS=1` prints allocation counts | Every test doubles as a leak test; autonomous default |

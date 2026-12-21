@@ -30,6 +30,12 @@ impl Mode {
             if cc.kind != CcKind::ZigCc {
                 f.push("-march=native".to_string());
             }
+            // GCC on Windows cannot align the stack to 32 bytes (GCC bug 54412): with AVX it
+            // stores vectors to misaligned stack slots and crashes. Make the assembler use the
+            // unaligned forms of those moves (same speed on current CPUs).
+            if cfg!(windows) && cc.kind == CcKind::Gcc {
+                f.push("-Wa,-muse-unaligned-vector-move".to_string());
+            }
         } else {
             f.extend(["-O0", "-g"].map(String::from));
         }
