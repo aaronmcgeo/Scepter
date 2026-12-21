@@ -532,7 +532,7 @@ A file is a module. Its name is its path from the main file's folder, with `/` w
 without `.sct`: `geometry/shapes.sct` is `geometry.shapes`. The standard library lives under `std`.
 
 ```python
-import geometry.shapes            # qualified access: geometry.shapes.area(s)
+import geometry.shapes  # qualified access: geometry.shapes.area(s)
 from geometry.shapes import Shape, area
 ```
 
