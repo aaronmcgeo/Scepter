@@ -1,8 +1,42 @@
 # Scepter progress
 
-Check real status with `/progress`. Phase 1 is current; Phase 0 is carried forward (below).
+Phase 2 (Rust compiler) is current. Phase 1 is finished; Phase 0 leftovers are carried forward (below).
 
-# Phase 1 progress: Python prototype
+# Phase 2 progress: Stage 0 compiler (Rust, emits C)
+
+Plan: PHASE2_PROMPT.md. Started 2026-12-21. Rules: CLAUDE.md "Working mode: autonomous (Phase 2)".
+
+## Resume point
+
+**Now:** P2-M0 (setup) is being finished.
+**Last completed task:** workspace + five crate skeletons, `scepter --version`, C-compiler detection, tasks.
+**Next task:** commit and push P2-M0, then P2-M1 (lexer, parser, diagnostics in `scepter-syntax`).
+
+## Milestones
+
+- [ ] P2-M0 Gate and setup
+- [ ] P2-M1 Syntax (lexer, Pratt parser, AST, diagnostics)
+- [ ] P2-M2 Sema (resolver, types, inference, match exhaustiveness, E03xx/E04xx)
+- [ ] P2-M3 SIR and lowering
+- [ ] P2-M4 C backend, core (examples 01 to 10)
+- [ ] P2-M5 C backend, data (examples 11 to 19)
+- [ ] P2-M6 Driver polish (all 20 examples, Linux and Windows CI)
+- [ ] P2-M7 Performance (bench/RESULTS.md)
+- [ ] P2-M8 Release v0.1.0
+
+## Exit criteria (PHASE2_PROMPT.md section 2)
+
+- [ ] `scepter run` gives the expected output for all 20 examples
+- [ ] Compile errors match the spec registry (code, file:line:col, style)
+- [ ] Differential test: compiled output identical to the prototype's
+- [ ] Unit, snapshot and conformance tests green on Linux and Windows CI
+- [ ] Benchmarks: fib(35) and 256x256 f64 matmul vs hand-written C (bench/RESULTS.md)
+- [ ] Debug builds catch overflow, bounds and division by zero (E05xx); release policy decided
+- [ ] Docs: README quick start, docs/compiler-architecture.md, docs/phase2-report.md, CHANGELOG.md
+- [ ] Tag v0.1.0 and GitHub release
+
+# Phase 1 progress: Python prototype (finished)
+
 
 Started early on 2026-12-20 (see docs/decisions.md). Target: about 8 weeks, with light weeks for
 exams (dates not given yet). Dates shift with the real start of M1. Plan: Appendix 2 of

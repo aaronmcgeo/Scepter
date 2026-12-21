@@ -22,3 +22,5 @@ desktop.ini
 # Secrets and local settings
 .env*
 .claude/settings.local.json
+
+.scepter-build/

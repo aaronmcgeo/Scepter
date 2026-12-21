@@ -1,0 +1,13 @@
+[package]
+name = "scepter-syntax"
+description = "Scepter compiler front end: spans, diagnostics, lexer, parser, AST"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+

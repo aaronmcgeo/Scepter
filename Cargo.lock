@@ -5,3 +5,40 @@ version = 4
 [[package]]
 name = "calc"
 version = "0.1.0"
+
+[[package]]
+name = "scepter-codegen-c"
+version = "0.1.0"
+dependencies = [
+ "scepter-ir",
+ "scepter-sema",
+]
+
+[[package]]
+name = "scepter-driver"
+version = "0.1.0"
+dependencies = [
+ "scepter-codegen-c",
+ "scepter-ir",
+ "scepter-sema",
+ "scepter-syntax",
+]
+
+[[package]]
+name = "scepter-ir"
+version = "0.1.0"
+dependencies = [
+ "scepter-sema",
+ "scepter-syntax",
+]
+
+[[package]]
+name = "scepter-sema"
+version = "0.1.0"
+dependencies = [
+ "scepter-syntax",
+]
+
+[[package]]
+name = "scepter-syntax"
+version = "0.1.0"

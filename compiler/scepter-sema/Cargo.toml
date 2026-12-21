@@ -1,0 +1,13 @@
+[package]
+name = "scepter-sema"
+description = "Scepter compiler semantic analysis: names, types, checker"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+scepter-syntax = { path = "../scepter-syntax" }

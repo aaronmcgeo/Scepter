@@ -81,6 +81,31 @@ def check(args: list[str]) -> None:
     print("check: all passed")
 
 
+COMPILER_CRATES = [
+    "scepter-syntax",
+    "scepter-sema",
+    "scepter-ir",
+    "scepter-codegen-c",
+    "scepter-driver",
+]
+
+
+def compiler_test(_: list[str]) -> None:
+    """Unit and snapshot tests of the Stage 0 compiler crates only (faster than `test`)."""
+    run("cargo", "test", *[a for crate in COMPILER_CRATES for a in ("-p", crate)])
+
+
+def conformance(args: list[str]) -> None:
+    """Build `scepter`, then run examples/ and tests/conformance/ on the prototype AND the native
+    compiler. Both must pass and print identical output (see tools/sct_test.py --backend both)."""
+    run("cargo", "build", "-p", "scepter-driver")
+    run(py(), str(ROOT / "tools" / "sct_test.py"), "--backend", "both", *args)
+
+
+def bench(args: list[str]) -> None:
+    run(py(), str(ROOT / "bench" / "run_bench.py"), *args)
+
+
 def lox(args: list[str]) -> None:
     run(py(), str(ROOT / "tools" / "lox_test.py"), *args)
 
@@ -112,6 +137,9 @@ TASKS: dict[str, tuple[Callable[[list[str]], None], str]] = {
     "fmt-check": (fmt_check, "check formatting without changing files"),
     "proto-test": (proto_test, "pytest on prototype/tests"),
     "check": (check, "fmt-check, lint, test, proto-test, examples (run before every commit)"),
+    "compiler-test": (compiler_test, "cargo test on the compiler crates only"),
+    "conformance": (conformance, "examples + tests/conformance on the prototype and `scepter`"),
+    "bench": (bench, "build and time the benchmarks (bench/run_bench.py); writes bench/RESULTS.md"),
     "lox": (lox, "run the Lox suite, e.g. lox --upto 8 (also --only NN, -v)"),
     "examples": (examples, "run examples/*.sct against their # expect lines (--only NN, -v)"),
     "sct": (sct, 'run one Scepter file, e.g. sct "examples/01_hello.sct"'),

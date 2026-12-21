@@ -5,7 +5,8 @@ Scepter is a compiled, statically typed language with Python syntax, built to ru
 C, C++, Rust and PyTorch on small machines ("train small, run big"). Solo project by Aaron.
 Apache 2.0. Public from day one. Roadmap: ROADMAP.md. Decisions: docs/decisions.md.
 
-**Current phase: Phase 1 is finished (2026-12-21); Phase 2 (Rust compiler) is next.**
+**Current phase: Phase 2 (Stage 0 compiler in Rust, emits C) started 2026-12-21; plan: PHASE2_PROMPT.md.**
+Phase 1 is finished (2026-12-21).
 Phase 1 was the Python prototype (prototype/): spec v0 frozen, 30 design questions decided, 20 examples.
 The Phase 1 notes below stay valid for changes to the prototype and the spec.
 Started early on 2026-12-20, with Phase 0 unfinished (see docs/decisions.md). The open Phase 0
@@ -87,6 +88,29 @@ On since 2026-12-21, at Aaron's instruction ("START PHASE 1 NOW"). Follow these 
 7. After each milestone post a 3-line status (done / decisions made / next) and continue.
 8. Keep these rules here until Aaron says "back to normal mode".
 
+## Working mode: autonomous (Phase 2)
+On since 2026-12-21, at Aaron's instruction ("Read PHASE2_PROMPT.md ... autonomous mode"). Follow these
+rules until he says "back to normal mode". They override older rules where they conflict.
+1. No questions, no checkpoints, no quizzes, no waiting. When a choice is needed, choose the sound
+   engineering default, log it in docs/decisions.md (reason plus "autonomous default"), continue.
+2. Claude writes all the code: compiler, runtime, tests, tools, docs and CI.
+3. Work in milestone order (PHASE2_PROMPT.md section 5). Each milestone ends green:
+   `python tasks.py check` passes, plus the milestone's own tests.
+4. After each milestone: commit (Conventional Commits), push to origin main, tick PROGRESS.md, post a
+   3-line status (done / decisions / next), continue immediately.
+5. Git safety: never force-push, never rewrite pushed history, never delete anything on GitHub. If a
+   push fails, report the reason in one line and keep working locally.
+6. Resumable: PROGRESS.md always states the current milestone, the last completed task and the next
+   task. On "continue Phase 2 from PROGRESS.md", read it and resume exactly there.
+7. Installing software: only user-scope `winget install` of tools listed in PHASE2_PROMPT.md section 3
+   if missing. Never admin or system-wide; never anything not listed; log every install.
+8. Honesty: never fake test results, never skip a failing test to go green, never claim benchmark
+   numbers that were not measured. Anything not done goes in docs/phase2-report.md under "Not done".
+9. Environment: native Windows, PowerShell, quote every path (the path has a space), CI is Linux + Windows.
+10. Do NOT: change the language silently (spec change = decision entry + spec + prototype + compiler),
+    add dependencies without logging why, start Phase 3 work (ideas go in docs/ideas.md), publish
+    devlogs, create repos or open PRs.
+
 ## Environment
 - Native Windows development. Repo: D:\Aaron\T3 Code\Scepter
   The path contains a space: ALWAYS quote paths in commands and scripts.
@@ -108,6 +132,8 @@ On since 2026-12-21, at Aaron's instruction ("START PHASE 1 NOW"). Follow these 
 - `python tasks.py test`, `python tasks.py lint`, `python tasks.py fmt`
 - `python tasks.py proto-test`, `python tasks.py examples`, `python tasks.py sct "<file>"`: Phase 1
   (`check` includes `proto-test`; `examples` joins `check` at milestone M3)
+- `python tasks.py compiler-test`, `conformance`, `bench`: Phase 2 (compiler unit tests; examples on both
+  backends; benchmarks)
 - `python tasks.py lox --upto 8`: run the Lox suite up to chapter 8
 - Unimplemented Python exercises show as SKIPPED (conftest.py). Rust exercise tests are
   `#[ignore]` until Aaron implements them.
@@ -131,6 +157,9 @@ On since 2026-12-21, at Aaron's instruction ("START PHASE 1 NOW"). Follow these 
 - Study guide: "Scepter Phase 0 Study Guide" PDF, Modules 1 to 6. Point to modules by number.
 
 ## Layout
+- compiler/: the Phase 2 Rust workspace (scepter-syntax, -sema, -ir, -codegen-c, -driver); binary `scepter`
+- runtime/: C runtime embedded into every compiled program (scepter_rt.h, scepter_rt.c)
+- bench/: benchmarks (fib, matmul) with C references; tests/conformance/: focused .sct programs
 - learning/indent-lexer: INDENT/DEDENT lexer (Python)
 - learning/calculator/python and learning/calculator/rust: lexer, parser, AST, evaluator
 - learning/lox: pylox, Crafting Interpreters part 2 in Python; tests in learning/lox/tests

@@ -1,4 +1,21 @@
-# Rust workspace. The future `compiler/` crate joins `members` in Phase 2.
+# Rust workspace: the Stage 0 compiler (Phase 2) plus the Phase 0 calculator exercise.
 [workspace]
 resolver = "3"
-members = ["learning/calculator/rust"]
+members = [
+    "learning/calculator/rust",
+    "compiler/scepter-syntax",
+    "compiler/scepter-sema",
+    "compiler/scepter-ir",
+    "compiler/scepter-codegen-c",
+    "compiler/scepter-driver",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+repository = "https://github.com/aaronmcgeo/Scepter"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
