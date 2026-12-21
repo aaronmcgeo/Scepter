@@ -1,0 +1,188 @@
+---
+source: compiler/scepter-syntax/tests/snapshots.rs
+expression: dump_ast(&module)
+---
+Module
+  items:
+    FuncDef
+      name: 'fib'
+      params:
+        Param
+          name: 'n'
+          type:
+            TypeRef
+              name: 'i64'
+              args:
+                []
+      ret:
+        TypeRef
+          name: 'i64'
+          args:
+            []
+      body:
+        If
+          cond:
+            Binary
+              op: '<'
+              left:
+                Name
+                  id: 'n'
+              right:
+                IntLit
+                  value: 2
+                  suffix: ''
+          body:
+            Return
+              value:
+                Name
+                  id: 'n'
+          orelse:
+            []
+        Return
+          value:
+            Binary
+              op: '+'
+              left:
+                Call
+                  func:
+                    Name
+                      id: 'fib'
+                  args:
+                    Arg
+                      name: None
+                      value:
+                        Binary
+                          op: '-'
+                          left:
+                            Name
+                              id: 'n'
+                          right:
+                            IntLit
+                              value: 1
+                              suffix: ''
+              right:
+                Call
+                  func:
+                    Name
+                      id: 'fib'
+                  args:
+                    Arg
+                      name: None
+                      value:
+                        Binary
+                          op: '-'
+                          left:
+                            Name
+                              id: 'n'
+                          right:
+                            IntLit
+                              value: 2
+                              suffix: ''
+    FuncDef
+      name: 'fact'
+      params:
+        Param
+          name: 'n'
+          type:
+            TypeRef
+              name: 'i64'
+              args:
+                []
+      ret:
+        TypeRef
+          name: 'i64'
+          args:
+            []
+      body:
+        If
+          cond:
+            Binary
+              op: '<='
+              left:
+                Name
+                  id: 'n'
+              right:
+                IntLit
+                  value: 1
+                  suffix: ''
+          body:
+            Return
+              value:
+                IntLit
+                  value: 1
+                  suffix: ''
+          orelse:
+            []
+        Return
+          value:
+            Binary
+              op: '*'
+              left:
+                Name
+                  id: 'n'
+              right:
+                Call
+                  func:
+                    Name
+                      id: 'fact'
+                  args:
+                    Arg
+                      name: None
+                      value:
+                        Binary
+                          op: '-'
+                          left:
+                            Name
+                              id: 'n'
+                          right:
+                            IntLit
+                              value: 1
+                              suffix: ''
+    FuncDef
+      name: 'main'
+      params:
+        []
+      ret: None
+      body:
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Call
+                      func:
+                        Name
+                          id: 'fib'
+                      args:
+                        Arg
+                          name: None
+                          value:
+                            IntLit
+                              value: 25
+                              suffix: ''
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Call
+                      func:
+                        Name
+                          id: 'fact'
+                      args:
+                        Arg
+                          name: None
+                          value:
+                            IntLit
+                              value: 10
+                              suffix: ''

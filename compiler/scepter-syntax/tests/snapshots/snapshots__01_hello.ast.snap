@@ -1,0 +1,24 @@
+---
+source: compiler/scepter-syntax/tests/snapshots.rs
+expression: dump_ast(&module)
+---
+Module
+  items:
+    FuncDef
+      name: 'main'
+      params:
+        []
+      ret: None
+      body:
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    StrLit
+                      value: 'Hello, Scepter!'

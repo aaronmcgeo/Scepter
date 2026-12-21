@@ -1,0 +1,249 @@
+---
+source: compiler/scepter-syntax/tests/snapshots.rs
+expression: dump_tokens(&tokens)
+---
+4:1    DEF        'def'
+4:5    NAME       'find'
+4:9    LPAREN     '('
+4:10   NAME       'xs'
+4:12   COLON      ':'
+4:14   NAME       'list'
+4:18   LBRACKET   '['
+4:19   NAME       'i64'
+4:22   RBRACKET   ']'
+4:23   COMMA      ','
+4:25   NAME       'target'
+4:31   COLON      ':'
+4:33   NAME       'i64'
+4:36   RPAREN     ')'
+4:38   ARROW      '->'
+4:41   NAME       'Option'
+4:47   LBRACKET   '['
+4:48   NAME       'i64'
+4:51   RBRACKET   ']'
+4:52   COLON      ':'
+4:53   NEWLINE
+5:1    INDENT
+5:5    FOR        'for'
+5:9    NAME       'i'
+5:11   IN         'in'
+5:14   NAME       'range'
+5:19   LPAREN     '('
+5:20   NAME       'len'
+5:23   LPAREN     '('
+5:24   NAME       'xs'
+5:26   RPAREN     ')'
+5:27   RPAREN     ')'
+5:28   COLON      ':'
+5:29   NEWLINE
+6:1    INDENT
+6:9    IF         'if'
+6:12   NAME       'xs'
+6:14   LBRACKET   '['
+6:15   NAME       'i'
+6:16   RBRACKET   ']'
+6:18   EQEQ       '=='
+6:21   NAME       'target'
+6:27   COLON      ':'
+6:28   NEWLINE
+7:1    INDENT
+7:13   RETURN     'return'
+7:20   NAME       'Some'
+7:24   LPAREN     '('
+7:25   NAME       'i'
+7:26   RPAREN     ')'
+7:27   NEWLINE
+8:1    DEDENT
+8:1    DEDENT
+8:5    RETURN     'return'
+8:12   NAME       'Nothing'
+8:19   NEWLINE
+10:1    DEDENT
+10:1    DEF        'def'
+10:5    NAME       'divide'
+10:11   LPAREN     '('
+10:12   NAME       'a'
+10:13   COLON      ':'
+10:15   NAME       'i64'
+10:18   COMMA      ','
+10:20   NAME       'b'
+10:21   COLON      ':'
+10:23   NAME       'i64'
+10:26   RPAREN     ')'
+10:28   ARROW      '->'
+10:31   NAME       'Result'
+10:37   LBRACKET   '['
+10:38   NAME       'i64'
+10:41   COMMA      ','
+10:43   NAME       'str'
+10:46   RBRACKET   ']'
+10:47   COLON      ':'
+10:48   NEWLINE
+11:1    INDENT
+11:5    IF         'if'
+11:8    NAME       'b'
+11:10   EQEQ       '=='
+11:13   INT        '0'
+11:14   COLON      ':'
+11:15   NEWLINE
+12:1    INDENT
+12:9    RETURN     'return'
+12:16   NAME       'Err'
+12:19   LPAREN     '('
+12:20   STRING     '"division by zero"'
+12:38   RPAREN     ')'
+12:39   NEWLINE
+13:1    DEDENT
+13:5    RETURN     'return'
+13:12   NAME       'Ok'
+13:14   LPAREN     '('
+13:15   NAME       'a'
+13:17   SLASHSLASH '//'
+13:20   NAME       'b'
+13:21   RPAREN     ')'
+13:22   NEWLINE
+15:1    DEDENT
+15:1    DEF        'def'
+15:5    NAME       'show_find'
+15:14   LPAREN     '('
+15:15   NAME       'xs'
+15:17   COLON      ':'
+15:19   NAME       'list'
+15:23   LBRACKET   '['
+15:24   NAME       'i64'
+15:27   RBRACKET   ']'
+15:28   COMMA      ','
+15:30   NAME       't'
+15:31   COLON      ':'
+15:33   NAME       'i64'
+15:36   RPAREN     ')'
+15:37   COLON      ':'
+15:38   NEWLINE
+16:1    INDENT
+16:5    MATCH      'match'
+16:11   NAME       'find'
+16:15   LPAREN     '('
+16:16   NAME       'xs'
+16:18   COMMA      ','
+16:20   NAME       't'
+16:21   RPAREN     ')'
+16:22   COLON      ':'
+16:23   NEWLINE
+17:1    INDENT
+17:9    CASE       'case'
+17:14   NAME       'Some'
+17:18   LPAREN     '('
+17:19   NAME       'i'
+17:20   RPAREN     ')'
+17:21   COLON      ':'
+17:22   NEWLINE
+18:1    INDENT
+18:13   NAME       'print'
+18:18   LPAREN     '('
+18:19   STRING     '"found at"'
+18:29   COMMA      ','
+18:31   NAME       'i'
+18:32   RPAREN     ')'
+18:33   NEWLINE
+19:1    DEDENT
+19:9    CASE       'case'
+19:14   NAME       'Nothing'
+19:21   COLON      ':'
+19:22   NEWLINE
+20:1    INDENT
+20:13   NAME       'print'
+20:18   LPAREN     '('
+20:19   STRING     '"not found"'
+20:30   RPAREN     ')'
+20:31   NEWLINE
+22:1    DEDENT
+22:1    DEDENT
+22:1    DEDENT
+22:1    DEF        'def'
+22:5    NAME       'main'
+22:9    LPAREN     '('
+22:10   RPAREN     ')'
+22:11   COLON      ':'
+22:12   NEWLINE
+23:1    INDENT
+23:5    NAME       'nums'
+23:10   ASSIGN     '='
+23:12   LBRACKET   '['
+23:13   INT        '10'
+23:15   COMMA      ','
+23:17   INT        '20'
+23:19   COMMA      ','
+23:21   INT        '30'
+23:23   RBRACKET   ']'
+23:24   NEWLINE
+24:5    NAME       'show_find'
+24:14   LPAREN     '('
+24:15   NAME       'nums'
+24:19   COMMA      ','
+24:21   INT        '20'
+24:23   RPAREN     ')'
+24:24   NEWLINE
+25:5    NAME       'show_find'
+25:14   LPAREN     '('
+25:15   NAME       'nums'
+25:19   COMMA      ','
+25:21   INT        '99'
+25:23   RPAREN     ')'
+25:24   NEWLINE
+26:5    FOR        'for'
+26:9    NAME       'd'
+26:11   IN         'in'
+26:14   LBRACKET   '['
+26:15   INT        '2'
+26:16   COMMA      ','
+26:18   INT        '0'
+26:19   RBRACKET   ']'
+26:20   COLON      ':'
+26:21   NEWLINE
+27:1    INDENT
+27:9    MATCH      'match'
+27:15   NAME       'divide'
+27:21   LPAREN     '('
+27:22   INT        '10'
+27:24   COMMA      ','
+27:26   NAME       'd'
+27:27   RPAREN     ')'
+27:28   COLON      ':'
+27:29   NEWLINE
+28:1    INDENT
+28:13   CASE       'case'
+28:18   NAME       'Ok'
+28:20   LPAREN     '('
+28:21   NAME       'q'
+28:22   RPAREN     ')'
+28:23   COLON      ':'
+28:24   NEWLINE
+29:1    INDENT
+29:17   NAME       'print'
+29:22   LPAREN     '('
+29:23   STRING     '"quotient"'
+29:33   COMMA      ','
+29:35   NAME       'q'
+29:36   RPAREN     ')'
+29:37   NEWLINE
+30:1    DEDENT
+30:13   CASE       'case'
+30:18   NAME       'Err'
+30:21   LPAREN     '('
+30:22   NAME       'msg'
+30:25   RPAREN     ')'
+30:26   COLON      ':'
+30:27   NEWLINE
+31:1    INDENT
+31:17   NAME       'print'
+31:22   LPAREN     '('
+31:23   STRING     '"error:"'
+31:31   COMMA      ','
+31:33   NAME       'msg'
+31:36   RPAREN     ')'
+31:37   NEWLINE
+37:1    DEDENT
+37:1    DEDENT
+37:1    DEDENT
+37:1    DEDENT
+37:1    EOF

@@ -1,1 +1,19 @@
-//! Scepter front end (lexer, parser, AST, diagnostics). Filled in by P2-M1.
+//! Scepter front end: source files and spans, diagnostics, tokens, the lexer, the AST and the
+//! parser. Everything downstream (sema, SIR, codegen) starts from the `ast::Module` built here.
+//!
+//! ```
+//! use scepter_syntax::{lexer::lex, parser::parse, source::Source};
+//! let source = Source::new("t.sct", "def main():\n    print(1 + 2)\n");
+//! let tokens = lex(&source).unwrap();
+//! let module = parse(tokens).unwrap();
+//! assert_eq!(module.items.len(), 1);
+//! ```
+
+pub mod ast;
+pub mod diagnostics;
+pub mod dump;
+pub mod lexer;
+pub mod parser;
+pub mod pyrepr;
+pub mod source;
+pub mod tokens;

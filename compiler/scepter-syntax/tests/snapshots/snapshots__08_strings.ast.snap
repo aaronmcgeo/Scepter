@@ -1,0 +1,218 @@
+---
+source: compiler/scepter-syntax/tests/snapshots.rs
+expression: dump_ast(&module)
+---
+Module
+  items:
+    FuncDef
+      name: 'main'
+      params:
+        []
+      ret: None
+      body:
+        Assign
+          target:
+            Name
+              id: 's'
+          annotation: None
+          value:
+            StrLit
+              value: 'Scepter'
+        Assign
+          target:
+            Name
+              id: 't'
+          annotation: None
+          value:
+            Binary
+              op: '+'
+              left:
+                Binary
+                  op: '+'
+                  left:
+                    Name
+                      id: 's'
+                  right:
+                    StrLit
+                      value: ' v'
+              right:
+                Call
+                  func:
+                    Name
+                      id: 'str'
+                  args:
+                    Arg
+                      name: None
+                      value:
+                        IntLit
+                          value: 0
+                          suffix: ''
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Name
+                      id: 't'
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Call
+                      func:
+                        Name
+                          id: 'len'
+                      args:
+                        Arg
+                          name: None
+                          value:
+                            Name
+                              id: 's'
+                Arg
+                  name: None
+                  value:
+                    Call
+                      func:
+                        Name
+                          id: 'len'
+                      args:
+                        Arg
+                          name: None
+                          value:
+                            StrLit
+                              value: ''
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    StrLit
+                      value: 'one\ntwo'
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    StrLit
+                      value: 'back\\slash'
+                Arg
+                  name: None
+                  value:
+                    StrLit
+                      value: 'C:\\new'
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Binary
+                      op: '=='
+                      left:
+                        Binary
+                          op: '+'
+                          left:
+                            StrLit
+                              value: 'a'
+                          right:
+                            StrLit
+                              value: 'b'
+                      right:
+                        StrLit
+                          value: 'ab'
+                Arg
+                  name: None
+                  value:
+                    Binary
+                      op: '<'
+                      left:
+                        StrLit
+                          value: 'apple'
+                      right:
+                        StrLit
+                          value: 'banana'
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Binary
+                      op: '+'
+                      left:
+                        Binary
+                          op: '+'
+                          left:
+                            Binary
+                              op: '+'
+                              left:
+                                Binary
+                                  op: '+'
+                                  left:
+                                    Call
+                                      func:
+                                        Name
+                                          id: 'str'
+                                      args:
+                                        Arg
+                                          name: None
+                                          value:
+                                            FloatLit
+                                              value: 3.5
+                                              suffix: ''
+                                  right:
+                                    StrLit
+                                      value: '|'
+                              right:
+                                Call
+                                  func:
+                                    Name
+                                      id: 'str'
+                                  args:
+                                    Arg
+                                      name: None
+                                      value:
+                                        BoolLit
+                                          value: True
+                          right:
+                            StrLit
+                              value: '|'
+                      right:
+                        Call
+                          func:
+                            Name
+                              id: 'str'
+                          args:
+                            Arg
+                              name: None
+                              value:
+                                NoneLit

@@ -1,0 +1,181 @@
+---
+source: compiler/scepter-syntax/tests/snapshots.rs
+expression: dump_tokens(&tokens)
+---
+4:1    DEF        'def'
+4:5    NAME       'main'
+4:9    LPAREN     '('
+4:10   RPAREN     ')'
+4:11   COLON      ':'
+4:12   NEWLINE
+5:1    INDENT
+5:5    NAME       'i'
+5:7    ASSIGN     '='
+5:9    INT        '0'
+5:10   NEWLINE
+6:5    NAME       'total'
+6:11   ASSIGN     '='
+6:13   INT        '0'
+6:14   NEWLINE
+7:5    WHILE      'while'
+7:11   NAME       'i'
+7:13   LT         '<'
+7:15   INT        '5'
+7:16   COLON      ':'
+7:17   NEWLINE
+8:1    INDENT
+8:9    NAME       'i'
+8:11   PLUSEQ     '+='
+8:14   INT        '1'
+8:15   NEWLINE
+9:9    IF         'if'
+9:12   NAME       'i'
+9:14   EQEQ       '=='
+9:17   INT        '3'
+9:18   COLON      ':'
+9:19   NEWLINE
+10:1    INDENT
+10:13   CONTINUE   'continue'
+10:21   NEWLINE
+11:1    DEDENT
+11:9    NAME       'total'
+11:15   PLUSEQ     '+='
+11:18   NAME       'i'
+11:19   NEWLINE
+12:1    DEDENT
+12:5    NAME       'print'
+12:10   LPAREN     '('
+12:11   NAME       'total'
+12:16   RPAREN     ')'
+12:17   NEWLINE
+13:5    FOR        'for'
+13:9    NAME       'k'
+13:11   IN         'in'
+13:14   NAME       'range'
+13:19   LPAREN     '('
+13:20   INT        '3'
+13:21   RPAREN     ')'
+13:22   COLON      ':'
+13:23   NEWLINE
+14:1    INDENT
+14:9    NAME       'print'
+14:14   LPAREN     '('
+14:15   STRING     '"k ="'
+14:20   COMMA      ','
+14:22   NAME       'k'
+14:23   RPAREN     ')'
+14:24   NEWLINE
+15:1    DEDENT
+15:5    FOR        'for'
+15:9    NAME       'k'
+15:11   IN         'in'
+15:14   NAME       'range'
+15:19   LPAREN     '('
+15:20   INT        '2'
+15:21   COMMA      ','
+15:23   INT        '10'
+15:25   COMMA      ','
+15:27   INT        '3'
+15:28   RPAREN     ')'
+15:29   COLON      ':'
+15:30   NEWLINE
+16:1    INDENT
+16:9    NAME       'print'
+16:14   LPAREN     '('
+16:15   NAME       'k'
+16:16   RPAREN     ')'
+16:17   NEWLINE
+17:1    DEDENT
+17:5    FOR        'for'
+17:9    NAME       'k'
+17:11   IN         'in'
+17:14   NAME       'range'
+17:19   LPAREN     '('
+17:20   INT        '5'
+17:21   COMMA      ','
+17:23   INT        '0'
+17:24   COMMA      ','
+17:26   MINUS      '-'
+17:27   INT        '2'
+17:28   RPAREN     ')'
+17:29   COLON      ':'
+17:30   NEWLINE
+18:1    INDENT
+18:9    NAME       'print'
+18:14   LPAREN     '('
+18:15   NAME       'k'
+18:16   RPAREN     ')'
+18:17   NEWLINE
+19:1    DEDENT
+19:5    NAME       'found'
+19:11   ASSIGN     '='
+19:13   INT        '0'
+19:14   NEWLINE
+20:5    FOR        'for'
+20:9    NAME       'n'
+20:11   IN         'in'
+20:14   NAME       'range'
+20:19   LPAREN     '('
+20:20   INT        '100'
+20:23   RPAREN     ')'
+20:24   COLON      ':'
+20:25   NEWLINE
+21:1    INDENT
+21:9    IF         'if'
+21:12   NAME       'n'
+21:14   STAR       '*'
+21:16   NAME       'n'
+21:18   GT         '>'
+21:20   INT        '50'
+21:22   COLON      ':'
+21:23   NEWLINE
+22:1    INDENT
+22:13   NAME       'found'
+22:19   ASSIGN     '='
+22:21   NAME       'n'
+22:22   NEWLINE
+23:13   BREAK      'break'
+23:18   NEWLINE
+24:1    DEDENT
+24:1    DEDENT
+24:5    NAME       'print'
+24:10   LPAREN     '('
+24:11   NAME       'found'
+24:16   RPAREN     ')'
+24:17   NEWLINE
+25:5    NAME       'words'
+25:11   ASSIGN     '='
+25:13   LBRACKET   '['
+25:14   STRING     '"a"'
+25:17   COMMA      ','
+25:19   STRING     '"bb"'
+25:23   COMMA      ','
+25:25   STRING     '"ccc"'
+25:30   RBRACKET   ']'
+25:31   NEWLINE
+26:5    NAME       'lens'
+26:10   ASSIGN     '='
+26:12   INT        '0'
+26:13   NEWLINE
+27:5    FOR        'for'
+27:9    NAME       'w'
+27:11   IN         'in'
+27:14   NAME       'words'
+27:19   COLON      ':'
+27:20   NEWLINE
+28:1    INDENT
+28:9    NAME       'lens'
+28:14   PLUSEQ     '+='
+28:17   NAME       'len'
+28:20   LPAREN     '('
+28:21   NAME       'w'
+28:22   RPAREN     ')'
+28:23   NEWLINE
+29:1    DEDENT
+29:5    NAME       'print'
+29:10   LPAREN     '('
+29:11   NAME       'lens'
+29:15   RPAREN     ')'
+29:16   NEWLINE
+43:1    DEDENT
+43:1    EOF

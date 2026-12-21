@@ -1,0 +1,133 @@
+---
+source: compiler/scepter-syntax/tests/snapshots.rs
+expression: dump_tokens(&tokens)
+---
+4:1    STRUCT     'struct'
+4:8    NAME       'Point'
+4:13   COLON      ':'
+4:14   NEWLINE
+5:1    INDENT
+5:5    NAME       'x'
+5:6    COLON      ':'
+5:8    NAME       'f64'
+5:11   NEWLINE
+6:5    NAME       'y'
+6:6    COLON      ':'
+6:8    NAME       'f64'
+6:11   NEWLINE
+8:1    DEDENT
+8:1    DEF        'def'
+8:5    NAME       'main'
+8:9    LPAREN     '('
+8:10   RPAREN     ')'
+8:11   COLON      ':'
+8:12   NEWLINE
+9:1    INDENT
+9:5    NAME       'p'
+9:7    ASSIGN     '='
+9:9    NAME       'Point'
+9:14   LPAREN     '('
+9:15   FLOAT      '1.0'
+9:18   COMMA      ','
+9:20   FLOAT      '2.0'
+9:23   RPAREN     ')'
+9:24   NEWLINE
+10:5    NAME       'q'
+10:7    ASSIGN     '='
+10:9    NAME       'Point'
+10:14   LPAREN     '('
+10:15   NAME       'x'
+10:16   ASSIGN     '='
+10:17   FLOAT      '3.0'
+10:20   COMMA      ','
+10:22   NAME       'y'
+10:23   ASSIGN     '='
+10:24   FLOAT      '4.0'
+10:27   RPAREN     ')'
+10:28   NEWLINE
+11:5    NAME       'print'
+11:10   LPAREN     '('
+11:11   NAME       'p'
+11:12   DOT        '.'
+11:13   NAME       'x'
+11:14   COMMA      ','
+11:16   NAME       'p'
+11:17   DOT        '.'
+11:18   NAME       'y'
+11:19   RPAREN     ')'
+11:20   NEWLINE
+12:5    NAME       'p'
+12:6    DOT        '.'
+12:7    NAME       'x'
+12:9    ASSIGN     '='
+12:11   FLOAT      '10.0'
+12:15   NEWLINE
+13:5    NAME       'p'
+13:6    DOT        '.'
+13:7    NAME       'y'
+13:9    PLUSEQ     '+='
+13:12   FLOAT      '0.5'
+13:15   NEWLINE
+14:5    NAME       'print'
+14:10   LPAREN     '('
+14:11   NAME       'p'
+14:12   DOT        '.'
+14:13   NAME       'x'
+14:14   COMMA      ','
+14:16   NAME       'p'
+14:17   DOT        '.'
+14:18   NAME       'y'
+14:19   RPAREN     ')'
+14:20   NEWLINE
+15:5    NAME       'r'
+15:7    ASSIGN     '='
+15:9    NAME       'p'
+15:10   NEWLINE
+16:5    NAME       'r'
+16:6    DOT        '.'
+16:7    NAME       'x'
+16:9    ASSIGN     '='
+16:11   FLOAT      '99.0'
+16:15   NEWLINE
+17:5    NAME       'print'
+17:10   LPAREN     '('
+17:11   NAME       'p'
+17:12   DOT        '.'
+17:13   NAME       'x'
+17:14   RPAREN     ')'
+17:15   NEWLINE
+18:5    NAME       'print'
+18:10   LPAREN     '('
+18:11   NAME       'q'
+18:12   RPAREN     ')'
+18:13   NEWLINE
+19:5    NAME       'pts'
+19:8    COLON      ':'
+19:10   NAME       'list'
+19:14   LBRACKET   '['
+19:15   NAME       'Point'
+19:20   RBRACKET   ']'
+19:22   ASSIGN     '='
+19:24   LBRACKET   '['
+19:25   NAME       'p'
+19:26   COMMA      ','
+19:28   NAME       'q'
+19:29   RBRACKET   ']'
+19:30   NEWLINE
+20:5    NAME       'print'
+20:10   LPAREN     '('
+20:11   NAME       'len'
+20:14   LPAREN     '('
+20:15   NAME       'pts'
+20:18   RPAREN     ')'
+20:19   COMMA      ','
+20:21   NAME       'pts'
+20:24   LBRACKET   '['
+20:25   INT        '1'
+20:26   RBRACKET   ']'
+20:27   DOT        '.'
+20:28   NAME       'y'
+20:29   RPAREN     ')'
+20:30   NEWLINE
+27:1    DEDENT
+27:1    EOF

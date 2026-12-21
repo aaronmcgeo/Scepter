@@ -1,0 +1,22 @@
+---
+source: compiler/scepter-syntax/tests/snapshots.rs
+expression: dump_tokens(&tokens)
+---
+5:1    DEF        'def'
+5:5    NAME       'main'
+5:9    LPAREN     '('
+5:10   RPAREN     ')'
+5:11   COLON      ':'
+5:12   NEWLINE
+6:1    INDENT
+6:5    NAME       'total'
+6:11   ASSIGN     '='
+6:13   INT        '10'
+6:15   NEWLINE
+7:5    NAME       'print'
+7:10   LPAREN     '('
+7:11   NAME       'totl'
+7:15   RPAREN     ')'
+7:16   NEWLINE
+8:1    DEDENT
+8:1    EOF

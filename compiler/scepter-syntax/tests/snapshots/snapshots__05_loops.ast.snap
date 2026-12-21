@@ -1,0 +1,326 @@
+---
+source: compiler/scepter-syntax/tests/snapshots.rs
+expression: dump_ast(&module)
+---
+Module
+  items:
+    FuncDef
+      name: 'main'
+      params:
+        []
+      ret: None
+      body:
+        Assign
+          target:
+            Name
+              id: 'i'
+          annotation: None
+          value:
+            IntLit
+              value: 0
+              suffix: ''
+        Assign
+          target:
+            Name
+              id: 'total'
+          annotation: None
+          value:
+            IntLit
+              value: 0
+              suffix: ''
+        While
+          cond:
+            Binary
+              op: '<'
+              left:
+                Name
+                  id: 'i'
+              right:
+                IntLit
+                  value: 5
+                  suffix: ''
+          body:
+            AugAssign
+              op: '+'
+              target:
+                Name
+                  id: 'i'
+              value:
+                IntLit
+                  value: 1
+                  suffix: ''
+            If
+              cond:
+                Binary
+                  op: '=='
+                  left:
+                    Name
+                      id: 'i'
+                  right:
+                    IntLit
+                      value: 3
+                      suffix: ''
+              body:
+                Continue
+              orelse:
+                []
+            AugAssign
+              op: '+'
+              target:
+                Name
+                  id: 'total'
+              value:
+                Name
+                  id: 'i'
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Name
+                      id: 'total'
+        For
+          var: 'k'
+          iterable:
+            Call
+              func:
+                Name
+                  id: 'range'
+              args:
+                Arg
+                  name: None
+                  value:
+                    IntLit
+                      value: 3
+                      suffix: ''
+          body:
+            ExprStmt
+              expr:
+                Call
+                  func:
+                    Name
+                      id: 'print'
+                  args:
+                    Arg
+                      name: None
+                      value:
+                        StrLit
+                          value: 'k ='
+                    Arg
+                      name: None
+                      value:
+                        Name
+                          id: 'k'
+          parallel: False
+        For
+          var: 'k'
+          iterable:
+            Call
+              func:
+                Name
+                  id: 'range'
+              args:
+                Arg
+                  name: None
+                  value:
+                    IntLit
+                      value: 2
+                      suffix: ''
+                Arg
+                  name: None
+                  value:
+                    IntLit
+                      value: 10
+                      suffix: ''
+                Arg
+                  name: None
+                  value:
+                    IntLit
+                      value: 3
+                      suffix: ''
+          body:
+            ExprStmt
+              expr:
+                Call
+                  func:
+                    Name
+                      id: 'print'
+                  args:
+                    Arg
+                      name: None
+                      value:
+                        Name
+                          id: 'k'
+          parallel: False
+        For
+          var: 'k'
+          iterable:
+            Call
+              func:
+                Name
+                  id: 'range'
+              args:
+                Arg
+                  name: None
+                  value:
+                    IntLit
+                      value: 5
+                      suffix: ''
+                Arg
+                  name: None
+                  value:
+                    IntLit
+                      value: 0
+                      suffix: ''
+                Arg
+                  name: None
+                  value:
+                    Unary
+                      op: '-'
+                      operand:
+                        IntLit
+                          value: 2
+                          suffix: ''
+          body:
+            ExprStmt
+              expr:
+                Call
+                  func:
+                    Name
+                      id: 'print'
+                  args:
+                    Arg
+                      name: None
+                      value:
+                        Name
+                          id: 'k'
+          parallel: False
+        Assign
+          target:
+            Name
+              id: 'found'
+          annotation: None
+          value:
+            IntLit
+              value: 0
+              suffix: ''
+        For
+          var: 'n'
+          iterable:
+            Call
+              func:
+                Name
+                  id: 'range'
+              args:
+                Arg
+                  name: None
+                  value:
+                    IntLit
+                      value: 100
+                      suffix: ''
+          body:
+            If
+              cond:
+                Binary
+                  op: '>'
+                  left:
+                    Binary
+                      op: '*'
+                      left:
+                        Name
+                          id: 'n'
+                      right:
+                        Name
+                          id: 'n'
+                  right:
+                    IntLit
+                      value: 50
+                      suffix: ''
+              body:
+                Assign
+                  target:
+                    Name
+                      id: 'found'
+                  annotation: None
+                  value:
+                    Name
+                      id: 'n'
+                Break
+              orelse:
+                []
+          parallel: False
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Name
+                      id: 'found'
+        Assign
+          target:
+            Name
+              id: 'words'
+          annotation: None
+          value:
+            ListLit
+              items:
+                StrLit
+                  value: 'a'
+                StrLit
+                  value: 'bb'
+                StrLit
+                  value: 'ccc'
+        Assign
+          target:
+            Name
+              id: 'lens'
+          annotation: None
+          value:
+            IntLit
+              value: 0
+              suffix: ''
+        For
+          var: 'w'
+          iterable:
+            Name
+              id: 'words'
+          body:
+            AugAssign
+              op: '+'
+              target:
+                Name
+                  id: 'lens'
+              value:
+                Call
+                  func:
+                    Name
+                      id: 'len'
+                  args:
+                    Arg
+                      name: None
+                      value:
+                        Name
+                          id: 'w'
+          parallel: False
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Name
+                      id: 'lens'

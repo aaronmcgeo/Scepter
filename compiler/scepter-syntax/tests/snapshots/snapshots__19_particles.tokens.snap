@@ -1,0 +1,126 @@
+---
+source: compiler/scepter-syntax/tests/snapshots.rs
+expression: dump_tokens(&tokens)
+---
+4:1    STRUCT     'struct'
+4:8    NAME       'Particle'
+4:16   COLON      ':'
+4:17   NEWLINE
+5:1    INDENT
+5:5    NAME       'x'
+5:6    COLON      ':'
+5:8    NAME       'f64'
+5:11   NEWLINE
+6:5    NAME       'v'
+6:6    COLON      ':'
+6:8    NAME       'f64'
+6:11   NEWLINE
+8:5    DEF        'def'
+8:9    NAME       'step'
+8:13   LPAREN     '('
+8:14   NAME       'self'
+8:18   COMMA      ','
+8:20   NAME       'dt'
+8:22   COLON      ':'
+8:24   NAME       'f64'
+8:27   RPAREN     ')'
+8:28   COLON      ':'
+8:29   NEWLINE
+9:1    INDENT
+9:9    NAME       'self'
+9:13   DOT        '.'
+9:14   NAME       'x'
+9:16   PLUSEQ     '+='
+9:19   NAME       'self'
+9:23   DOT        '.'
+9:24   NAME       'v'
+9:26   STAR       '*'
+9:28   NAME       'dt'
+9:30   NEWLINE
+10:9    NAME       'self'
+10:13   DOT        '.'
+10:14   NAME       'v'
+10:16   MINUSEQ    '-='
+10:19   FLOAT      '9.8'
+10:23   STAR       '*'
+10:25   NAME       'dt'
+10:27   NEWLINE
+12:1    DEDENT
+12:1    DEDENT
+12:1    DEF        'def'
+12:5    NAME       'main'
+12:9    LPAREN     '('
+12:10   RPAREN     ')'
+12:11   COLON      ':'
+12:12   NEWLINE
+13:1    INDENT
+13:5    NAME       'ps'
+13:7    COLON      ':'
+13:9    NAME       'list'
+13:13   LBRACKET   '['
+13:14   NAME       'Particle'
+13:22   RBRACKET   ']'
+13:24   ASSIGN     '='
+13:26   LBRACKET   '['
+13:27   NAME       'Particle'
+13:35   LPAREN     '('
+13:36   FLOAT      '0.0'
+13:39   COMMA      ','
+13:41   FLOAT      '10.0'
+13:45   RPAREN     ')'
+13:46   COMMA      ','
+13:48   NAME       'Particle'
+13:56   LPAREN     '('
+13:57   FLOAT      '5.0'
+13:60   COMMA      ','
+13:62   FLOAT      '0.0'
+13:65   RPAREN     ')'
+13:66   RBRACKET   ']'
+13:67   NEWLINE
+14:5    FOR        'for'
+14:9    NAME       'step'
+14:14   IN         'in'
+14:17   NAME       'range'
+14:22   LPAREN     '('
+14:23   INT        '10'
+14:25   RPAREN     ')'
+14:26   COLON      ':'
+14:27   NEWLINE
+15:1    INDENT
+15:9    FOR        'for'
+15:13   NAME       'p'
+15:15   IN         'in'
+15:18   NAME       'ps'
+15:20   COLON      ':'
+15:21   NEWLINE
+16:1    INDENT
+16:13   NAME       'p'
+16:14   DOT        '.'
+16:15   NAME       'step'
+16:19   LPAREN     '('
+16:20   FLOAT      '0.1'
+16:23   RPAREN     ')'
+16:24   NEWLINE
+17:1    DEDENT
+17:1    DEDENT
+17:5    FOR        'for'
+17:9    NAME       'p'
+17:11   IN         'in'
+17:14   NAME       'ps'
+17:16   COLON      ':'
+17:17   NEWLINE
+18:1    INDENT
+18:9    NAME       'print'
+18:14   LPAREN     '('
+18:15   NAME       'p'
+18:16   DOT        '.'
+18:17   NAME       'x'
+18:18   COMMA      ','
+18:20   NAME       'p'
+18:21   DOT        '.'
+18:22   NAME       'v'
+18:23   RPAREN     ')'
+18:24   NEWLINE
+22:1    DEDENT
+22:1    DEDENT
+22:1    EOF

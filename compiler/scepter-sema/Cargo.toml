@@ -10,4 +10,3 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-scepter-syntax = { path = "../scepter-syntax" }

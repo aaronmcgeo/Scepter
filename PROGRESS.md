@@ -8,14 +8,15 @@ Plan: PHASE2_PROMPT.md. Started 2026-12-21. Rules: CLAUDE.md "Working mode: auto
 
 ## Resume point
 
-**Now:** P2-M0 (setup) is being finished.
-**Last completed task:** workspace + five crate skeletons, `scepter --version`, C-compiler detection, tasks.
-**Next task:** commit and push P2-M0, then P2-M1 (lexer, parser, diagnostics in `scepter-syntax`).
+**Now:** P2-M2 (sema: names, types, inference, match exhaustiveness) is next.
+**Last completed task:** P2-M1 pushed: lexer, Pratt parser, AST, renderer, dumps, snapshots, differential test.
+**Next task:** read prototype/scepter_proto/checker.py and types.py, then write scepter-sema (types.rs, checker.rs).
 
 ## Milestones
 
-- [ ] P2-M0 Gate and setup
-- [ ] P2-M1 Syntax (lexer, Pratt parser, AST, diagnostics)
+- [x] P2-M0 Gate and setup (workspace, driver, cc detection, tasks; CI smoke test)
+- [x] P2-M1 Syntax (lexer, Pratt parser, AST, diagnostics): 80 tests + 40 insta snapshots, byte-identical to the
+      prototype on all examples and 1,000+ mutated programs; E0210 and the 20-error cap added to both
 - [ ] P2-M2 Sema (resolver, types, inference, match exhaustiveness, E03xx/E04xx)
 - [ ] P2-M3 SIR and lowering
 - [ ] P2-M4 C backend, core (examples 01 to 10)

@@ -1,0 +1,348 @@
+---
+source: compiler/scepter-syntax/tests/snapshots.rs
+expression: dump_ast(&module)
+---
+Module
+  items:
+    FuncDef
+      name: 'sieve'
+      params:
+        Param
+          name: 'limit'
+          type:
+            TypeRef
+              name: 'i64'
+              args:
+                []
+      ret:
+        TypeRef
+          name: 'list'
+          args:
+            TypeRef
+              name: 'i64'
+              args:
+                []
+      body:
+        Assign
+          target:
+            Name
+              id: 'is_prime'
+          annotation:
+            TypeRef
+              name: 'list'
+              args:
+                TypeRef
+                  name: 'bool'
+                  args:
+                    []
+          value:
+            ListLit
+              items:
+                []
+        For
+          var: 'i'
+          iterable:
+            Call
+              func:
+                Name
+                  id: 'range'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Binary
+                      op: '+'
+                      left:
+                        Name
+                          id: 'limit'
+                      right:
+                        IntLit
+                          value: 1
+                          suffix: ''
+          body:
+            ExprStmt
+              expr:
+                Call
+                  func:
+                    Attribute
+                      obj:
+                        Name
+                          id: 'is_prime'
+                      name: 'append'
+                  args:
+                    Arg
+                      name: None
+                      value:
+                        BoolLit
+                          value: True
+          parallel: False
+        Assign
+          target:
+            Index
+              obj:
+                Name
+                  id: 'is_prime'
+              index:
+                IntLit
+                  value: 0
+                  suffix: ''
+          annotation: None
+          value:
+            BoolLit
+              value: False
+        Assign
+          target:
+            Index
+              obj:
+                Name
+                  id: 'is_prime'
+              index:
+                IntLit
+                  value: 1
+                  suffix: ''
+          annotation: None
+          value:
+            BoolLit
+              value: False
+        For
+          var: 'i'
+          iterable:
+            Call
+              func:
+                Name
+                  id: 'range'
+              args:
+                Arg
+                  name: None
+                  value:
+                    IntLit
+                      value: 2
+                      suffix: ''
+                Arg
+                  name: None
+                  value:
+                    Binary
+                      op: '+'
+                      left:
+                        Name
+                          id: 'limit'
+                      right:
+                        IntLit
+                          value: 1
+                          suffix: ''
+          body:
+            If
+              cond:
+                Index
+                  obj:
+                    Name
+                      id: 'is_prime'
+                  index:
+                    Name
+                      id: 'i'
+              body:
+                Assign
+                  target:
+                    Name
+                      id: 'j'
+                  annotation: None
+                  value:
+                    Binary
+                      op: '*'
+                      left:
+                        Name
+                          id: 'i'
+                      right:
+                        Name
+                          id: 'i'
+                While
+                  cond:
+                    Binary
+                      op: '<='
+                      left:
+                        Name
+                          id: 'j'
+                      right:
+                        Name
+                          id: 'limit'
+                  body:
+                    Assign
+                      target:
+                        Index
+                          obj:
+                            Name
+                              id: 'is_prime'
+                          index:
+                            Name
+                              id: 'j'
+                      annotation: None
+                      value:
+                        BoolLit
+                          value: False
+                    AugAssign
+                      op: '+'
+                      target:
+                        Name
+                          id: 'j'
+                      value:
+                        Name
+                          id: 'i'
+              orelse:
+                []
+          parallel: False
+        Assign
+          target:
+            Name
+              id: 'primes'
+          annotation:
+            TypeRef
+              name: 'list'
+              args:
+                TypeRef
+                  name: 'i64'
+                  args:
+                    []
+          value:
+            ListLit
+              items:
+                []
+        For
+          var: 'i'
+          iterable:
+            Call
+              func:
+                Name
+                  id: 'range'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Binary
+                      op: '+'
+                      left:
+                        Name
+                          id: 'limit'
+                      right:
+                        IntLit
+                          value: 1
+                          suffix: ''
+          body:
+            If
+              cond:
+                Index
+                  obj:
+                    Name
+                      id: 'is_prime'
+                  index:
+                    Name
+                      id: 'i'
+              body:
+                ExprStmt
+                  expr:
+                    Call
+                      func:
+                        Attribute
+                          obj:
+                            Name
+                              id: 'primes'
+                          name: 'append'
+                      args:
+                        Arg
+                          name: None
+                          value:
+                            Name
+                              id: 'i'
+              orelse:
+                []
+          parallel: False
+        Return
+          value:
+            Name
+              id: 'primes'
+    FuncDef
+      name: 'main'
+      params:
+        []
+      ret: None
+      body:
+        Assign
+          target:
+            Name
+              id: 'primes'
+          annotation: None
+          value:
+            Call
+              func:
+                Name
+                  id: 'sieve'
+              args:
+                Arg
+                  name: None
+                  value:
+                    IntLit
+                      value: 50
+                      suffix: ''
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Call
+                      func:
+                        Name
+                          id: 'len'
+                      args:
+                        Arg
+                          name: None
+                          value:
+                            Name
+                              id: 'primes'
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Name
+                      id: 'primes'
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Index
+                      obj:
+                        Name
+                          id: 'primes'
+                      index:
+                        Binary
+                          op: '-'
+                          left:
+                            Call
+                              func:
+                                Name
+                                  id: 'len'
+                              args:
+                                Arg
+                                  name: None
+                                  value:
+                                    Name
+                                      id: 'primes'
+                          right:
+                            IntLit
+                              value: 1
+                              suffix: ''

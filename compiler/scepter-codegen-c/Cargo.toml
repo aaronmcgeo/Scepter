@@ -10,5 +10,3 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-scepter-ir = { path = "../scepter-ir" }
-scepter-sema = { path = "../scepter-sema" }

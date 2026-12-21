@@ -1,0 +1,316 @@
+---
+source: compiler/scepter-syntax/tests/snapshots.rs
+expression: dump_ast(&module)
+---
+Module
+  items:
+    FuncDef
+      name: 'square'
+      params:
+        Param
+          name: 'x'
+          type:
+            TypeRef
+              name: 'f64'
+              args:
+                []
+      ret:
+        TypeRef
+          name: 'f64'
+          args:
+            []
+      body:
+        Return
+          value:
+            Binary
+              op: '*'
+              left:
+                Name
+                  id: 'x'
+              right:
+                Name
+                  id: 'x'
+    FuncDef
+      name: 'double'
+      params:
+        Param
+          name: 'x'
+          type:
+            TypeRef
+              name: 'f64'
+              args:
+                []
+      ret:
+        TypeRef
+          name: 'f64'
+          args:
+            []
+      body:
+        Return
+          value:
+            Binary
+              op: '*'
+              left:
+                Name
+                  id: 'x'
+              right:
+                FloatLit
+                  value: 2.0
+                  suffix: ''
+    FuncDef
+      name: 'relu_stub'
+      params:
+        Param
+          name: 'x'
+          type:
+            TypeRef
+              name: 'f64'
+              args:
+                []
+      ret:
+        TypeRef
+          name: 'f64'
+          args:
+            []
+      body:
+        If
+          cond:
+            Binary
+              op: '>'
+              left:
+                Name
+                  id: 'x'
+              right:
+                FloatLit
+                  value: 0.0
+                  suffix: ''
+          body:
+            Return
+              value:
+                Name
+                  id: 'x'
+          orelse:
+            []
+        Return
+          value:
+            FloatLit
+              value: 0.0
+              suffix: ''
+    StructDef
+      name: 'Net'
+      fields:
+        Field
+          name: 'w'
+          type:
+            TypeRef
+              name: 'Tensor'
+              args:
+                TypeRef
+                  name: 'f32'
+                  args:
+                    []
+                IntDim
+                  value: 784
+                IntDim
+                  value: 10
+          default: None
+        Field
+          name: 'b'
+          type:
+            TypeRef
+              name: 'Tensor'
+              args:
+                TypeRef
+                  name: 'f32'
+                  args:
+                    []
+                IntDim
+                  value: 10
+          default: None
+      methods:
+        FuncDef
+          name: 'forward'
+          params:
+            Param
+              name: 'self'
+              type: None
+            Param
+              name: 'x'
+              type:
+                TypeRef
+                  name: 'Tensor'
+                  args:
+                    TypeRef
+                      name: 'f32'
+                      args:
+                        []
+                    TypeRef
+                      name: 'B'
+                      args:
+                        []
+                    IntDim
+                      value: 784
+          ret:
+            TypeRef
+              name: 'Tensor'
+              args:
+                TypeRef
+                  name: 'f32'
+                  args:
+                    []
+                TypeRef
+                  name: 'B'
+                  args:
+                    []
+                IntDim
+                  value: 10
+          body:
+            Return
+              value:
+                Binary
+                  op: '+'
+                  left:
+                    Binary
+                      op: '@'
+                      left:
+                        Name
+                          id: 'x'
+                      right:
+                        Attribute
+                          obj:
+                            Name
+                              id: 'self'
+                          name: 'w'
+                  right:
+                    Attribute
+                      obj:
+                        Name
+                          id: 'self'
+                      name: 'b'
+      is_model: True
+    FuncDef
+      name: 'main'
+      params:
+        []
+      ret: None
+      body:
+        Assign
+          target:
+            Name
+              id: 'y'
+          annotation: None
+          value:
+            Call
+              func:
+                Name
+                  id: 'relu_stub'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Call
+                      func:
+                        Name
+                          id: 'double'
+                      args:
+                        Arg
+                          name: None
+                          value:
+                            Call
+                              func:
+                                Name
+                                  id: 'square'
+                              args:
+                                Arg
+                                  name: None
+                                  value:
+                                    FloatLit
+                                      value: 3.0
+                                      suffix: ''
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Name
+                      id: 'y'
+        Assign
+          target:
+            Name
+              id: 'dsquare'
+          annotation: None
+          value:
+            Call
+              func:
+                Name
+                  id: 'grad'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Name
+                      id: 'square'
+        For
+          var: 'i'
+          iterable:
+            Call
+              func:
+                Name
+                  id: 'range'
+              args:
+                Arg
+                  name: None
+                  value:
+                    IntLit
+                      value: 3
+                      suffix: ''
+          body:
+            ExprStmt
+              expr:
+                Call
+                  func:
+                    Name
+                      id: 'print'
+                  args:
+                    Arg
+                      name: None
+                      value:
+                        StrLit
+                          value: 'batch'
+                    Arg
+                      name: None
+                      value:
+                        Name
+                          id: 'i'
+          parallel: True
+        Comptime
+          body:
+            ExprStmt
+              expr:
+                Call
+                  func:
+                    Name
+                      id: 'print'
+                  args:
+                    Arg
+                      name: None
+                      value:
+                        StrLit
+                          value: 'a comptime block runs like any block'
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    StrLit
+                      value: 'model defined, tensors not executed'

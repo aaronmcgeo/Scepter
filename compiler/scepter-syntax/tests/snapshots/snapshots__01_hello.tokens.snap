@@ -1,0 +1,18 @@
+---
+source: compiler/scepter-syntax/tests/snapshots.rs
+expression: dump_tokens(&tokens)
+---
+4:1    DEF        'def'
+4:5    NAME       'main'
+4:9    LPAREN     '('
+4:10   RPAREN     ')'
+4:11   COLON      ':'
+4:12   NEWLINE
+5:1    INDENT
+5:5    NAME       'print'
+5:10   LPAREN     '('
+5:11   STRING     '"Hello, Scepter!"'
+5:28   RPAREN     ')'
+5:29   NEWLINE
+8:1    DEDENT
+8:1    EOF

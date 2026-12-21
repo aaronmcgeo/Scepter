@@ -24,6 +24,14 @@ def codes(text: str) -> list[str]:
     return [d.code for d in err.value.diagnostics]
 
 
+def codes_or_none(text: str) -> list[str] | None:
+    try:
+        module(text)
+    except CompileError as err:
+        return [d.code for d in err.diagnostics]
+    return None
+
+
 def expr(text: str) -> str:
     """The shape of one expression, as an s-expression string."""
     fn = module(f"def f():\n    x = {text}\n").items[0]
@@ -330,6 +338,21 @@ def test_error_span_points_at_the_offending_token():
         module("def f():\n    x = 1 +\n")
     span = err.value.diagnostics[0].span
     assert (span.line, span.col) == (2, 12)
+
+
+def test_at_most_twenty_errors_are_reported():
+    assert len(codes("x = 1\n" * 50)) == 20
+
+
+def test_deep_nesting_is_an_error_not_a_crash():
+    nl = chr(10)
+    deep = "def f():" + nl + "    x = " + "(" * 150 + "1" + ")" * 150 + nl
+    assert codes(deep) == ["E0210"]
+    ok = "def f():" + nl + "    x = " + "(" * 60 + "1" + ")" * 60 + nl
+    assert codes_or_none(ok) is None
+    assert codes("def f():" + nl + "    x = " + "-" * 200 + "1" + nl) == ["E0210"]
+    ifs = "".join(" " * (4 * (i + 1)) + "if a:" + nl for i in range(120))
+    assert "E0210" in codes("def f():" + nl + ifs + " " * 484 + "pass" + nl)
 
 
 # ---- all the example programs ----

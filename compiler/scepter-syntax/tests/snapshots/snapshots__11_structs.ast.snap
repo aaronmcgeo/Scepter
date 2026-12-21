@@ -1,0 +1,250 @@
+---
+source: compiler/scepter-syntax/tests/snapshots.rs
+expression: dump_ast(&module)
+---
+Module
+  items:
+    StructDef
+      name: 'Point'
+      fields:
+        Field
+          name: 'x'
+          type:
+            TypeRef
+              name: 'f64'
+              args:
+                []
+          default: None
+        Field
+          name: 'y'
+          type:
+            TypeRef
+              name: 'f64'
+              args:
+                []
+          default: None
+      methods:
+        []
+      is_model: False
+    FuncDef
+      name: 'main'
+      params:
+        []
+      ret: None
+      body:
+        Assign
+          target:
+            Name
+              id: 'p'
+          annotation: None
+          value:
+            Call
+              func:
+                Name
+                  id: 'Point'
+              args:
+                Arg
+                  name: None
+                  value:
+                    FloatLit
+                      value: 1.0
+                      suffix: ''
+                Arg
+                  name: None
+                  value:
+                    FloatLit
+                      value: 2.0
+                      suffix: ''
+        Assign
+          target:
+            Name
+              id: 'q'
+          annotation: None
+          value:
+            Call
+              func:
+                Name
+                  id: 'Point'
+              args:
+                Arg
+                  name: 'x'
+                  value:
+                    FloatLit
+                      value: 3.0
+                      suffix: ''
+                Arg
+                  name: 'y'
+                  value:
+                    FloatLit
+                      value: 4.0
+                      suffix: ''
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Attribute
+                      obj:
+                        Name
+                          id: 'p'
+                      name: 'x'
+                Arg
+                  name: None
+                  value:
+                    Attribute
+                      obj:
+                        Name
+                          id: 'p'
+                      name: 'y'
+        Assign
+          target:
+            Attribute
+              obj:
+                Name
+                  id: 'p'
+              name: 'x'
+          annotation: None
+          value:
+            FloatLit
+              value: 10.0
+              suffix: ''
+        AugAssign
+          op: '+'
+          target:
+            Attribute
+              obj:
+                Name
+                  id: 'p'
+              name: 'y'
+          value:
+            FloatLit
+              value: 0.5
+              suffix: ''
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Attribute
+                      obj:
+                        Name
+                          id: 'p'
+                      name: 'x'
+                Arg
+                  name: None
+                  value:
+                    Attribute
+                      obj:
+                        Name
+                          id: 'p'
+                      name: 'y'
+        Assign
+          target:
+            Name
+              id: 'r'
+          annotation: None
+          value:
+            Name
+              id: 'p'
+        Assign
+          target:
+            Attribute
+              obj:
+                Name
+                  id: 'r'
+              name: 'x'
+          annotation: None
+          value:
+            FloatLit
+              value: 99.0
+              suffix: ''
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Attribute
+                      obj:
+                        Name
+                          id: 'p'
+                      name: 'x'
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Name
+                      id: 'q'
+        Assign
+          target:
+            Name
+              id: 'pts'
+          annotation:
+            TypeRef
+              name: 'list'
+              args:
+                TypeRef
+                  name: 'Point'
+                  args:
+                    []
+          value:
+            ListLit
+              items:
+                Name
+                  id: 'p'
+                Name
+                  id: 'q'
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Call
+                      func:
+                        Name
+                          id: 'len'
+                      args:
+                        Arg
+                          name: None
+                          value:
+                            Name
+                              id: 'pts'
+                Arg
+                  name: None
+                  value:
+                    Attribute
+                      obj:
+                        Index
+                          obj:
+                            Name
+                              id: 'pts'
+                          index:
+                            IntLit
+                              value: 1
+                              suffix: ''
+                      name: 'y'

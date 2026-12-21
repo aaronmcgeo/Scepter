@@ -16,6 +16,7 @@ end, if anything was recorded, `parse` raises CompileError with all of them.
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable
 
 from . import ast
@@ -24,6 +25,16 @@ from .source import Source, Span
 from .tokens import Token, TokenKind
 
 K = TokenKind
+
+# Expressions and blocks may nest at most this deep (E0210). The parser is recursive; the limit
+# keeps a hostile file from overflowing the stack. The Rust compiler uses the same number.
+MAX_DEPTH = 100
+
+# The parser needs about 25 Python frames per nesting level.
+sys.setrecursionlimit(max(sys.getrecursionlimit(), 10_000))
+
+# The most errors one file reports. After this many the parser stops (so does the Rust compiler).
+MAX_ERRORS = 20
 
 COMPARISONS = frozenset({K.EQEQ, K.NOTEQ, K.LT, K.LE, K.GT, K.GE})
 AUG_OPS = {
@@ -67,6 +78,7 @@ class _Parser:
         self.tokens = tokens
         self.source = source
         self.pos = 0
+        self.depth = 0  # how deeply expressions and blocks are nested right now
         self.errors: list[Diagnostic] = []
 
     # ---- token helpers ----
@@ -113,6 +125,19 @@ class _Parser:
             raise self.expected("the end of the line")
         self.advance()
 
+    def enter(self) -> None:
+        """Count one more level of nesting, or fail when there are too many (E0210)."""
+        self.depth += 1
+        if self.depth > MAX_DEPTH:
+            self.depth -= 1
+            raise self.fail(
+                "E0210",
+                "nested too deeply",
+                self.peek().span,
+                f"more than {MAX_DEPTH} levels of nesting",
+                "split this into several statements",
+            )
+
     # ---- error recovery ----
 
     def synchronize(self) -> None:
@@ -136,7 +161,11 @@ class _Parser:
                 return
 
     def recover(self, error: _Fail, before: int) -> None:
-        self.errors.append(error.diagnostic)
+        if len(self.errors) < MAX_ERRORS:
+            self.errors.append(error.diagnostic)
+        if len(self.errors) >= MAX_ERRORS:
+            self.pos = len(self.tokens) - 1  # enough: jump to EOF, every loop ends there
+            return
         self.synchronize()
         if self.pos == before and not self.at(K.EOF, K.DEDENT):
             self.advance()  # always make progress, or a stray token would loop forever
@@ -334,15 +363,19 @@ class _Parser:
 
     def block(self) -> list[ast.Stmt]:
         self.expect_block_start()
-        stmts: list[ast.Stmt] = []
-        while not self.at(K.DEDENT, K.EOF):
-            before = self.pos
-            try:
-                stmts.append(self.statement())
-            except _Fail as error:
-                self.recover(error, before)
-        self.expect(K.DEDENT, "the end of the block")
-        return stmts
+        self.enter()
+        try:
+            stmts: list[ast.Stmt] = []
+            while not self.at(K.DEDENT, K.EOF):
+                before = self.pos
+                try:
+                    stmts.append(self.statement())
+                except _Fail as error:
+                    self.recover(error, before)
+            self.expect(K.DEDENT, "the end of the block")
+            return stmts
+        finally:
+            self.depth -= 1
 
     def statement(self) -> ast.Stmt:
         kind = self.peek().kind
@@ -523,7 +556,11 @@ class _Parser:
     # ---- expressions, loosest binding first ----
 
     def expr(self) -> ast.Expr:
-        return self.pipe()
+        self.enter()
+        try:
+            return self.pipe()
+        finally:
+            self.depth -= 1
 
     def pipe(self) -> ast.Expr:
         left = self.ternary()
@@ -544,7 +581,11 @@ class _Parser:
         if self.accept(K.IF):
             cond = self.or_expr()
             self.expect(K.ELSE, "`else` (a conditional expression needs both branches)")
-            otherwise = self.ternary()
+            self.enter()
+            try:
+                otherwise = self.ternary()
+            finally:
+                self.depth -= 1
             return ast.Ternary(join(then.span, otherwise.span), cond, then, otherwise)
         return then
 
@@ -566,7 +607,11 @@ class _Parser:
     def not_expr(self) -> ast.Expr:
         if self.at(K.NOT):
             op = self.advance()
-            operand = self.not_expr()
+            self.enter()
+            try:
+                operand = self.not_expr()
+            finally:
+                self.depth -= 1
             return ast.Unary(join(op.span, operand.span), "not", operand)
         return self.comparison()
 
@@ -609,7 +654,11 @@ class _Parser:
     def unary(self) -> ast.Expr:
         if self.at(K.MINUS, K.TILDE):
             op = self.advance()
-            operand = self.unary()  # recursion allows `--x`
+            self.enter()
+            try:
+                operand = self.unary()  # recursion allows `--x`
+            finally:
+                self.depth -= 1
             return ast.Unary(join(op.span, operand.span), op.text, operand)
         return self.power()
 
@@ -619,7 +668,11 @@ class _Parser:
             self.advance()
             # The right side is a whole `unary`: that makes ** right-associative
             # (2 ** 3 ** 2 is 2 ** (3 ** 2)) and lets the exponent start with a minus sign.
-            exponent = self.unary()
+            self.enter()
+            try:
+                exponent = self.unary()
+            finally:
+                self.depth -= 1
             return ast.Binary(join(base.span, exponent.span), "**", base, exponent)
         return base
 

@@ -78,6 +78,7 @@ def check(args: list[str]) -> None:
     test(args)
     proto_test(args)
     examples([])  # all 20 examples pass since the type checker (M5)
+    conformance([])  # the Rust compiler against the prototype (Phase 2)
     print("check: all passed")
 
 
@@ -96,10 +97,13 @@ def compiler_test(_: list[str]) -> None:
 
 
 def conformance(args: list[str]) -> None:
-    """Build `scepter`, then run examples/ and tests/conformance/ on the prototype AND the native
-    compiler. Both must pass and print identical output (see tools/sct_test.py --backend both)."""
+    """Build `scepter`, then compare it with the Python prototype.
+
+    P2-M1: tokens and AST of every program (and 150 mutated ones) must be byte-identical.
+    From P2-M2 the same is checked for diagnostics, and from P2-M4 for program output
+    (tools/sct_test.py --backend both)."""
     run("cargo", "build", "-p", "scepter-driver")
-    run(py(), str(ROOT / "tools" / "sct_test.py"), "--backend", "both", *args)
+    run(py(), str(ROOT / "tools" / "frontend_diff.py"), "--fuzz", "150", *args)
 
 
 def bench(args: list[str]) -> None:
@@ -136,9 +140,15 @@ TASKS: dict[str, tuple[Callable[[list[str]], None], str]] = {
     "fmt": (fmt, "ruff format, then cargo fmt"),
     "fmt-check": (fmt_check, "check formatting without changing files"),
     "proto-test": (proto_test, "pytest on prototype/tests"),
-    "check": (check, "fmt-check, lint, test, proto-test, examples (run before every commit)"),
+    "check": (
+        check,
+        "fmt-check, lint, test, proto-test, examples, conformance (run before every commit)",
+    ),
     "compiler-test": (compiler_test, "cargo test on the compiler crates only"),
-    "conformance": (conformance, "examples + tests/conformance on the prototype and `scepter`"),
+    "conformance": (
+        conformance,
+        "the Rust compiler against the prototype (front end now; more per milestone)",
+    ),
     "bench": (bench, "build and time the benchmarks (bench/run_bench.py); writes bench/RESULTS.md"),
     "lox": (lox, "run the Lox suite, e.g. lox --upto 8 (also --only NN, -v)"),
     "examples": (examples, "run examples/*.sct against their # expect lines (--only NN, -v)"),

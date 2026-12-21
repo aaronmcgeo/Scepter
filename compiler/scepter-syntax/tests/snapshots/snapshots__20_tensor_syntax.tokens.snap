@@ -1,0 +1,198 @@
+---
+source: compiler/scepter-syntax/tests/snapshots.rs
+expression: dump_tokens(&tokens)
+---
+5:1    DEF        'def'
+5:5    NAME       'square'
+5:11   LPAREN     '('
+5:12   NAME       'x'
+5:13   COLON      ':'
+5:15   NAME       'f64'
+5:18   RPAREN     ')'
+5:20   ARROW      '->'
+5:23   NAME       'f64'
+5:26   COLON      ':'
+5:27   NEWLINE
+6:1    INDENT
+6:5    RETURN     'return'
+6:12   NAME       'x'
+6:14   STAR       '*'
+6:16   NAME       'x'
+6:17   NEWLINE
+8:1    DEDENT
+8:1    DEF        'def'
+8:5    NAME       'double'
+8:11   LPAREN     '('
+8:12   NAME       'x'
+8:13   COLON      ':'
+8:15   NAME       'f64'
+8:18   RPAREN     ')'
+8:20   ARROW      '->'
+8:23   NAME       'f64'
+8:26   COLON      ':'
+8:27   NEWLINE
+9:1    INDENT
+9:5    RETURN     'return'
+9:12   NAME       'x'
+9:14   STAR       '*'
+9:16   FLOAT      '2.0'
+9:19   NEWLINE
+11:1    DEDENT
+11:1    DEF        'def'
+11:5    NAME       'relu_stub'
+11:14   LPAREN     '('
+11:15   NAME       'x'
+11:16   COLON      ':'
+11:18   NAME       'f64'
+11:21   RPAREN     ')'
+11:23   ARROW      '->'
+11:26   NAME       'f64'
+11:29   COLON      ':'
+11:30   NEWLINE
+12:1    INDENT
+12:5    IF         'if'
+12:8    NAME       'x'
+12:10   GT         '>'
+12:12   FLOAT      '0.0'
+12:15   COLON      ':'
+12:16   NEWLINE
+13:1    INDENT
+13:9    RETURN     'return'
+13:16   NAME       'x'
+13:17   NEWLINE
+14:1    DEDENT
+14:5    RETURN     'return'
+14:12   FLOAT      '0.0'
+14:15   NEWLINE
+16:1    DEDENT
+16:1    MODEL      'model'
+16:7    NAME       'Net'
+16:10   COLON      ':'
+16:11   NEWLINE
+17:1    INDENT
+17:5    NAME       'w'
+17:6    COLON      ':'
+17:8    NAME       'Tensor'
+17:14   LBRACKET   '['
+17:15   NAME       'f32'
+17:18   COMMA      ','
+17:20   INT        '784'
+17:23   COMMA      ','
+17:25   INT        '10'
+17:27   RBRACKET   ']'
+17:28   NEWLINE
+18:5    NAME       'b'
+18:6    COLON      ':'
+18:8    NAME       'Tensor'
+18:14   LBRACKET   '['
+18:15   NAME       'f32'
+18:18   COMMA      ','
+18:20   INT        '10'
+18:22   RBRACKET   ']'
+18:23   NEWLINE
+20:5    DEF        'def'
+20:9    NAME       'forward'
+20:16   LPAREN     '('
+20:17   NAME       'self'
+20:21   COMMA      ','
+20:23   NAME       'x'
+20:24   COLON      ':'
+20:26   NAME       'Tensor'
+20:32   LBRACKET   '['
+20:33   NAME       'f32'
+20:36   COMMA      ','
+20:38   NAME       'B'
+20:39   COMMA      ','
+20:41   INT        '784'
+20:44   RBRACKET   ']'
+20:45   RPAREN     ')'
+20:47   ARROW      '->'
+20:50   NAME       'Tensor'
+20:56   LBRACKET   '['
+20:57   NAME       'f32'
+20:60   COMMA      ','
+20:62   NAME       'B'
+20:63   COMMA      ','
+20:65   INT        '10'
+20:67   RBRACKET   ']'
+20:68   COLON      ':'
+20:69   NEWLINE
+21:1    INDENT
+21:9    RETURN     'return'
+21:16   NAME       'x'
+21:18   AT         '@'
+21:20   NAME       'self'
+21:24   DOT        '.'
+21:25   NAME       'w'
+21:27   PLUS       '+'
+21:29   NAME       'self'
+21:33   DOT        '.'
+21:34   NAME       'b'
+21:35   NEWLINE
+23:1    DEDENT
+23:1    DEDENT
+23:1    DEF        'def'
+23:5    NAME       'main'
+23:9    LPAREN     '('
+23:10   RPAREN     ')'
+23:11   COLON      ':'
+23:12   NEWLINE
+24:1    INDENT
+24:5    NAME       'y'
+24:7    ASSIGN     '='
+24:9    FLOAT      '3.0'
+24:13   PIPEGT     '|>'
+24:16   NAME       'square'
+24:23   PIPEGT     '|>'
+24:26   NAME       'double'
+24:33   PIPEGT     '|>'
+24:36   NAME       'relu_stub'
+24:45   NEWLINE
+25:5    NAME       'print'
+25:10   LPAREN     '('
+25:11   NAME       'y'
+25:12   RPAREN     ')'
+25:13   NEWLINE
+26:5    NAME       'dsquare'
+26:13   ASSIGN     '='
+26:15   NAME       'grad'
+26:19   LPAREN     '('
+26:20   NAME       'square'
+26:26   RPAREN     ')'
+26:27   NEWLINE
+27:5    PAR        'par'
+27:9    FOR        'for'
+27:13   NAME       'i'
+27:15   IN         'in'
+27:18   NAME       'range'
+27:23   LPAREN     '('
+27:24   INT        '3'
+27:25   RPAREN     ')'
+27:26   COLON      ':'
+27:27   NEWLINE
+28:1    INDENT
+28:9    NAME       'print'
+28:14   LPAREN     '('
+28:15   STRING     '"batch"'
+28:22   COMMA      ','
+28:24   NAME       'i'
+28:25   RPAREN     ')'
+28:26   NEWLINE
+29:1    DEDENT
+29:5    COMPTIME   'comptime'
+29:13   COLON      ':'
+29:14   NEWLINE
+30:1    INDENT
+30:9    NAME       'print'
+30:14   LPAREN     '('
+30:15   STRING     '"a comptime block runs like any block"'
+30:53   RPAREN     ')'
+30:54   NEWLINE
+31:1    DEDENT
+31:5    NAME       'print'
+31:10   LPAREN     '('
+31:11   STRING     '"model defined, tensors not executed"'
+31:48   RPAREN     ')'
+31:49   NEWLINE
+39:1    DEDENT
+39:1    EOF

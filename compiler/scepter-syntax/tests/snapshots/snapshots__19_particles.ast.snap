@@ -1,0 +1,204 @@
+---
+source: compiler/scepter-syntax/tests/snapshots.rs
+expression: dump_ast(&module)
+---
+Module
+  items:
+    StructDef
+      name: 'Particle'
+      fields:
+        Field
+          name: 'x'
+          type:
+            TypeRef
+              name: 'f64'
+              args:
+                []
+          default: None
+        Field
+          name: 'v'
+          type:
+            TypeRef
+              name: 'f64'
+              args:
+                []
+          default: None
+      methods:
+        FuncDef
+          name: 'step'
+          params:
+            Param
+              name: 'self'
+              type: None
+            Param
+              name: 'dt'
+              type:
+                TypeRef
+                  name: 'f64'
+                  args:
+                    []
+          ret: None
+          body:
+            AugAssign
+              op: '+'
+              target:
+                Attribute
+                  obj:
+                    Name
+                      id: 'self'
+                  name: 'x'
+              value:
+                Binary
+                  op: '*'
+                  left:
+                    Attribute
+                      obj:
+                        Name
+                          id: 'self'
+                      name: 'v'
+                  right:
+                    Name
+                      id: 'dt'
+            AugAssign
+              op: '-'
+              target:
+                Attribute
+                  obj:
+                    Name
+                      id: 'self'
+                  name: 'v'
+              value:
+                Binary
+                  op: '*'
+                  left:
+                    FloatLit
+                      value: 9.8
+                      suffix: ''
+                  right:
+                    Name
+                      id: 'dt'
+      is_model: False
+    FuncDef
+      name: 'main'
+      params:
+        []
+      ret: None
+      body:
+        Assign
+          target:
+            Name
+              id: 'ps'
+          annotation:
+            TypeRef
+              name: 'list'
+              args:
+                TypeRef
+                  name: 'Particle'
+                  args:
+                    []
+          value:
+            ListLit
+              items:
+                Call
+                  func:
+                    Name
+                      id: 'Particle'
+                  args:
+                    Arg
+                      name: None
+                      value:
+                        FloatLit
+                          value: 0.0
+                          suffix: ''
+                    Arg
+                      name: None
+                      value:
+                        FloatLit
+                          value: 10.0
+                          suffix: ''
+                Call
+                  func:
+                    Name
+                      id: 'Particle'
+                  args:
+                    Arg
+                      name: None
+                      value:
+                        FloatLit
+                          value: 5.0
+                          suffix: ''
+                    Arg
+                      name: None
+                      value:
+                        FloatLit
+                          value: 0.0
+                          suffix: ''
+        For
+          var: 'step'
+          iterable:
+            Call
+              func:
+                Name
+                  id: 'range'
+              args:
+                Arg
+                  name: None
+                  value:
+                    IntLit
+                      value: 10
+                      suffix: ''
+          body:
+            For
+              var: 'p'
+              iterable:
+                Name
+                  id: 'ps'
+              body:
+                ExprStmt
+                  expr:
+                    Call
+                      func:
+                        Attribute
+                          obj:
+                            Name
+                              id: 'p'
+                          name: 'step'
+                      args:
+                        Arg
+                          name: None
+                          value:
+                            FloatLit
+                              value: 0.1
+                              suffix: ''
+              parallel: False
+          parallel: False
+        For
+          var: 'p'
+          iterable:
+            Name
+              id: 'ps'
+          body:
+            ExprStmt
+              expr:
+                Call
+                  func:
+                    Name
+                      id: 'print'
+                  args:
+                    Arg
+                      name: None
+                      value:
+                        Attribute
+                          obj:
+                            Name
+                              id: 'p'
+                          name: 'x'
+                    Arg
+                      name: None
+                      value:
+                        Attribute
+                          obj:
+                            Name
+                              id: 'p'
+                          name: 'v'
+          parallel: False

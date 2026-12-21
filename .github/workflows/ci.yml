@@ -50,9 +50,10 @@ jobs:
       - name: Examples
         run: python tasks.py examples
 
-      # Phase 2: the Rust compiler builds and runs (native backend joins `conformance` in P2-M4).
-      - name: Compiler smoke test
-        run: cargo run -p scepter-driver -- --version
+      # Phase 2: build the Rust compiler and compare it with the prototype (front end now; the
+      # type checker joins in P2-M2, the code generator in P2-M4).
+      - name: Conformance (Rust compiler vs prototype)
+        run: python tasks.py conformance
 
       # Enable once pylox passes chapter 8, then raise --upto as you go.
       # - name: Lox tests

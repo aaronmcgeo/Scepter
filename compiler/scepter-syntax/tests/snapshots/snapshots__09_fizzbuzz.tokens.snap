@@ -1,0 +1,81 @@
+---
+source: compiler/scepter-syntax/tests/snapshots.rs
+expression: dump_tokens(&tokens)
+---
+4:1    DEF        'def'
+4:5    NAME       'main'
+4:9    LPAREN     '('
+4:10   RPAREN     ')'
+4:11   COLON      ':'
+4:12   NEWLINE
+5:1    INDENT
+5:5    FOR        'for'
+5:9    NAME       'i'
+5:11   IN         'in'
+5:14   NAME       'range'
+5:19   LPAREN     '('
+5:20   INT        '1'
+5:21   COMMA      ','
+5:23   INT        '16'
+5:25   RPAREN     ')'
+5:26   COLON      ':'
+5:27   NEWLINE
+6:1    INDENT
+6:9    IF         'if'
+6:12   NAME       'i'
+6:14   PERCENT    '%'
+6:16   INT        '15'
+6:19   EQEQ       '=='
+6:22   INT        '0'
+6:23   COLON      ':'
+6:24   NEWLINE
+7:1    INDENT
+7:13   NAME       'print'
+7:18   LPAREN     '('
+7:19   STRING     '"FizzBuzz"'
+7:29   RPAREN     ')'
+7:30   NEWLINE
+8:1    DEDENT
+8:9    ELIF       'elif'
+8:14   NAME       'i'
+8:16   PERCENT    '%'
+8:18   INT        '3'
+8:20   EQEQ       '=='
+8:23   INT        '0'
+8:24   COLON      ':'
+8:25   NEWLINE
+9:1    INDENT
+9:13   NAME       'print'
+9:18   LPAREN     '('
+9:19   STRING     '"Fizz"'
+9:25   RPAREN     ')'
+9:26   NEWLINE
+10:1    DEDENT
+10:9    ELIF       'elif'
+10:14   NAME       'i'
+10:16   PERCENT    '%'
+10:18   INT        '5'
+10:20   EQEQ       '=='
+10:23   INT        '0'
+10:24   COLON      ':'
+10:25   NEWLINE
+11:1    INDENT
+11:13   NAME       'print'
+11:18   LPAREN     '('
+11:19   STRING     '"Buzz"'
+11:25   RPAREN     ')'
+11:26   NEWLINE
+12:1    DEDENT
+12:9    ELSE       'else'
+12:13   COLON      ':'
+12:14   NEWLINE
+13:1    INDENT
+13:13   NAME       'print'
+13:18   LPAREN     '('
+13:19   NAME       'i'
+13:20   RPAREN     ')'
+13:21   NEWLINE
+30:1    DEDENT
+30:1    DEDENT
+30:1    DEDENT
+30:1    EOF

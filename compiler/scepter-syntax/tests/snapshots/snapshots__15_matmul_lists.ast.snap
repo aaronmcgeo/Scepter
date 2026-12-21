@@ -1,0 +1,345 @@
+---
+source: compiler/scepter-syntax/tests/snapshots.rs
+expression: dump_ast(&module)
+---
+Module
+  items:
+    FuncDef
+      name: 'matmul'
+      params:
+        Param
+          name: 'a'
+          type:
+            TypeRef
+              name: 'list'
+              args:
+                TypeRef
+                  name: 'list'
+                  args:
+                    TypeRef
+                      name: 'f64'
+                      args:
+                        []
+        Param
+          name: 'b'
+          type:
+            TypeRef
+              name: 'list'
+              args:
+                TypeRef
+                  name: 'list'
+                  args:
+                    TypeRef
+                      name: 'f64'
+                      args:
+                        []
+      ret:
+        TypeRef
+          name: 'list'
+          args:
+            TypeRef
+              name: 'list'
+              args:
+                TypeRef
+                  name: 'f64'
+                  args:
+                    []
+      body:
+        Assign
+          target:
+            Name
+              id: 'n'
+          annotation: None
+          value:
+            Call
+              func:
+                Name
+                  id: 'len'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Name
+                      id: 'a'
+        Assign
+          target:
+            Name
+              id: 'm'
+          annotation: None
+          value:
+            Call
+              func:
+                Name
+                  id: 'len'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Index
+                      obj:
+                        Name
+                          id: 'b'
+                      index:
+                        IntLit
+                          value: 0
+                          suffix: ''
+        Assign
+          target:
+            Name
+              id: 'k'
+          annotation: None
+          value:
+            Call
+              func:
+                Name
+                  id: 'len'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Name
+                      id: 'b'
+        Assign
+          target:
+            Name
+              id: 'out'
+          annotation:
+            TypeRef
+              name: 'list'
+              args:
+                TypeRef
+                  name: 'list'
+                  args:
+                    TypeRef
+                      name: 'f64'
+                      args:
+                        []
+          value:
+            ListLit
+              items:
+                []
+        For
+          var: 'i'
+          iterable:
+            Call
+              func:
+                Name
+                  id: 'range'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Name
+                      id: 'n'
+          body:
+            Assign
+              target:
+                Name
+                  id: 'row'
+              annotation:
+                TypeRef
+                  name: 'list'
+                  args:
+                    TypeRef
+                      name: 'f64'
+                      args:
+                        []
+              value:
+                ListLit
+                  items:
+                    []
+            For
+              var: 'j'
+              iterable:
+                Call
+                  func:
+                    Name
+                      id: 'range'
+                  args:
+                    Arg
+                      name: None
+                      value:
+                        Name
+                          id: 'm'
+              body:
+                Assign
+                  target:
+                    Name
+                      id: 'acc'
+                  annotation: None
+                  value:
+                    FloatLit
+                      value: 0.0
+                      suffix: ''
+                For
+                  var: 't'
+                  iterable:
+                    Call
+                      func:
+                        Name
+                          id: 'range'
+                      args:
+                        Arg
+                          name: None
+                          value:
+                            Name
+                              id: 'k'
+                  body:
+                    AugAssign
+                      op: '+'
+                      target:
+                        Name
+                          id: 'acc'
+                      value:
+                        Binary
+                          op: '*'
+                          left:
+                            Index
+                              obj:
+                                Index
+                                  obj:
+                                    Name
+                                      id: 'a'
+                                  index:
+                                    Name
+                                      id: 'i'
+                              index:
+                                Name
+                                  id: 't'
+                          right:
+                            Index
+                              obj:
+                                Index
+                                  obj:
+                                    Name
+                                      id: 'b'
+                                  index:
+                                    Name
+                                      id: 't'
+                              index:
+                                Name
+                                  id: 'j'
+                  parallel: False
+                ExprStmt
+                  expr:
+                    Call
+                      func:
+                        Attribute
+                          obj:
+                            Name
+                              id: 'row'
+                          name: 'append'
+                      args:
+                        Arg
+                          name: None
+                          value:
+                            Name
+                              id: 'acc'
+              parallel: False
+            ExprStmt
+              expr:
+                Call
+                  func:
+                    Attribute
+                      obj:
+                        Name
+                          id: 'out'
+                      name: 'append'
+                  args:
+                    Arg
+                      name: None
+                      value:
+                        Name
+                          id: 'row'
+          parallel: False
+        Return
+          value:
+            Name
+              id: 'out'
+    FuncDef
+      name: 'main'
+      params:
+        []
+      ret: None
+      body:
+        Assign
+          target:
+            Name
+              id: 'a'
+          annotation: None
+          value:
+            ListLit
+              items:
+                ListLit
+                  items:
+                    FloatLit
+                      value: 1.0
+                      suffix: ''
+                    FloatLit
+                      value: 2.0
+                      suffix: ''
+                ListLit
+                  items:
+                    FloatLit
+                      value: 3.0
+                      suffix: ''
+                    FloatLit
+                      value: 4.0
+                      suffix: ''
+        Assign
+          target:
+            Name
+              id: 'b'
+          annotation: None
+          value:
+            ListLit
+              items:
+                ListLit
+                  items:
+                    FloatLit
+                      value: 5.0
+                      suffix: ''
+                    FloatLit
+                      value: 6.0
+                      suffix: ''
+                ListLit
+                  items:
+                    FloatLit
+                      value: 7.0
+                      suffix: ''
+                    FloatLit
+                      value: 8.0
+                      suffix: ''
+        Assign
+          target:
+            Name
+              id: 'c'
+          annotation: None
+          value:
+            Call
+              func:
+                Name
+                  id: 'matmul'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Name
+                      id: 'a'
+                Arg
+                  name: None
+                  value:
+                    Name
+                      id: 'b'
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Name
+                      id: 'c'

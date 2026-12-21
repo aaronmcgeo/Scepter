@@ -1,0 +1,482 @@
+//! Parser tests, ported from `prototype/tests/test_parser.py` (same inputs, same expected shapes).
+
+use scepter_syntax::ast::{Item, Module, StmtKind};
+use scepter_syntax::diagnostics::Diagnostic;
+use scepter_syntax::dump::{sexp_expr, sexp_item, sexp_stmts, sexp_type};
+use scepter_syntax::lexer::lex;
+use scepter_syntax::parser::parse;
+use scepter_syntax::source::Source;
+
+fn try_module(text: &str) -> Result<Module, Vec<Diagnostic>> {
+    let source = Source::new("t.sct", text);
+    let tokens = lex(&source).map_err(|e| e.diagnostics)?;
+    parse(tokens).map_err(|e| e.diagnostics)
+}
+
+fn module(text: &str) -> Module {
+    try_module(text).unwrap_or_else(|d| panic!("parse failed: {d:?}"))
+}
+
+fn errors(text: &str) -> Vec<Diagnostic> {
+    try_module(text).expect_err("parsing should fail")
+}
+
+fn codes(text: &str) -> Vec<&'static str> {
+    errors(text).iter().map(|d| d.code).collect()
+}
+
+/// The shape of one expression.
+fn expr(text: &str) -> String {
+    let m = module(&format!("def f():\n    x = {text}\n"));
+    let Item::Func(f) = &m.items[0] else {
+        panic!("not a function")
+    };
+    let StmtKind::Assign { value, .. } = &f.body[0].kind else {
+        panic!("not an assignment")
+    };
+    sexp_expr(value)
+}
+
+/// The shape of the statements in a function body.
+fn stmts(text: &str) -> String {
+    let body: String = text
+        .trim_matches('\n')
+        .split('\n')
+        .map(|l| format!("    {l}\n"))
+        .collect();
+    let m = module(&format!("def f():\n{body}"));
+    let Item::Func(f) = &m.items[0] else {
+        panic!("not a function")
+    };
+    sexp_stmts(&f.body)
+}
+
+// ---- precedence and associativity ----
+
+#[test]
+fn multiplication_is_a_child_of_addition() {
+    assert_eq!(
+        expr("1 + 2 * 3"),
+        "(Binary + (IntLit 1) (Binary * (IntLit 2) (IntLit 3)))"
+    );
+}
+
+#[test]
+fn parentheses_override_precedence() {
+    assert_eq!(
+        expr("(1 + 2) * 3"),
+        "(Binary * (Binary + (IntLit 1) (IntLit 2)) (IntLit 3))"
+    );
+}
+
+#[test]
+fn subtraction_is_left_associative() {
+    assert_eq!(
+        expr("a - b - c"),
+        "(Binary - (Binary - (Name a) (Name b)) (Name c))"
+    );
+}
+
+#[test]
+fn power_is_right_associative() {
+    assert_eq!(
+        expr("a ** b ** c"),
+        "(Binary ** (Name a) (Binary ** (Name b) (Name c)))"
+    );
+    assert_eq!(
+        expr("a if c else b if d else e"),
+        "(Ternary (Name c) (Name a) (Ternary (Name d) (Name b) (Name e)))"
+    );
+}
+
+#[test]
+fn power_binds_tighter_than_a_unary_minus_on_its_left() {
+    assert_eq!(expr("-a ** 2"), "(Unary - (Binary ** (Name a) (IntLit 2)))");
+}
+
+#[test]
+fn power_accepts_a_negative_exponent() {
+    assert_eq!(expr("a ** -1"), "(Binary ** (Name a) (Unary - (IntLit 1)))");
+}
+
+#[test]
+fn double_negation_and_bitwise_not() {
+    assert_eq!(expr("--a"), "(Unary - (Unary - (Name a)))");
+    assert_eq!(expr("~a"), "(Unary ~ (Name a))");
+}
+
+#[test]
+fn all_the_arithmetic_levels_in_one_expression() {
+    // | < ^ < & < shift < sum < term
+    assert_eq!(
+        expr("a | b ^ c & d << e + f * g"),
+        "(Binary | (Name a) (Binary ^ (Name b) (Binary & (Name c) (Binary << (Name d) \
+         (Binary + (Name e) (Binary * (Name f) (Name g)))))))"
+    );
+}
+
+#[test]
+fn matrix_multiply_sits_at_the_multiplication_level() {
+    assert_eq!(
+        expr("a @ b + c"),
+        "(Binary + (Binary @ (Name a) (Name b)) (Name c))"
+    );
+}
+
+#[test]
+fn logic_levels_not_and_or() {
+    assert_eq!(
+        expr("a or b and not c"),
+        "(Binary or (Name a) (Binary and (Name b) (Unary not (Name c))))"
+    );
+}
+
+#[test]
+fn comparison_binds_tighter_than_not() {
+    assert_eq!(
+        expr("not a < b"),
+        "(Unary not (Binary < (Name a) (Name b)))"
+    );
+}
+
+#[test]
+fn not_is_only_allowed_where_the_grammar_puts_it() {
+    // `a == not b` is not valid: `not` sits between `and` and the comparisons.
+    assert_eq!(codes("def f():\n    x = a == not b\n"), ["E0201"]);
+    assert_eq!(
+        expr("a and not b == c"),
+        "(Binary and (Name a) (Unary not (Binary == (Name b) (Name c))))"
+    );
+}
+
+#[test]
+fn ternary_and_its_nesting() {
+    assert_eq!(
+        expr("a if c else b"),
+        "(Ternary (Name c) (Name a) (Name b))"
+    );
+    assert_eq!(
+        expr("a or b if c and d else e"),
+        "(Ternary (Binary and (Name c) (Name d)) (Binary or (Name a) (Name b)) (Name e))"
+    );
+}
+
+#[test]
+fn chained_comparison_is_an_error() {
+    assert_eq!(codes("def f():\n    x = a < b < c\n"), ["E0205"]);
+    let d = &errors("def f():\n    x = a < b < c\n")[0];
+    assert_eq!((d.span.line, d.span.col), (2, 15)); // the second `<`
+}
+
+// ---- the pipe ----
+
+#[test]
+fn pipe_turns_into_a_call() {
+    assert_eq!(expr("x |> f"), "(Call (Name f) [(Arg _ (Name x))])");
+}
+
+#[test]
+fn pipe_with_arguments_puts_the_left_value_first() {
+    assert_eq!(
+        expr("x |> f(y)"),
+        "(Call (Name f) [(Arg _ (Name x)) (Arg _ (Name y))])"
+    );
+}
+
+#[test]
+fn pipe_is_left_associative_and_the_loosest() {
+    assert_eq!(
+        expr("a + 1 |> f |> g"),
+        "(Call (Name g) [(Arg _ (Call (Name f) [(Arg _ (Binary + (Name a) (IntLit 1)))]))])"
+    );
+}
+
+// ---- postfix: calls, indexing, fields ----
+
+#[test]
+fn calls_indexing_and_fields_chain_left_to_right() {
+    assert_eq!(
+        expr("a.b(1)[2].c"),
+        "(Attribute (Index (Call (Attribute (Name a) b) [(Arg _ (IntLit 1))]) (IntLit 2)) c)"
+    );
+}
+
+#[test]
+fn keyword_and_positional_arguments_and_a_trailing_comma() {
+    assert_eq!(
+        expr("P(1, y=2,)"),
+        "(Call (Name P) [(Arg _ (IntLit 1)) (Arg y (IntLit 2))])"
+    );
+}
+
+#[test]
+fn list_literals() {
+    assert_eq!(expr("[]"), "(ListLit [])");
+    assert_eq!(expr("[1, 2,]"), "(ListLit [(IntLit 1) (IntLit 2)])");
+}
+
+#[test]
+fn literals_keep_their_suffix() {
+    assert_eq!(expr("10u8"), "(IntLit 10 u8)");
+    assert_eq!(expr("1.5f32"), "(FloatLit 1.5 f32)");
+    assert_eq!(expr("\"s\""), "(StrLit s)");
+    assert_eq!(expr("True"), "(BoolLit True)");
+    assert_eq!(expr("None"), "(NoneLit)");
+}
+
+// ---- statements ----
+
+#[test]
+fn assignment_forms() {
+    assert_eq!(stmts("x = 1"), "[(Assign (Name x) _ (IntLit 1))]");
+    assert_eq!(
+        stmts("x: f64 = 1"),
+        "[(Assign (Name x) (TypeRef f64 []) (IntLit 1))]"
+    );
+    assert_eq!(
+        stmts("xs[0] = 1"),
+        "[(Assign (Index (Name xs) (IntLit 0)) _ (IntLit 1))]"
+    );
+    assert_eq!(
+        stmts("p.x = 1"),
+        "[(Assign (Attribute (Name p) x) _ (IntLit 1))]"
+    );
+}
+
+#[test]
+fn augmented_assignment() {
+    assert_eq!(stmts("x += 1"), "[(AugAssign + (Name x) (IntLit 1))]");
+    assert_eq!(stmts("x **= 2"), "[(AugAssign ** (Name x) (IntLit 2))]");
+    assert_eq!(stmts("x //= 2"), "[(AugAssign // (Name x) (IntLit 2))]");
+}
+
+#[test]
+fn simple_statements() {
+    assert_eq!(
+        stmts("pass\nreturn\nreturn 1"),
+        "[(Pass) (Return _) (Return (IntLit 1))]"
+    );
+}
+
+#[test]
+fn if_elif_else_nests_the_elif_in_the_else_part() {
+    assert_eq!(
+        stmts("if a:\n    pass\nelif b:\n    pass\nelse:\n    pass"),
+        "[(If (Name a) [(Pass)] [(If (Name b) [(Pass)] [(Pass)])])]"
+    );
+}
+
+#[test]
+fn while_for_and_par_for() {
+    assert_eq!(stmts("while a:\n    break"), "[(While (Name a) [(Break)])]");
+    assert_eq!(
+        stmts("for i in xs:\n    continue"),
+        "[(For i (Name xs) [(Continue)] False)]"
+    );
+    assert_eq!(
+        stmts("par for i in xs:\n    pass"),
+        "[(For i (Name xs) [(Pass)] True)]"
+    );
+}
+
+#[test]
+fn comptime_block() {
+    assert_eq!(stmts("comptime:\n    pass"), "[(Comptime [(Pass)])]");
+}
+
+#[test]
+fn match_and_every_kind_of_pattern() {
+    let got = stmts(
+        "match v:\n\
+         \x20   case _:\n        pass\n\
+         \x20   case 0:\n        pass\n\
+         \x20   case -1:\n        pass\n\
+         \x20   case \"a\":\n        pass\n\
+         \x20   case True:\n        pass\n\
+         \x20   case x:\n        pass\n\
+         \x20   case Circle(r, _):\n        pass\n\
+         \x20   case Shape.Rect(w, h):\n        pass\n\
+         \x20   case Empty():\n        pass\n",
+    );
+    assert_eq!(
+        got,
+        "[(Match (Name v) [\
+         (Case (WildcardPat) [(Pass)]) \
+         (Case (LiteralPat (IntLit 0)) [(Pass)]) \
+         (Case (LiteralPat (Unary - (IntLit 1))) [(Pass)]) \
+         (Case (LiteralPat (StrLit a)) [(Pass)]) \
+         (Case (LiteralPat (BoolLit True)) [(Pass)]) \
+         (Case (NamePat x) [(Pass)]) \
+         (Case (VariantPat _ Circle [r _]) [(Pass)]) \
+         (Case (VariantPat Shape Rect [w h]) [(Pass)]) \
+         (Case (VariantPat _ Empty []) [(Pass)])\
+         ])]"
+    );
+}
+
+// ---- definitions ----
+
+#[test]
+fn function_with_parameters_and_return_type() {
+    let m = module("def add(a: i64, b: list[f64]) -> i64:\n    return 1\n");
+    assert_eq!(
+        sexp_item(&m.items[0]),
+        "(FuncDef add [(Param a (TypeRef i64 [])) (Param b (TypeRef list [(TypeRef f64 [])]))] \
+         (TypeRef i64 []) [(Return (IntLit 1))])"
+    );
+}
+
+#[test]
+fn function_without_a_return_type() {
+    let m = module("def f():\n    pass\n");
+    let Item::Func(f) = &m.items[0] else { panic!() };
+    assert!(f.ret.is_none());
+}
+
+#[test]
+fn struct_with_fields_defaults_and_methods() {
+    let m = module(
+        "struct P:\n    x: f64\n    n: i64 = 1\n\n    def get(self) -> f64:\n        return 1.0\n",
+    );
+    let Item::Struct(s) = &m.items[0] else {
+        panic!()
+    };
+    let names: Vec<_> = s.fields.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(names, ["x", "n"]);
+    assert!(s.fields[1].default.is_some());
+    assert_eq!(s.methods[0].name, "get");
+    assert_eq!(s.methods[0].params[0].name, "self");
+    assert!(s.methods[0].params[0].ty.is_none());
+    assert!(!s.is_model);
+}
+
+#[test]
+fn model_is_a_struct_with_a_flag() {
+    let m = module("model N:\n    w: Tensor[f32, 784, B]\n");
+    let Item::Struct(s) = &m.items[0] else {
+        panic!()
+    };
+    assert!(s.is_model);
+    assert_eq!(
+        sexp_type(&s.fields[0].ty),
+        "(TypeRef Tensor [(TypeRef f32 []) (IntDim 784) (TypeRef B [])])"
+    );
+}
+
+#[test]
+fn enum_with_payloads() {
+    let m = module("enum S:\n    A(f64, i64)\n    B\n");
+    assert_eq!(
+        sexp_item(&m.items[0]),
+        "(EnumDef S [(Variant A [(TypeRef f64 []) (TypeRef i64 [])]) (Variant B [])])"
+    );
+}
+
+#[test]
+fn constant() {
+    let m = module("N: i64 = 5\n");
+    assert_eq!(
+        sexp_item(&m.items[0]),
+        "(ConstDef N (TypeRef i64 []) (IntLit 5))"
+    );
+}
+
+#[test]
+fn none_return_type_and_empty_module() {
+    let m = module("def f() -> None:\n    pass\n");
+    let Item::Func(f) = &m.items[0] else { panic!() };
+    assert_eq!(f.ret.as_ref().map(|t| t.name.as_str()), Some("None"));
+    assert!(module("# only a comment\n").items.is_empty());
+}
+
+#[test]
+fn expression_ids_are_unique_and_counted() {
+    let m = module("def f():\n    x = 1 + 2 * 3\n");
+    assert_eq!(m.expr_count, 6); // x, 1, 2, 3, 2*3, 1+(2*3): the target `x` is an expression too
+}
+
+// ---- syntax errors ----
+
+#[test]
+fn top_level_statement() {
+    assert_eq!(codes("x = 1\n"), ["E0208"]);
+}
+
+#[test]
+fn missing_block() {
+    assert_eq!(codes("def f():\npass\n"), ["E0202"]);
+    assert_eq!(codes("def f(): pass\n"), ["E0202"]);
+}
+
+#[test]
+fn unexpected_indent() {
+    assert_eq!(codes("def f():\n    x = 1\n        y = 2\n"), ["E0203"]);
+}
+
+#[test]
+fn invalid_assignment_target() {
+    assert_eq!(codes("def f():\n    1 = x\n"), ["E0204"]);
+    assert_eq!(codes("def f():\n    f(x) += 1\n"), ["E0204"]);
+}
+
+#[test]
+fn expected_a_type() {
+    assert_eq!(codes("def f(a: 5):\n    pass\n"), ["E0206"]);
+    assert_eq!(codes("def f() -> :\n    pass\n"), ["E0206"]);
+}
+
+#[test]
+fn invalid_pattern() {
+    assert_eq!(
+        codes("def f():\n    match x:\n        case 1.5:\n            pass\n"),
+        ["E0207"]
+    );
+}
+
+#[test]
+fn unsupported_syntax() {
+    assert_eq!(codes("def f[T](x: T):\n    pass\n"), ["E0209"]);
+    assert_eq!(codes("def f():\n    def g():\n        pass\n"), ["E0209"]);
+    assert_eq!(codes("def f():\n    x = {1: 2}\n"), ["E0209"]);
+}
+
+#[test]
+fn every_parameter_needs_a_type() {
+    assert_eq!(codes("def f(a):\n    pass\n"), ["E0201"]);
+}
+
+#[test]
+fn unexpected_token_message_says_what_was_found() {
+    // the lexer stops first: an unclosed bracket
+    assert_eq!(codes("def f():\n    x = (1 +\n"), ["E0107"]);
+    let d = &errors("def f():\n    x = 1 +\n")[0];
+    assert_eq!(d.code, "E0201");
+    assert!(d.label.contains("end of line"));
+}
+
+#[test]
+fn several_errors_are_reported_in_one_run() {
+    let src = "def f():\n    1 = x\n    y = 2 +\n    return 3\n\ndef g(a):\n    pass\n";
+    assert_eq!(codes(src), ["E0204", "E0201", "E0201"]);
+}
+
+#[test]
+fn recovery_skips_the_block_under_a_broken_header() {
+    // The broken `if` line has a body; its errors must not be reported again.
+    assert_eq!(
+        codes("def f():\n    if :\n        1 = 2\n    return 1\n"),
+        ["E0201"]
+    );
+}
+
+#[test]
+fn error_span_points_at_the_offending_token() {
+    let d = &errors("def f():\n    x = 1 +\n")[0];
+    assert_eq!((d.span.line, d.span.col), (2, 12));
+}
+
+#[test]
+fn at_most_twenty_errors_are_reported() {
+    let src = "x = 1\n".repeat(50);
+    assert_eq!(errors(&src).len(), 20);
+}

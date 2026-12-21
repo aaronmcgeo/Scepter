@@ -1,0 +1,373 @@
+---
+source: compiler/scepter-syntax/tests/snapshots.rs
+expression: dump_ast(&module)
+---
+Module
+  items:
+    FuncDef
+      name: 'classify'
+      params:
+        Param
+          name: 'n'
+          type:
+            TypeRef
+              name: 'i64'
+              args:
+                []
+      ret:
+        TypeRef
+          name: 'str'
+          args:
+            []
+      body:
+        If
+          cond:
+            Binary
+              op: '<'
+              left:
+                Name
+                  id: 'n'
+              right:
+                IntLit
+                  value: 0
+                  suffix: ''
+          body:
+            Return
+              value:
+                StrLit
+                  value: 'negative'
+          orelse:
+            If
+              cond:
+                Binary
+                  op: '=='
+                  left:
+                    Name
+                      id: 'n'
+                  right:
+                    IntLit
+                      value: 0
+                      suffix: ''
+              body:
+                Return
+                  value:
+                    StrLit
+                      value: 'zero'
+              orelse:
+                If
+                  cond:
+                    Binary
+                      op: 'and'
+                      left:
+                        Binary
+                          op: '<'
+                          left:
+                            Name
+                              id: 'n'
+                          right:
+                            IntLit
+                              value: 10
+                              suffix: ''
+                      right:
+                        Binary
+                          op: '=='
+                          left:
+                            Binary
+                              op: '%'
+                              left:
+                                Name
+                                  id: 'n'
+                              right:
+                                IntLit
+                                  value: 2
+                                  suffix: ''
+                          right:
+                            IntLit
+                              value: 0
+                              suffix: ''
+                  body:
+                    Return
+                      value:
+                        StrLit
+                          value: 'small even'
+                  orelse:
+                    If
+                      cond:
+                        Binary
+                          op: '<'
+                          left:
+                            Name
+                              id: 'n'
+                          right:
+                            IntLit
+                              value: 10
+                              suffix: ''
+                      body:
+                        Return
+                          value:
+                            StrLit
+                              value: 'small odd'
+                      orelse:
+                        Return
+                          value:
+                            StrLit
+                              value: 'large'
+    FuncDef
+      name: 'main'
+      params:
+        []
+      ret: None
+      body:
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Call
+                      func:
+                        Name
+                          id: 'classify'
+                      args:
+                        Arg
+                          name: None
+                          value:
+                            Unary
+                              op: '-'
+                              operand:
+                                IntLit
+                                  value: 5
+                                  suffix: ''
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Call
+                      func:
+                        Name
+                          id: 'classify'
+                      args:
+                        Arg
+                          name: None
+                          value:
+                            IntLit
+                              value: 0
+                              suffix: ''
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Call
+                      func:
+                        Name
+                          id: 'classify'
+                      args:
+                        Arg
+                          name: None
+                          value:
+                            IntLit
+                              value: 4
+                              suffix: ''
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Call
+                      func:
+                        Name
+                          id: 'classify'
+                      args:
+                        Arg
+                          name: None
+                          value:
+                            IntLit
+                              value: 7
+                              suffix: ''
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Call
+                      func:
+                        Name
+                          id: 'classify'
+                      args:
+                        Arg
+                          name: None
+                          value:
+                            IntLit
+                              value: 99
+                              suffix: ''
+        Assign
+          target:
+            Name
+              id: 'ready'
+          annotation: None
+          value:
+            BoolLit
+              value: True
+        Assign
+          target:
+            Name
+              id: 'done'
+          annotation: None
+          value:
+            Unary
+              op: 'not'
+              operand:
+                Name
+                  id: 'ready'
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Binary
+                      op: 'and'
+                      left:
+                        Name
+                          id: 'ready'
+                      right:
+                        Unary
+                          op: 'not'
+                          operand:
+                            Name
+                              id: 'done'
+                Arg
+                  name: None
+                  value:
+                    Binary
+                      op: 'or'
+                      left:
+                        Name
+                          id: 'ready'
+                      right:
+                        Name
+                          id: 'done'
+                Arg
+                  name: None
+                  value:
+                    Unary
+                      op: 'not'
+                      operand:
+                        Name
+                          id: 'ready'
+        Assign
+          target:
+            Name
+              id: 'n'
+          annotation: None
+          value:
+            IntLit
+              value: 5
+              suffix: ''
+        Assign
+          target:
+            Name
+              id: 'label'
+          annotation: None
+          value:
+            Ternary
+              cond:
+                Binary
+                  op: '>'
+                  left:
+                    Name
+                      id: 'n'
+                  right:
+                    IntLit
+                      value: 3
+                      suffix: ''
+              then:
+                StrLit
+                  value: 'big'
+              otherwise:
+                StrLit
+                  value: 'small'
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Name
+                      id: 'label'
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Binary
+                      op: '!='
+                      left:
+                        Name
+                          id: 'n'
+                      right:
+                        IntLit
+                          value: 5
+                          suffix: ''
+                Arg
+                  name: None
+                  value:
+                    Binary
+                      op: '>='
+                      left:
+                        Name
+                          id: 'n'
+                      right:
+                        IntLit
+                          value: 5
+                          suffix: ''
+                Arg
+                  name: None
+                  value:
+                    Binary
+                      op: '<'
+                      left:
+                        StrLit
+                          value: 'a'
+                      right:
+                        StrLit
+                          value: 'b'

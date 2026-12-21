@@ -1,0 +1,421 @@
+---
+source: compiler/scepter-syntax/tests/snapshots.rs
+expression: dump_ast(&module)
+---
+Module
+  items:
+    StructDef
+      name: 'Counter'
+      fields:
+        Field
+          name: 'count'
+          type:
+            TypeRef
+              name: 'i64'
+              args:
+                []
+          default: None
+        Field
+          name: 'step'
+          type:
+            TypeRef
+              name: 'i64'
+              args:
+                []
+          default:
+            IntLit
+              value: 1
+              suffix: ''
+      methods:
+        FuncDef
+          name: 'increment'
+          params:
+            Param
+              name: 'self'
+              type: None
+          ret: None
+          body:
+            AugAssign
+              op: '+'
+              target:
+                Attribute
+                  obj:
+                    Name
+                      id: 'self'
+                  name: 'count'
+              value:
+                Attribute
+                  obj:
+                    Name
+                      id: 'self'
+                  name: 'step'
+        FuncDef
+          name: 'value'
+          params:
+            Param
+              name: 'self'
+              type: None
+          ret:
+            TypeRef
+              name: 'i64'
+              args:
+                []
+          body:
+            Return
+              value:
+                Attribute
+                  obj:
+                    Name
+                      id: 'self'
+                  name: 'count'
+      is_model: False
+    StructDef
+      name: 'Vec2'
+      fields:
+        Field
+          name: 'x'
+          type:
+            TypeRef
+              name: 'f64'
+              args:
+                []
+          default: None
+        Field
+          name: 'y'
+          type:
+            TypeRef
+              name: 'f64'
+              args:
+                []
+          default: None
+      methods:
+        FuncDef
+          name: 'length_squared'
+          params:
+            Param
+              name: 'self'
+              type: None
+          ret:
+            TypeRef
+              name: 'f64'
+              args:
+                []
+          body:
+            Return
+              value:
+                Binary
+                  op: '+'
+                  left:
+                    Binary
+                      op: '*'
+                      left:
+                        Attribute
+                          obj:
+                            Name
+                              id: 'self'
+                          name: 'x'
+                      right:
+                        Attribute
+                          obj:
+                            Name
+                              id: 'self'
+                          name: 'x'
+                  right:
+                    Binary
+                      op: '*'
+                      left:
+                        Attribute
+                          obj:
+                            Name
+                              id: 'self'
+                          name: 'y'
+                      right:
+                        Attribute
+                          obj:
+                            Name
+                              id: 'self'
+                          name: 'y'
+        FuncDef
+          name: 'scale'
+          params:
+            Param
+              name: 'self'
+              type: None
+            Param
+              name: 'k'
+              type:
+                TypeRef
+                  name: 'f64'
+                  args:
+                    []
+          ret:
+            TypeRef
+              name: 'Vec2'
+              args:
+                []
+          body:
+            Return
+              value:
+                Call
+                  func:
+                    Name
+                      id: 'Vec2'
+                  args:
+                    Arg
+                      name: None
+                      value:
+                        Binary
+                          op: '*'
+                          left:
+                            Attribute
+                              obj:
+                                Name
+                                  id: 'self'
+                              name: 'x'
+                          right:
+                            Name
+                              id: 'k'
+                    Arg
+                      name: None
+                      value:
+                        Binary
+                          op: '*'
+                          left:
+                            Attribute
+                              obj:
+                                Name
+                                  id: 'self'
+                              name: 'y'
+                          right:
+                            Name
+                              id: 'k'
+      is_model: False
+    FuncDef
+      name: 'main'
+      params:
+        []
+      ret: None
+      body:
+        Assign
+          target:
+            Name
+              id: 'c'
+          annotation: None
+          value:
+            Call
+              func:
+                Name
+                  id: 'Counter'
+              args:
+                Arg
+                  name: None
+                  value:
+                    IntLit
+                      value: 0
+                      suffix: ''
+        ExprStmt
+          expr:
+            Call
+              func:
+                Attribute
+                  obj:
+                    Name
+                      id: 'c'
+                  name: 'increment'
+              args:
+                []
+        ExprStmt
+          expr:
+            Call
+              func:
+                Attribute
+                  obj:
+                    Name
+                      id: 'c'
+                  name: 'increment'
+              args:
+                []
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Call
+                      func:
+                        Attribute
+                          obj:
+                            Name
+                              id: 'c'
+                          name: 'value'
+                      args:
+                        []
+        Assign
+          target:
+            Name
+              id: 'd'
+          annotation: None
+          value:
+            Call
+              func:
+                Name
+                  id: 'Counter'
+              args:
+                Arg
+                  name: 'count'
+                  value:
+                    IntLit
+                      value: 10
+                      suffix: ''
+                Arg
+                  name: 'step'
+                  value:
+                    IntLit
+                      value: 5
+                      suffix: ''
+        ExprStmt
+          expr:
+            Call
+              func:
+                Attribute
+                  obj:
+                    Name
+                      id: 'd'
+                  name: 'increment'
+              args:
+                []
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Call
+                      func:
+                        Attribute
+                          obj:
+                            Name
+                              id: 'd'
+                          name: 'value'
+                      args:
+                        []
+        Assign
+          target:
+            Name
+              id: 'v'
+          annotation: None
+          value:
+            Call
+              func:
+                Name
+                  id: 'Vec2'
+              args:
+                Arg
+                  name: None
+                  value:
+                    FloatLit
+                      value: 3.0
+                      suffix: ''
+                Arg
+                  name: None
+                  value:
+                    FloatLit
+                      value: 4.0
+                      suffix: ''
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Call
+                      func:
+                        Attribute
+                          obj:
+                            Name
+                              id: 'v'
+                          name: 'length_squared'
+                      args:
+                        []
+        Assign
+          target:
+            Name
+              id: 'w'
+          annotation: None
+          value:
+            Call
+              func:
+                Attribute
+                  obj:
+                    Name
+                      id: 'v'
+                  name: 'scale'
+              args:
+                Arg
+                  name: None
+                  value:
+                    FloatLit
+                      value: 2.0
+                      suffix: ''
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Attribute
+                      obj:
+                        Name
+                          id: 'w'
+                      name: 'x'
+                Arg
+                  name: None
+                  value:
+                    Attribute
+                      obj:
+                        Name
+                          id: 'w'
+                      name: 'y'
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Call
+                      func:
+                        Name
+                          id: 'sqrt'
+                      args:
+                        Arg
+                          name: None
+                          value:
+                            Call
+                              func:
+                                Attribute
+                                  obj:
+                                    Name
+                                      id: 'w'
+                                  name: 'length_squared'
+                              args:
+                                []

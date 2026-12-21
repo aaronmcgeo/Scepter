@@ -1,0 +1,393 @@
+---
+source: compiler/scepter-syntax/tests/snapshots.rs
+expression: dump_ast(&module)
+---
+Module
+  items:
+    EnumDef
+      name: 'Shape'
+      variants:
+        Variant
+          name: 'Circle'
+          payload:
+            TypeRef
+              name: 'f64'
+              args:
+                []
+        Variant
+          name: 'Rect'
+          payload:
+            TypeRef
+              name: 'f64'
+              args:
+                []
+            TypeRef
+              name: 'f64'
+              args:
+                []
+        Variant
+          name: 'Empty'
+          payload:
+            []
+    FuncDef
+      name: 'area'
+      params:
+        Param
+          name: 's'
+          type:
+            TypeRef
+              name: 'Shape'
+              args:
+                []
+      ret:
+        TypeRef
+          name: 'f64'
+          args:
+            []
+      body:
+        Match
+          subject:
+            Name
+              id: 's'
+          cases:
+            Case
+              pattern:
+                VariantPat
+                  enum: None
+                  variant: 'Circle'
+                  bindings:
+                    'r'
+              body:
+                Return
+                  value:
+                    Binary
+                      op: '*'
+                      left:
+                        Binary
+                          op: '*'
+                          left:
+                            FloatLit
+                              value: 3.0
+                              suffix: ''
+                          right:
+                            Name
+                              id: 'r'
+                      right:
+                        Name
+                          id: 'r'
+            Case
+              pattern:
+                VariantPat
+                  enum: 'Shape'
+                  variant: 'Rect'
+                  bindings:
+                    'w'
+                    'h'
+              body:
+                Return
+                  value:
+                    Binary
+                      op: '*'
+                      left:
+                        Name
+                          id: 'w'
+                      right:
+                        Name
+                          id: 'h'
+            Case
+              pattern:
+                NamePat
+                  name: 'Empty'
+              body:
+                Return
+                  value:
+                    FloatLit
+                      value: 0.0
+                      suffix: ''
+    FuncDef
+      name: 'describe'
+      params:
+        Param
+          name: 's'
+          type:
+            TypeRef
+              name: 'Shape'
+              args:
+                []
+      ret:
+        TypeRef
+          name: 'str'
+          args:
+            []
+      body:
+        Match
+          subject:
+            Name
+              id: 's'
+          cases:
+            Case
+              pattern:
+                VariantPat
+                  enum: 'Shape'
+                  variant: 'Circle'
+                  bindings:
+                    None
+              body:
+                Return
+                  value:
+                    StrLit
+                      value: 'circle'
+            Case
+              pattern:
+                WildcardPat
+              body:
+                Return
+                  value:
+                    StrLit
+                      value: 'other'
+    FuncDef
+      name: 'sign'
+      params:
+        Param
+          name: 'n'
+          type:
+            TypeRef
+              name: 'i64'
+              args:
+                []
+      ret:
+        TypeRef
+          name: 'str'
+          args:
+            []
+      body:
+        Match
+          subject:
+            Name
+              id: 'n'
+          cases:
+            Case
+              pattern:
+                LiteralPat
+                  value:
+                    IntLit
+                      value: 0
+                      suffix: ''
+              body:
+                Return
+                  value:
+                    StrLit
+                      value: 'zero'
+            Case
+              pattern:
+                LiteralPat
+                  value:
+                    Unary
+                      op: '-'
+                      operand:
+                        IntLit
+                          value: 1
+                          suffix: ''
+              body:
+                Return
+                  value:
+                    StrLit
+                      value: 'minus one'
+            Case
+              pattern:
+                NamePat
+                  name: 'x'
+              body:
+                Return
+                  value:
+                    Binary
+                      op: '+'
+                      left:
+                        StrLit
+                          value: 'other '
+                      right:
+                        Call
+                          func:
+                            Name
+                              id: 'str'
+                          args:
+                            Arg
+                              name: None
+                              value:
+                                Name
+                                  id: 'x'
+    FuncDef
+      name: 'main'
+      params:
+        []
+      ret: None
+      body:
+        Assign
+          target:
+            Name
+              id: 'shapes'
+          annotation: None
+          value:
+            ListLit
+              items:
+                Call
+                  func:
+                    Attribute
+                      obj:
+                        Name
+                          id: 'Shape'
+                      name: 'Circle'
+                  args:
+                    Arg
+                      name: None
+                      value:
+                        FloatLit
+                          value: 2.0
+                          suffix: ''
+                Call
+                  func:
+                    Attribute
+                      obj:
+                        Name
+                          id: 'Shape'
+                      name: 'Rect'
+                  args:
+                    Arg
+                      name: None
+                      value:
+                        FloatLit
+                          value: 3.0
+                          suffix: ''
+                    Arg
+                      name: None
+                      value:
+                        FloatLit
+                          value: 4.0
+                          suffix: ''
+                Attribute
+                  obj:
+                    Name
+                      id: 'Shape'
+                  name: 'Empty'
+        For
+          var: 's'
+          iterable:
+            Name
+              id: 'shapes'
+          body:
+            ExprStmt
+              expr:
+                Call
+                  func:
+                    Name
+                      id: 'print'
+                  args:
+                    Arg
+                      name: None
+                      value:
+                        Call
+                          func:
+                            Name
+                              id: 'describe'
+                          args:
+                            Arg
+                              name: None
+                              value:
+                                Name
+                                  id: 's'
+                    Arg
+                      name: None
+                      value:
+                        Call
+                          func:
+                            Name
+                              id: 'area'
+                          args:
+                            Arg
+                              name: None
+                              value:
+                                Name
+                                  id: 's'
+          parallel: False
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Call
+                      func:
+                        Name
+                          id: 'sign'
+                      args:
+                        Arg
+                          name: None
+                          value:
+                            IntLit
+                              value: 0
+                              suffix: ''
+                Arg
+                  name: None
+                  value:
+                    Call
+                      func:
+                        Name
+                          id: 'sign'
+                      args:
+                        Arg
+                          name: None
+                          value:
+                            Unary
+                              op: '-'
+                              operand:
+                                IntLit
+                                  value: 1
+                                  suffix: ''
+                Arg
+                  name: None
+                  value:
+                    Call
+                      func:
+                        Name
+                          id: 'sign'
+                      args:
+                        Arg
+                          name: None
+                          value:
+                            IntLit
+                              value: 5
+                              suffix: ''
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Call
+                      func:
+                        Attribute
+                          obj:
+                            Name
+                              id: 'Shape'
+                          name: 'Rect'
+                      args:
+                        Arg
+                          name: None
+                          value:
+                            FloatLit
+                              value: 1.0
+                              suffix: ''
+                        Arg
+                          name: None
+                          value:
+                            FloatLit
+                              value: 2.0
+                              suffix: ''

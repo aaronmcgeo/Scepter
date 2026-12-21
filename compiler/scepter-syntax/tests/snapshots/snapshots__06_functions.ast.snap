@@ -1,0 +1,438 @@
+---
+source: compiler/scepter-syntax/tests/snapshots.rs
+expression: dump_ast(&module)
+---
+Module
+  items:
+    FuncDef
+      name: 'add'
+      params:
+        Param
+          name: 'a'
+          type:
+            TypeRef
+              name: 'i64'
+              args:
+                []
+        Param
+          name: 'b'
+          type:
+            TypeRef
+              name: 'i64'
+              args:
+                []
+      ret:
+        TypeRef
+          name: 'i64'
+          args:
+            []
+      body:
+        Return
+          value:
+            Binary
+              op: '+'
+              left:
+                Name
+                  id: 'a'
+              right:
+                Name
+                  id: 'b'
+    FuncDef
+      name: 'clamp'
+      params:
+        Param
+          name: 'x'
+          type:
+            TypeRef
+              name: 'f64'
+              args:
+                []
+        Param
+          name: 'low'
+          type:
+            TypeRef
+              name: 'f64'
+              args:
+                []
+        Param
+          name: 'high'
+          type:
+            TypeRef
+              name: 'f64'
+              args:
+                []
+      ret:
+        TypeRef
+          name: 'f64'
+          args:
+            []
+      body:
+        If
+          cond:
+            Binary
+              op: '<'
+              left:
+                Name
+                  id: 'x'
+              right:
+                Name
+                  id: 'low'
+          body:
+            Return
+              value:
+                Name
+                  id: 'low'
+          orelse:
+            []
+        If
+          cond:
+            Binary
+              op: '>'
+              left:
+                Name
+                  id: 'x'
+              right:
+                Name
+                  id: 'high'
+          body:
+            Return
+              value:
+                Name
+                  id: 'high'
+          orelse:
+            []
+        Return
+          value:
+            Name
+              id: 'x'
+    FuncDef
+      name: 'greet'
+      params:
+        Param
+          name: 'name'
+          type:
+            TypeRef
+              name: 'str'
+              args:
+                []
+      ret: None
+      body:
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    StrLit
+                      value: 'hello,'
+                Arg
+                  name: None
+                  value:
+                    Name
+                      id: 'name'
+    FuncDef
+      name: 'first_negative'
+      params:
+        Param
+          name: 'xs'
+          type:
+            TypeRef
+              name: 'list'
+              args:
+                TypeRef
+                  name: 'i64'
+                  args:
+                    []
+      ret:
+        TypeRef
+          name: 'i64'
+          args:
+            []
+      body:
+        For
+          var: 'x'
+          iterable:
+            Name
+              id: 'xs'
+          body:
+            If
+              cond:
+                Binary
+                  op: '<'
+                  left:
+                    Name
+                      id: 'x'
+                  right:
+                    IntLit
+                      value: 0
+                      suffix: ''
+              body:
+                Return
+                  value:
+                    Name
+                      id: 'x'
+              orelse:
+                []
+          parallel: False
+        Return
+          value:
+            IntLit
+              value: 0
+              suffix: ''
+    FuncDef
+      name: 'main'
+      params:
+        []
+      ret: None
+      body:
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Call
+                      func:
+                        Name
+                          id: 'add'
+                      args:
+                        Arg
+                          name: None
+                          value:
+                            IntLit
+                              value: 2
+                              suffix: ''
+                        Arg
+                          name: None
+                          value:
+                            IntLit
+                              value: 3
+                              suffix: ''
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Call
+                      func:
+                        Name
+                          id: 'clamp'
+                      args:
+                        Arg
+                          name: None
+                          value:
+                            FloatLit
+                              value: 5.5
+                              suffix: ''
+                        Arg
+                          name: None
+                          value:
+                            FloatLit
+                              value: 0.0
+                              suffix: ''
+                        Arg
+                          name: None
+                          value:
+                            FloatLit
+                              value: 1.0
+                              suffix: ''
+                Arg
+                  name: None
+                  value:
+                    Call
+                      func:
+                        Name
+                          id: 'clamp'
+                      args:
+                        Arg
+                          name: None
+                          value:
+                            Unary
+                              op: '-'
+                              operand:
+                                FloatLit
+                                  value: 2.0
+                                  suffix: ''
+                        Arg
+                          name: None
+                          value:
+                            FloatLit
+                              value: 0.0
+                              suffix: ''
+                        Arg
+                          name: None
+                          value:
+                            FloatLit
+                              value: 1.0
+                              suffix: ''
+                Arg
+                  name: None
+                  value:
+                    Call
+                      func:
+                        Name
+                          id: 'clamp'
+                      args:
+                        Arg
+                          name: None
+                          value:
+                            FloatLit
+                              value: 0.25
+                              suffix: ''
+                        Arg
+                          name: None
+                          value:
+                            FloatLit
+                              value: 0.0
+                              suffix: ''
+                        Arg
+                          name: None
+                          value:
+                            FloatLit
+                              value: 1.0
+                              suffix: ''
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'greet'
+              args:
+                Arg
+                  name: None
+                  value:
+                    StrLit
+                      value: 'world'
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Call
+                      func:
+                        Name
+                          id: 'first_negative'
+                      args:
+                        Arg
+                          name: None
+                          value:
+                            ListLit
+                              items:
+                                IntLit
+                                  value: 3
+                                  suffix: ''
+                                IntLit
+                                  value: 4
+                                  suffix: ''
+                                Unary
+                                  op: '-'
+                                  operand:
+                                    IntLit
+                                      value: 7
+                                      suffix: ''
+                                Unary
+                                  op: '-'
+                                  operand:
+                                    IntLit
+                                      value: 9
+                                      suffix: ''
+                Arg
+                  name: None
+                  value:
+                    Call
+                      func:
+                        Name
+                          id: 'first_negative'
+                      args:
+                        Arg
+                          name: None
+                          value:
+                            ListLit
+                              items:
+                                IntLit
+                                  value: 1
+                                  suffix: ''
+                                IntLit
+                                  value: 2
+                                  suffix: ''
+        Assign
+          target:
+            Name
+              id: 'total'
+          annotation: None
+          value:
+            Call
+              func:
+                Name
+                  id: 'add'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Call
+                      func:
+                        Name
+                          id: 'add'
+                      args:
+                        Arg
+                          name: None
+                          value:
+                            IntLit
+                              value: 1
+                              suffix: ''
+                        Arg
+                          name: None
+                          value:
+                            IntLit
+                              value: 2
+                              suffix: ''
+                Arg
+                  name: None
+                  value:
+                    Call
+                      func:
+                        Name
+                          id: 'add'
+                      args:
+                        Arg
+                          name: None
+                          value:
+                            IntLit
+                              value: 3
+                              suffix: ''
+                        Arg
+                          name: None
+                          value:
+                            IntLit
+                              value: 4
+                              suffix: ''
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Name
+                      id: 'total'

@@ -565,6 +565,8 @@ What v0 deliberately does not have, or does only partly. Each item is either def
 ## Appendix: Errors
 
 Code ranges: E01xx lexer, E02xx parser, E03xx names and scope, E04xx types, E05xx runtime.
+The lexer stops at its first error. The parser reports several syntax errors in one run, at most 20 per
+file (after the 20th it stops).
 
 | Code | Title | Description |
 | --- | --- | --- |
@@ -585,6 +587,7 @@ Code ranges: E01xx lexer, E02xx parser, E03xx names and scope, E04xx types, E05x
 | E0207 | invalid pattern | A `case` pattern is not one of the allowed forms. |
 | E0208 | statement not allowed at the top level | Only definitions and constants may appear at the top level. |
 | E0209 | not supported yet | Syntax that is reserved but not part of v0, such as a user-defined generic. |
+| E0210 | nested too deeply | Expressions or blocks nested more than 100 levels deep (a guard against stack overflow). |
 | E0301 | undefined name | A name that is not a variable, function, type or built-in in this scope. |
 | E0302 | name already defined | A duplicate function, type, field, variant or parameter, or an annotation on a visible variable. |
 | E0303 | unknown type | A type name that does not exist. |

@@ -1,0 +1,197 @@
+---
+source: compiler/scepter-syntax/tests/snapshots.rs
+expression: dump_tokens(&tokens)
+---
+4:1    DEF        'def'
+4:5    NAME       'sieve'
+4:10   LPAREN     '('
+4:11   NAME       'limit'
+4:16   COLON      ':'
+4:18   NAME       'i64'
+4:21   RPAREN     ')'
+4:23   ARROW      '->'
+4:26   NAME       'list'
+4:30   LBRACKET   '['
+4:31   NAME       'i64'
+4:34   RBRACKET   ']'
+4:35   COLON      ':'
+4:36   NEWLINE
+5:1    INDENT
+5:5    NAME       'is_prime'
+5:13   COLON      ':'
+5:15   NAME       'list'
+5:19   LBRACKET   '['
+5:20   NAME       'bool'
+5:24   RBRACKET   ']'
+5:26   ASSIGN     '='
+5:28   LBRACKET   '['
+5:29   RBRACKET   ']'
+5:30   NEWLINE
+6:5    FOR        'for'
+6:9    NAME       'i'
+6:11   IN         'in'
+6:14   NAME       'range'
+6:19   LPAREN     '('
+6:20   NAME       'limit'
+6:26   PLUS       '+'
+6:28   INT        '1'
+6:29   RPAREN     ')'
+6:30   COLON      ':'
+6:31   NEWLINE
+7:1    INDENT
+7:9    NAME       'is_prime'
+7:17   DOT        '.'
+7:18   NAME       'append'
+7:24   LPAREN     '('
+7:25   TRUE       'True'
+7:29   RPAREN     ')'
+7:30   NEWLINE
+8:1    DEDENT
+8:5    NAME       'is_prime'
+8:13   LBRACKET   '['
+8:14   INT        '0'
+8:15   RBRACKET   ']'
+8:17   ASSIGN     '='
+8:19   FALSE      'False'
+8:24   NEWLINE
+9:5    NAME       'is_prime'
+9:13   LBRACKET   '['
+9:14   INT        '1'
+9:15   RBRACKET   ']'
+9:17   ASSIGN     '='
+9:19   FALSE      'False'
+9:24   NEWLINE
+10:5    FOR        'for'
+10:9    NAME       'i'
+10:11   IN         'in'
+10:14   NAME       'range'
+10:19   LPAREN     '('
+10:20   INT        '2'
+10:21   COMMA      ','
+10:23   NAME       'limit'
+10:29   PLUS       '+'
+10:31   INT        '1'
+10:32   RPAREN     ')'
+10:33   COLON      ':'
+10:34   NEWLINE
+11:1    INDENT
+11:9    IF         'if'
+11:12   NAME       'is_prime'
+11:20   LBRACKET   '['
+11:21   NAME       'i'
+11:22   RBRACKET   ']'
+11:23   COLON      ':'
+11:24   NEWLINE
+12:1    INDENT
+12:13   NAME       'j'
+12:15   ASSIGN     '='
+12:17   NAME       'i'
+12:19   STAR       '*'
+12:21   NAME       'i'
+12:22   NEWLINE
+13:13   WHILE      'while'
+13:19   NAME       'j'
+13:21   LE         '<='
+13:24   NAME       'limit'
+13:29   COLON      ':'
+13:30   NEWLINE
+14:1    INDENT
+14:17   NAME       'is_prime'
+14:25   LBRACKET   '['
+14:26   NAME       'j'
+14:27   RBRACKET   ']'
+14:29   ASSIGN     '='
+14:31   FALSE      'False'
+14:36   NEWLINE
+15:17   NAME       'j'
+15:19   PLUSEQ     '+='
+15:22   NAME       'i'
+15:23   NEWLINE
+16:1    DEDENT
+16:1    DEDENT
+16:1    DEDENT
+16:5    NAME       'primes'
+16:11   COLON      ':'
+16:13   NAME       'list'
+16:17   LBRACKET   '['
+16:18   NAME       'i64'
+16:21   RBRACKET   ']'
+16:23   ASSIGN     '='
+16:25   LBRACKET   '['
+16:26   RBRACKET   ']'
+16:27   NEWLINE
+17:5    FOR        'for'
+17:9    NAME       'i'
+17:11   IN         'in'
+17:14   NAME       'range'
+17:19   LPAREN     '('
+17:20   NAME       'limit'
+17:26   PLUS       '+'
+17:28   INT        '1'
+17:29   RPAREN     ')'
+17:30   COLON      ':'
+17:31   NEWLINE
+18:1    INDENT
+18:9    IF         'if'
+18:12   NAME       'is_prime'
+18:20   LBRACKET   '['
+18:21   NAME       'i'
+18:22   RBRACKET   ']'
+18:23   COLON      ':'
+18:24   NEWLINE
+19:1    INDENT
+19:13   NAME       'primes'
+19:19   DOT        '.'
+19:20   NAME       'append'
+19:26   LPAREN     '('
+19:27   NAME       'i'
+19:28   RPAREN     ')'
+19:29   NEWLINE
+20:1    DEDENT
+20:1    DEDENT
+20:5    RETURN     'return'
+20:12   NAME       'primes'
+20:18   NEWLINE
+22:1    DEDENT
+22:1    DEF        'def'
+22:5    NAME       'main'
+22:9    LPAREN     '('
+22:10   RPAREN     ')'
+22:11   COLON      ':'
+22:12   NEWLINE
+23:1    INDENT
+23:5    NAME       'primes'
+23:12   ASSIGN     '='
+23:14   NAME       'sieve'
+23:19   LPAREN     '('
+23:20   INT        '50'
+23:22   RPAREN     ')'
+23:23   NEWLINE
+24:5    NAME       'print'
+24:10   LPAREN     '('
+24:11   NAME       'len'
+24:14   LPAREN     '('
+24:15   NAME       'primes'
+24:21   RPAREN     ')'
+24:22   RPAREN     ')'
+24:23   NEWLINE
+25:5    NAME       'print'
+25:10   LPAREN     '('
+25:11   NAME       'primes'
+25:17   RPAREN     ')'
+25:18   NEWLINE
+26:5    NAME       'print'
+26:10   LPAREN     '('
+26:11   NAME       'primes'
+26:17   LBRACKET   '['
+26:18   NAME       'len'
+26:21   LPAREN     '('
+26:22   NAME       'primes'
+26:28   RPAREN     ')'
+26:30   MINUS      '-'
+26:32   INT        '1'
+26:33   RBRACKET   ']'
+26:34   RPAREN     ')'
+26:35   NEWLINE
+31:1    DEDENT
+31:1    EOF

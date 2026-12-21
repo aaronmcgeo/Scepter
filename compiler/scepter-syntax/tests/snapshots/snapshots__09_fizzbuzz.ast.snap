@@ -1,0 +1,142 @@
+---
+source: compiler/scepter-syntax/tests/snapshots.rs
+expression: dump_ast(&module)
+---
+Module
+  items:
+    FuncDef
+      name: 'main'
+      params:
+        []
+      ret: None
+      body:
+        For
+          var: 'i'
+          iterable:
+            Call
+              func:
+                Name
+                  id: 'range'
+              args:
+                Arg
+                  name: None
+                  value:
+                    IntLit
+                      value: 1
+                      suffix: ''
+                Arg
+                  name: None
+                  value:
+                    IntLit
+                      value: 16
+                      suffix: ''
+          body:
+            If
+              cond:
+                Binary
+                  op: '=='
+                  left:
+                    Binary
+                      op: '%'
+                      left:
+                        Name
+                          id: 'i'
+                      right:
+                        IntLit
+                          value: 15
+                          suffix: ''
+                  right:
+                    IntLit
+                      value: 0
+                      suffix: ''
+              body:
+                ExprStmt
+                  expr:
+                    Call
+                      func:
+                        Name
+                          id: 'print'
+                      args:
+                        Arg
+                          name: None
+                          value:
+                            StrLit
+                              value: 'FizzBuzz'
+              orelse:
+                If
+                  cond:
+                    Binary
+                      op: '=='
+                      left:
+                        Binary
+                          op: '%'
+                          left:
+                            Name
+                              id: 'i'
+                          right:
+                            IntLit
+                              value: 3
+                              suffix: ''
+                      right:
+                        IntLit
+                          value: 0
+                          suffix: ''
+                  body:
+                    ExprStmt
+                      expr:
+                        Call
+                          func:
+                            Name
+                              id: 'print'
+                          args:
+                            Arg
+                              name: None
+                              value:
+                                StrLit
+                                  value: 'Fizz'
+                  orelse:
+                    If
+                      cond:
+                        Binary
+                          op: '=='
+                          left:
+                            Binary
+                              op: '%'
+                              left:
+                                Name
+                                  id: 'i'
+                              right:
+                                IntLit
+                                  value: 5
+                                  suffix: ''
+                          right:
+                            IntLit
+                              value: 0
+                              suffix: ''
+                      body:
+                        ExprStmt
+                          expr:
+                            Call
+                              func:
+                                Name
+                                  id: 'print'
+                              args:
+                                Arg
+                                  name: None
+                                  value:
+                                    StrLit
+                                      value: 'Buzz'
+                      orelse:
+                        ExprStmt
+                          expr:
+                            Call
+                              func:
+                                Name
+                                  id: 'print'
+                              args:
+                                Arg
+                                  name: None
+                                  value:
+                                    Name
+                                      id: 'i'
+          parallel: False

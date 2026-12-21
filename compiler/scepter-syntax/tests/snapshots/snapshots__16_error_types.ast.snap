@@ -1,0 +1,47 @@
+---
+source: compiler/scepter-syntax/tests/snapshots.rs
+expression: dump_ast(&module)
+---
+Module
+  items:
+    FuncDef
+      name: 'main'
+      params:
+        []
+      ret: None
+      body:
+        Assign
+          target:
+            Name
+              id: 'count'
+          annotation: None
+          value:
+            IntLit
+              value: 3
+              suffix: ''
+        Assign
+          target:
+            Name
+              id: 'total'
+          annotation: None
+          value:
+            Binary
+              op: '+'
+              left:
+                StrLit
+                  value: 'ten'
+              right:
+                Name
+                  id: 'count'
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Name
+                      id: 'total'

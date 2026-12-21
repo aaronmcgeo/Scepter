@@ -1,0 +1,89 @@
+---
+source: compiler/scepter-syntax/tests/snapshots.rs
+expression: dump_ast(&module)
+---
+Module
+  items:
+    EnumDef
+      name: 'Color'
+      variants:
+        Variant
+          name: 'Red'
+          payload:
+            []
+        Variant
+          name: 'Green'
+          payload:
+            []
+        Variant
+          name: 'Blue'
+          payload:
+            []
+    FuncDef
+      name: 'name'
+      params:
+        Param
+          name: 'c'
+          type:
+            TypeRef
+              name: 'Color'
+              args:
+                []
+      ret:
+        TypeRef
+          name: 'str'
+          args:
+            []
+      body:
+        Match
+          subject:
+            Name
+              id: 'c'
+          cases:
+            Case
+              pattern:
+                NamePat
+                  name: 'Red'
+              body:
+                Return
+                  value:
+                    StrLit
+                      value: 'red'
+            Case
+              pattern:
+                NamePat
+                  name: 'Green'
+              body:
+                Return
+                  value:
+                    StrLit
+                      value: 'green'
+    FuncDef
+      name: 'main'
+      params:
+        []
+      ret: None
+      body:
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Call
+                      func:
+                        Name
+                          id: 'name'
+                      args:
+                        Arg
+                          name: None
+                          value:
+                            Attribute
+                              obj:
+                                Name
+                                  id: 'Color'
+                              name: 'Red'

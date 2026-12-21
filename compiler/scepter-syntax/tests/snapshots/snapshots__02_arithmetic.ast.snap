@@ -1,0 +1,443 @@
+---
+source: compiler/scepter-syntax/tests/snapshots.rs
+expression: dump_ast(&module)
+---
+Module
+  items:
+    FuncDef
+      name: 'main'
+      params:
+        []
+      ret: None
+      body:
+        Assign
+          target:
+            Name
+              id: 'a'
+          annotation: None
+          value:
+            IntLit
+              value: 7
+              suffix: ''
+        Assign
+          target:
+            Name
+              id: 'b'
+          annotation: None
+          value:
+            IntLit
+              value: 2
+              suffix: ''
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Binary
+                      op: '+'
+                      left:
+                        Name
+                          id: 'a'
+                      right:
+                        Name
+                          id: 'b'
+                Arg
+                  name: None
+                  value:
+                    Binary
+                      op: '-'
+                      left:
+                        Name
+                          id: 'a'
+                      right:
+                        Name
+                          id: 'b'
+                Arg
+                  name: None
+                  value:
+                    Binary
+                      op: '*'
+                      left:
+                        Name
+                          id: 'a'
+                      right:
+                        Name
+                          id: 'b'
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Binary
+                      op: '//'
+                      left:
+                        Name
+                          id: 'a'
+                      right:
+                        Name
+                          id: 'b'
+                Arg
+                  name: None
+                  value:
+                    Binary
+                      op: '%'
+                      left:
+                        Name
+                          id: 'a'
+                      right:
+                        Name
+                          id: 'b'
+                Arg
+                  name: None
+                  value:
+                    Binary
+                      op: '**'
+                      left:
+                        Name
+                          id: 'a'
+                      right:
+                        Name
+                          id: 'b'
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Binary
+                      op: '//'
+                      left:
+                        Unary
+                          op: '-'
+                          operand:
+                            Name
+                              id: 'a'
+                      right:
+                        Name
+                          id: 'b'
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Binary
+                      op: '+'
+                      left:
+                        IntLit
+                          value: 2
+                          suffix: ''
+                      right:
+                        Binary
+                          op: '*'
+                          left:
+                            IntLit
+                              value: 3
+                              suffix: ''
+                          right:
+                            IntLit
+                              value: 4
+                              suffix: ''
+                Arg
+                  name: None
+                  value:
+                    Binary
+                      op: '*'
+                      left:
+                        Binary
+                          op: '+'
+                          left:
+                            IntLit
+                              value: 2
+                              suffix: ''
+                          right:
+                            IntLit
+                              value: 3
+                              suffix: ''
+                      right:
+                        IntLit
+                          value: 4
+                          suffix: ''
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Binary
+                      op: '**'
+                      left:
+                        IntLit
+                          value: 2
+                          suffix: ''
+                      right:
+                        Binary
+                          op: '**'
+                          left:
+                            IntLit
+                              value: 3
+                              suffix: ''
+                          right:
+                            IntLit
+                              value: 2
+                              suffix: ''
+                Arg
+                  name: None
+                  value:
+                    Unary
+                      op: '-'
+                      operand:
+                        Binary
+                          op: '**'
+                          left:
+                            IntLit
+                              value: 2
+                              suffix: ''
+                          right:
+                            IntLit
+                              value: 2
+                              suffix: ''
+        Assign
+          target:
+            Name
+              id: 'x'
+          annotation: None
+          value:
+            FloatLit
+              value: 7.0
+              suffix: ''
+        Assign
+          target:
+            Name
+              id: 'y'
+          annotation: None
+          value:
+            FloatLit
+              value: 2.0
+              suffix: ''
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Binary
+                      op: '/'
+                      left:
+                        Name
+                          id: 'x'
+                      right:
+                        Name
+                          id: 'y'
+                Arg
+                  name: None
+                  value:
+                    Binary
+                      op: '//'
+                      left:
+                        Name
+                          id: 'x'
+                      right:
+                        Name
+                          id: 'y'
+                Arg
+                  name: None
+                  value:
+                    Binary
+                      op: '%'
+                      left:
+                        Name
+                          id: 'x'
+                      right:
+                        Name
+                          id: 'y'
+                Arg
+                  name: None
+                  value:
+                    Binary
+                      op: '**'
+                      left:
+                        Name
+                          id: 'x'
+                      right:
+                        Name
+                          id: 'y'
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Binary
+                      op: '/'
+                      left:
+                        Call
+                          func:
+                            Name
+                              id: 'f64'
+                          args:
+                            Arg
+                              name: None
+                              value:
+                                Name
+                                  id: 'a'
+                      right:
+                        Call
+                          func:
+                            Name
+                              id: 'f64'
+                          args:
+                            Arg
+                              name: None
+                              value:
+                                Name
+                                  id: 'b'
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Binary
+                      op: '&'
+                      left:
+                        Name
+                          id: 'a'
+                      right:
+                        Name
+                          id: 'b'
+                Arg
+                  name: None
+                  value:
+                    Binary
+                      op: '|'
+                      left:
+                        Name
+                          id: 'a'
+                      right:
+                        Name
+                          id: 'b'
+                Arg
+                  name: None
+                  value:
+                    Binary
+                      op: '^'
+                      left:
+                        Name
+                          id: 'a'
+                      right:
+                        Name
+                          id: 'b'
+                Arg
+                  name: None
+                  value:
+                    Binary
+                      op: '<<'
+                      left:
+                        Name
+                          id: 'a'
+                      right:
+                        IntLit
+                          value: 2
+                          suffix: ''
+                Arg
+                  name: None
+                  value:
+                    Binary
+                      op: '>>'
+                      left:
+                        Name
+                          id: 'a'
+                      right:
+                        IntLit
+                          value: 1
+                          suffix: ''
+                Arg
+                  name: None
+                  value:
+                    Unary
+                      op: '~'
+                      operand:
+                        Name
+                          id: 'a'
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Binary
+                      op: '-'
+                      left:
+                        Binary
+                          op: '-'
+                          left:
+                            IntLit
+                              value: 10
+                              suffix: ''
+                          right:
+                            IntLit
+                              value: 4
+                              suffix: ''
+                      right:
+                        IntLit
+                          value: 3
+                          suffix: ''
+                Arg
+                  name: None
+                  value:
+                    Binary
+                      op: '%'
+                      left:
+                        Binary
+                          op: '*'
+                          left:
+                            IntLit
+                              value: 2
+                              suffix: ''
+                          right:
+                            IntLit
+                              value: 3
+                              suffix: ''
+                      right:
+                        IntLit
+                          value: 4
+                          suffix: ''

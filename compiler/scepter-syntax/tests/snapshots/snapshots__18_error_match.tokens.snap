@@ -1,0 +1,72 @@
+---
+source: compiler/scepter-syntax/tests/snapshots.rs
+expression: dump_tokens(&tokens)
+---
+5:1    ENUM       'enum'
+5:6    NAME       'Color'
+5:11   COLON      ':'
+5:12   NEWLINE
+6:1    INDENT
+6:5    NAME       'Red'
+6:8    NEWLINE
+7:5    NAME       'Green'
+7:10   NEWLINE
+8:5    NAME       'Blue'
+8:9    NEWLINE
+10:1    DEDENT
+10:1    DEF        'def'
+10:5    NAME       'name'
+10:9    LPAREN     '('
+10:10   NAME       'c'
+10:11   COLON      ':'
+10:13   NAME       'Color'
+10:18   RPAREN     ')'
+10:20   ARROW      '->'
+10:23   NAME       'str'
+10:26   COLON      ':'
+10:27   NEWLINE
+11:1    INDENT
+11:5    MATCH      'match'
+11:11   NAME       'c'
+11:12   COLON      ':'
+11:13   NEWLINE
+12:1    INDENT
+12:9    CASE       'case'
+12:14   NAME       'Red'
+12:17   COLON      ':'
+12:18   NEWLINE
+13:1    INDENT
+13:13   RETURN     'return'
+13:20   STRING     '"red"'
+13:25   NEWLINE
+14:1    DEDENT
+14:9    CASE       'case'
+14:14   NAME       'Green'
+14:19   COLON      ':'
+14:20   NEWLINE
+15:1    INDENT
+15:13   RETURN     'return'
+15:20   STRING     '"green"'
+15:27   NEWLINE
+17:1    DEDENT
+17:1    DEDENT
+17:1    DEDENT
+17:1    DEF        'def'
+17:5    NAME       'main'
+17:9    LPAREN     '('
+17:10   RPAREN     ')'
+17:11   COLON      ':'
+17:12   NEWLINE
+18:1    INDENT
+18:5    NAME       'print'
+18:10   LPAREN     '('
+18:11   NAME       'name'
+18:15   LPAREN     '('
+18:16   NAME       'Color'
+18:21   DOT        '.'
+18:22   NAME       'Red'
+18:25   RPAREN     ')'
+18:26   RPAREN     ')'
+18:27   NEWLINE
+19:1    DEDENT
+19:1    EOF

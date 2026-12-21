@@ -1,0 +1,389 @@
+---
+source: compiler/scepter-syntax/tests/snapshots.rs
+expression: dump_ast(&module)
+---
+Module
+  items:
+    FuncDef
+      name: 'find'
+      params:
+        Param
+          name: 'xs'
+          type:
+            TypeRef
+              name: 'list'
+              args:
+                TypeRef
+                  name: 'i64'
+                  args:
+                    []
+        Param
+          name: 'target'
+          type:
+            TypeRef
+              name: 'i64'
+              args:
+                []
+      ret:
+        TypeRef
+          name: 'Option'
+          args:
+            TypeRef
+              name: 'i64'
+              args:
+                []
+      body:
+        For
+          var: 'i'
+          iterable:
+            Call
+              func:
+                Name
+                  id: 'range'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Call
+                      func:
+                        Name
+                          id: 'len'
+                      args:
+                        Arg
+                          name: None
+                          value:
+                            Name
+                              id: 'xs'
+          body:
+            If
+              cond:
+                Binary
+                  op: '=='
+                  left:
+                    Index
+                      obj:
+                        Name
+                          id: 'xs'
+                      index:
+                        Name
+                          id: 'i'
+                  right:
+                    Name
+                      id: 'target'
+              body:
+                Return
+                  value:
+                    Call
+                      func:
+                        Name
+                          id: 'Some'
+                      args:
+                        Arg
+                          name: None
+                          value:
+                            Name
+                              id: 'i'
+              orelse:
+                []
+          parallel: False
+        Return
+          value:
+            Name
+              id: 'Nothing'
+    FuncDef
+      name: 'divide'
+      params:
+        Param
+          name: 'a'
+          type:
+            TypeRef
+              name: 'i64'
+              args:
+                []
+        Param
+          name: 'b'
+          type:
+            TypeRef
+              name: 'i64'
+              args:
+                []
+      ret:
+        TypeRef
+          name: 'Result'
+          args:
+            TypeRef
+              name: 'i64'
+              args:
+                []
+            TypeRef
+              name: 'str'
+              args:
+                []
+      body:
+        If
+          cond:
+            Binary
+              op: '=='
+              left:
+                Name
+                  id: 'b'
+              right:
+                IntLit
+                  value: 0
+                  suffix: ''
+          body:
+            Return
+              value:
+                Call
+                  func:
+                    Name
+                      id: 'Err'
+                  args:
+                    Arg
+                      name: None
+                      value:
+                        StrLit
+                          value: 'division by zero'
+          orelse:
+            []
+        Return
+          value:
+            Call
+              func:
+                Name
+                  id: 'Ok'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Binary
+                      op: '//'
+                      left:
+                        Name
+                          id: 'a'
+                      right:
+                        Name
+                          id: 'b'
+    FuncDef
+      name: 'show_find'
+      params:
+        Param
+          name: 'xs'
+          type:
+            TypeRef
+              name: 'list'
+              args:
+                TypeRef
+                  name: 'i64'
+                  args:
+                    []
+        Param
+          name: 't'
+          type:
+            TypeRef
+              name: 'i64'
+              args:
+                []
+      ret: None
+      body:
+        Match
+          subject:
+            Call
+              func:
+                Name
+                  id: 'find'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Name
+                      id: 'xs'
+                Arg
+                  name: None
+                  value:
+                    Name
+                      id: 't'
+          cases:
+            Case
+              pattern:
+                VariantPat
+                  enum: None
+                  variant: 'Some'
+                  bindings:
+                    'i'
+              body:
+                ExprStmt
+                  expr:
+                    Call
+                      func:
+                        Name
+                          id: 'print'
+                      args:
+                        Arg
+                          name: None
+                          value:
+                            StrLit
+                              value: 'found at'
+                        Arg
+                          name: None
+                          value:
+                            Name
+                              id: 'i'
+            Case
+              pattern:
+                NamePat
+                  name: 'Nothing'
+              body:
+                ExprStmt
+                  expr:
+                    Call
+                      func:
+                        Name
+                          id: 'print'
+                      args:
+                        Arg
+                          name: None
+                          value:
+                            StrLit
+                              value: 'not found'
+    FuncDef
+      name: 'main'
+      params:
+        []
+      ret: None
+      body:
+        Assign
+          target:
+            Name
+              id: 'nums'
+          annotation: None
+          value:
+            ListLit
+              items:
+                IntLit
+                  value: 10
+                  suffix: ''
+                IntLit
+                  value: 20
+                  suffix: ''
+                IntLit
+                  value: 30
+                  suffix: ''
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'show_find'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Name
+                      id: 'nums'
+                Arg
+                  name: None
+                  value:
+                    IntLit
+                      value: 20
+                      suffix: ''
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'show_find'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Name
+                      id: 'nums'
+                Arg
+                  name: None
+                  value:
+                    IntLit
+                      value: 99
+                      suffix: ''
+        For
+          var: 'd'
+          iterable:
+            ListLit
+              items:
+                IntLit
+                  value: 2
+                  suffix: ''
+                IntLit
+                  value: 0
+                  suffix: ''
+          body:
+            Match
+              subject:
+                Call
+                  func:
+                    Name
+                      id: 'divide'
+                  args:
+                    Arg
+                      name: None
+                      value:
+                        IntLit
+                          value: 10
+                          suffix: ''
+                    Arg
+                      name: None
+                      value:
+                        Name
+                          id: 'd'
+              cases:
+                Case
+                  pattern:
+                    VariantPat
+                      enum: None
+                      variant: 'Ok'
+                      bindings:
+                        'q'
+                  body:
+                    ExprStmt
+                      expr:
+                        Call
+                          func:
+                            Name
+                              id: 'print'
+                          args:
+                            Arg
+                              name: None
+                              value:
+                                StrLit
+                                  value: 'quotient'
+                            Arg
+                              name: None
+                              value:
+                                Name
+                                  id: 'q'
+                Case
+                  pattern:
+                    VariantPat
+                      enum: None
+                      variant: 'Err'
+                      bindings:
+                        'msg'
+                  body:
+                    ExprStmt
+                      expr:
+                        Call
+                          func:
+                            Name
+                              id: 'print'
+                          args:
+                            Arg
+                              name: None
+                              value:
+                                StrLit
+                                  value: 'error:'
+                            Arg
+                              name: None
+                              value:
+                                Name
+                                  id: 'msg'
+          parallel: False

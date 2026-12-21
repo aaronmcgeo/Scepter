@@ -1,0 +1,249 @@
+---
+source: compiler/scepter-syntax/tests/snapshots.rs
+expression: dump_ast(&module)
+---
+Module
+  items:
+    ConstDef
+      name: 'LIMIT'
+      type:
+        TypeRef
+          name: 'i64'
+          args:
+            []
+      value:
+        IntLit
+          value: 10
+          suffix: ''
+    FuncDef
+      name: 'main'
+      params:
+        []
+      ret: None
+      body:
+        Assign
+          target:
+            Name
+              id: 'count'
+          annotation: None
+          value:
+            IntLit
+              value: 0
+              suffix: ''
+        Assign
+          target:
+            Name
+              id: 'count'
+          annotation: None
+          value:
+            Binary
+              op: '+'
+              left:
+                Name
+                  id: 'count'
+              right:
+                IntLit
+                  value: 5
+                  suffix: ''
+        AugAssign
+          op: '+'
+          target:
+            Name
+              id: 'count'
+          value:
+            IntLit
+              value: 1
+              suffix: ''
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Name
+                      id: 'count'
+        Assign
+          target:
+            Name
+              id: 'ratio'
+          annotation:
+            TypeRef
+              name: 'f64'
+              args:
+                []
+          value:
+            IntLit
+              value: 1
+              suffix: ''
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Name
+                      id: 'ratio'
+        Assign
+          target:
+            Name
+              id: 'name'
+          annotation: None
+          value:
+            StrLit
+              value: 'scepter'
+        Assign
+          target:
+            Name
+              id: 'name'
+          annotation: None
+          value:
+            Binary
+              op: '+'
+              left:
+                Name
+                  id: 'name'
+              right:
+                StrLit
+                  value: '!'
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Name
+                      id: 'name'
+        If
+          cond:
+            Binary
+              op: '>'
+              left:
+                Name
+                  id: 'count'
+              right:
+                IntLit
+                  value: 5
+                  suffix: ''
+          body:
+            Assign
+              target:
+                Name
+                  id: 'inner'
+              annotation: None
+              value:
+                Binary
+                  op: '*'
+                  left:
+                    Name
+                      id: 'count'
+                  right:
+                    IntLit
+                      value: 2
+                      suffix: ''
+            Assign
+              target:
+                Name
+                  id: 'count'
+              annotation: None
+              value:
+                Name
+                  id: 'inner'
+          orelse:
+            []
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Name
+                      id: 'count'
+                Arg
+                  name: None
+                  value:
+                    Name
+                      id: 'LIMIT'
+        Assign
+          target:
+            Name
+              id: 'small'
+          annotation:
+            TypeRef
+              name: 'u8'
+              args:
+                []
+          value:
+            IntLit
+              value: 200
+              suffix: ''
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Name
+                      id: 'small'
+        Assign
+          target:
+            Name
+              id: 'a'
+          annotation: None
+          value:
+            IntLit
+              value: 3
+              suffix: ''
+        Assign
+          target:
+            Name
+              id: 'b'
+          annotation: None
+          value:
+            Name
+              id: 'a'
+        Assign
+          target:
+            Name
+              id: 'a'
+          annotation: None
+          value:
+            IntLit
+              value: 4
+              suffix: ''
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    Name
+                      id: 'a'
+                Arg
+                  name: None
+                  value:
+                    Name
+                      id: 'b'
