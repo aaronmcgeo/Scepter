@@ -1,0 +1,18 @@
+# Shows: concatenation, comparison, len and str().
+# Expected output comes from the Python prototype (the reference).
+
+def main():
+    a = "apple"
+    b = "banana"
+    print(a + " " + b, a < b, a == "apple", a != b, b >= a, "" < "a", "a" < "ab")
+    print(len(a), len(""), len(a + b))
+    print(str(42) + "!", str(1.5) + "?", str(True), str(None) if False else "none")
+    s = ""
+    for i in range(5):
+        s = s + str(i) + ","
+    print(s, len(s))
+
+# expect: apple banana True True True True True True
+# expect: 5 0 11
+# expect: 42! 1.5? True none
+# expect: 0,1,2,3,4, 10

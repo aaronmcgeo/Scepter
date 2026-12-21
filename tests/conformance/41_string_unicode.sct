@@ -1,0 +1,13 @@
+# Shows: len counts characters; text round-trips as UTF-8.
+# Expected output comes from the Python prototype (the reference).
+
+def main():
+    s = "héllo wörld"
+    print(s, len(s))
+    e = "日本語"
+    print(e, len(e), e + "!", e < "日本語!", e == "日本語")
+    print(["é", "日本"], "ñ" > "n")
+
+# expect: héllo wörld 11
+# expect: 日本語 3 日本語! True True
+# expect: ["é", "日本"] True

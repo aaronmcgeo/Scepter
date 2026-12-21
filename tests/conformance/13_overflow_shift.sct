@@ -1,0 +1,10 @@
+# Shows: a left shift that loses bits is an overflow.
+# Expected output comes from the Python prototype (the reference).
+
+def main():
+    x: u8 = 1
+    print(x << 7)
+    print(x << 8)
+
+# expect: 128
+# expect runtime error[E0503]

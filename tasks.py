@@ -97,13 +97,19 @@ def compiler_test(_: list[str]) -> None:
 
 
 def conformance(args: list[str]) -> None:
-    """Build `scepter`, then compare it with the Python prototype.
+    """Build `scepter`, then make it agree with the Python prototype on everything.
 
-    P2-M1: tokens and AST of every program (and 150 mutated ones) must be byte-identical.
-    From P2-M2 the same is checked for diagnostics, and from P2-M4 for program output
-    (tools/sct_test.py --backend both)."""
+    1. the front end: tokens, AST and type-checker output of every program and 150 mutated ones;
+    2. examples/ and tests/conformance/ on both backends: same stdout, stderr and exit code;
+    3. the same programs compiled with --release (debug-only error cases skipped);
+    4. every runnable program of the prototype's own tests (tests/corpus) on both backends.
+    Pass --full to also fuzz running programs (several minutes)."""
     run("cargo", "build", "-p", "scepter-driver")
-    run(py(), str(ROOT / "tools" / "frontend_diff.py"), "--fuzz", "150", *args)
+    run(py(), str(ROOT / "tools" / "frontend_diff.py"), "--fuzz", "150")
+    run(py(), str(ROOT / "tools" / "sct_test.py"), "--backend", "both")
+    run(py(), str(ROOT / "tools" / "sct_test.py"), "--backend", "native", "--release")
+    fuzz = ["--fuzz", "300"] if "--full" in args else []
+    run(py(), str(ROOT / "tools" / "run_diff.py"), *fuzz)
 
 
 def bench(args: list[str]) -> None:

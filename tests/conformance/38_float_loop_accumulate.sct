@@ -1,0 +1,15 @@
+# Shows: accumulating floats in a loop.
+# Expected output comes from the Python prototype (the reference).
+
+def main():
+    total = 0.0
+    for i in range(1, 11):
+        total += 0.1 * f64(i)
+    print(total)
+    x = 1.0
+    for i in range(20):
+        x = x * 1.1 - 0.05
+    print(x)
+
+# expect: 5.500000000000001
+# expect: 3.8637499746628086

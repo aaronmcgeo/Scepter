@@ -1,0 +1,10 @@
+# Shows: a conversion that does not fit.
+# Expected output comes from the Python prototype (the reference).
+
+def main():
+    print(i8(127), i8(-128), u8(0), u8(255), i64(1e18))
+    x = 300
+    print(u8(x))
+
+# expect: 127 -128 0 255 1000000000000000000
+# expect runtime error[E0503]

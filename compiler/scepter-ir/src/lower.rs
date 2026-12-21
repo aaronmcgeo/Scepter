@@ -631,8 +631,18 @@ impl<'a> FnLower<'a> {
         let ExprKind::Call { args, .. } = &iterable.kind else {
             return;
         };
-        let vals: Vec<LocalId> = args.iter().map(|a| self.expr(&a.value)).collect();
-        let ty = self.local_ty(vals[0]);
+        let raw: Vec<LocalId> = args.iter().map(|a| self.expr(&a.value)).collect();
+        let ty = self.local_ty(raw[0]);
+        // The bounds are read once, when the loop starts: copy them, so that assigning to a
+        // variable that was used as a bound does not change the loop that is already running.
+        let vals: Vec<LocalId> = raw
+            .iter()
+            .map(|r| {
+                let t = self.temp(ty.clone());
+                self.emit(Inst::Copy { dst: t, src: *r });
+                t
+            })
+            .collect();
         let (start, stop, step) = match vals.len() {
             1 => {
                 let zero = self.konst(ty.clone(), Const::Int(0));
@@ -1301,11 +1311,16 @@ impl<'a> FnLower<'a> {
             }
         };
         let dst = self.temp(ty);
+        // `sqrt` of a negative number points at its argument; the other errors at the whole call.
+        let loc = match (which, args.first()) {
+            (Builtin::Sqrt, Some(a)) => a.value.span,
+            _ => e.span,
+        };
         self.emit(Inst::Builtin {
             dst: Some(dst),
             which,
             args: vals,
-            loc: e.span,
+            loc,
         });
         dst
     }

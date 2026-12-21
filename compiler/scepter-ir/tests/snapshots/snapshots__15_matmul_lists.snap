@@ -15,54 +15,57 @@ fn matmul(a#0: list[list[f64]], b#1: list[list[f64]]) -> list[list[f64]] {
     k#9 = t8
     t10 = list []
     out#11 = t10
-    t12 = const 0
-    t13 = const 1
-    t14 = t12
+    t12 = n#3
+    t13 = const 0
+    t14 = const 1
+    t15 = t13
     jump b1
   b1:
-    t15 = range_continues(t14, n#3, t13)
-    branch t15 ? b2 : b3
+    t16 = range_continues(t15, t12, t14)
+    branch t16 ? b2 : b3
   b2:
-    i#16 = t14
-    t17 = list []
-    row#18 = t17
-    t19 = const 0
-    t20 = const 1
-    t21 = t19
+    i#17 = t15
+    t18 = list []
+    row#19 = t18
+    t20 = m#7
+    t21 = const 0
+    t22 = const 1
+    t23 = t21
     jump b4
   b3:
     return out#11
   b4:
-    t22 = range_continues(t21, m#7, t20)
-    branch t22 ? b5 : b6
+    t24 = range_continues(t23, t20, t22)
+    branch t24 ? b5 : b6
   b5:
-    j#23 = t21
-    t24 = const 0.0
-    acc#25 = t24
-    t26 = const 0
-    t27 = const 1
-    t28 = t26
+    j#25 = t23
+    t26 = const 0.0
+    acc#27 = t26
+    t28 = k#9
+    t29 = const 0
+    t30 = const 1
+    t31 = t29
     jump b7
   b6:
-    out#11.append(row#18)
-    t14 = range_advance(t14, n#3, t13)
+    out#11.append(row#19)
+    t15 = range_advance(t15, t12, t14)
     jump b1
   b7:
-    t29 = range_continues(t28, k#9, t27)
-    branch t29 ? b8 : b9
+    t32 = range_continues(t31, t28, t30)
+    branch t32 ? b8 : b9
   b8:
-    t#30 = t28
-    t31 = a#0[i#16]
-    t32 = t31[t#30]
-    t33 = b#1[t#30]
-    t34 = t33[j#23]
-    t35 = t32 * t34
-    acc#25 = acc#25 + t35
-    t28 = range_advance(t28, k#9, t27)
+    t#33 = t31
+    t34 = a#0[i#17]
+    t35 = t34[t#33]
+    t36 = b#1[t#33]
+    t37 = t36[j#25]
+    t38 = t35 * t37
+    acc#27 = acc#27 + t38
+    t31 = range_advance(t31, t28, t30)
     jump b7
   b9:
-    row#18.append(acc#25)
-    t21 = range_advance(t21, m#7, t20)
+    row#19.append(acc#27)
+    t23 = range_advance(t23, t20, t22)
     jump b4
 }
 

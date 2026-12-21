@@ -7,49 +7,51 @@ fn main() -> None {
   b0:
     t0 = const 1
     t1 = const 16
-    t2 = const 1
-    t3 = t0
+    t2 = t0
+    t3 = t1
+    t4 = const 1
+    t5 = t2
     jump b1
   b1:
-    t4 = range_continues(t3, t1, t2)
-    branch t4 ? b2 : b4
+    t6 = range_continues(t5, t3, t4)
+    branch t6 ? b2 : b4
   b2:
-    i#5 = t3
-    t6 = const 15
-    t7 = i#5 % t6
-    t8 = const 0
-    t9 = t7 == t8
-    branch t9 ? b5 : b6
+    i#7 = t5
+    t8 = const 15
+    t9 = i#7 % t8
+    t10 = const 0
+    t11 = t9 == t10
+    branch t11 ? b5 : b6
   b3:
-    t3 = range_advance(t3, t1, t2)
+    t5 = range_advance(t5, t3, t4)
     jump b1
   b4:
     return
   b5:
-    t10 = const 'FizzBuzz'
-    print(t10)
+    t12 = const 'FizzBuzz'
+    print(t12)
     jump b3
   b6:
-    t12 = const 3
-    t13 = i#5 % t12
-    t14 = const 0
-    t15 = t13 == t14
-    branch t15 ? b7 : b8
+    t14 = const 3
+    t15 = i#7 % t14
+    t16 = const 0
+    t17 = t15 == t16
+    branch t17 ? b7 : b8
   b7:
-    t16 = const 'Fizz'
-    print(t16)
+    t18 = const 'Fizz'
+    print(t18)
     jump b3
   b8:
-    t18 = const 5
-    t19 = i#5 % t18
-    t20 = const 0
-    t21 = t19 == t20
-    branch t21 ? b9 : b10
+    t20 = const 5
+    t21 = i#7 % t20
+    t22 = const 0
+    t23 = t21 == t22
+    branch t23 ? b9 : b10
   b9:
-    t22 = const 'Buzz'
-    print(t22)
+    t24 = const 'Buzz'
+    print(t24)
     jump b3
   b10:
-    print(i#5)
+    print(i#7)
     jump b3
 }

@@ -1,0 +1,20 @@
+# Shows: a for loop walks over a snapshot of the list.
+# Expected output comes from the Python prototype (the reference).
+
+def main():
+    xs = [1, 2, 3]
+    for x in xs:
+        xs.append(x * 10)
+        xs[0] = 99
+        print(x)
+    print(xs)
+    for x in xs:
+        if len(xs) < 12:
+            xs.append(0)
+    print(len(xs))
+
+# expect: 1
+# expect: 2
+# expect: 3
+# expect: [99, 2, 3, 10, 20, 30]
+# expect: 12

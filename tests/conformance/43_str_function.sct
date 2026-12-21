@@ -1,0 +1,20 @@
+# Shows: str() of every kind of value.
+# Expected output comes from the Python prototype (the reference).
+
+struct P:
+    x: i64
+    y: f64
+
+enum Color:
+    Red
+    Rgb(i64, i64, i64)
+
+def main():
+    print(str(1), str(-5), str(2.5), str(True), str("s"), str(None))
+    print(str([1, 2]), str(["a", "b"]), str(P(1, 2.0)), str(Color.Red), str(Color.Rgb(1, 2, 3)))
+    o: Option[str] = Some("hi")
+    print(str(o))
+
+# expect: 1 -5 2.5 True s None
+# expect: [1, 2] ["a", "b"] P(x=1, y=2.0) Color.Red Color.Rgb(1, 2, 3)
+# expect: Some("hi")

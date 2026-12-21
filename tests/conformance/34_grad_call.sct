@@ -1,0 +1,13 @@
+# Shows: calling a grad function is not implemented in v0.
+# Expected output comes from the Python prototype (the reference).
+
+def f(x: f64) -> f64:
+    return x * x
+
+def main():
+    g = grad(f)
+    print("made")
+    print(g(2.0))
+
+# expect: made
+# expect runtime error[E0506]

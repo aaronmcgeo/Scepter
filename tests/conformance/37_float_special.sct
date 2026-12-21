@@ -1,0 +1,15 @@
+# Shows: infinity and not-a-number.
+# Expected output comes from the Python prototype (the reference).
+
+def main():
+    big = 1e308
+    inf = big * 10.0
+    nan = inf - inf
+    print(inf, -inf, nan, inf > 1e308, nan == nan, nan != nan, nan < 1.0)
+    print(min(1.0, nan), max(1.0, nan), min(nan, 1.0), abs(-inf))
+    zero = 0.0
+    print(-zero, zero * -1.0, 1.0 * zero)
+
+# expect: inf -inf nan True False True False
+# expect: 1.0 1.0 nan inf
+# expect: -0.0 -0.0 0.0

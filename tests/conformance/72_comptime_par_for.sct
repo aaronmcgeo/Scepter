@@ -1,0 +1,20 @@
+# Shows: comptime blocks and par for run like ordinary code.
+# Expected output comes from the Python prototype (the reference).
+
+def main():
+    total = 0
+    par for i in range(4):
+        total += i
+    print(total)
+    comptime:
+        print("block")
+        k = 3
+        print(k)
+    comptime:
+        k = 4
+        print(k)
+
+# expect: 6
+# expect: block
+# expect: 3
+# expect: 4

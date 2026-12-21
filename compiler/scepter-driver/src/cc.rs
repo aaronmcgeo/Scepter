@@ -28,6 +28,17 @@ impl CCompiler {
         format!("{:?} ({})", self.kind, self.path.display())
     }
 
+    /// The target the compiler builds for (`x86_64-w64-mingw32`, `x86_64-pc-windows-msvc`,
+    /// `x86_64-linux-gnu` ...), asked with `-dumpmachine`. Empty if the compiler does not say.
+    pub fn target(&self) -> String {
+        let mut cmd = self.command();
+        cmd.arg("-dumpmachine");
+        cmd.output()
+            .ok()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_lowercase())
+            .unwrap_or_default()
+    }
+
     /// The command to start, with any fixed leading arguments (`zig cc`).
     pub fn command(&self) -> Command {
         let mut cmd = Command::new(&self.path);

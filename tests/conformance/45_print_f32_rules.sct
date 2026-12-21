@@ -1,0 +1,17 @@
+# Shows: f32 prints with 32-bit digits only where the prototype knows the type.
+# Expected output comes from the Python prototype (the reference).
+
+struct S:
+    v: f32
+    xs: list[f32]
+
+def main():
+    a: f32 = 0.1
+    print(a, [a, 0.2], S(a, [a]), Some(a))
+    ys: list[list[f32]] = [[0.1, 0.5], [1.5]]
+    print(ys)
+    print(str(a), str([a]))
+
+# expect: 0.1 [0.1, 0.2] S(v=0.10000000149011612, xs=[0.10000000149011612]) Some(0.10000000149011612)
+# expect: [[0.1, 0.5], [1.5]]
+# expect: 0.1 [0.1]

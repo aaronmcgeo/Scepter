@@ -1,0 +1,35 @@
+# Shows: arguments and operands are evaluated left to right.
+# Expected output comes from the Python prototype (the reference).
+
+def t(n: i64) -> i64:
+    print("t", n)
+    return n
+
+def add3(a: i64, b: i64, c: i64) -> i64:
+    return a * 100 + b * 10 + c
+
+def main():
+    print(add3(t(1), t(2), t(3)))
+    print(t(1) + t(2) * t(3) - t(4))
+    xs = [t(7), t(8), t(9)]
+    print(xs[t(1)] + t(100))
+    print(t(5) if t(1) > 0 else t(6))
+
+# expect: t 1
+# expect: t 2
+# expect: t 3
+# expect: 123
+# expect: t 1
+# expect: t 2
+# expect: t 3
+# expect: t 4
+# expect: 3
+# expect: t 7
+# expect: t 8
+# expect: t 9
+# expect: t 1
+# expect: t 100
+# expect: 108
+# expect: t 1
+# expect: t 5
+# expect: 5

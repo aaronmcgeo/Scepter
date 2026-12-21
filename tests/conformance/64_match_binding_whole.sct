@@ -1,0 +1,29 @@
+# Shows: a lone name binds the whole value; first matching case wins.
+# Expected output comes from the Python prototype (the reference).
+
+enum E:
+    A
+    B(i64)
+
+def f(e: E) -> str:
+    match e:
+        case A:
+            return "a"
+        case whole:
+            return "other"
+
+def g(x: i64) -> i64:
+    match x:
+        case 1:
+            return 10
+        case n:
+            return n + 1
+        case 2:
+            return 99
+
+def main():
+    print(f(E.A), f(E.B(1)))
+    print(g(1), g(2), g(5))
+
+# expect: a other
+# expect: 10 3 6

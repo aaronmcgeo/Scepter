@@ -1,0 +1,11 @@
+# Shows: integer division by zero.
+# Expected output comes from the Python prototype (the reference).
+
+def main():
+    a: i64 = 10
+    b: i64 = 0
+    print(a // 3)
+    print(a // b)
+
+# expect: 3
+# expect runtime error[E0501]

@@ -15,47 +15,48 @@ fn main() -> None {
     t6 = list [t2, t5]
     ps#7 = t6
     t8 = const 10
-    t9 = const 0
-    t10 = const 1
-    t11 = t9
+    t9 = t8
+    t10 = const 0
+    t11 = const 1
+    t12 = t10
     jump b1
   b1:
-    t12 = range_continues(t11, t8, t10)
-    branch t12 ? b2 : b4
+    t13 = range_continues(t12, t9, t11)
+    branch t13 ? b2 : b4
   b2:
-    step#13 = t11
-    t14 = copy ps#7
-    t15 = len(t14)
-    t16 = const 0
-    t17 = const 1
+    step#14 = t12
+    t15 = copy ps#7
+    t16 = len(t15)
+    t17 = const 0
+    t18 = const 1
     jump b5
   b3:
-    t11 = range_advance(t11, t8, t10)
+    t12 = range_advance(t12, t9, t11)
     jump b1
   b4:
-    t22 = copy ps#7
-    t23 = len(t22)
-    t24 = const 0
-    t25 = const 1
+    t23 = copy ps#7
+    t24 = len(t23)
+    t25 = const 0
+    t26 = const 1
     jump b7
   b5:
-    t18 = t16 < t15
-    branch t18 ? b6 : b3
+    t19 = t17 < t16
+    branch t19 ? b6 : b3
   b6:
-    p#19 = t14[t16] (in range)
-    t20 = const 0.1
-    call Particle.step(p#19, t20)
-    t16 = t16 + t17
+    p#20 = t15[t17] (in range)
+    t21 = const 0.1
+    call Particle.step(p#20, t21)
+    t17 = t17 + t18
     jump b5
   b7:
-    t26 = t24 < t23
-    branch t26 ? b8 : b9
+    t27 = t25 < t24
+    branch t27 ? b8 : b9
   b8:
-    p#27 = t22[t24] (in range)
-    t28 = p#27.field0
-    t29 = p#27.field1
-    print(t28, t29)
-    t24 = t24 + t25
+    p#28 = t23[t25] (in range)
+    t29 = p#28.field0
+    t30 = p#28.field1
+    print(t29, t30)
+    t25 = t25 + t26
     jump b7
   b9:
     return

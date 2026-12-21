@@ -1,0 +1,31 @@
+# Shows: range over unsigned types, including near the maximum.
+# Expected output comes from the Python prototype (the reference).
+
+def main():
+    top: u8 = 255
+    count = 0
+    for i in range(top):
+        count += 1
+    print(count)
+    for i in range(250u8, top, 2):
+        print(i)
+    for i in range(18446744073709551610u64, 18446744073709551615u64):
+        print(i)
+    lo: u64 = 5
+    for i in range(lo):
+        print(i)
+
+# expect: 255
+# expect: 250
+# expect: 252
+# expect: 254
+# expect: 18446744073709551610
+# expect: 18446744073709551611
+# expect: 18446744073709551612
+# expect: 18446744073709551613
+# expect: 18446744073709551614
+# expect: 0
+# expect: 1
+# expect: 2
+# expect: 3
+# expect: 4

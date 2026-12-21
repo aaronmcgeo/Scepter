@@ -1,0 +1,31 @@
+# Shows: append, len, indexing, nested lists, lists of strings.
+# Expected output comes from the Python prototype (the reference).
+
+def main():
+    xs: list[i64] = []
+    for i in range(10):
+        xs.append(i * i)
+    print(xs, len(xs), xs[9], xs[0])
+    names = ["ann", "bob"]
+    names.append("cy")
+    total = 0
+    for n in names:
+        total += len(n)
+    print(names, total)
+    grid = [[0, 0, 0], [0, 0, 0]]
+    for r in range(2):
+        for c in range(3):
+            grid[r][c] = r * 3 + c
+    print(grid, grid[1][2])
+    big: list[i64] = []
+    for i in range(1000):
+        big.append(i)
+    s = 0
+    for v in big:
+        s += v
+    print(s, len(big))
+
+# expect: [0, 1, 4, 9, 16, 25, 36, 49, 64, 81] 10 81 0
+# expect: ["ann", "bob", "cy"] 8
+# expect: [[0, 1, 2], [3, 4, 5]] 5
+# expect: 499500 1000

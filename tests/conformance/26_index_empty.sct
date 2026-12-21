@@ -1,0 +1,12 @@
+# Shows: indexing an empty list.
+# Expected output comes from the Python prototype (the reference).
+
+def main():
+    xs: list[str] = []
+    xs.append("a")
+    print(xs[0], len(xs))
+    ys: list[str] = []
+    print(ys[0])
+
+# expect: a 1
+# expect runtime error[E0502]

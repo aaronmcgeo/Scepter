@@ -1,0 +1,12 @@
+# Shows: min and max keep the first argument unless the second is strictly better.
+# Expected output comes from the Python prototype (the reference).
+
+def main():
+    print(min(3, 5), max(3, 5), min(-1, -2), max(2.5, 2.4), min(7u8, 3u8))
+    print(min(1.0, 1.0), max(0.0, -0.0), min(0.0, -0.0))
+    x: i8 = -128
+    print(min(x, 5), max(x, 5))
+
+# expect: 3 5 -2 2.5 3
+# expect: 1.0 0.0 0.0
+# expect: -128 5

@@ -1,0 +1,9 @@
+# Shows: a negative index is an error (no wrap-around).
+# Expected output comes from the Python prototype (the reference).
+
+def main():
+    xs = [10, 20, 30]
+    i = -1
+    print(xs[i])
+
+# expect runtime error[E0502]

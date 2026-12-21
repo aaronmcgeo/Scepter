@@ -1,0 +1,11 @@
+# Shows: modulo by zero.
+# Expected output comes from the Python prototype (the reference).
+
+def main():
+    a: u8 = 7
+    b: u8 = 0
+    print(a % 4)
+    print(a % b)
+
+# expect: 3
+# expect runtime error[E0501]

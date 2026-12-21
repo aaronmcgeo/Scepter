@@ -1,0 +1,40 @@
+# Shows: every augmented operator on names, items and fields.
+# Expected output comes from the Python prototype (the reference).
+
+struct C:
+    n: i64
+    f: f64
+
+def main():
+    x = 100
+    x += 5
+    x -= 3
+    x *= 2
+    x //= 7
+    x %= 20
+    x **= 2
+    print(x)
+    xs = [10, 20, 30]
+    xs[0] += 1
+    xs[1] -= 1
+    xs[2] *= 3
+    xs[0] //= 2
+    xs[1] %= 7
+    print(xs)
+    c = C(5, 1.5)
+    c.n += 1
+    c.n *= 4
+    c.n **= 2
+    c.f /= 2.0
+    c.f -= 0.25
+    c.f **= 2.0
+    print(c)
+    f = 7.5
+    f //= 2.0
+    f %= 2.0
+    print(f)
+
+# expect: 81
+# expect: [5, 5, 90]
+# expect: C(n=576, f=0.25)
+# expect: 1.0

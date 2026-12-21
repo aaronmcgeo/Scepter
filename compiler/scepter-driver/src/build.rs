@@ -1,0 +1,179 @@
+//! From generated C to an executable: write the files, call the C compiler, cache the result.
+//!
+//! Everything lives in `.scepter-build/<hash>/` (ignored by git). The hash covers the generated C,
+//! the runtime, the compiler version, the C compiler and every flag, so an unchanged program is not
+//! rebuilt, and a changed anything is.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use scepter_codegen_c::{RUNTIME_C, RUNTIME_H};
+
+use crate::cc::{CCompiler, CcKind};
+
+/// How the program is compiled by the C compiler.
+#[derive(Clone, Debug, Default)]
+pub struct Mode {
+    /// `-O3` and wrapping integer arithmetic (bounds and division checks stay on).
+    pub release: bool,
+    /// Also drop the bounds and division checks (for benchmarks only).
+    pub unchecked: bool,
+}
+
+impl Mode {
+    /// The C compiler flags that depend on the mode.
+    fn flags(&self, cc: &CCompiler) -> Vec<String> {
+        let mut f: Vec<String> = Vec::new();
+        if self.release {
+            f.extend(["-O3", "-fwrapv", "-DSCT_RELEASE"].map(String::from));
+            if cc.kind != CcKind::ZigCc {
+                f.push("-march=native".to_string());
+            }
+        } else {
+            f.extend(["-O0", "-g"].map(String::from));
+        }
+        if self.unchecked {
+            f.push("-DSCT_UNCHECKED".to_string());
+        }
+        f
+    }
+}
+
+/// FNV-1a, 64 bits: a stable hash, so the cache survives rebuilding the compiler.
+fn fnv1a(parts: &[&[u8]]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for part in parts {
+        for b in *part {
+            h ^= u64::from(*b);
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        h ^= 0xff; // a separator, so ("ab", "c") and ("a", "bc") differ
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h
+}
+
+pub fn exe_suffix() -> &'static str {
+    if cfg!(windows) { ".exe" } else { "" }
+}
+
+/// The result of a build.
+pub struct Built {
+    pub exe: PathBuf,
+    #[allow(dead_code)] // kept for diagnostics
+    pub dir: PathBuf,
+    /// True when the executable was already there (nothing was compiled).
+    pub cached: bool,
+}
+
+/// Compile `c_source` to an executable and return its path.
+pub fn build(
+    c_source: &str,
+    cc: &CCompiler,
+    mode: &Mode,
+    version: &str,
+    verbose: bool,
+) -> Result<Built, String> {
+    if cc.kind == CcKind::Msvc {
+        return Err(
+            "the Microsoft compiler `cl` is not supported yet; use clang, gcc or `zig cc` \
+                    (set SCEPTER_CC or pass --cc)"
+                .to_string(),
+        );
+    }
+    let flags = mode.flags(cc);
+    let cc_id = cc.describe();
+    let hash = fnv1a(&[
+        c_source.as_bytes(),
+        RUNTIME_H.as_bytes(),
+        RUNTIME_C.as_bytes(),
+        version.as_bytes(),
+        cc_id.as_bytes(),
+        flags.join(" ").as_bytes(),
+    ]);
+    let dir = Path::new(".scepter-build").join(format!("{hash:016x}"));
+    let exe = dir.join(format!("prog{}", exe_suffix()));
+    if exe.is_file() {
+        if verbose {
+            eprintln!("scepter: using the cached build {}", dir.display());
+        }
+        return Ok(Built {
+            exe,
+            dir,
+            cached: true,
+        });
+    }
+    fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    for (name, text) in [
+        ("prog.c", c_source),
+        ("scepter_rt.h", RUNTIME_H),
+        ("scepter_rt.c", RUNTIME_C),
+    ] {
+        fs::write(dir.join(name), text).map_err(|e| format!("cannot write {name}: {e}"))?;
+    }
+
+    let mut cmd = cc.command();
+    cmd.args([
+        "-std=c11",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-ffp-contract=off",
+    ]);
+    // A user function that calls itself forever is a valid program (it ends in E0504 at run time);
+    // the C compiler's warning about it is about the user's code, not about the generated code.
+    cmd.arg("-Wno-infinite-recursion");
+    cmd.args(&flags);
+    cmd.arg("-I").arg(&dir);
+    cmd.arg(dir.join("prog.c")).arg(dir.join("scepter_rt.c"));
+    cmd.arg("-o").arg(&exe);
+    // Link flags depend on what the C compiler targets, not on the system the compiler runs on.
+    let target = cc.target();
+    if target.contains("msvc") {
+        // clang for the Microsoft toolchain: the math library is part of the C runtime, and the
+        // linker (lld-link) takes `/STACK:` for a bigger stack (the debug build allows 2,500 calls).
+        cmd.arg("-Wl,/STACK:67108864");
+    } else {
+        cmd.arg("-lm");
+        if target.contains("mingw") || (target.is_empty() && cfg!(windows)) {
+            cmd.arg("-Wl,--stack,67108864");
+        }
+    }
+    if verbose {
+        eprintln!("scepter: C compiler: {}", cc.describe());
+        eprintln!("scepter: {cmd:?}");
+    }
+    let output = run_quiet(&mut cmd)?;
+    if !output.status.success() {
+        let _ = fs::remove_file(&exe);
+        return Err(format!(
+            "the C compiler rejected the generated code (a compiler bug). Output:\n{}{}\nThe C file is {}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr),
+            dir.join("prog.c").display()
+        ));
+    }
+    Ok(Built {
+        exe,
+        dir,
+        cached: false,
+    })
+}
+
+fn run_quiet(cmd: &mut Command) -> Result<std::process::Output, String> {
+    cmd.output()
+        .map_err(|e| format!("cannot start the C compiler: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_hash_depends_on_every_part() {
+        assert_ne!(fnv1a(&[b"ab", b"c"]), fnv1a(&[b"a", b"bc"]));
+        assert_eq!(fnv1a(&[b"x"]), fnv1a(&[b"x"]));
+        assert_ne!(fnv1a(&[b"x"]), fnv1a(&[b"y"]));
+    }
+}

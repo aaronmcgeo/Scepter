@@ -1,0 +1,38 @@
+# Shows: match on an enum with payloads of different sizes.
+# Expected output comes from the Python prototype (the reference).
+
+enum Shape:
+    Circle(f64)
+    Rect(f64, f64)
+    Tri(f64, f64, f64)
+    Empty
+
+def area(s: Shape) -> f64:
+    match s:
+        case Circle(r):
+            return 3.0 * r * r
+        case Rect(w, h):
+            return w * h
+        case Tri(a, b, _):
+            return a * b / 2.0
+        case Empty:
+            return 0.0
+
+def name(s: Shape) -> str:
+    match s:
+        case Shape.Circle(_):
+            return "circle"
+        case Shape.Rect(_, _):
+            return "rect"
+        case _:
+            return "other"
+
+def main():
+    shapes = [Shape.Circle(2.0), Shape.Rect(3.0, 4.0), Shape.Tri(3.0, 4.0, 5.0), Shape.Empty]
+    for s in shapes:
+        print(name(s), area(s))
+
+# expect: circle 12.0
+# expect: rect 12.0
+# expect: other 6.0
+# expect: other 0.0

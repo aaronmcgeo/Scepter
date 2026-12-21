@@ -1,7 +1,13 @@
-"""Golden-output test runner for the Scepter prototype (modelled on tools/lox_test.py).
+"""Golden-output test runner for Scepter programs (modelled on tools/lox_test.py).
 
-Finds examples/NN_*.sct, runs `python -m scepter_proto run <file>` on each (from the repo root,
-10 second timeout) and checks the result against comments in the file:
+Finds NN_*.sct programs in examples/ and tests/conformance/ and runs each one through a backend:
+
+  proto    the Python prototype:      python -m scepter_proto run <file>
+  native   the Rust compiler:         target/debug/scepter run <file>     (generates C, calls cc)
+  both     runs both, and requires the two to behave IDENTICALLY: same exit code, same stdout,
+           same stderr (so the diagnostics and the run-time error messages must match too)
+
+The expectations are comments in the program:
 
   # expect: <text>                      the next line of stdout must be <text>
   # expect error[E0xxx]                 stderr must contain that error code; exit code 65
@@ -9,8 +15,9 @@ Finds examples/NN_*.sct, runs `python -m scepter_proto run <file>` on each (from
 
 Otherwise the exit code must be 0 and stdout must be exactly the `# expect:` lines.
 
-Usage: python tools/sct_test.py [--only NN] [-v]
-Exits 0 only if every selected test passes (and also when there are no examples yet).
+Usage: python tools/sct_test.py [--backend proto|native|both] [--release] [--only NN] [--dir DIR]
+                                [--through NN] [-v]
+Exits 0 only if every selected test passes (and also when there are no programs).
 """
 
 from __future__ import annotations
@@ -20,12 +27,14 @@ import os
 import re
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-EXAMPLES_DIR = ROOT / "examples"
-TIMEOUT_S = 10
+DEFAULT_DIRS = [ROOT / "examples", ROOT / "tests" / "conformance"]
+EXE = ROOT / "target" / "debug" / ("scepter.exe" if os.name == "nt" else "scepter")
+TIMEOUT_S = {"proto": 30, "native": 60}
 
 EXPECT_OUTPUT = re.compile(r"#\s*expect: ?(.*)")
 EXPECT_RUNTIME_ERROR = re.compile(r"#\s*expect runtime error\[(E\d{4})\]")
@@ -49,10 +58,24 @@ class Expectations:
 
 
 @dataclass
+class Run:
+    """What one backend did with one program."""
+
+    code: int
+    stdout: str
+    stderr: str
+
+
+# Release builds wrap on integer overflow (E0503) and do not count call depth (E0504); see
+# docs/decisions.md. Programs that expect those two errors only make sense in debug builds.
+DEBUG_ONLY_ERRORS = {"E0503", "E0504"}
+
+
+@dataclass
 class Result:
     problems: list[str]
-    stdout: str = ""
-    stderr: str = ""
+    runs: dict[str, Run] = field(default_factory=dict)
+    skipped: str = ""
 
 
 def parse_expectations(source: str) -> Expectations:
@@ -76,79 +99,158 @@ def describe_output_mismatch(expected: list[str], actual: list[str]) -> str:
     return f"extra output line {len(expected) + 1}: {actual[len(expected)]!r}"
 
 
-def run_test(path: Path) -> Result:
-    exp = parse_expectations(path.read_text(encoding="utf-8"))
-    # Relative, forward-slash path, so messages read `examples/01_hello.sct:3:5` everywhere.
+def normalize(text: str) -> str:
+    return text.replace("\r\n", "\n")
+
+
+def run_backend(backend: str, path: Path, release: bool) -> Run:
+    """Run `path` with one backend. The file is given relative to the repo root, with forward
+    slashes, so messages read `examples/01_hello.sct:3:5` on every platform."""
     rel = path.relative_to(ROOT).as_posix()
-    env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONPATH": str(ROOT / "prototype")}
+    if backend == "proto":
+        env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONPATH": str(ROOT / "prototype")}
+        cmd = [sys.executable, "-m", "scepter_proto", "run", rel]
+    else:
+        env = {**os.environ}
+        cmd = [str(EXE), "run", rel, *(["--release"] if release else [])]
+    proc = subprocess.Popen(
+        cmd,
+        cwd=ROOT,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env=env,
+    )
     try:
-        proc = subprocess.run(
-            [sys.executable, "-m", "scepter_proto", "run", rel],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=TIMEOUT_S,
-            env=env,
-        )
+        out, err = proc.communicate(timeout=TIMEOUT_S[backend])
     except subprocess.TimeoutExpired:
-        return Result([f"timed out after {TIMEOUT_S}s (infinite loop?)"])
+        kill_tree(proc)
+        proc.communicate()
+        return Run(-1, "", f"timed out after {TIMEOUT_S[backend]}s (infinite loop?)")
+    return Run(proc.returncode, normalize(out), normalize(err))
 
+
+def kill_tree(proc: subprocess.Popen) -> None:
+    """Kill a process and its children: `scepter run` starts the compiled program as a child, and
+    killing only the parent would leave that program running."""
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True)
+    else:
+        proc.kill()
+
+
+def check_expectations(name: str, run: Run, exp: Expectations) -> list[str]:
     problems = []
-    actual_output = proc.stdout.splitlines()
+    if run.code == -1:
+        return [f"{name}: {run.stderr}"]
+    actual_output = run.stdout.splitlines()
     if actual_output != exp.output:
-        problems.append(describe_output_mismatch(exp.output, actual_output))
-
+        problems.append(f"{name}: {describe_output_mismatch(exp.output, actual_output)}")
     for code in exp.compile_errors + exp.runtime_errors:
-        if f"error[{code}]" not in proc.stderr:
-            problems.append(f"missing error[{code}] on stderr")
-
-    if proc.returncode != exp.exit_code:
-        last = proc.stderr.strip().splitlines()[-1] if proc.stderr.strip() else "(stderr empty)"
-        problems.append(f"exit code {proc.returncode}, expected {exp.exit_code}; stderr: {last}")
-
-    return Result(problems, proc.stdout, proc.stderr)
+        if f"error[{code}]" not in run.stderr:
+            problems.append(f"{name}: missing error[{code}] on stderr")
+    if run.code != exp.exit_code:
+        last = run.stderr.strip().splitlines()[-1] if run.stderr.strip() else "(stderr empty)"
+        problems.append(f"{name}: exit code {run.code}, expected {exp.exit_code}; stderr: {last}")
+    return problems
 
 
-def find_tests(only: int | None) -> list[Path]:
+def run_test(path: Path, backend: str, release: bool) -> Result:
+    exp = parse_expectations(path.read_text(encoding="utf-8"))
+    if release and backend != "proto" and DEBUG_ONLY_ERRORS & set(exp.runtime_errors):
+        return Result([], skipped="debug builds only")
+    backends = ["proto", "native"] if backend == "both" else [backend]
+    result = Result([])
+    for b in backends:
+        run = run_backend(b, path, release)
+        result.runs[b] = run
+        result.problems += check_expectations(b, run, exp)
+    if backend == "both" and len(result.runs) == 2:
+        p, n = result.runs["proto"], result.runs["native"]
+        if p.code != n.code:
+            result.problems.append(
+                f"backends differ: exit code {p.code} (proto) vs {n.code} (native)"
+            )
+        if p.stdout != n.stdout:
+            result.problems.append("backends differ: stdout")
+        if p.stderr != n.stderr:
+            result.problems.append("backends differ: stderr")
+    return result
+
+
+def find_tests(dirs: list[Path], only: int | None, through: int | None) -> list[Path]:
     tests = []
-    for path in sorted(EXAMPLES_DIR.glob("*.sct")):
-        m = FILE_NUMBER.match(path.name)
-        if only is not None and not (m and int(m.group(1)) == only):
-            continue
-        tests.append(path)
+    for d in dirs:
+        for path in sorted(d.glob("*.sct")):
+            m = FILE_NUMBER.match(path.name)
+            if only is not None and not (m and int(m.group(1)) == only):
+                continue
+            if (
+                through is not None
+                and d == ROOT / "examples"
+                and not (m and int(m.group(1)) <= through)
+            ):
+                continue
+            tests.append(path)
     return tests
 
 
+def show(result: Result) -> None:
+    for backend, run in result.runs.items():
+        print(f"      --- {backend}: exit {run.code} ---")
+        print("\n".join(f"      | {line}" for line in run.stdout.splitlines()))
+        if run.stderr.strip():
+            print("      --- stderr ---")
+            print("\n".join(f"      | {line}" for line in run.stderr.splitlines()))
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Run the Scepter example programs.")
-    parser.add_argument("--only", type=int, metavar="NN", help="only example number NN")
+    parser = argparse.ArgumentParser(
+        description="Run the Scepter example and conformance programs."
+    )
+    parser.add_argument("--backend", choices=["proto", "native", "both"], default="proto")
+    parser.add_argument("--release", action="store_true", help="native: compile with --release")
+    parser.add_argument("--only", type=int, metavar="NN", help="only program number NN")
+    parser.add_argument("--through", type=int, metavar="NN", help="only examples 1 to NN")
+    parser.add_argument("--dir", action="append", type=Path, help="a directory of programs")
+    parser.add_argument("-j", "--jobs", type=int, default=4)
     parser.add_argument("-v", "--verbose", action="store_true", help="show output of failures")
     args = parser.parse_args(argv)
 
-    tests = find_tests(args.only)
+    if args.backend != "proto" and not EXE.exists():
+        print(f"error: build the compiler first (missing {EXE})", file=sys.stderr)
+        return 2
+    dirs = [d if d.is_absolute() else ROOT / d for d in args.dir] if args.dir else DEFAULT_DIRS
+    tests = find_tests(dirs, args.only, args.through)
     if not tests:
-        print("No examples selected. They are drafted milestone by milestone with /example.")
+        print("No programs selected.")
         return 0
 
+    with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
+        results = list(pool.map(lambda p: run_test(p, args.backend, args.release), tests))
+
     failed = 0
-    for path in tests:
-        result = run_test(path)
+    for path, result in zip(tests, results, strict=True):
+        label = f"{path.parent.name}/{path.name}" if path.parent.name != "examples" else path.name
+        if result.skipped:
+            print(f"SKIP  {label} ({result.skipped})")
+            continue
         if not result.problems:
-            print(f"PASS  {path.name}")
+            print(f"PASS  {label}")
             continue
         failed += 1
-        print(f"FAIL  {path.name}")
+        print(f"FAIL  {label}")
         for problem in result.problems:
             print(f"      {problem}")
         if args.verbose:
-            print("      --- stdout ---")
-            print("\n".join(f"      {line}" for line in result.stdout.splitlines()))
-            print("      --- stderr ---")
-            print("\n".join(f"      {line}" for line in result.stderr.splitlines()))
+            show(result)
 
-    print(f"\n{len(tests) - failed} passed, {failed} failed, {len(tests)} total")
+    skipped = sum(1 for r in results if r.skipped)
+    passed = len(tests) - failed - skipped
+    summary = f"{passed} passed, {failed} failed, {skipped} skipped, {len(tests)} total"
+    print(f"\n{summary} ({args.backend})")
     return 1 if failed else 0
 
 

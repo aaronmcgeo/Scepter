@@ -1,0 +1,51 @@
+# Shows: range with steps, negative steps and empty ranges.
+# Expected output comes from the Python prototype (the reference).
+
+def main():
+    for i in range(5):
+        print(i)
+    for i in range(2, 5):
+        print(i)
+    for i in range(0, 10, 3):
+        print(i)
+    for i in range(5, 0, -2):
+        print(i)
+    for i in range(3, 3):
+        print("never")
+    for i in range(5, 1):
+        print("never")
+    for i in range(1, 5, -1):
+        print("never")
+    n: u8 = 3
+    for i in range(n):
+        print(i + 250)
+    m: i8 = 120
+    for i in range(m, 127, 4):
+        print(i)
+    big: i64 = 9223372036854775800
+    for i in range(big, 9223372036854775807, 3):
+        print(i)
+
+# expect: 0
+# expect: 1
+# expect: 2
+# expect: 3
+# expect: 4
+# expect: 2
+# expect: 3
+# expect: 4
+# expect: 0
+# expect: 3
+# expect: 6
+# expect: 9
+# expect: 5
+# expect: 3
+# expect: 1
+# expect: 250
+# expect: 251
+# expect: 252
+# expect: 120
+# expect: 124
+# expect: 9223372036854775800
+# expect: 9223372036854775803
+# expect: 9223372036854775806

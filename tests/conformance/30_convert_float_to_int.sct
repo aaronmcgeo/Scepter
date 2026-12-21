@@ -1,0 +1,12 @@
+# Shows: float to int truncates toward zero.
+# Expected output comes from the Python prototype (the reference).
+
+def main():
+    print(i64(3.99), i64(-3.99), int(0.5), int(-0.5), i32(2147483647.0), u8(255.9))
+    print(f64(7), f32(16777217), float(3), f64(i8(-5)))
+    big = 1e19
+    print(i64(big))
+
+# expect: 3 -3 0 0 2147483647 255
+# expect: 7.0 16777216.0 3.0 -5.0
+# expect runtime error[E0503]

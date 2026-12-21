@@ -40,24 +40,25 @@ fn main() -> None {
     t6 = fn square
     dsquare#7 = t6
     t8 = const 3
-    t9 = const 0
-    t10 = const 1
-    t11 = t9
+    t9 = t8
+    t10 = const 0
+    t11 = const 1
+    t12 = t10
     jump b1
   b1:
-    t12 = range_continues(t11, t8, t10)
-    branch t12 ? b2 : b3
+    t13 = range_continues(t12, t9, t11)
+    branch t13 ? b2 : b3
   b2:
-    i#13 = t11
-    t14 = const 'batch'
-    print(t14, i#13)
-    t11 = range_advance(t11, t8, t10)
+    i#14 = t12
+    t15 = const 'batch'
+    print(t15, i#14)
+    t12 = range_advance(t12, t9, t11)
     jump b1
   b3:
-    t16 = const 'a comptime block runs like any block'
-    print(t16)
-    t18 = const 'model defined, tensors not executed'
-    print(t18)
+    t17 = const 'a comptime block runs like any block'
+    print(t17)
+    t19 = const 'model defined, tensors not executed'
+    print(t19)
     return
 }
 

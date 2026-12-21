@@ -1,0 +1,20 @@
+# Shows: constants: plain literals and computed values.
+# Expected output comes from the Python prototype (the reference).
+
+LIMIT: i64 = 10
+RATE: f64 = 0.25
+NAME: str = "scepter"
+NEG: i64 = -5
+SMALL: u8 = 200
+ITEMS: list[i64] = [1, 2, 3]
+TOTAL: i64 = len(ITEMS) * LIMIT
+
+def main():
+    print(LIMIT, RATE, NAME, NEG, SMALL, ITEMS, TOTAL)
+    s = 0
+    for i in range(LIMIT):
+        s += i
+    print(s, RATE * 4.0, NAME + "!", SMALL + 55)
+
+# expect: 10 0.25 scepter -5 200 [1, 2, 3] 30
+# expect: 45 1.0 scepter! 255

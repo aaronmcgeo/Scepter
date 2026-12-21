@@ -9,77 +9,81 @@ fn sieve(limit#0: i64) -> list[i64] {
     is_prime#2 = t1
     t3 = const 1
     t4 = limit#0 + t3
-    t5 = const 0
-    t6 = const 1
-    t7 = t5
+    t5 = t4
+    t6 = const 0
+    t7 = const 1
+    t8 = t6
     jump b1
   b1:
-    t8 = range_continues(t7, t4, t6)
-    branch t8 ? b2 : b3
+    t9 = range_continues(t8, t5, t7)
+    branch t9 ? b2 : b3
   b2:
-    i#9 = t7
-    t10 = const True
-    is_prime#2.append(t10)
-    t7 = range_advance(t7, t4, t6)
+    i#10 = t8
+    t11 = const True
+    is_prime#2.append(t11)
+    t8 = range_advance(t8, t5, t7)
     jump b1
   b3:
-    t12 = const False
-    t13 = const 0
-    is_prime#2[t13] = t12
-    t14 = const False
-    t15 = const 1
-    is_prime#2[t15] = t14
-    t16 = const 2
-    t17 = const 1
-    t18 = limit#0 + t17
-    t19 = const 1
-    t20 = t16
+    t13 = const False
+    t14 = const 0
+    is_prime#2[t14] = t13
+    t15 = const False
+    t16 = const 1
+    is_prime#2[t16] = t15
+    t17 = const 2
+    t18 = const 1
+    t19 = limit#0 + t18
+    t20 = t17
+    t21 = t19
+    t22 = const 1
+    t23 = t20
     jump b4
   b4:
-    t21 = range_continues(t20, t18, t19)
-    branch t21 ? b5 : b7
+    t24 = range_continues(t23, t21, t22)
+    branch t24 ? b5 : b7
   b5:
-    i#22 = t20
-    t23 = is_prime#2[i#22]
-    branch t23 ? b8 : b6
+    i#25 = t23
+    t26 = is_prime#2[i#25]
+    branch t26 ? b8 : b6
   b6:
-    t20 = range_advance(t20, t18, t19)
+    t23 = range_advance(t23, t21, t22)
     jump b4
   b7:
-    t28 = list []
-    primes#29 = t28
-    t30 = const 1
-    t31 = limit#0 + t30
-    t32 = const 0
+    t31 = list []
+    primes#32 = t31
     t33 = const 1
-    t34 = t32
+    t34 = limit#0 + t33
+    t35 = t34
+    t36 = const 0
+    t37 = const 1
+    t38 = t36
     jump b11
   b8:
-    t24 = i#22 * i#22
-    j#25 = t24
+    t27 = i#25 * i#25
+    j#28 = t27
     jump b9
   b9:
-    t26 = j#25 <= limit#0
-    branch t26 ? b10 : b6
+    t29 = j#28 <= limit#0
+    branch t29 ? b10 : b6
   b10:
-    t27 = const False
-    is_prime#2[j#25] = t27
-    j#25 = j#25 + i#22
+    t30 = const False
+    is_prime#2[j#28] = t30
+    j#28 = j#28 + i#25
     jump b9
   b11:
-    t35 = range_continues(t34, t31, t33)
-    branch t35 ? b12 : b14
+    t39 = range_continues(t38, t35, t37)
+    branch t39 ? b12 : b14
   b12:
-    i#36 = t34
-    t37 = is_prime#2[i#36]
-    branch t37 ? b15 : b13
+    i#40 = t38
+    t41 = is_prime#2[i#40]
+    branch t41 ? b15 : b13
   b13:
-    t34 = range_advance(t34, t31, t33)
+    t38 = range_advance(t38, t35, t37)
     jump b11
   b14:
-    return primes#29
+    return primes#32
   b15:
-    primes#29.append(i#36)
+    primes#32.append(i#40)
     jump b13
 }
 

@@ -15,6 +15,10 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    env:
+      # The C compiler for compiled Scepter programs. On Windows use the MinGW gcc that is
+      # preinstalled; on Linux the default (clang) is used, and gcc is tried in a later step.
+      SCEPTER_CC: ${{ matrix.os == 'windows-latest' && 'gcc' || '' }}
     steps:
       - uses: actions/checkout@v7
 
@@ -50,10 +54,18 @@ jobs:
       - name: Examples
         run: python tasks.py examples
 
-      # Phase 2: build the Rust compiler and compare it with the prototype (front end now; the
-      # type checker joins in P2-M2, the code generator in P2-M4).
+      # Phase 2: build the Rust compiler and make it agree with the prototype: the front end, the
+      # type checker, and the output and run-time errors of every example and conformance program
+      # (debug and release builds), with the C compiler chosen below.
       - name: Conformance (Rust compiler vs prototype)
         run: python tasks.py conformance
+
+      # The same programs with the other C compiler on Linux, so the generated C is checked on both.
+      - name: Conformance with gcc (Linux)
+        if: matrix.os == 'ubuntu-latest'
+        run: python tools/sct_test.py --backend both
+        env:
+          SCEPTER_CC: gcc
 
       # Enable once pylox passes chapter 8, then raise --upto as you go.
       # - name: Lox tests

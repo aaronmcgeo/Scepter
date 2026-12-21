@@ -1,0 +1,10 @@
+# Shows: float division by zero is also an error.
+# Expected output comes from the Python prototype (the reference).
+
+def main():
+    a: f64 = 1.0
+    print(a / 3.0)
+    print(a / 0.0)
+
+# expect: 0.3333333333333333
+# expect runtime error[E0501]

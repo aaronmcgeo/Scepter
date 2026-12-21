@@ -1,0 +1,29 @@
+# Shows: default values are evaluated at each construction, after the arguments.
+# Expected output comes from the Python prototype (the reference).
+
+def make(label: str, n: i64) -> i64:
+    print("make", label)
+    return n
+
+struct Config:
+    a: i64 = make("a", 1)
+    b: i64 = make("b", 2)
+    names: list[str] = []
+    scale: f64 = 1
+
+def main():
+    c1 = Config()
+    c1.names.append("x")
+    c2 = Config(b=make("arg", 20))
+    print(c1.names, c2.names, c1.a, c2.b, c2.scale)
+    c3 = Config(make("pos", 10), names=["n"], scale=2.5)
+    print(c3.a, c3.b, c3.names, c3.scale)
+
+# expect: make a
+# expect: make b
+# expect: make arg
+# expect: make a
+# expect: ["x"] [] 1 20 1.0
+# expect: make pos
+# expect: make b
+# expect: 10 2 ["n"] 2.5

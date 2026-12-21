@@ -1,0 +1,11 @@
+# Shows: adding past the largest i64 stops the program.
+# Expected output comes from the Python prototype (the reference).
+
+def main():
+    x: i64 = 9223372036854775807
+    print("before")
+    y = x + 1
+    print("after", y)
+
+# expect: before
+# expect runtime error[E0503]

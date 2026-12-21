@@ -1,0 +1,10 @@
+# Shows: an unsigned subtraction below zero.
+# Expected output comes from the Python prototype (the reference).
+
+def main():
+    x: u8 = 0
+    print(x + 255)
+    print(x - 1)
+
+# expect: 255
+# expect runtime error[E0503]

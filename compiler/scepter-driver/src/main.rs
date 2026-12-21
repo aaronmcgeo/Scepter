@@ -1,21 +1,24 @@
 //! The `scepter` command line.
 //!
 //! ```text
-//! scepter run   "<file.sct>" [--release] [-- args]
-//! scepter build "<file.sct>" [-o out] [--release] [--cc <compiler>] [--keep-c]
-//! scepter check "<file.sct>"          [--dump-tokens | --dump-ast | --dump-types | --dump-sir]
+//! scepter run    "<file.sct>" [--release] [-- args]
+//! scepter build  "<file.sct>" [-o out] [--release] [--cc <compiler>] [--keep-c]
+//! scepter check  "<file.sct>"          [--dump-tokens | --dump-ast | --dump-types | --dump-sir]
 //! scepter emit-c "<file.sct>"
 //! scepter --version
 //! ```
 //!
 //! Exit codes match the Python prototype: 0 ok, 65 compile error, 70 runtime error, 2 usage.
+//! (101 is a bug in the compiler itself.)
 
-#[allow(dead_code)] // wired into `build` and `run` in P2-M4
+mod build;
 mod cc;
 
 use std::fs;
-use std::process::ExitCode;
+use std::path::PathBuf;
+use std::process::{Command, ExitCode};
 
+use scepter_codegen_c::{Options as CodegenOptions, RUNTIME_C, RUNTIME_H, generate};
 use scepter_syntax::ast::walk_exprs;
 use scepter_syntax::diagnostics::{Diagnostic, render_all};
 use scepter_syntax::dump::{dump_ast, dump_tokens};
@@ -23,10 +26,11 @@ use scepter_syntax::lexer::lex;
 use scepter_syntax::parser::parse;
 use scepter_syntax::source::Source;
 
+use build::{Mode, build, exe_suffix};
+
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const EXIT_OK: u8 = 0;
-const EXIT_UNIMPLEMENTED: u8 = 1;
 const EXIT_USAGE: u8 = 2;
 const EXIT_COMPILE_ERROR: u8 = 65;
 const EXIT_INTERNAL: u8 = 101;
@@ -34,32 +38,74 @@ const EXIT_INTERNAL: u8 = 101;
 /// Stack size of the compiler thread.
 const STACK_BYTES: usize = 256 * 1024 * 1024;
 
-const USAGE: &str = "usage: scepter <run|build|check|emit-c> \"<file.sct>\" [options]\n       \
-scepter --version\n\n\
-options for check: --dump-tokens --dump-ast --dump-types --dump-sir";
+const USAGE: &str =
+    "usage: scepter <run|build|check|emit-c> \"<file.sct>\" [options] [-- program arguments]
+       scepter --version
+
+options:
+  --release          optimize (-O3); integer overflow wraps, bounds and division checks stay
+  --unchecked        with --release: also drop bounds and division checks (benchmarks only)
+  --cc <compiler>    the C compiler (default: SCEPTER_CC, clang, gcc, zig cc)
+  -o <file>          where `build` writes the executable
+  --keep-c           `build`: also write the generated C next to the executable
+  --debug-lines      put #line directives in the C, so errors point into the .sct file
+  --verbose, -v      say what is being done
+  --dump-tokens --dump-ast --dump-types --dump-sir   (with `check`) print a compiler stage";
 
 #[derive(Default)]
 struct Options {
     command: String,
     file: String,
+    program_args: Vec<String>,
     dump_tokens: bool,
     dump_ast: bool,
     dump_types: bool,
     dump_sir: bool,
+    release: bool,
+    unchecked: bool,
+    keep_c: bool,
+    debug_lines: bool,
+    verbose: bool,
+    cc: Option<String>,
+    output: Option<String>,
 }
 
 fn parse_args(args: &[String]) -> Result<Options, String> {
     let mut opts = Options::default();
     let mut positional = Vec::new();
-    for arg in args {
-        match arg.as_str() {
+    let mut i = 0;
+    while i < args.len() {
+        let arg = args[i].as_str();
+        match arg {
+            "--" => {
+                opts.program_args = args[i + 1..].to_vec();
+                break;
+            }
             "--dump-tokens" => opts.dump_tokens = true,
             "--dump-ast" => opts.dump_ast = true,
             "--dump-types" => opts.dump_types = true,
             "--dump-sir" => opts.dump_sir = true,
-            a if a.starts_with("--") => return Err(format!("unknown option `{a}`")),
-            _ => positional.push(arg.clone()),
+            "--release" => opts.release = true,
+            "--unchecked" => opts.unchecked = true,
+            "--keep-c" => opts.keep_c = true,
+            "--debug-lines" => opts.debug_lines = true,
+            "--verbose" | "-v" => opts.verbose = true,
+            "--cc" | "-o" => {
+                i += 1;
+                let value = args
+                    .get(i)
+                    .ok_or_else(|| format!("`{arg}` needs a value"))?;
+                if arg == "-o" {
+                    opts.output = Some(value.clone());
+                } else {
+                    opts.cc = Some(value.clone());
+                }
+            }
+            a if a.starts_with("--cc=") => opts.cc = Some(a["--cc=".len()..].to_string()),
+            a if a.starts_with('-') && a.len() > 1 => return Err(format!("unknown option `{a}`")),
+            _ => positional.push(args[i].clone()),
         }
+        i += 1;
     }
     let [command, file] = positional.as_slice() else {
         return Err("expected a command and a file".to_string());
@@ -82,6 +128,10 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if matches!(args.first().map(String::as_str), Some("--version" | "-V")) {
         println!("scepter {VERSION}");
+        return ExitCode::from(EXIT_OK);
+    }
+    if matches!(args.first().map(String::as_str), Some("--help" | "-h")) {
+        println!("{USAGE}");
         return ExitCode::from(EXIT_OK);
     }
     let opts = match parse_args(&args) {
@@ -168,8 +218,85 @@ fn run(opts: &Options) -> u8 {
         return EXIT_OK;
     }
 
-    eprintln!("this stage is not written yet (see PROGRESS.md)");
-    EXIT_UNIMPLEMENTED
+    let c_options = CodegenOptions {
+        debug_lines: opts.debug_lines,
+        version: VERSION.to_string(),
+    };
+    let c_source = generate(&program, &source, &c_options);
+    if opts.command == "emit-c" {
+        print!("{c_source}");
+        return EXIT_OK;
+    }
+
+    let compiler = match cc::detect(opts.cc.as_deref()) {
+        Ok(c) => c,
+        Err(msg) => {
+            eprintln!("error: {msg}");
+            return EXIT_INTERNAL;
+        }
+    };
+    let mode = Mode {
+        release: opts.release,
+        unchecked: opts.unchecked,
+    };
+    let built = match build(&c_source, &compiler, &mode, VERSION, opts.verbose) {
+        Ok(b) => b,
+        Err(msg) => {
+            eprintln!("error: {msg}");
+            return EXIT_INTERNAL;
+        }
+    };
+
+    if opts.command == "build" {
+        return finish_build(opts, &built, &c_source);
+    }
+    // `run`
+    match Command::new(&built.exe).args(&opts.program_args).status() {
+        Ok(status) => status.code().map_or(EXIT_INTERNAL, |c| c as u8),
+        Err(e) => {
+            eprintln!("error: cannot run {}: {e}", built.exe.display());
+            EXIT_INTERNAL
+        }
+    }
+}
+
+/// `scepter build`: put the executable where the user asked, and the C beside it if asked.
+fn finish_build(opts: &Options, built: &build::Built, c_source: &str) -> u8 {
+    let out: PathBuf = match &opts.output {
+        Some(o) => PathBuf::from(o),
+        None => {
+            let stem = std::path::Path::new(&opts.file)
+                .file_stem()
+                .map_or_else(|| "a".to_string(), |s| s.to_string_lossy().into_owned());
+            PathBuf::from(format!("{stem}{}", exe_suffix()))
+        }
+    };
+    if let Err(e) = fs::copy(&built.exe, &out) {
+        eprintln!("error: cannot write {}: {e}", out.display());
+        return EXIT_INTERNAL;
+    }
+    if opts.keep_c {
+        let c_path = out.with_extension("c");
+        let dir = c_path.parent().map(PathBuf::from).unwrap_or_default();
+        for (path, text) in [
+            (c_path.clone(), c_source),
+            (dir.join("scepter_rt.h"), RUNTIME_H),
+            (dir.join("scepter_rt.c"), RUNTIME_C),
+        ] {
+            if let Err(e) = fs::write(&path, text) {
+                eprintln!("error: cannot write {}: {e}", path.display());
+                return EXIT_INTERNAL;
+            }
+        }
+    }
+    if opts.verbose {
+        eprintln!(
+            "scepter: built {}{}",
+            out.display(),
+            if built.cached { " (cached)" } else { "" }
+        );
+    }
+    EXIT_OK
 }
 
 /// A bug in the compiler itself, not in the user's program.

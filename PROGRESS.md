@@ -8,9 +8,10 @@ Plan: PHASE2_PROMPT.md. Started 2026-12-21. Rules: CLAUDE.md "Working mode: auto
 
 ## Resume point
 
-**Now:** P2-M4 (C backend core: ints, floats, bools, functions, control flow, print, debug checks) is next.
-**Last completed task:** P2-M3 done: SIR, lowering, validator, passes, 17 SIR snapshots, `--dump-sir`.
-**Next task:** write runtime/scepter_rt.h/.c and scepter-codegen-c (emit C for examples 01 to 10), `--emit-c`, `build`, `run`; extend tools/sct_test.py with `--backend`.
+**Now:** P2-M7 (performance: bench/ harness, C references, hyperfine, RESULTS.md) is next.
+**Last completed task:** P2-M4, M5 and M6 done in one go: C backend, runtime, driver, 95 conformance programs
+passing on both backends (clang, gcc, Windows and Linux), release mode, CI wired.
+**Next task:** write bench/fib.sct, matmul.sct and C references, run hyperfine, profile, publish bench/RESULTS.md.
 
 ## Milestones
 
@@ -20,9 +21,12 @@ Plan: PHASE2_PROMPT.md. Started 2026-12-21. Rules: CLAUDE.md "Working mode: auto
 - [x] P2-M2 Sema (resolver, types, inference, match exhaustiveness, E03xx/E04xx): `scepter check` is identical to the
       prototype on 368 programs and 2,300+ fuzzed mutants; 37 focused tests; one prototype bug fixed (calling a constant)
 - [x] P2-M3 SIR and lowering (17 insta snapshots, validator after every pass, 14 pass/validator tests)
-- [ ] P2-M4 C backend, core (examples 01 to 10)
-- [ ] P2-M5 C backend, data (examples 11 to 19)
-- [ ] P2-M6 Driver polish (all 20 examples, Linux and Windows CI)
+- [x] P2-M4 C backend, core: runtime (checked arithmetic, errors, float printing), codegen, driver; examples 01 to 10
+      identical to the prototype
+- [x] P2-M5 C backend, data: structs, enums, lists, strings, Option/Result, recursive enums, arena; examples 11 to 20 and
+      75 conformance programs identical to the prototype; generated C warning-free on clang and gcc
+- [x] P2-M6 Driver polish: build cache, --release/--unchecked/--cc/--keep-c/--debug-lines, tensor policy, WSL Linux check
+      (Linux CI result: see the release notes)
 - [ ] P2-M7 Performance (bench/RESULTS.md)
 - [ ] P2-M8 Release v0.1.0
 

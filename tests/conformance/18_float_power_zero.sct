@@ -1,0 +1,11 @@
+# Shows: zero to a negative power.
+# Expected output comes from the Python prototype (the reference).
+
+def main():
+    a: f64 = 0.0
+    b: f64 = -1.0
+    print(a ** 2.0)
+    print(a ** b)
+
+# expect: 0.0
+# expect runtime error[E0501]

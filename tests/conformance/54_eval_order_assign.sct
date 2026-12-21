@@ -1,0 +1,30 @@
+# Shows: the value is evaluated before the target's parts.
+# Expected output comes from the Python prototype (the reference).
+
+def t(n: i64) -> i64:
+    print("t", n)
+    return n
+
+def lst(xs: list[i64]) -> list[i64]:
+    print("list")
+    return xs
+
+def main():
+    xs = [0, 0, 0]
+    lst(xs)[t(1)] = t(50)
+    lst(xs)[t(2)] += t(5)
+    print(xs)
+    xs[t(0)] = xs[t(1)] + t(1)
+    print(xs)
+
+# expect: t 50
+# expect: list
+# expect: t 1
+# expect: t 5
+# expect: list
+# expect: t 2
+# expect: [0, 50, 5]
+# expect: t 1
+# expect: t 1
+# expect: t 0
+# expect: [51, 50, 5]

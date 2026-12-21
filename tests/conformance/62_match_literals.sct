@@ -1,0 +1,47 @@
+# Shows: match on integers, strings and bools.
+# Expected output comes from the Python prototype (the reference).
+
+def describe(n: i64) -> str:
+    match n:
+        case 0:
+            return "zero"
+        case 1:
+            return "one"
+        case -1:
+            return "minus one"
+        case 9223372036854775807:
+            return "max"
+        case _:
+            return "many"
+
+def cmd(s: str) -> i64:
+    match s:
+        case "go":
+            return 1
+        case "stop":
+            return 2
+        case "":
+            return 3
+        case other:
+            return len(other)
+
+def flag(b: bool) -> str:
+    match b:
+        case True:
+            return "yes"
+        case False:
+            return "no"
+
+def main():
+    for n in [0, 1, -1, 5, 9223372036854775807]:
+        print(describe(n))
+    print(cmd("go"), cmd("stop"), cmd(""), cmd("hello"))
+    print(flag(True), flag(1 > 2))
+
+# expect: zero
+# expect: one
+# expect: minus one
+# expect: many
+# expect: max
+# expect: 1 2 3 5
+# expect: yes no
