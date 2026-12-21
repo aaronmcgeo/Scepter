@@ -1,0 +1,528 @@
+//! Atom Economy, layer 2: make most reference counting disappear (P3-M3, docs/memory-model.md).
+//!
+//! `atom_economy` runs the whole memory pipeline on an optimized program:
+//!
+//! 1. before counting: `s = s + x` on strings becomes `s = append s, x` (in place when unique), and
+//!    escape analysis puts structs that never outlive their function on the stack;
+//! 2. `insert_rc` with **borrowed parameters** (a parameter that is never assigned is lent by the
+//!    caller: no `dup` on entry, no `drop` at return);
+//! 3. after counting, on each function: **borrowed reads** (a value read out of a container and only
+//!    looked at, while nothing can free the container, needs no `dup`/`drop`), **ownership
+//!    transfer** at a value's last use (the `dup` for a store or a copy is dropped and the local is
+//!    forgotten instead: a move), and **empty-drop removal** (a `drop` of a local that is known to be
+//!    empty disappears; every local starts empty).
+//!
+//! Every step keeps the layer-1 invariant: a heap local owns exactly one reference while it holds a
+//! value, except borrowed parameters and borrowed reads, which own none and are never dropped.
+
+use scepter_sema::{Prim, Type};
+use scepter_syntax::ast::BinOp;
+
+use crate::rc::{borrowed_params, insert_rc_with, needs_rc};
+use crate::sir::{Builtin, Func, Inst, LocalId, Program};
+use crate::validate::{def, successors, term_uses, uses};
+
+/// The memory pipeline: reference counting, plus the layer-2 optimizations when `optimize` is set.
+pub fn atom_economy(program: &mut Program, optimize: bool) {
+    if optimize {
+        str_append(program);
+        mark_stack(program);
+    }
+    insert_rc_with(program, optimize);
+    if optimize {
+        let borrowed: Vec<Vec<LocalId>> = program
+            .funcs
+            .iter()
+            .map(|f| borrowed_params(f, program))
+            .collect();
+        let heap: Vec<Vec<bool>> = program
+            .funcs
+            .iter()
+            .map(|f| f.locals.iter().map(|l| needs_rc(&l.ty, program)).collect())
+            .collect();
+        for (fi, f) in program.funcs.iter_mut().enumerate() {
+            // Each round can unblock the next: a read that becomes borrowed leaves a `drop` of an
+            // empty local, which no longer stands between an earlier read and its uses.
+            for _ in 0..4 {
+                let before = f.blocks.clone();
+                drop_empty(f);
+                borrowed_reads(f, &heap[fi]);
+                if f.blocks == before {
+                    break;
+                }
+            }
+            transfers(f, &heap[fi], &borrowed[fi]);
+            drop_empty(f);
+        }
+    }
+}
+
+// ---- before counting ----
+
+/// `s = s + x`, and `t = s + x; s = t` (`t` a temporary used only there), on strings become
+/// `s = append s, x`.
+fn str_append(program: &mut Program) {
+    for f in &mut program.funcs {
+        let mut reads = vec![0usize; f.locals.len()];
+        for b in &f.blocks {
+            for u in b.insts.iter().flat_map(uses).chain(term_uses(&b.term)) {
+                reads[u as usize] += 1;
+            }
+        }
+        let str_ty = Type::Prim(Prim::Str);
+        for bi in 0..f.blocks.len() {
+            for inst in &mut f.blocks[bi].insts {
+                if let Inst::Binary {
+                    dst,
+                    op: BinOp::Add,
+                    lhs,
+                    rhs,
+                    ..
+                } = inst
+                    && dst == lhs
+                    && f.locals[*dst as usize].ty == str_ty
+                {
+                    *inst = Inst::StrAppend {
+                        dst: *dst,
+                        rhs: *rhs,
+                    };
+                }
+            }
+            let mut i = 0;
+            while i + 1 < f.blocks[bi].insts.len() {
+                let insts = &f.blocks[bi].insts;
+                if let (
+                    Inst::Binary {
+                        dst: t,
+                        op: BinOp::Add,
+                        lhs,
+                        rhs,
+                        ..
+                    },
+                    Inst::Copy { dst: s, src },
+                ) = (&insts[i], &insts[i + 1])
+                    && src == t
+                    && lhs == s
+                    && rhs != t
+                    && f.locals[*t as usize].is_temp
+                    && reads[*t as usize] == 1
+                    && *f.ty(*s) == str_ty
+                {
+                    let (s, r) = (*s, *rhs);
+                    f.blocks[bi].insts[i] = Inst::StrAppend { dst: s, rhs: r };
+                    f.blocks[bi].insts.remove(i + 1);
+                }
+                i += 1;
+            }
+        }
+    }
+}
+
+/// Escape analysis: a struct made by `new` whose local is only read from, written into, printed
+/// or lent to parameters that do not escape either never outlives the function: it goes on the
+/// stack. Parameters are solved together over the whole program (start optimistic, remove until
+/// nothing changes).
+fn mark_stack(program: &mut Program) {
+    let mut lent: Vec<Vec<bool>> = program
+        .funcs
+        .iter()
+        .map(|f| {
+            f.params
+                .iter()
+                .map(|p| matches!(f.ty(*p), Type::Struct(_)))
+                .collect()
+        })
+        .collect();
+    loop {
+        let mut changed = false;
+        for (fi, f) in program.funcs.iter().enumerate() {
+            for (k, p) in f.params.iter().enumerate() {
+                if lent[fi][k] && escapes(f, *p, true, &[], &lent) {
+                    lent[fi][k] = false;
+                    changed = true;
+                }
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    for f in &mut program.funcs {
+        let in_loop = loop_blocks(f);
+        let mut stack = Vec::new(); // (block, instruction)
+        for (bi, b) in f.blocks.iter().enumerate() {
+            for (ii, inst) in b.insts.iter().enumerate() {
+                let Inst::NewStruct { dst, .. } = inst else {
+                    continue;
+                };
+                let aliases = aliases(f, *dst);
+                // A site in a loop runs again while a copy may still point at its slot: there,
+                // only an object that is never copied (dropped before its local is reassigned)
+                // can live on the stack.
+                // shortcut: loop sites with copies stay on the heap; per-iteration liveness of the
+                // copies would let them move too (P3-M8 if benchmarks need it).
+                let ok = (!in_loop[bi] || aliases.len() == 1)
+                    && aliases
+                        .iter()
+                        .all(|a| !f.params.contains(a) && !escapes(f, *a, false, &aliases, &lent));
+                if ok {
+                    stack.push((bi, ii));
+                }
+            }
+        }
+        for (bi, ii) in stack {
+            if let Inst::NewStruct { on_stack, .. } = &mut f.blocks[bi].insts[ii] {
+                *on_stack = true;
+            }
+        }
+    }
+}
+
+/// `x` and every local that gets its value by a copy (or move) from one of them.
+fn aliases(f: &Func, x: LocalId) -> Vec<LocalId> {
+    let mut set = vec![x];
+    loop {
+        let before = set.len();
+        for inst in f.blocks.iter().flat_map(|b| &b.insts) {
+            if let Inst::Copy { dst, src } | Inst::Move { dst, src } = inst
+                && set.contains(src)
+                && !set.contains(dst)
+            {
+                set.push(*dst);
+            }
+        }
+        if set.len() == before {
+            return set;
+        }
+    }
+}
+
+/// The blocks that are part of a loop (they can reach themselves).
+fn loop_blocks(f: &Func) -> Vec<bool> {
+    (0..f.blocks.len())
+        .map(|start| {
+            let mut seen = vec![false; f.blocks.len()];
+            let mut work: Vec<u32> = successors(&f.blocks[start].term);
+            while let Some(b) = work.pop() {
+                if b as usize == start {
+                    return true;
+                }
+                if !std::mem::replace(&mut seen[b as usize], true) {
+                    work.extend(successors(&f.blocks[b as usize].term));
+                }
+            }
+            false
+        })
+        .collect()
+}
+
+/// Can a reference to the object in `x` outlive this function call? `param`: `x` is a parameter,
+/// which must also never be assigned. Copies into `aliases` are checked by the caller.
+fn escapes(f: &Func, x: LocalId, param: bool, aliases: &[LocalId], lent: &[Vec<bool>]) -> bool {
+    for b in &f.blocks {
+        if term_uses(&b.term).contains(&x) {
+            return true; // returned
+        }
+        for inst in &b.insts {
+            if param && def(inst) == Some(x) {
+                return true;
+            }
+            if !uses(inst).contains(&x) {
+                continue;
+            }
+            let ok = match inst {
+                Inst::GetField { .. } => true,
+                Inst::Copy { dst, .. } | Inst::Move { dst, .. } => aliases.contains(dst),
+                Inst::SetField { obj, value, .. } => *obj == x && *value != x,
+                Inst::Builtin { .. } => true, // print, str, len ... keep nothing
+                Inst::Call { func, args, .. } => args
+                    .iter()
+                    .enumerate()
+                    .all(|(k, a)| *a != x || lent[*func as usize][k]),
+                _ => false, // copied, stored, moved, appended ...
+            };
+            if !ok {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+// ---- after counting ----
+
+/// Uses that matter for liveness: `drop` and `forget` only end a value.
+fn real_uses(inst: &Inst) -> Vec<LocalId> {
+    match inst {
+        Inst::Drop { .. } | Inst::Forget { .. } => vec![],
+        _ => uses(inst),
+    }
+}
+
+/// The locals live at the end of each block (read later before being assigned again).
+fn live_out(f: &Func) -> Vec<Vec<bool>> {
+    let n = f.locals.len();
+    let mut live_in = vec![vec![false; n]; f.blocks.len()];
+    let mut out = vec![vec![false; n]; f.blocks.len()];
+    loop {
+        let mut changed = false;
+        for bi in (0..f.blocks.len()).rev() {
+            let b = &f.blocks[bi];
+            let mut cur = vec![false; n];
+            for s in successors(&b.term) {
+                for (c, l) in cur.iter_mut().zip(&live_in[s as usize]) {
+                    *c |= *l;
+                }
+            }
+            if cur != out[bi] {
+                out[bi] = cur.clone();
+                changed = true;
+            }
+            for u in term_uses(&b.term) {
+                cur[u as usize] = true;
+            }
+            for inst in b.insts.iter().rev() {
+                if let Some(d) = def(inst) {
+                    cur[d as usize] = false;
+                }
+                for u in real_uses(inst) {
+                    cur[u as usize] = true;
+                }
+            }
+            if cur != live_in[bi] {
+                live_in[bi] = cur;
+                changed = true;
+            }
+        }
+        if !changed {
+            return out;
+        }
+    }
+}
+
+/// Is `x` read after instruction `i` of block `b` (before it is assigned again)?
+fn live_after(f: &Func, live_out: &[Vec<bool>], b: usize, i: usize, x: LocalId) -> bool {
+    let block = &f.blocks[b];
+    for inst in &block.insts[i + 1..] {
+        if real_uses(inst).contains(&x) {
+            return true;
+        }
+        if def(inst) == Some(x) {
+            return false;
+        }
+    }
+    term_uses(&block.term).contains(&x) || live_out[b][x as usize]
+}
+
+/// The values an instruction stores into a container (a reference of their own goes there).
+fn stored(inst: &Inst) -> Vec<LocalId> {
+    match inst {
+        Inst::NewStruct { fields, .. } => fields.clone(),
+        Inst::NewList { elems, .. } => elems.clone(),
+        Inst::NewEnum { payload, .. } => payload.clone(),
+        Inst::SetField { value, .. }
+        | Inst::ListSet { value, .. }
+        | Inst::ListAppend { value, .. }
+        | Inst::StoreGlobal { src: value, .. } => vec![*value],
+        _ => vec![],
+    }
+}
+
+/// Does `inst` take over or keep a reference held by `x` (so `x` must own one)?
+fn consumes(inst: &Inst, x: LocalId) -> bool {
+    match inst {
+        Inst::Copy { src, .. } | Inst::Move { src, .. } | Inst::Dup { src } => *src == x,
+        Inst::StrAppend { dst, rhs } => *dst == x || *rhs == x,
+        _ => stored(inst).contains(&x),
+    }
+}
+
+/// Can `inst` free an object that some other local only borrows? (It drops a reference, or it runs
+/// code that might.)
+fn may_free(inst: &Inst) -> bool {
+    matches!(
+        inst,
+        Inst::Call { .. }
+            | Inst::SetField { .. }
+            | Inst::ListSet { .. }
+            | Inst::StoreGlobal { .. }
+            | Inst::Drop { .. }
+            | Inst::StrAppend { .. }
+    )
+}
+
+/// Forward "may hold a value" analysis; a `drop` of a local that is surely empty is removed.
+fn drop_empty(f: &mut Func) {
+    let n = f.locals.len();
+    let step = |cur: &mut Vec<bool>, inst: &Inst| match inst {
+        Inst::Drop { src } | Inst::Forget { src } => cur[*src as usize] = false,
+        Inst::Move { dst, src } => {
+            cur[*src as usize] = false;
+            cur[*dst as usize] = true;
+        }
+        _ => {
+            if let Some(d) = def(inst) {
+                cur[d as usize] = true;
+            }
+        }
+    };
+    let mut entry = vec![false; n];
+    for p in &f.params {
+        entry[*p as usize] = true;
+    }
+    let mut ins: Vec<Option<Vec<bool>>> = vec![None; f.blocks.len()];
+    ins[0] = Some(entry);
+    let mut work = vec![0usize];
+    while let Some(bi) = work.pop() {
+        let mut cur = ins[bi].clone().expect("queued blocks have an input");
+        for inst in &f.blocks[bi].insts {
+            step(&mut cur, inst);
+        }
+        for s in successors(&f.blocks[bi].term) {
+            let s = s as usize;
+            let merged = match &ins[s] {
+                None => cur.clone(),
+                Some(old) => old.iter().zip(&cur).map(|(a, b)| *a || *b).collect(),
+            };
+            if ins[s].as_ref() != Some(&merged) {
+                ins[s] = Some(merged);
+                work.push(s);
+            }
+        }
+    }
+    for (bi, input) in ins.into_iter().enumerate() {
+        let Some(mut cur) = input else { continue }; // unreachable block
+        let old = std::mem::take(&mut f.blocks[bi].insts);
+        for inst in old {
+            if let Inst::Drop { src } = inst
+                && !cur[src as usize]
+            {
+                continue;
+            }
+            step(&mut cur, &inst);
+            f.blocks[bi].insts.push(inst);
+        }
+    }
+}
+
+/// A value read out of a container (`d = o.f`, `d = xs[i]`, a payload, a constant) and then only
+/// looked at, in the same block, while no instruction can free anything, does not need its own
+/// reference: the `dup` goes and `d` is forgotten after its last use.
+fn borrowed_reads(f: &mut Func, heap: &[bool]) {
+    let live = live_out(f);
+    for bi in 0..f.blocks.len() {
+        let mut i = 0;
+        while i + 1 < f.blocks[bi].insts.len() {
+            if let Some((dup_at, last)) = borrowed_read_at(f, &live, heap, bi, i) {
+                let insts = &mut f.blocks[bi].insts;
+                let d = def(&insts[i]).expect("a read defines a local");
+                insts.remove(dup_at);
+                let last = last.map_or(i, |l| l - 1); // indices after the dup moved down by one
+                insts.insert(last + 1, Inst::Forget { src: d });
+            }
+            i += 1;
+        }
+    }
+}
+
+/// For a borrowing read at `i` followed by its `dup`: where that dup is, and the last use of the
+/// value (None: no use), if the read can be borrowed.
+fn borrowed_read_at(
+    f: &Func,
+    live: &[Vec<bool>],
+    heap: &[bool],
+    bi: usize,
+    i: usize,
+) -> Option<(usize, Option<usize>)> {
+    let insts = &f.blocks[bi].insts;
+    let reads = matches!(
+        insts[i],
+        Inst::GetField { .. }
+            | Inst::ListGet { .. }
+            | Inst::ListGetUnchecked { .. }
+            | Inst::EnumPayload { .. }
+            | Inst::LoadGlobal { .. }
+    );
+    let d = def(&insts[i])?;
+    if !reads || !heap[d as usize] || f.params.contains(&d) {
+        return None;
+    }
+    if insts.get(i + 1) != Some(&Inst::Dup { src: d }) {
+        return None;
+    }
+    let mut last = None;
+    let mut barrier = false; // something that may free a container has run since the read
+    for (j, inst) in insts.iter().enumerate().skip(i + 2) {
+        if *inst == (Inst::Drop { src: d }) {
+            return Some((i + 1, last)); // the value ends here
+        }
+        if uses(inst).contains(&d) {
+            if barrier || consumes(inst, d) || matches!(inst, Inst::Call { .. }) {
+                return None;
+            }
+            last = Some(j);
+        }
+        if def(inst) == Some(d) {
+            return None;
+        }
+        barrier |= may_free(inst);
+    }
+    if term_uses(&f.blocks[bi].term).contains(&d) || live[bi][d as usize] {
+        return None;
+    }
+    Some((i + 1, last))
+}
+
+/// `dup y` for a store or a copy where that is `y`'s last use: hand `y`'s own reference over instead
+/// (no `dup`; `y` is forgotten right after).
+fn transfers(f: &mut Func, heap: &[bool], borrowed: &[LocalId]) {
+    let live = live_out(f);
+    for bi in 0..f.blocks.len() {
+        let mut i = 0;
+        while i < f.blocks[bi].insts.len() {
+            if let Inst::Dup { src: y } = f.blocks[bi].insts[i]
+                && heap[y as usize]
+                && !borrowed.contains(&y)
+                && let Some(j) = consumer(f, bi, i, y)
+                && !live_after(f, &live, bi, j, y)
+                // `y` owns one reference: hand it over once (a second `dup` stays).
+                && f.blocks[bi].insts.get(j + 1) != Some(&Inst::Forget { src: y })
+            {
+                let insts = &mut f.blocks[bi].insts;
+                insts.remove(i);
+                insts.insert(j, Inst::Forget { src: y }); // j - 1 is the consumer now
+                continue; // the instruction now at `i` has not been looked at
+            }
+            i += 1;
+        }
+    }
+}
+
+/// The instruction right after `dup y` (past other `dup`s and `drop`s) that stores or copies `y`,
+/// when it uses `y` in no other way.
+fn consumer(f: &Func, bi: usize, i: usize, y: LocalId) -> Option<usize> {
+    let insts = &f.blocks[bi].insts;
+    for (j, inst) in insts.iter().enumerate().skip(i + 1) {
+        match inst {
+            Inst::Dup { .. } => continue,
+            Inst::Drop { src } if *src != y => continue,
+            _ => {}
+        }
+        let all_uses = uses(inst).iter().filter(|u| **u == y).count();
+        let ok = match inst {
+            Inst::Copy { dst, src } => *src == y && *dst != y,
+            _ => stored(inst).iter().filter(|u| **u == y).count() == all_uses && all_uses > 0,
+        };
+        // A builtin is never a consumer (`print` keeps nothing).
+        return (ok
+            && !matches!(
+                inst,
+                Inst::Builtin {
+                    which: Builtin::Print,
+                    ..
+                }
+            ))
+        .then_some(j);
+    }
+    None
+}

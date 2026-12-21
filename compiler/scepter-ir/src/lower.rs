@@ -1268,7 +1268,11 @@ impl<'a> FnLower<'a> {
             fields.push(v);
         }
         let dst = self.temp(self.ty(e));
-        self.emit(Inst::NewStruct { dst, fields });
+        self.emit(Inst::NewStruct {
+            dst,
+            fields,
+            on_stack: false,
+        });
         dst
     }
 

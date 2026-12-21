@@ -8,11 +8,13 @@
 pub mod lower;
 pub mod passes;
 pub mod rc;
+pub mod rc_opt;
 pub mod sir;
 pub mod validate;
 
 pub use lower::lower;
 pub use passes::optimize;
 pub use rc::{insert_rc, needs_rc};
+pub use rc_opt::atom_economy;
 pub use sir::*;
 pub use validate::validate;

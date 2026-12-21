@@ -58,13 +58,39 @@ fn needs(ty: &Type, program: &Program, visiting: &mut HashSet<String>) -> bool {
     }
 }
 
-/// Insert `dup`, `drop` and `move` in every function of the program.
+/// Insert `dup`, `drop` and `move` in every function of the program (layer 1 only).
 pub fn insert_rc(program: &mut Program) {
+    insert_rc_with(program, false);
+}
+
+/// The heap parameters that the function never assigns: with `borrow`, they are not `dup`'d on entry
+/// or dropped at return, because the caller keeps its reference for the whole call.
+pub fn borrowed_params(f: &Func, program: &Program) -> Vec<LocalId> {
+    f.params
+        .iter()
+        .copied()
+        .filter(|p| needs_rc(f.ty(*p), program))
+        .filter(|p| {
+            !f.blocks
+                .iter()
+                .flat_map(|b| &b.insts)
+                .any(|i| def(i) == Some(*p))
+        })
+        .collect()
+}
+
+/// `insert_rc`, optionally with borrowed parameters (layer 2, see `rc_opt`).
+pub fn insert_rc_with(program: &mut Program, borrow: bool) {
     let funcs = std::mem::take(&mut program.funcs);
     let rets: Vec<Type> = funcs.iter().map(|f| f.ret.clone()).collect();
     let mut out = Vec::with_capacity(funcs.len());
     for mut f in funcs {
-        rc_func(&mut f, program, &rets);
+        let borrowed = if borrow {
+            borrowed_params(&f, program)
+        } else {
+            vec![]
+        };
+        rc_func(&mut f, program, &rets, &borrowed);
         out.push(f);
     }
     program.funcs = out;
@@ -124,7 +150,7 @@ fn set_def(inst: &mut Inst, new: LocalId) {
     }
 }
 
-fn rc_func(f: &mut Func, program: &Program, rets: &[Type]) {
+fn rc_func(f: &mut Func, program: &Program, rets: &[Type], borrowed: &[LocalId]) {
     let heap: Vec<bool> = f.locals.iter().map(|l| needs_rc(&l.ty, program)).collect();
     let mut heap = heap;
     let new_temp = |locals: &mut Vec<Local>, heap: &mut Vec<bool>, ty: Type| -> LocalId {
@@ -142,12 +168,17 @@ fn rc_func(f: &mut Func, program: &Program, rets: &[Type]) {
         let mut out = Vec::with_capacity(old.len() * 2);
         if bi == 0 {
             for p in &f.params {
-                if heap[*p as usize] {
+                if heap[*p as usize] && !borrowed.contains(p) {
                     out.push(Inst::Dup { src: *p });
                 }
             }
         }
         for mut inst in old {
+            // `s = append s, x` gives up the old `s` and makes a new owned value: no count changes.
+            if matches!(inst, Inst::StrAppend { .. }) {
+                out.push(inst);
+                continue;
+            }
             // `x = y`: a second reference to y's object.
             if let Inst::Copy { dst, src } = inst
                 && heap[dst as usize]
@@ -217,7 +248,7 @@ fn rc_func(f: &mut Func, program: &Program, rets: &[Type]) {
     // Every return drops every local. A returned value is first moved into a fresh local that is
     // not dropped: its reference goes to the caller.
     let all: Vec<LocalId> = (0..f.locals.len() as LocalId)
-        .filter(|l| heap[*l as usize])
+        .filter(|l| heap[*l as usize] && !borrowed.contains(l))
         .collect();
     for bi in 0..f.blocks.len() {
         let Term::Return(value) = f.blocks[bi].term.clone() else {
@@ -229,6 +260,10 @@ fn rc_func(f: &mut Func, program: &Program, rets: &[Type]) {
         {
             let ty = f.locals[v as usize].ty.clone();
             let t = new_temp(&mut f.locals, &mut heap, ty);
+            if borrowed.contains(&v) {
+                // The caller's reference stays with the caller; the result needs one of its own.
+                f.blocks[bi].insts.push(Inst::Dup { src: v });
+            }
             f.blocks[bi].insts.push(Inst::Move { dst: t, src: v });
             ret = Some(t);
         }

@@ -1,0 +1,49 @@
+---
+source: compiler/scepter-ir/tests/memory_passes.rs
+expression: shown
+---
+def f(p: P) -> i64:
+    return len(p.xs) + len(p.name)
+
+--- optimized ---
+fn f(p#0: P) -> i64 {
+  b0:
+    t1 = p#0.field1
+    t2 = len(t1)
+    t3 = p#0.field0
+    t4 = len(t3)
+    t5 = t2 + t4
+    return t5
+}
+
+--- layer 1: insert_rc ---
+fn f(p#0: P) -> i64 {
+  b0:
+    dup p#0
+    drop t1
+    t1 = p#0.field1
+    dup t1
+    t2 = len(t1)
+    drop t3
+    t3 = p#0.field0
+    dup t3
+    t4 = len(t3)
+    t5 = t2 + t4
+    drop p#0
+    drop t1
+    drop t3
+    return t5
+}
+
+--- layer 2: atom_economy ---
+fn f(p#0: P) -> i64 {
+  b0:
+    t1 = p#0.field1
+    t2 = len(t1)
+    forget t1
+    t3 = p#0.field0
+    t4 = len(t3)
+    forget t3
+    t5 = t2 + t4
+    return t5
+}

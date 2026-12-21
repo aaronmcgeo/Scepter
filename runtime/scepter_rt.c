@@ -93,7 +93,10 @@ void sct_rt_init(void) {
 static void *free_lists[SCT_CLASSES];
 
 uint64_t sct_stat_allocs = 0, sct_stat_frees = 0, sct_stat_reuses = 0, sct_stat_live = 0,
-         sct_stat_peak = 0;
+         sct_stat_peak = 0, sct_stat_stack = 0;
+#ifdef SCT_COUNT_RC
+uint64_t sct_stat_rc_ops = 0;
+#endif
 
 #ifndef SCT_RELEASE
 static sct_obj *live_objects = NULL; /* debug builds: every object that is alive, for leaks */
@@ -151,6 +154,7 @@ void *sct_new(size_t size, const sct_type *type, const char *site) {
 
 void sct_free_obj(sct_obj *o) {
     if (o->type->drop_children != NULL) o->type->drop_children(o);
+    if (o->flags & SCT_FLAG_STACK) return; /* the memory belongs to a C local */
 #ifndef SCT_RELEASE
     if (o->dbg_prev != NULL) o->dbg_prev->dbg_next = o->dbg_next;
     else live_objects = o->dbg_next;
@@ -158,9 +162,10 @@ void sct_free_obj(sct_obj *o) {
 #endif
     sct_stat_frees++;
     sct_stat_live--;
-    if (o->cls != 0) {
-        *(void **)o = free_lists[o->cls];
-        free_lists[o->cls] = o;
+    uint16_t cls = o->cls; /* read it first: the link below overwrites the header */
+    if (cls != 0) {
+        *(void **)o = free_lists[cls];
+        free_lists[cls] = o;
     } else {
         free(o);
     }
@@ -171,9 +176,14 @@ void sct_rt_exit(void) {
     if (getenv("SCEPTER_STATS") != NULL) {
         fprintf(stderr,
                 "scepter stats: %llu allocations, %llu frees, %llu reused from a free list, "
-                "peak %llu objects alive\n",
+                "peak %llu objects alive, %llu on the stack\n",
                 (unsigned long long)sct_stat_allocs, (unsigned long long)sct_stat_frees,
-                (unsigned long long)sct_stat_reuses, (unsigned long long)sct_stat_peak);
+                (unsigned long long)sct_stat_reuses, (unsigned long long)sct_stat_peak,
+                (unsigned long long)sct_stat_stack);
+#ifdef SCT_COUNT_RC
+        fprintf(stderr, "scepter stats: %llu reference count operations\n",
+                (unsigned long long)sct_stat_rc_ops);
+#endif
     }
 #ifndef SCT_RELEASE
     if (live_objects == NULL) return;
@@ -201,13 +211,25 @@ void sct_rt_exit(void) {
 
 const sct_type sct_type_str = {"str", NULL};
 
-/* A new string object of `n` bytes, copied from `bytes` (left for the caller to fill if NULL). */
-static sct_str new_str(const char *bytes, size_t n) {
-    sct_obj *o = (sct_obj *)sct_new(sizeof(sct_obj) + n, &sct_type_str, "str");
+/* A string object: the header, the size of its byte buffer and how much of the buffer is used. */
+typedef struct sct_strobj {
+    sct_obj hdr;
+    int64_t cap;
+    int64_t used;
+} sct_strobj;
+
+/* A new string of `n` bytes copied from `bytes` (left for the caller to fill if NULL), in a buffer of
+ * `cap` >= n bytes. */
+static sct_str new_str_cap(const char *bytes, size_t n, size_t cap) {
+    sct_strobj *o = (sct_strobj *)sct_new(sizeof(sct_strobj) + cap, &sct_type_str, "str");
+    o->cap = (int64_t)cap;
+    o->used = (int64_t)n;
     char *p = (char *)(o + 1);
     if (n > 0 && bytes != NULL) memcpy(p, bytes, n);
-    return (sct_str){p, (int64_t)n, o};
+    return (sct_str){p, (int64_t)n, &o->hdr};
 }
+
+static sct_str new_str(const char *bytes, size_t n) { return new_str_cap(bytes, n, n); }
 
 /* ---- errors ---- */
 
@@ -392,6 +414,30 @@ sct_str sct_str_concat(sct_str a, sct_str b) {
     sct_str r = new_str(NULL, (size_t)(a.len + b.len));
     memcpy((char *)r.ptr, a.ptr, (size_t)a.len);
     memcpy((char *)r.ptr + a.len, b.ptr, (size_t)b.len);
+    return r;
+}
+
+sct_str sct_str_append(sct_str a, sct_str b) {
+    if (b.len == 0) return a;
+    sct_strobj *o = (sct_strobj *)a.owner;
+    int64_t n = a.len + b.len;
+    /* In place: only we hold the buffer, `a` is all of it, and the new bytes fit. When `b` is `a`
+     * itself, the source and destination ranges do not overlap. */
+    if (o != NULL && o->hdr.rc == 1 && a.ptr == (const char *)(o + 1) && a.len == o->used &&
+        n <= o->cap) {
+        memcpy((char *)a.ptr + a.len, b.ptr, (size_t)b.len);
+        o->used = n;
+        a.len = n;
+        sct_stat_reuses++;
+        return a;
+    }
+    /* A new buffer with room to grow (x1.5), so repeated appends are amortized O(1) per byte. */
+    size_t cap = (size_t)n + (size_t)n / 2;
+    if (cap < 16) cap = 16;
+    sct_str r = new_str_cap(NULL, (size_t)n, cap);
+    memcpy((char *)r.ptr, a.ptr, (size_t)a.len);
+    memcpy((char *)r.ptr + a.len, b.ptr, (size_t)b.len);
+    sct_str_drop(a);
     return r;
 }
 

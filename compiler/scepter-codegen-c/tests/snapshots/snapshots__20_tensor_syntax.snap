@@ -15,15 +15,10 @@ struct sct_s_Net {
 };
 
 /* ---- reference counting ---- */
-static void sct_dc_s_Net(sct_obj *o);
 static SCT_UNUSED const sct_type sct_t_s_Net;
 
 
-static void sct_dc_s_Net(sct_obj *o) {
-    sct_s_Net *p = (sct_s_Net *)o;
-    (void)p;
-}
-static SCT_UNUSED const sct_type sct_t_s_Net = {"Net", sct_dc_s_Net};
+static SCT_UNUSED const sct_type sct_t_s_Net = {"Net", NULL};
 
 /* ---- where run-time errors point ---- */
 static SCT_UNUSED const sct_loc L0 = {"examples/20_tensor_syntax.sct", 6, 12, 5, "    return x * x"};

@@ -108,8 +108,13 @@ pub enum Inst {
         args: Vec<LocalId>,
         loc: Span,
     },
-    /// `dst = a struct whose fields are the given locals, in declaration order`
-    NewStruct { dst: LocalId, fields: Vec<LocalId> },
+    /// `dst = a struct whose fields are the given locals, in declaration order`. `on_stack`: escape
+    /// analysis proved no reference outlives the function, so the object lives in a C local.
+    NewStruct {
+        dst: LocalId,
+        fields: Vec<LocalId>,
+        on_stack: bool,
+    },
     GetField {
         dst: LocalId,
         obj: LocalId,
@@ -187,6 +192,11 @@ pub enum Inst {
     Drop { src: LocalId },
     /// `dst = src` handing over the reference: `src` is empty afterwards (no count changes).
     Move { dst: LocalId, src: LocalId },
+    /// Set `src` to empty without changing a count: its reference was handed over or never owned.
+    Forget { src: LocalId },
+    /// `dst = dst + rhs` on strings, giving up the old `dst`: appends in place when `dst` is the
+    /// only reference to its buffer (P3-M3).
+    StrAppend { dst: LocalId, rhs: LocalId },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -339,9 +349,14 @@ impl Program {
                 self.funcs[*func as usize].name,
                 list(f, args)
             ),
-            Inst::NewStruct { dst, fields } => {
+            Inst::NewStruct {
+                dst,
+                fields,
+                on_stack,
+            } => {
                 let ty = f.ty(*dst);
-                format!("{} = new {ty}({})", n(dst), list(f, fields))
+                let at = if *on_stack { " on stack" } else { "" };
+                format!("{} = new{at} {ty}({})", n(dst), list(f, fields))
             }
             Inst::GetField { dst, obj, field } => format!("{} = {}.field{field}", n(dst), n(obj)),
             Inst::SetField { obj, field, value } => {
@@ -419,6 +434,8 @@ impl Program {
             Inst::Dup { src } => format!("dup {}", n(src)),
             Inst::Drop { src } => format!("drop {}", n(src)),
             Inst::Move { dst, src } => format!("{} = move {}", n(dst), n(src)),
+            Inst::Forget { src } => format!("forget {}", n(src)),
+            Inst::StrAppend { dst, rhs } => format!("{} = append {}, {}", n(dst), n(dst), n(rhs)),
         }
     }
 

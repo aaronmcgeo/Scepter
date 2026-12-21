@@ -66,7 +66,7 @@ typedef struct sct_type {
 /* The header at the start of every heap object (structs, lists, string buffers, enum boxes). */
 typedef struct sct_obj {
     uint32_t rc;      /* the number of references; the object is freed when it drops to 0 */
-    uint16_t flags;   /* reserved for the cycle collector and thread sharing */
+    uint16_t flags;   /* SCT_FLAG_*: stack object; later the cycle collector and thread sharing */
     uint16_t cls;     /* size class of the allocator (0: allocated with malloc directly) */
     const sct_type *type;
 #ifndef SCT_RELEASE
@@ -82,12 +82,40 @@ typedef struct sct_obj {
 void *sct_new(size_t size, const sct_type *type, const char *site);
 void sct_free_obj(sct_obj *o);
 
+/* The object lives in a C local of the function that made it (escape analysis proved that no
+ * reference outlives the function): when its count reaches 0 its children are dropped, nothing is
+ * freed. */
+#define SCT_FLAG_STACK 1u
+
+extern uint64_t sct_stat_stack;
+static inline void sct_init_stack(sct_obj *o, const sct_type *type) {
+    o->rc = 1;
+    o->flags = SCT_FLAG_STACK;
+    o->cls = 0;
+    o->type = type;
+    sct_stat_stack++;
+}
+
+/* Build with -DSCT_COUNT_RC to count every count change (docs/atom-economy-report.md). */
+#ifdef SCT_COUNT_RC
+extern uint64_t sct_stat_rc_ops;
+#define SCT_COUNT_RC_OP() (sct_stat_rc_ops++)
+#else
+#define SCT_COUNT_RC_OP() ((void)0)
+#endif
+
 static inline void sct_dup(sct_obj *o) {
-    if (o != NULL) o->rc++;
+    if (o != NULL) {
+        SCT_COUNT_RC_OP();
+        o->rc++;
+    }
 }
 
 static inline void sct_drop(sct_obj *o) {
-    if (o != NULL && --o->rc == 0) sct_free_obj(o);
+    if (o != NULL) {
+        SCT_COUNT_RC_OP();
+        if (--o->rc == 0) sct_free_obj(o);
+    }
 }
 
 /* Debug builds: at the end of `main`, report every object still alive and exit with 71. */
@@ -108,6 +136,11 @@ typedef struct sct_str {
 
 static inline void sct_str_dup(sct_str s) { sct_dup(s.owner); }
 static inline void sct_str_drop(sct_str s) { sct_drop(s.owner); }
+
+/* `a + b` where the caller gives up its reference to `a` (`s = s + x`, `s += x`). When nobody else
+ * holds `a` and its buffer has room, the bytes are appended in place: a loop that builds a string
+ * is linear instead of quadratic. */
+sct_str sct_str_append(sct_str a, sct_str b);
 
 /* ---- source locations and run-time errors ---- */
 

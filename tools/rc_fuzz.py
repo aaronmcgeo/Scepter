@@ -85,7 +85,7 @@ class Gen:
 
     def stmt(self, depth: int) -> None:
         r, c, n = self.r, self.pick, self.num
-        k = r.randrange(24)
+        k = r.randrange(27)
         if k == 0:
             self.emit(depth, f'{c(S)} = {c(S)} + "{chr(97 + n() % 26)}"')
         elif k == 1:
@@ -138,6 +138,18 @@ class Gen:
             self.emit(depth, f"{c(T)} = Tree.Node({c(T)}, Tree.Leaf({c(S)}))")
         elif k == 21:
             self.emit(depth, f"{c(B)}.tag({c(S)})")
+        elif k == 24:
+            # a struct that never leaves the function (escape analysis puts it on the stack)
+            self.emit(depth, f"tmp = Box({c(S)}, {c(L)})")
+            self.emit(depth, f"tmp.tag({c(S)})")
+            self.emit(depth, "print(tmp.name, len(tmp.data))")
+        elif k == 25:
+            self.emit(depth, f"print(Box({c(S)} + {c(S)}, [{n()}]).name)")
+        elif k == 26:
+            # a borrowed read that is then kept
+            self.emit(depth, f"tmp2 = Box({c(S)}, {c(L)})")
+            self.emit(depth, f"{c(S)} = tmp2.name")
+            self.emit(depth, f"{c(L)} = tmp2.data")
         elif k == 22 and depth < 3:
             self.emit(depth, f"for i{depth} in range({r.randint(1, 3)}):")
             for _ in range(r.randint(1, 3)):

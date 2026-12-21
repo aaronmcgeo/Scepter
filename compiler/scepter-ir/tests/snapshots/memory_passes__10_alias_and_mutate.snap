@@ -1,0 +1,82 @@
+---
+source: compiler/scepter-ir/tests/memory_passes.rs
+expression: shown
+---
+def f(p: P) -> P:
+    q = p
+    q.xs.append(3)
+    r = P(q.name, q.xs)
+    return r
+
+--- optimized ---
+fn f(p#0: P) -> P {
+  b0:
+    q#1 = p#0
+    t2 = q#1.field1
+    t3 = const 3
+    t2.append(t3)
+    t5 = q#1.field0
+    t6 = q#1.field1
+    t7 = new P(t5, t6)
+    r#8 = t7
+    return r#8
+}
+
+--- layer 1: insert_rc ---
+fn f(p#0: P) -> P {
+  b0:
+    dup p#0
+    dup p#0
+    drop q#1
+    q#1 = p#0
+    drop t2
+    t2 = q#1.field1
+    dup t2
+    t3 = const 3
+    t2.append(t3)
+    drop t5
+    t5 = q#1.field0
+    dup t5
+    drop t6
+    t6 = q#1.field1
+    dup t6
+    dup t5
+    dup t6
+    drop t7
+    t7 = new P(t5, t6)
+    dup t7
+    drop r#8
+    r#8 = t7
+    t9 = move r#8
+    drop p#0
+    drop q#1
+    drop t2
+    drop t5
+    drop t6
+    drop t7
+    drop r#8
+    return t9
+}
+
+--- layer 2: atom_economy ---
+fn f(p#0: P) -> P {
+  b0:
+    dup p#0
+    q#1 = p#0
+    t2 = q#1.field1
+    t3 = const 3
+    t2.append(t3)
+    forget t2
+    t5 = q#1.field0
+    dup t5
+    t6 = q#1.field1
+    t7 = new P(t5, t6)
+    forget t6
+    forget t5
+    forget t6
+    r#8 = t7
+    forget t7
+    t9 = move r#8
+    drop q#1
+    return t9
+}

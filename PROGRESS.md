@@ -8,8 +8,8 @@ Plan: PHASE3_PROMPT.md. Started 2026-12-22. Rules: CLAUDE.md "Working mode: auto
 
 ## Resume point
 
-**Now:** P3-M3 (Atom Economy optimizations: borrow inference, pair cancelling, reuse, escape analysis, atom-economy-report.md) is next.
-**Last completed task:** P3-M2 memory foundation: RC pass, object header, size-class allocator, leak tracker (exit 71), tests/memory, rc_fuzz (300 seeds), ASan/LSan/UBSan green in WSL.
+**Now:** P3-M4 (cycles: acyclicity analysis + trial-deletion collector, cycle test suite) is next.
+**Last completed task:** P3-M3 Atom Economy layer 2 (rc_opt.rs), atom-economy-report.md, free-list reuse bug fixed, memory pass snapshots.
 **Next task:** design RC runtime (header, allocator, leak tracker) and the dup/drop insertion pass in scepter-ir.
 
 ## Milestones
@@ -17,7 +17,7 @@ Plan: PHASE3_PROMPT.md. Started 2026-12-22. Rules: CLAUDE.md "Working mode: auto
 - [x] P3-M0 Gate and decisions
 - [x] P3-M1 Modules: import / from-import, qualified names, E0306 to E0308, 6 multi-file programs identical on both backends
 - [x] P3-M2 Memory foundation (RC, allocator, leak tracker; arena removed): all programs leak-free, rc_fuzz 300/300, ASan/LSan/UBSan 107/107 + 100 fuzz
-- [ ] P3-M3 Atom Economy optimizations
+- [x] P3-M3 Atom Economy optimizations: matmul2d 672M -> 771 count changes; all tests, rc_fuzz 300 and ASan 260 green
 - [ ] P3-M4 Cycles
 - [ ] P3-M5 Standard library
 - [ ] P3-M6 LLVM backend

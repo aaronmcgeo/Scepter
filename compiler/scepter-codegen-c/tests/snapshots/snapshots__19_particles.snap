@@ -16,7 +16,6 @@ struct sct_s_Particle {
 };
 
 /* ---- reference counting ---- */
-static void sct_dc_s_Particle(sct_obj *o);
 static SCT_UNUSED const sct_type sct_t_s_Particle;
 static void sct_dc_l_s_Particle(sct_obj *o);
 static SCT_UNUSED const sct_type sct_t_l_s_Particle;
@@ -24,11 +23,7 @@ static SCT_UNUSED const sct_type sct_t_l_s_Particle;
 #define SCT_DUP_l_s_Particle(x) do { sct_dup((sct_obj *)((x))); } while (0)
 SCT_DEFINE_LIST(sct_l_s_Particle, sct_s_Particle *, sct_t_l_s_Particle, SCT_DUP_l_s_Particle)
 
-static void sct_dc_s_Particle(sct_obj *o) {
-    sct_s_Particle *p = (sct_s_Particle *)o;
-    (void)p;
-}
-static SCT_UNUSED const sct_type sct_t_s_Particle = {"Particle", sct_dc_s_Particle};
+static SCT_UNUSED const sct_type sct_t_s_Particle = {"Particle", NULL};
 
 static void sct_dc_l_s_Particle(sct_obj *o) {
     sct_l_s_Particle *l = (sct_l_s_Particle *)o;

@@ -1,0 +1,90 @@
+---
+source: compiler/scepter-ir/tests/memory_passes.rs
+expression: shown
+---
+def f(t: T) -> i64:
+    match t:
+        case Leaf(s):
+            return len(s)
+        case Node(a, b):
+            return f(a) + f(b)
+
+--- optimized ---
+fn f(t#0: T) -> i64 {
+  b0:
+    t1 = tag t#0
+    switch t1 [0 => b1, 1 => b2] else b3
+  b1:
+    s#2 = t#0.variant0.0
+    t3 = len(s#2)
+    return t3
+  b2:
+    a#4 = t#0.variant1.0
+    b#5 = t#0.variant1.1
+    t6 = call f(a#4)
+    t7 = call f(b#5)
+    t8 = t6 + t7
+    return t8
+  b3:
+    trap E0405 "no case matched"
+}
+
+--- layer 1: insert_rc ---
+fn f(t#0: T) -> i64 {
+  b0:
+    dup t#0
+    t1 = tag t#0
+    switch t1 [0 => b1, 1 => b2] else b3
+  b1:
+    drop s#2
+    s#2 = t#0.variant0.0
+    dup s#2
+    t3 = len(s#2)
+    drop t#0
+    drop s#2
+    drop a#4
+    drop b#5
+    return t3
+  b2:
+    drop a#4
+    a#4 = t#0.variant1.0
+    dup a#4
+    drop b#5
+    b#5 = t#0.variant1.1
+    dup b#5
+    t6 = call f(a#4)
+    t7 = call f(b#5)
+    t8 = t6 + t7
+    drop t#0
+    drop s#2
+    drop a#4
+    drop b#5
+    return t8
+  b3:
+    trap E0405 "no case matched"
+}
+
+--- layer 2: atom_economy ---
+fn f(t#0: T) -> i64 {
+  b0:
+    t1 = tag t#0
+    switch t1 [0 => b1, 1 => b2] else b3
+  b1:
+    s#2 = t#0.variant0.0
+    t3 = len(s#2)
+    forget s#2
+    return t3
+  b2:
+    a#4 = t#0.variant1.0
+    dup a#4
+    b#5 = t#0.variant1.1
+    dup b#5
+    t6 = call f(a#4)
+    t7 = call f(b#5)
+    t8 = t6 + t7
+    drop a#4
+    drop b#5
+    return t8
+  b3:
+    trap E0405 "no case matched"
+}

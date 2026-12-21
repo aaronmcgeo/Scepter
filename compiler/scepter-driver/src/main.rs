@@ -51,6 +51,7 @@ options:
   -o <file>          where `build` writes the executable
   --keep-c           `build`: also write the generated C next to the executable
   --debug-lines      put #line directives in the C, so errors point into the .sct file
+  --no-rc-opt        reference counting without the Atom Economy optimizations (for comparison)
   --verbose, -v      say what is being done
   --dump-tokens --dump-ast --dump-types --dump-sir   (with `check`) print a compiler stage";
 
@@ -67,6 +68,7 @@ struct Options {
     unchecked: bool,
     keep_c: bool,
     debug_lines: bool,
+    no_rc_opt: bool,
     verbose: bool,
     cc: Option<String>,
     output: Option<String>,
@@ -91,6 +93,7 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
             "--unchecked" => opts.unchecked = true,
             "--keep-c" => opts.keep_c = true,
             "--debug-lines" => opts.debug_lines = true,
+            "--no-rc-opt" => opts.no_rc_opt = true,
             "--verbose" | "-v" => opts.verbose = true,
             "--cc" | "-o" => {
                 i += 1;
@@ -222,7 +225,7 @@ fn run(opts: &Options) -> u8 {
     if let Err(problems) = scepter_ir::optimize(&mut program) {
         return internal_error("the SIR is invalid after a pass", &problems);
     }
-    scepter_ir::insert_rc(&mut program);
+    scepter_ir::atom_economy(&mut program, !opts.no_rc_opt);
     if let Err(problems) = scepter_ir::validate(&program) {
         return internal_error("the SIR is invalid after reference counting", &problems);
     }

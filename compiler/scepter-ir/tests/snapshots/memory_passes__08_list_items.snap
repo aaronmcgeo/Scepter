@@ -1,0 +1,97 @@
+---
+source: compiler/scepter-ir/tests/memory_passes.rs
+expression: shown
+---
+def f(ps: list[P]) -> i64:
+    n = 0
+    for i in range(len(ps)):
+        n += len(ps[i].xs)
+    return n
+
+--- optimized ---
+fn f(ps#0: list[P]) -> i64 {
+  b0:
+    t1 = const 0
+    n#2 = t1
+    t3 = len(ps#0)
+    t4 = t3
+    t5 = const 0
+    t6 = const 1
+    t7 = t5
+    jump b1
+  b1:
+    t8 = range_continues(t7, t4, t6)
+    branch t8 ? b2 : b3
+  b2:
+    i#9 = t7
+    t10 = ps#0[i#9]
+    t11 = t10.field1
+    t12 = len(t11)
+    n#2 = n#2 + t12
+    t7 = range_advance(t7, t4, t6)
+    jump b1
+  b3:
+    return n#2
+}
+
+--- layer 1: insert_rc ---
+fn f(ps#0: list[P]) -> i64 {
+  b0:
+    dup ps#0
+    t1 = const 0
+    n#2 = t1
+    t3 = len(ps#0)
+    t4 = t3
+    t5 = const 0
+    t6 = const 1
+    t7 = t5
+    jump b1
+  b1:
+    t8 = range_continues(t7, t4, t6)
+    branch t8 ? b2 : b3
+  b2:
+    i#9 = t7
+    drop t10
+    t10 = ps#0[i#9]
+    dup t10
+    drop t11
+    t11 = t10.field1
+    dup t11
+    t12 = len(t11)
+    n#2 = n#2 + t12
+    t7 = range_advance(t7, t4, t6)
+    jump b1
+  b3:
+    drop ps#0
+    drop t10
+    drop t11
+    return n#2
+}
+
+--- layer 2: atom_economy ---
+fn f(ps#0: list[P]) -> i64 {
+  b0:
+    t1 = const 0
+    n#2 = t1
+    t3 = len(ps#0)
+    t4 = t3
+    t5 = const 0
+    t6 = const 1
+    t7 = t5
+    jump b1
+  b1:
+    t8 = range_continues(t7, t4, t6)
+    branch t8 ? b2 : b3
+  b2:
+    i#9 = t7
+    t10 = ps#0[i#9]
+    t11 = t10.field1
+    forget t10
+    t12 = len(t11)
+    forget t11
+    n#2 = n#2 + t12
+    t7 = range_advance(t7, t4, t6)
+    jump b1
+  b3:
+    return n#2
+}

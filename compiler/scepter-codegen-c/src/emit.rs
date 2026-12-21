@@ -45,6 +45,8 @@ struct Gen<'a> {
     /// Formatter functions needed by `print` / `str`, by mangled name, in discovery order.
     fmts: BTreeMap<String, Type>,
     fmt_order: Vec<String>,
+    /// The next stack slot of the function being written (one per `new on stack` site).
+    stack_site: usize,
 }
 
 impl<'a> Gen<'a> {
@@ -58,6 +60,7 @@ impl<'a> Gen<'a> {
             loc_index: HashMap::new(),
             fmts: BTreeMap::new(),
             fmt_order: Vec::new(),
+            stack_site: 0,
         }
     }
 
@@ -171,8 +174,11 @@ impl<'a> Gen<'a> {
         // each other).
         out.push_str("/* ---- reference counting ---- */\n");
         let objects = self.heap_objects(&boxes);
-        for (m, _) in &objects {
-            let _ = writeln!(out, "static void sct_dc_{m}(sct_obj *o);");
+        // Drop specialization: an object with no counted children gets no drop function at all.
+        for (m, body) in &objects {
+            if !body.trim().is_empty() {
+                let _ = writeln!(out, "static void sct_dc_{m}(sct_obj *o);");
+            }
             let _ = writeln!(out, "static SCT_UNUSED const sct_type sct_t_{m};");
         }
         for t in all {
@@ -198,10 +204,15 @@ impl<'a> Gen<'a> {
         }
         out.push('\n');
         for (m, body) in &objects {
-            let _ = writeln!(out, "static void sct_dc_{m}(sct_obj *o) {{\n{body}}}");
+            let dc = if body.trim().is_empty() {
+                "NULL".to_string()
+            } else {
+                let _ = writeln!(out, "static void sct_dc_{m}(sct_obj *o) {{\n{body}}}");
+                format!("sct_dc_{m}")
+            };
             let _ = writeln!(
                 out,
-                "static SCT_UNUSED const sct_type sct_t_{m} = {{{}, sct_dc_{m}}};\n",
+                "static SCT_UNUSED const sct_type sct_t_{m} = {{{}, {dc}}};\n",
                 c_string(self.type_name(m).as_bytes())
             );
         }
@@ -249,14 +260,20 @@ impl<'a> Gen<'a> {
                 Type::Struct(name) => {
                     let tag = Types::struct_tag(t);
                     let mut body = format!("    {tag} *p = ({tag} *)o;\n    (void)p;\n");
+                    let mut drops = 0;
                     if let Some(def) = self.p.structs.iter().find(|s| &s.name == name) {
                         for (fname, fty) in &def.fields {
                             if let Some(d) = self.drop_code(fty, &format!("p->f_{fname}")) {
                                 let _ = writeln!(body, "    {d}");
+                                drops += 1;
                             }
                         }
                     }
-                    out.push((Types::mangle(t), body));
+                    // No counted fields: empty body, no drop function (see emit_types).
+                    out.push((
+                        Types::mangle(t),
+                        if drops == 0 { String::new() } else { body },
+                    ));
                 }
                 Type::List(elem) => {
                     let tag = Types::struct_tag(t);
@@ -274,8 +291,11 @@ impl<'a> Gen<'a> {
         for b in boxes {
             let tag = box_tag(b);
             let mut body = format!("    {tag} *b = ({tag} *)o;\n    (void)b;\n");
-            if let Some(d) = self.drop_code(b, "b->v") {
-                let _ = writeln!(body, "    {d}");
+            match self.drop_code(b, "b->v") {
+                Some(d) => {
+                    let _ = writeln!(body, "    {d}");
+                }
+                None => body.clear(),
             }
             out.push((format!("box_{}", Types::mangle(b)), body));
         }
@@ -524,6 +544,24 @@ impl<'a> Gen<'a> {
                 );
             }
         }
+        // One stack slot per `new on stack` site; escape analysis guarantees the object in a slot
+        // is dead before its site runs again (rc_opt.rs, `mark_stack`).
+        self.stack_site = 0;
+        let mut slot = 0;
+        for b in &f.blocks {
+            for inst in &b.insts {
+                if let Inst::NewStruct {
+                    dst,
+                    on_stack: true,
+                    ..
+                } = inst
+                {
+                    let tag = Types::struct_tag(f.ty(*dst));
+                    let _ = writeln!(out, "    {tag} sct_slot_{slot};");
+                    slot += 1;
+                }
+            }
+        }
         // Mark every local as used: some are only read by instructions the C does not need (a loop
         // step that is the constant 1), and an unread local is a warning (and the build is -Werror).
         let mut line = String::from("   ");
@@ -685,7 +723,11 @@ impl<'a> Gen<'a> {
                 v.push("SCT_CALL_EXIT();".to_string());
                 v
             }
-            Inst::NewStruct { dst, fields } => {
+            Inst::NewStruct {
+                dst,
+                fields,
+                on_stack,
+            } => {
                 let t = ty(dst);
                 let Type::Struct(sname) = &t else {
                     return vec![];
@@ -693,10 +735,19 @@ impl<'a> Gen<'a> {
                 let def = self.p.structs.iter().find(|s| &s.name == sname);
                 let tag = Types::struct_tag(&t);
                 let m = Types::mangle(&t);
-                let mut v = vec![format!(
-                    "{} = ({tag} *)sct_new(sizeof({tag}), &sct_t_{m}, __func__);",
-                    n(dst)
-                )];
+                let mut v = vec![if *on_stack {
+                    let slot = self.stack_site;
+                    self.stack_site += 1;
+                    format!(
+                        "{d} = &sct_slot_{slot}; sct_init_stack(&{d}->hdr, &sct_t_{m});",
+                        d = n(dst)
+                    )
+                } else {
+                    format!(
+                        "{} = ({tag} *)sct_new(sizeof({tag}), &sct_t_{m}, __func__);",
+                        n(dst)
+                    )
+                }];
                 if let Some(def) = def {
                     for ((fname, _), val) in def.fields.iter().zip(fields) {
                         v.push(format!("{}->f_{fname} = {};", n(dst), n(val)));
@@ -815,6 +866,14 @@ impl<'a> Gen<'a> {
                 Some(d) => vec![format!("{d} {} = {};", n(src), self.zero_expr(f.ty(*src)))],
                 None => vec![],
             },
+            Inst::Forget { src } => vec![format!("{} = {};", n(src), self.zero_expr(f.ty(*src)))],
+            Inst::StrAppend { dst, rhs } => {
+                vec![format!(
+                    "{d} = sct_str_append({d}, {});",
+                    n(rhs),
+                    d = n(dst)
+                )]
+            }
             Inst::Move { dst, src } => vec![format!(
                 "{} = {}; {} = {};",
                 n(dst),

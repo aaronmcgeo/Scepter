@@ -1,0 +1,29 @@
+---
+source: compiler/scepter-ir/tests/memory_passes.rs
+expression: shown
+---
+def f(p: P) -> P:
+    return p
+
+--- optimized ---
+fn f(p#0: P) -> P {
+  b0:
+    return p#0
+}
+
+--- layer 1: insert_rc ---
+fn f(p#0: P) -> P {
+  b0:
+    dup p#0
+    t1 = move p#0
+    drop p#0
+    return t1
+}
+
+--- layer 2: atom_economy ---
+fn f(p#0: P) -> P {
+  b0:
+    dup p#0
+    t1 = move p#0
+    return t1
+}

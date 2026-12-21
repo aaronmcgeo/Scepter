@@ -46,7 +46,9 @@ pub fn uses(inst: &Inst) -> Vec<LocalId> {
         | Inst::StoreGlobal { src, .. }
         | Inst::Dup { src }
         | Inst::Drop { src }
+        | Inst::Forget { src }
         | Inst::Move { src, .. } => vec![*src],
+        Inst::StrAppend { dst, rhs } => vec![*dst, *rhs],
         Inst::Binary { lhs, rhs, .. } => vec![*lhs, *rhs],
         Inst::Builtin { args, .. } | Inst::Call { args, .. } => args.clone(),
         Inst::NewStruct { fields, .. } => fields.clone(),
@@ -94,14 +96,16 @@ pub fn def(inst: &Inst) -> Option<LocalId> {
         | Inst::FuncValue { dst, .. }
         | Inst::RangeContinues { dst, .. }
         | Inst::RangeAdvance { dst, .. }
-        | Inst::Move { dst, .. } => Some(*dst),
+        | Inst::Move { dst, .. }
+        | Inst::StrAppend { dst, .. } => Some(*dst),
         Inst::Builtin { dst, .. } | Inst::Call { dst, .. } => *dst,
         Inst::SetField { .. }
         | Inst::ListSet { .. }
         | Inst::ListAppend { .. }
         | Inst::StoreGlobal { .. }
         | Inst::Dup { .. }
-        | Inst::Drop { .. } => None,
+        | Inst::Drop { .. }
+        | Inst::Forget { .. } => None,
     }
 }
 
@@ -316,7 +320,7 @@ impl FuncValidator<'_> {
                     );
                 }
             }
-            Inst::NewStruct { dst, fields } => {
+            Inst::NewStruct { dst, fields, .. } => {
                 let Type::Struct(name) = self.ty(*dst) else {
                     self.fail(bi, "new struct stored in something that is not a struct");
                     return;
@@ -464,7 +468,15 @@ impl FuncValidator<'_> {
                 same(self, *cur, *step, "range step");
             }
             Inst::Move { dst, src } => same(self, *dst, *src, "move between different types"),
-            Inst::FuncValue { .. } | Inst::Dup { .. } | Inst::Drop { .. } => {}
+            Inst::StrAppend { dst, rhs } => {
+                for l in [dst, rhs] {
+                    if *self.ty(*l) != Type::Prim(scepter_sema::Prim::Str) {
+                        self.fail(bi, "append on something that is not a str");
+                    }
+                }
+            }
+            Inst::FuncValue { .. } | Inst::Dup { .. } | Inst::Drop { .. } | Inst::Forget { .. } => {
+            }
         }
     }
 
@@ -537,7 +549,7 @@ impl FuncValidator<'_> {
             }; // an unreachable block
             for inst in &block.insts {
                 // A drop of a local that was never assigned is fine: it holds nothing.
-                let reads = if matches!(inst, Inst::Drop { .. }) {
+                let reads = if matches!(inst, Inst::Drop { .. } | Inst::Forget { .. }) {
                     vec![]
                 } else {
                     uses(inst)

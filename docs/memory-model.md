@@ -83,10 +83,54 @@ A run-time error (exit 70) ends the program at once without freeing; the OS recl
 `tools/rc_fuzz.py` checks 300 random sharing/mutation programs against the prototype; Linux CI runs
 them all under ASan, LSan and UBSan with `-DSCT_NO_POOL`.
 
-## Layer 2: removing counts (P3-M3, *planned*)
+## Layer 2: removing counts (P3-M3)
 
-Borrow inference, cancelling `dup`/`drop` pairs, drop specialization, in-place reuse and escape
-analysis.
+`atom_economy` (`compiler/scepter-ir/src/rc_opt.rs`) wraps layer 1 with passes before and after it.
+`--no-rc-opt` turns layer 2 off, so the two can be compared (docs/atom-economy-report.md).
+Snapshots of 10 functions before and after every layer: `compiler/scepter-ir/tests/snapshots/
+memory_passes__*.snap`.
+
+**Before counting.**
+
+- *In-place string append.* `s = s + x` and `s += x` on strings become `s = append s, x`. The
+  runtime appends into `s`'s buffer when nobody else holds it and there is room, and otherwise
+  copies into a buffer 1.5x bigger, so building a string in a loop is linear, not quadratic. This is
+  copy-on-write in place: a shared string is never changed.
+- *Escape analysis.* A struct made by `new` whose local (and every copy of it) is only read from,
+  written into, printed, or lent to a parameter that does not escape either, cannot outlive the
+  function. It goes in a C local (`sct_slot_N`) with the stack flag: when its count reaches 0 its
+  children are dropped and nothing is freed. Which parameters escape is solved for the whole
+  program at once. In a loop, only an object that is never copied qualifies (the slot is reused on
+  the next iteration).
+
+**While counting: borrowed parameters.** A heap parameter that the function never assigns is lent
+by the caller, whose own reference keeps the object alive for the whole call: no `dup` on entry, no
+`drop` at return. Returning it adds one `dup` (the caller gets a reference of its own).
+
+**After counting**, per function:
+
+- *Borrowed reads.* `t = o.f; dup t` where `t` is then only looked at (field reads, `len`,
+  `print`, comparisons, appending to it, as the object of a store) in the same block, and nothing in
+  between can free anything (no call, no store that drops an old value, no `drop`): the `dup` goes
+  and `t` is forgotten after its last use. This is what turns `a[i][k] * b[k][j]` into plain loads.
+- *Ownership transfer.* A `dup` for a store or a copy, at the stored local's last use, is removed;
+  the local is forgotten instead (`forget x`: emptied with no count change). The reference moves.
+- *Empty-drop removal.* A forward analysis knows which locals are surely empty (every local starts
+  empty; `drop`, `forget` and `move` empty one); their drops are deleted.
+
+**In the C code.** Objects without counted children (a struct of floats, a box of an `i64` enum)
+have no drop function at all (drop specialization: `NULL` in the type descriptor). Reuse in place
+comes from the allocator: free lists are LIFO, so the object that just died is the memory of the
+next one of its size (`SCEPTER_STATS` counts these as "reused").
+
+Invariant after layer 2: a heap local owns exactly one reference while it holds a value, except a
+borrowed parameter or a borrowed read, which owns none and is never dropped. The tests check it
+end to end: all programs run leak-free under the debug tracker and the sanitizers, and
+`rc_fuzz.py` compares 300 random programs with the prototype.
+
+Not done in P3-M3 (see docs/phase3-report.md): compile-time reuse tokens (Perceus-style
+`drop`-then-reuse of the same memory for a new object), a scratch arena for temporaries, and
+borrowing across blocks or calls.
 
 ## Cycles (P3-M4, *planned*)
 

@@ -1,0 +1,56 @@
+---
+source: compiler/scepter-ir/tests/memory_passes.rs
+expression: shown
+---
+def f(s: str) -> P:
+    xs = [1, 2]
+    return P(s, xs)
+
+--- optimized ---
+fn f(s#0: str) -> P {
+  b0:
+    t1 = const 1
+    t2 = const 2
+    t3 = list [t1, t2]
+    xs#4 = t3
+    t5 = new P(s#0, xs#4)
+    return t5
+}
+
+--- layer 1: insert_rc ---
+fn f(s#0: str) -> P {
+  b0:
+    dup s#0
+    t1 = const 1
+    t2 = const 2
+    drop t3
+    t3 = list [t1, t2]
+    dup t3
+    drop xs#4
+    xs#4 = t3
+    dup s#0
+    dup xs#4
+    drop t5
+    t5 = new P(s#0, xs#4)
+    t6 = move t5
+    drop s#0
+    drop t3
+    drop xs#4
+    drop t5
+    return t6
+}
+
+--- layer 2: atom_economy ---
+fn f(s#0: str) -> P {
+  b0:
+    t1 = const 1
+    t2 = const 2
+    t3 = list [t1, t2]
+    xs#4 = t3
+    forget t3
+    dup s#0
+    t5 = new P(s#0, xs#4)
+    forget xs#4
+    t6 = move t5
+    return t6
+}

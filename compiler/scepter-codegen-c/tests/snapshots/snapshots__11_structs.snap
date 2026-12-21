@@ -16,7 +16,6 @@ struct sct_s_Point {
 };
 
 /* ---- reference counting ---- */
-static void sct_dc_s_Point(sct_obj *o);
 static SCT_UNUSED const sct_type sct_t_s_Point;
 static void sct_dc_l_s_Point(sct_obj *o);
 static SCT_UNUSED const sct_type sct_t_l_s_Point;
@@ -24,11 +23,7 @@ static SCT_UNUSED const sct_type sct_t_l_s_Point;
 #define SCT_DUP_l_s_Point(x) do { sct_dup((sct_obj *)((x))); } while (0)
 SCT_DEFINE_LIST(sct_l_s_Point, sct_s_Point *, sct_t_l_s_Point, SCT_DUP_l_s_Point)
 
-static void sct_dc_s_Point(sct_obj *o) {
-    sct_s_Point *p = (sct_s_Point *)o;
-    (void)p;
-}
-static SCT_UNUSED const sct_type sct_t_s_Point = {"Point", sct_dc_s_Point};
+static SCT_UNUSED const sct_type sct_t_s_Point = {"Point", NULL};
 
 static void sct_dc_l_s_Point(sct_obj *o) {
     sct_l_s_Point *l = (sct_l_s_Point *)o;
