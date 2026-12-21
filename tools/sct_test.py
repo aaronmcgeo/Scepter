@@ -37,6 +37,7 @@ DEFAULT_DIRS = [
     ROOT / "tests" / "conformance",
     ROOT / "tests" / "modules",
     ROOT / "tests" / "memory",
+    ROOT / "tests" / "stdlib",
 ]
 EXE = ROOT / "target" / "debug" / ("scepter.exe" if os.name == "nt" else "scepter")
 TIMEOUT_S = {"proto": 30, "native": 60}
@@ -45,6 +46,7 @@ EXPECT_OUTPUT = re.compile(r"#\s*expect: ?(.*)")
 EXPECT_RUNTIME_ERROR = re.compile(r"#\s*expect runtime error\[(E\d{4})\]")
 EXPECT_COMPILE_ERROR = re.compile(r"#\s*expect error\[(E\d{4})\]")
 FILE_NUMBER = re.compile(r"(\d+)_")
+STDIN_LINE = re.compile(r"#\s*stdin: ?(.*)")
 
 
 @dataclass
@@ -118,9 +120,15 @@ def run_backend(backend: str, path: Path, release: bool) -> Run:
     else:
         env = {**os.environ}
         cmd = [str(EXE), "run", rel, *(["--release"] if release else [])]
+    # `# stdin: text` lines are the program's standard input (none: an empty input, never the
+    # terminal, so a program that reads cannot hang the test run).
+    text = path.read_text(encoding="utf-8")
+    lines = [m.group(1) for m in map(STDIN_LINE.search, text.splitlines()) if m]
+    stdin_text = "".join(line + "\n" for line in lines)
     proc = subprocess.Popen(
         cmd,
         cwd=ROOT,
+        stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
@@ -129,7 +137,7 @@ def run_backend(backend: str, path: Path, release: bool) -> Run:
         env=env,
     )
     try:
-        out, err = proc.communicate(timeout=TIMEOUT_S[backend])
+        out, err = proc.communicate(input=stdin_text, timeout=TIMEOUT_S[backend])
     except subprocess.TimeoutExpired:
         kill_tree(proc)
         proc.communicate()

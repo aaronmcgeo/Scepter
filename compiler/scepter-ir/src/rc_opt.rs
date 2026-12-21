@@ -376,6 +376,7 @@ fn stored(inst: &Inst) -> Vec<LocalId> {
         | Inst::ListSet { value, .. }
         | Inst::ListAppend { value, .. }
         | Inst::StoreGlobal { src: value, .. } => vec![*value],
+        Inst::ListMethod { method, args, .. } if method == "insert" => vec![args[1]],
         _ => vec![],
     }
 }
@@ -395,6 +396,7 @@ fn may_free(inst: &Inst) -> bool {
     matches!(
         inst,
         Inst::Call { .. }
+            | Inst::ListMethod { .. }
             | Inst::SetField { .. }
             | Inst::ListSet { .. }
             | Inst::StoreGlobal { .. }

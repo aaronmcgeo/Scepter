@@ -5,8 +5,11 @@
 
 #include "scepter_rt.h"
 
+#include <errno.h>
 #include <inttypes.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <time.h>
 
 #ifdef _WIN32
 #include <fcntl.h>
@@ -69,7 +72,12 @@ static void install_overflow_handler(void) {
 #endif
 #endif /* SCT_RELEASE */
 
-void sct_rt_init(void) {
+static int sct_argc_ = 0;
+static char **sct_argv_ = NULL; /* UTF-8; argv[0] is the program */
+static void load_args(int argc, char **argv);
+
+void sct_rt_init(int argc, char **argv) {
+    load_args(argc, argv);
 #ifdef _WIN32
     /* Write "\n", not "\r\n", so a program prints the same bytes on every platform. */
     _setmode(_fileno(stdout), _O_BINARY);
@@ -709,24 +717,58 @@ static void put_float_layout(sct_buf *b, const char *digits, int e) {
     }
 }
 
-/* The shortest `%.{p}e` text that reads back as the same number (as a double, or as a float). */
+static int exact_digits(double x, char *out, int *exp10);
+static double read_double(const char *text);
+
+/* The shortest digits that read back as the same number (as a double, or as a float), rounded
+ * correctly: for p = 1, 2, ... round the exact decimal expansion to p digits (half to even) until
+ * one reads back. That is Python's repr. (printf's "%.*e" is not correctly rounded on MinGW, which
+ * made 1962311374373454.2 print as ...454.3; found by a differential test in P3-M5.) */
 static void shortest_digits(double x, int is_f32, char *digits, int *exp10) {
-    char tmp[64];
+    if (x == 0.0) {
+        digits[0] = '0';
+        digits[1] = '\0';
+        *exp10 = 0;
+        return;
+    }
+    char all[800];
+    int e0;
+    int n = exact_digits(x, all, &e0);
     int max_p = is_f32 ? 9 : 17;
     for (int p = 1; p <= max_p; p++) {
-        snprintf(tmp, sizeof tmp, "%.*e", p - 1, x);
-        double back = strtod(tmp, NULL);
+        int e = e0;
+        int k = p < n ? p : n;
+        memcpy(digits, all, (size_t)k);
+        if (p < n) {
+            int up = all[p] > '5';
+            if (all[p] == '5') {
+                int rest = 0;
+                for (int i = p + 1; i < n && !rest; i++) rest = all[i] != '0';
+                up = rest || ((digits[k - 1] - '0') & 1);
+            }
+            for (int i = k - 1; up && i >= 0; i--) {
+                if (digits[i] == '9') {
+                    digits[i] = '0';
+                } else {
+                    digits[i]++;
+                    up = 0;
+                }
+            }
+            if (up) { /* 99..9 rounded up to 100..0 */
+                memmove(digits + 1, digits, (size_t)k - 1);
+                digits[0] = '1';
+                e++;
+            }
+        }
+        while (k > 1 && digits[k - 1] == '0') k--;
+        digits[k] = '\0';
+        *exp10 = e;
+        char text[64];
+        snprintf(text, sizeof text, "%c.%se%d", digits[0], k > 1 ? digits + 1 : "0", e);
+        double back = read_double(text);
         int same = is_f32 ? ((float)back == (float)x) : (back == x);
-        if (same || p == max_p) break;
+        if (same) return;
     }
-    /* tmp looks like d.ddde+XX or de+XX */
-    int k = 0;
-    const char *q = tmp;
-    for (; *q && *q != 'e'; q++) {
-        if (*q != '.') digits[k++] = *q;
-    }
-    digits[k] = '\0';
-    *exp10 = (*q == 'e') ? (int)strtol(q + 1, NULL, 10) : 0;
 }
 
 static void buf_float(sct_buf *b, double v, int is_f32) {
@@ -749,3 +791,472 @@ static void buf_float(sct_buf *b, double v, int is_f32) {
 void sct_buf_f64(sct_buf *b, double v) { buf_float(b, v, 0); }
 
 void sct_buf_f32(sct_buf *b, float v) { buf_float(b, (double)v, 1); }
+
+/* ---- standard library intrinsics (stdlib/intrinsics.txt) ----
+ * Each must behave exactly like its prototype twin in prototype/scepter_proto/intrinsics.py. */
+
+static const sct_str EMPTY_STR = {"", 0, NULL};
+
+/* A NUL-terminated copy of `s` (the caller frees it). */
+static char *c_string_of(sct_str s) {
+    char *c = (char *)sct_xrealloc(NULL, (size_t)s.len + 1);
+    if (s.len > 0) memcpy(c, s.ptr, (size_t)s.len);
+    c[s.len] = '\0';
+    return c;
+}
+
+static sct_str str_of_c(const char *c) { return new_str(c, strlen(c)); }
+
+#ifdef _WIN32
+/* Windows passes arguments, environment variables and paths in UTF-16; Python sees them as text,
+ * so convert to and from UTF-8 (the ANSI versions would mangle anything outside the code page). */
+static char *wide_to_utf8(const wchar_t *w) {
+    int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, NULL, 0, NULL, NULL);
+    char *s = (char *)sct_xrealloc(NULL, (size_t)(n > 0 ? n : 1));
+    if (n <= 0) s[0] = '\0';
+    else WideCharToMultiByte(CP_UTF8, 0, w, -1, s, n, NULL, NULL);
+    return s;
+}
+
+static wchar_t *utf8_to_wide(sct_str s) {
+    int n = s.len > 0 ? MultiByteToWideChar(CP_UTF8, 0, s.ptr, (int)s.len, NULL, 0) : 0;
+    wchar_t *w = (wchar_t *)sct_xrealloc(NULL, ((size_t)n + 1) * sizeof(wchar_t));
+    if (n > 0) MultiByteToWideChar(CP_UTF8, 0, s.ptr, (int)s.len, w, n);
+    w[n] = 0;
+    return w;
+}
+
+typedef LPWSTR *(WINAPI *sct_argv_fn)(LPCWSTR, int *);
+static void load_args(int argc, char **argv) {
+    sct_argc_ = argc;
+    sct_argv_ = argv;
+    HMODULE h = LoadLibraryA("shell32.dll");
+    void *p = h ? (void *)GetProcAddress(h, "CommandLineToArgvW") : NULL;
+    if (p == NULL) return; /* keep the ANSI arguments */
+    int n = 0;
+    LPWSTR *w = ((sct_argv_fn)p)(GetCommandLineW(), &n);
+    if (w == NULL) return;
+    char **v = (char **)sct_xrealloc(NULL, (size_t)(n > 0 ? n : 1) * sizeof(char *));
+    for (int i = 0; i < n; i++) v[i] = wide_to_utf8(w[i]); /* kept for the whole run */
+    sct_argc_ = n;
+    sct_argv_ = v;
+}
+
+/* libm from ucrtbase.dll, the one CPython uses (see libm_pow). */
+typedef double (*sct_f1)(double);
+typedef double (*sct_f2)(double, double);
+static void *ucrt(const char *name) {
+    static HMODULE h = NULL;
+    if (h == NULL) h = LoadLibraryA("ucrtbase.dll");
+    return h ? (void *)GetProcAddress(h, name) : NULL;
+}
+#define SCT_LIBM1(NAME)                                                                            \
+    double sct_i_##NAME(double x) {                                                                \
+        static sct_f1 fn = NULL;                                                                   \
+        if (fn == NULL) {                                                                          \
+            void *p = ucrt(#NAME);                                                                 \
+            fn = p ? (sct_f1)p : NAME;                                                             \
+        }                                                                                          \
+        return fn(x);                                                                              \
+    }
+double sct_i_atan2(double y, double x) {
+    static sct_f2 fn = NULL;
+    if (fn == NULL) {
+        void *p = ucrt("atan2");
+        fn = p ? (sct_f2)p : atan2;
+    }
+    return fn(y, x);
+}
+#else
+static void load_args(int argc, char **argv) {
+    sct_argc_ = argc;
+    sct_argv_ = argv;
+}
+#define SCT_LIBM1(NAME)                                                                            \
+    double sct_i_##NAME(double x) { return NAME(x); }
+double sct_i_atan2(double y, double x) { return atan2(y, x); }
+#endif
+
+SCT_LIBM1(sin)
+SCT_LIBM1(cos)
+SCT_LIBM1(tan)
+SCT_LIBM1(asin)
+SCT_LIBM1(acos)
+SCT_LIBM1(atan)
+SCT_LIBM1(exp)
+SCT_LIBM1(log)
+SCT_LIBM1(log10)
+
+double sct_i_floor(double x) { return floor(x); }
+double sct_i_ceil(double x) { return ceil(x); }
+
+int64_t sct_i_clock_ns(void) {
+#ifdef _WIN32
+    static LARGE_INTEGER freq = {0};
+    if (freq.QuadPart == 0) QueryPerformanceFrequency(&freq);
+    LARGE_INTEGER c;
+    QueryPerformanceCounter(&c);
+    int64_t f = freq.QuadPart;
+    return (c.QuadPart / f) * 1000000000 + (c.QuadPart % f) * 1000000000 / f;
+#else
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000000000 + ts.tv_nsec;
+#endif
+}
+
+void sct_i_sleep_ms(int64_t ms) {
+    if (ms <= 0) return;
+    fflush(stdout);
+#ifdef _WIN32
+    Sleep((DWORD)ms);
+#else
+    struct timespec ts = {(time_t)(ms / 1000), (long)(ms % 1000) * 1000000L};
+    nanosleep(&ts, NULL);
+#endif
+}
+
+int64_t sct_i_arg_count(void) { return sct_argc_ > 1 ? sct_argc_ - 1 : 0; }
+
+sct_str sct_i_arg(int64_t i) {
+    if (i < 0 || i >= sct_i_arg_count()) return EMPTY_STR;
+    return str_of_c(sct_argv_[i + 1]);
+}
+
+bool sct_i_env_has(sct_str name) {
+#ifdef _WIN32
+    wchar_t *w = utf8_to_wide(name);
+    bool found = _wgetenv(w) != NULL;
+    free(w);
+#else
+    char *c = c_string_of(name);
+    bool found = getenv(c) != NULL;
+    free(c);
+#endif
+    return found;
+}
+
+sct_str sct_i_env_get(sct_str name) {
+#ifdef _WIN32
+    wchar_t *w = utf8_to_wide(name);
+    const wchar_t *v = _wgetenv(w);
+    free(w);
+    if (v == NULL) return EMPTY_STR;
+    char *u = wide_to_utf8(v);
+    sct_str r = str_of_c(u);
+    free(u);
+    return r;
+#else
+    char *c = c_string_of(name);
+    const char *v = getenv(c);
+    free(c);
+    return v ? str_of_c(v) : EMPTY_STR;
+#endif
+}
+
+static bool stdin_at_eof = false;
+
+sct_str sct_i_read_line(void) {
+    fflush(stdout); /* a prompt printed before reading must be visible */
+    size_t n = 0, cap = 128;
+    char *buf = (char *)sct_xrealloc(NULL, cap);
+    int c;
+    while ((c = getchar()) != EOF && c != '\n') {
+        if (n == cap) buf = (char *)sct_xrealloc(buf, cap *= 2);
+        buf[n++] = (char)c;
+    }
+    if (c == EOF && n == 0) {
+        stdin_at_eof = true;
+        free(buf);
+        return EMPTY_STR;
+    }
+    if (n > 0 && buf[n - 1] == '\r') n--;
+    sct_str r = new_str(buf, n);
+    free(buf);
+    return r;
+}
+
+bool sct_i_stdin_eof(void) { return stdin_at_eof; }
+
+void sct_i_eprint(sct_str text) {
+    fflush(stdout);
+    fwrite(text.ptr, 1, (size_t)text.len, stderr);
+    fputc('\n', stderr);
+    fflush(stderr);
+}
+
+static char io_error[256] = "";
+
+static void set_io_error(int err) {
+    if (err == 0) io_error[0] = '\0';
+    else snprintf(io_error, sizeof io_error, "%s", strerror(err));
+}
+
+static FILE *open_utf8(sct_str path, const char *mode) {
+#ifdef _WIN32
+    wchar_t *w = utf8_to_wide(path);
+    wchar_t wmode[4] = {0};
+    for (int i = 0; mode[i] != '\0' && i < 3; i++) wmode[i] = (wchar_t)mode[i];
+    FILE *f = _wfopen(w, wmode);
+    free(w);
+#else
+    char *c = c_string_of(path);
+    FILE *f = fopen(c, mode);
+    free(c);
+#endif
+    return f;
+}
+
+sct_str sct_i_file_read(sct_str path) {
+    errno = 0;
+    FILE *f = open_utf8(path, "rb");
+    if (f == NULL) {
+        set_io_error(errno ? errno : ENOENT);
+        return EMPTY_STR;
+    }
+    size_t n = 0, cap = 4096;
+    char *buf = (char *)sct_xrealloc(NULL, cap);
+    size_t got;
+    while ((got = fread(buf + n, 1, cap - n, f)) > 0) {
+        n += got;
+        if (n == cap) buf = (char *)sct_xrealloc(buf, cap *= 2);
+    }
+    int failed = ferror(f);
+    fclose(f);
+    if (failed) {
+        free(buf);
+        set_io_error(EIO);
+        return EMPTY_STR;
+    }
+    set_io_error(0);
+    sct_str r = new_str(buf, n);
+    free(buf);
+    return r;
+}
+
+bool sct_i_file_write(sct_str path, sct_str text, bool append) {
+    errno = 0;
+    FILE *f = open_utf8(path, append ? "ab" : "wb");
+    if (f == NULL) {
+        set_io_error(errno ? errno : EACCES);
+        return false;
+    }
+    size_t put = text.len > 0 ? fwrite(text.ptr, 1, (size_t)text.len, f) : 0;
+    int closed = fclose(f);
+    if (put != (size_t)text.len || closed != 0) {
+        set_io_error(errno ? errno : EIO);
+        return false;
+    }
+    set_io_error(0);
+    return true;
+}
+
+bool sct_i_file_exists(sct_str path) {
+#ifdef _WIN32
+    wchar_t *w = utf8_to_wide(path);
+    DWORD a = GetFileAttributesW(w);
+    free(w);
+    return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
+#else
+    char *c = c_string_of(path);
+    struct stat st;
+    bool ok = stat(c, &st) == 0 && S_ISREG(st.st_mode);
+    free(c);
+    return ok;
+#endif
+}
+
+bool sct_i_file_remove(sct_str path) {
+    errno = 0;
+#ifdef _WIN32
+    wchar_t *w = utf8_to_wide(path);
+    int rc = _wremove(w);
+    free(w);
+#else
+    char *c = c_string_of(path);
+    int rc = remove(c);
+    free(c);
+#endif
+    set_io_error(rc == 0 ? 0 : (errno ? errno : ENOENT));
+    return rc == 0;
+}
+
+sct_str sct_i_io_error(void) { return io_error[0] ? str_of_c(io_error) : EMPTY_STR; }
+
+int64_t sct_i_str_byte_len(sct_str s) { return s.len; }
+
+int64_t sct_i_str_byte(sct_str s, int64_t i) {
+    return (i >= 0 && i < s.len) ? (int64_t)(unsigned char)s.ptr[i] : -1;
+}
+
+int64_t sct_i_str_find(sct_str s, sct_str sub, int64_t start) {
+    if (start < 0 || start > s.len) return -1;
+    if (sub.len == 0) return start;
+    for (int64_t i = start; i + sub.len <= s.len; i++) {
+        if (s.ptr[i] == sub.ptr[0] && memcmp(s.ptr + i, sub.ptr, (size_t)sub.len) == 0) return i;
+    }
+    return -1;
+}
+
+/* A slice shares the bytes of `s` (one more reference to its owner): no copy. */
+sct_str sct_i_str_slice(sct_str s, int64_t a, int64_t b) {
+    if (a < 0) a = 0;
+    if (b > s.len) b = s.len;
+    if (a >= b) return EMPTY_STR;
+    sct_dup(s.owner);
+    return (sct_str){s.ptr + a, b - a, s.owner};
+}
+
+static sct_str ascii_case(sct_str s, bool upper) {
+    if (s.len == 0) return EMPTY_STR;
+    sct_str r = new_str(s.ptr, (size_t)s.len);
+    char *p = (char *)r.ptr;
+    for (int64_t i = 0; i < r.len; i++) {
+        if (upper && p[i] >= 'a' && p[i] <= 'z') p[i] = (char)(p[i] - 32);
+        if (!upper && p[i] >= 'A' && p[i] <= 'Z') p[i] = (char)(p[i] + 32);
+    }
+    return r;
+}
+
+sct_str sct_i_str_upper(sct_str s) { return ascii_case(s, true); }
+sct_str sct_i_str_lower(sct_str s) { return ascii_case(s, false); }
+
+/* Exact fixed-point formatting. printf cannot be trusted with ties (MinGW rounds 0.5 to "1", Python
+ * to "0"), so compute round_half_even(|x| * 10^d) exactly: a double is m * 2^e, which makes that a
+ * small big-integer calculation, then write the digits. */
+typedef struct big {
+    uint32_t w[100]; /* little-endian 32-bit words: enough for 2^53 * 5^1074 (and 2^1024 * 10^40) */
+    int n;
+} big;
+
+static void big_mul_small(big *b, uint32_t k) {
+    uint64_t carry = 0;
+    for (int i = 0; i < b->n; i++) {
+        uint64_t t = (uint64_t)b->w[i] * k + carry;
+        b->w[i] = (uint32_t)t;
+        carry = t >> 32;
+    }
+    if (carry) b->w[b->n++] = (uint32_t)carry;
+}
+
+static int big_bit(const big *b, int i) {
+    return i / 32 < b->n ? (int)((b->w[i / 32] >> (i % 32)) & 1u) : 0;
+}
+
+/* b = b / 2^k, rounded half to even. */
+static void big_shr_even(big *b, int k) {
+    int half = big_bit(b, k - 1), sticky = 0;
+    for (int i = 0; i < k - 1 && !sticky; i++) sticky = big_bit(b, i);
+    int words = k / 32, bits = k % 32;
+    for (int i = 0; i < b->n; i++) {
+        uint64_t lo = i + words < b->n ? b->w[i + words] : 0;
+        uint64_t hi = i + words + 1 < b->n ? b->w[i + words + 1] : 0;
+        b->w[i] = (uint32_t)(((hi << 32) | lo) >> bits);
+    }
+    b->n = b->n > words ? b->n - words : 0;
+    while (b->n > 0 && b->w[b->n - 1] == 0) b->n--;
+    if (half && (sticky || (b->n > 0 && (b->w[0] & 1u)))) {
+        for (int i = 0;; i++) { /* add 1 */
+            if (i == b->n) b->w[b->n++] = 0;
+            if (++b->w[i] != 0) break;
+        }
+    }
+}
+
+static uint32_t big_div_small(big *b, uint32_t d) {
+    uint64_t rem = 0;
+    for (int i = b->n - 1; i >= 0; i--) {
+        uint64_t cur = (rem << 32) | b->w[i];
+        b->w[i] = (uint32_t)(cur / d);
+        rem = cur % d;
+    }
+    while (b->n > 0 && b->w[b->n - 1] == 0) b->n--;
+    return (uint32_t)rem;
+}
+
+/* Every decimal digit of x > 0, exactly (most significant first; at most ~770). x = m * 2^e, which
+ * is m * 2^e for e >= 0 and m * 5^k * 10^-k for e = -k < 0: both are whole numbers times a power of
+ * ten. Sets *exp10 to the decimal exponent of the first digit; returns the number of digits. */
+static int exact_digits(double x, char *out, int *exp10) {
+    int e;
+    uint64_t m = (uint64_t)ldexp(frexp(x, &e), 53);
+    e -= 53;
+    while (m != 0 && (m & 1u) == 0) { /* smaller numbers: drop trailing zero bits */
+        m >>= 1;
+        e++;
+    }
+    big b = {{0}, 0};
+    for (uint64_t v = m; v != 0; v >>= 32) b.w[b.n++] = (uint32_t)v;
+    int k = 0;
+    if (e > 0) {
+        for (int i = e; i > 0; i -= 16) big_mul_small(&b, 1u << (i < 16 ? i : 16));
+    } else {
+        k = -e;
+        for (int i = k; i > 0; i -= 13) { /* 5^13 < 2^32 */
+            uint32_t f = 1;
+            for (int j = 0; j < (i < 13 ? i : 13); j++) f *= 5;
+            big_mul_small(&b, f);
+        }
+    }
+    char rev[800];
+    int n = 0;
+    while (b.n > 0) {
+        uint32_t chunk = big_div_small(&b, 1000000000u); /* nine digits at a time */
+        for (int j = 0; j < 9 && (b.n > 0 || chunk != 0); j++) {
+            rev[n++] = (char)('0' + chunk % 10);
+            chunk /= 10;
+        }
+    }
+    for (int i = 0; i < n; i++) out[i] = rev[n - 1 - i];
+    *exp10 = n - 1 - k;
+    return n;
+}
+
+sct_str sct_i_fmt_fixed(double x, int64_t digits) {
+    if (isnan(x)) return SCT_STR("nan", 3);
+    if (isinf(x)) return x > 0 ? SCT_STR("inf", 3) : SCT_STR("-inf", 4);
+    int d = digits < 0 ? 0 : (digits > 40 ? 40 : (int)digits);
+    int e;
+    double frac = frexp(fabs(x), &e);
+    uint64_t m = (uint64_t)ldexp(frac, 53); /* |x| = m * 2^(e - 53) exactly */
+    e -= 53;
+    big b = {{0}, 0};
+    for (uint64_t v = m; v != 0; v >>= 32) b.w[b.n++] = (uint32_t)v;
+    for (int i = 0; i < d; i++) big_mul_small(&b, 10);
+    for (int k = e; k > 0; k -= 16) big_mul_small(&b, 1u << (k < 16 ? k : 16));
+    if (e < 0) big_shr_even(&b, -e);
+    char tmp[480];
+    int n = 0;
+    while (b.n > 0 || n <= d) tmp[n++] = (char)('0' + big_div_small(&b, 10));
+    char out[490];
+    int k = 0;
+    if (signbit(x)) out[k++] = '-';
+    for (int i = n - 1; i >= 0; i--) {
+        out[k++] = tmp[i];
+        if (i == d && d > 0) out[k++] = '.';
+    }
+    return new_str(out, (size_t)k);
+}
+
+/* MinGW's strtod is sometimes one unit in the last place off (found by a differential test against
+ * Python's float()); the Universal C Runtime's is correctly rounded, so use that on Windows. */
+typedef double (*sct_strtod_fn)(const char *, char **);
+static double read_double(const char *text) {
+    static sct_strtod_fn fn = NULL;
+    if (fn == NULL) {
+#ifdef _WIN32
+        void *p = ucrt("strtod");
+        fn = p ? (sct_strtod_fn)p : strtod;
+#else
+        fn = strtod;
+#endif
+    }
+    return fn(text, NULL);
+}
+
+double sct_i_str_to_f64(sct_str s) {
+    char *c = c_string_of(s);
+    double v = read_double(c);
+    free(c);
+    return v;
+}

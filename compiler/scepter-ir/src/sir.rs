@@ -108,6 +108,22 @@ pub enum Inst {
         args: Vec<LocalId>,
         loc: Span,
     },
+    /// `dst = list.method(args)` for pop, insert, remove, index, contains, sort, reverse, clear and
+    /// extend (std.list). `pop` hands the item's reference to `dst`; `insert` stores its value.
+    ListMethod {
+        dst: LocalId,
+        method: String,
+        list: LocalId,
+        args: Vec<LocalId>,
+        loc: Span,
+    },
+    /// A standard-library intrinsic (`__sin`, `__file_read` ...): a call into the C runtime with
+    /// primitive and `str` arguments only. The result (if any) is a new value.
+    Intrinsic {
+        dst: LocalId,
+        name: String,
+        args: Vec<LocalId>,
+    },
     /// `dst = a struct whose fields are the given locals, in declaration order`. `on_stack`: escape
     /// analysis proved no reference outlives the function, so the object lives in a C local.
     NewStruct {
@@ -435,6 +451,16 @@ impl Program {
             Inst::Drop { src } => format!("drop {}", n(src)),
             Inst::Move { dst, src } => format!("{} = move {}", n(dst), n(src)),
             Inst::Forget { src } => format!("forget {}", n(src)),
+            Inst::ListMethod {
+                dst,
+                method,
+                list: l,
+                args,
+                ..
+            } => format!("{} = {}.{method}({})", n(dst), n(l), list(f, args)),
+            Inst::Intrinsic { dst, name, args } => {
+                format!("{} = intrinsic {name}({})", n(dst), list(f, args))
+            }
             Inst::StrAppend { dst, rhs } => format!("{} = append {}, {}", n(dst), n(dst), n(rhs)),
         }
     }

@@ -1,0 +1,1608 @@
+# Shows: exact float printing, fixed formatting and parsing on 400 random doubles.
+# Expected output comes from the Python prototype (the reference).
+
+import std.fmt
+import std.string
+
+def main():
+    print(3966.375, std.fmt.fixed(3966.375, 16))
+    print(std.string.to_float("3966.375"))
+    print(-9.084866564617139e+135, std.fmt.fixed(-9.084866564617139e+135, 3))
+    print(std.string.to_float("-9.084866564617139e+135"))
+    print(2.4243908067430783e-33, std.fmt.fixed(2.4243908067430783e-33, 19))
+    print(std.string.to_float("2.4243908067430783e-33"))
+    print(-6.395187664747899e-239, std.fmt.fixed(-6.395187664747899e-239, 13))
+    print(std.string.to_float("-6.395187664747899e-239"))
+    print(5450.625, std.fmt.fixed(5450.625, 15))
+    print(std.string.to_float("5450.625"))
+    print(-5.966270874898854e+28, std.fmt.fixed(-5.966270874898854e+28, 18))
+    print(std.string.to_float("-5.966270874898854e+28"))
+    print(8.048993074024992e-13, std.fmt.fixed(8.048993074024992e-13, 0))
+    print(std.string.to_float("8.048993074024992e-13"))
+    print(4.0008732257178524e-209, std.fmt.fixed(4.0008732257178524e-209, 3))
+    print(std.string.to_float("4.0008732257178524e-209"))
+    print(-9287.125, std.fmt.fixed(-9287.125, 14))
+    print(std.string.to_float("-9287.125"))
+    print(-1.5034404288330408e+80, std.fmt.fixed(-1.5034404288330408e+80, 15))
+    print(std.string.to_float("-1.5034404288330408e+80"))
+    print(3.2574177083336816e+79, std.fmt.fixed(3.2574177083336816e+79, 6))
+    print(std.string.to_float("3.2574177083336816e+79"))
+    print(153.30424770720256, std.fmt.fixed(153.30424770720256, 11))
+    print(std.string.to_float("153.30424770720256"))
+    print(-813.75, std.fmt.fixed(-813.75, 12))
+    print(std.string.to_float("-813.75"))
+    print(-2.2777952830891023e-05, std.fmt.fixed(-2.2777952830891023e-05, 16))
+    print(std.string.to_float("-2.2777952830891023e-05"))
+    print(1.4910856163826486e-214, std.fmt.fixed(1.4910856163826486e-214, 10))
+    print(std.string.to_float("1.4910856163826486e-214"))
+    print(-8.092452405915482e-238, std.fmt.fixed(-8.092452405915482e-238, 17))
+    print(std.string.to_float("-8.092452405915482e-238"))
+    print(2489.625, std.fmt.fixed(2489.625, 4))
+    print(std.string.to_float("2489.625"))
+    print(-3.896971358993035e-130, std.fmt.fixed(-3.896971358993035e-130, 18))
+    print(std.string.to_float("-3.896971358993035e-130"))
+    print(3.757553262601872e-278, std.fmt.fixed(3.757553262601872e-278, 11))
+    print(std.string.to_float("3.757553262601872e-278"))
+    print(3.820580859282809e+260, std.fmt.fixed(3.820580859282809e+260, 13))
+    print(std.string.to_float("3.820580859282809e+260"))
+    print(6692.75, std.fmt.fixed(6692.75, 17))
+    print(std.string.to_float("6692.75"))
+    print(-7.209716160684589e+144, std.fmt.fixed(-7.209716160684589e+144, 3))
+    print(std.string.to_float("-7.209716160684589e+144"))
+    print(-7.805184752373818e-301, std.fmt.fixed(-7.805184752373818e-301, 19))
+    print(std.string.to_float("-7.805184752373818e-301"))
+    print(3.300835153957664e+297, std.fmt.fixed(3.300835153957664e+297, 12))
+    print(std.string.to_float("3.300835153957664e+297"))
+    print(-4024.875, std.fmt.fixed(-4024.875, 13))
+    print(std.string.to_float("-4024.875"))
+    print(-4.0834615194938054e+217, std.fmt.fixed(-4.0834615194938054e+217, 15))
+    print(std.string.to_float("-4.0834615194938054e+217"))
+    print(-1.7607716454620038e-286, std.fmt.fixed(-1.7607716454620038e-286, 0))
+    print(std.string.to_float("-1.7607716454620038e-286"))
+    print(8.154073177322925e-32, std.fmt.fixed(8.154073177322925e-32, 4))
+    print(std.string.to_float("8.154073177322925e-32"))
+    print(10590.375, std.fmt.fixed(10590.375, 16))
+    print(std.string.to_float("10590.375"))
+    print(-1.8998801252635044e-98, std.fmt.fixed(-1.8998801252635044e-98, 3))
+    print(std.string.to_float("-1.8998801252635044e-98"))
+    print(-7.21255942318513e-158, std.fmt.fixed(-7.21255942318513e-158, 13))
+    print(std.string.to_float("-7.21255942318513e-158"))
+    print(4.655637514654697e-133, std.fmt.fixed(4.655637514654697e-133, 15))
+    print(std.string.to_float("4.655637514654697e-133"))
+    print(-8501.875, std.fmt.fixed(-8501.875, 20))
+    print(std.string.to_float("-8501.875"))
+    print(1.947885253890655e+255, std.fmt.fixed(1.947885253890655e+255, 15))
+    print(std.string.to_float("1.947885253890655e+255"))
+    print(-3.930545895199581e+221, std.fmt.fixed(-3.930545895199581e+221, 17))
+    print(std.string.to_float("-3.930545895199581e+221"))
+    print(-6.053158016740732e-235, std.fmt.fixed(-6.053158016740732e-235, 12))
+    print(std.string.to_float("-6.053158016740732e-235"))
+    print(-2419.75, std.fmt.fixed(-2419.75, 17))
+    print(std.string.to_float("-2419.75"))
+    print(-1.4320265515324463e-127, std.fmt.fixed(-1.4320265515324463e-127, 16))
+    print(std.string.to_float("-1.4320265515324463e-127"))
+    print(3.5905201566945033e+282, std.fmt.fixed(3.5905201566945033e+282, 12))
+    print(std.string.to_float("3.5905201566945033e+282"))
+    print(6.246383615856098e-59, std.fmt.fixed(6.246383615856098e-59, 9))
+    print(std.string.to_float("6.246383615856098e-59"))
+    print(-12196.125, std.fmt.fixed(-12196.125, 1))
+    print(std.string.to_float("-12196.125"))
+    print(-9.59677379660409e-117, std.fmt.fixed(-9.59677379660409e-117, 19))
+    print(std.string.to_float("-9.59677379660409e-117"))
+    print(1.1409309512294977e+257, std.fmt.fixed(1.1409309512294977e+257, 16))
+    print(std.string.to_float("1.1409309512294977e+257"))
+    print(4.348280864646566e+295, std.fmt.fixed(4.348280864646566e+295, 11))
+    print(std.string.to_float("4.348280864646566e+295"))
+    print(-3976.75, std.fmt.fixed(-3976.75, 15))
+    print(std.string.to_float("-3976.75"))
+    print(-8.993043703636586e-295, std.fmt.fixed(-8.993043703636586e-295, 15))
+    print(std.string.to_float("-8.993043703636586e-295"))
+    print(3.0398243065020246e+227, std.fmt.fixed(3.0398243065020246e+227, 17))
+    print(std.string.to_float("3.0398243065020246e+227"))
+    print(-1.6971890130243327e+194, std.fmt.fixed(-1.6971890130243327e+194, 1))
+    print(std.string.to_float("-1.6971890130243327e+194"))
+    print(-2123.875, std.fmt.fixed(-2123.875, 14))
+    print(std.string.to_float("-2123.875"))
+    print(-4.480296018346649e+76, std.fmt.fixed(-4.480296018346649e+76, 3))
+    print(std.string.to_float("-4.480296018346649e+76"))
+    print(-3.335103256053287e-75, std.fmt.fixed(-3.335103256053287e-75, 16))
+    print(std.string.to_float("-3.335103256053287e-75"))
+    print(3.331240857407114e+250, std.fmt.fixed(3.331240857407114e+250, 5))
+    print(std.string.to_float("3.331240857407114e+250"))
+    print(11354.25, std.fmt.fixed(11354.25, 15))
+    print(std.string.to_float("11354.25"))
+    print(2.2309285797923003e-229, std.fmt.fixed(2.2309285797923003e-229, 20))
+    print(std.string.to_float("2.2309285797923003e-229"))
+    print(-1.9693856011061571e+189, std.fmt.fixed(-1.9693856011061571e+189, 15))
+    print(std.string.to_float("-1.9693856011061571e+189"))
+    print(1.7325057427125661e-189, std.fmt.fixed(1.7325057427125661e-189, 6))
+    print(std.string.to_float("1.7325057427125661e-189"))
+    print(977.75, std.fmt.fixed(977.75, 4))
+    print(std.string.to_float("977.75"))
+    print(-3.822455985307664e+205, std.fmt.fixed(-3.822455985307664e+205, 0))
+    print(std.string.to_float("-3.822455985307664e+205"))
+    print(1.9500973515122037e-308, std.fmt.fixed(1.9500973515122037e-308, 14))
+    print(std.string.to_float("1.9500973515122037e-308"))
+    print(-3.203358754485657e-251, std.fmt.fixed(-3.203358754485657e-251, 2))
+    print(std.string.to_float("-3.203358754485657e-251"))
+    print(-5986.0, std.fmt.fixed(-5986.0, 7))
+    print(std.string.to_float("-5986.0"))
+    print(-2.187153498027893e-159, std.fmt.fixed(-2.187153498027893e-159, 1))
+    print(std.string.to_float("-2.187153498027893e-159"))
+    print(-2.1885261495715506e-251, std.fmt.fixed(-2.1885261495715506e-251, 8))
+    print(std.string.to_float("-2.1885261495715506e-251"))
+    print(-5931973298.082308, std.fmt.fixed(-5931973298.082308, 20))
+    print(std.string.to_float("-5931973298.082308"))
+    print(-12331.875, std.fmt.fixed(-12331.875, 10))
+    print(std.string.to_float("-12331.875"))
+    print(-3.0799291331042804e-206, std.fmt.fixed(-3.0799291331042804e-206, 18))
+    print(std.string.to_float("-3.0799291331042804e-206"))
+    print(-3.812362963786873e+217, std.fmt.fixed(-3.812362963786873e+217, 15))
+    print(std.string.to_float("-3.812362963786873e+217"))
+    print(-7.943552952334989e-37, std.fmt.fixed(-7.943552952334989e-37, 4))
+    print(std.string.to_float("-7.943552952334989e-37"))
+    print(2998.625, std.fmt.fixed(2998.625, 18))
+    print(std.string.to_float("2998.625"))
+    print(-1.3267157032374708e+257, std.fmt.fixed(-1.3267157032374708e+257, 19))
+    print(std.string.to_float("-1.3267157032374708e+257"))
+    print(-3.024859275843194e-71, std.fmt.fixed(-3.024859275843194e-71, 16))
+    print(std.string.to_float("-3.024859275843194e-71"))
+    print(1.4659212817012608e-204, std.fmt.fixed(1.4659212817012608e-204, 13))
+    print(std.string.to_float("1.4659212817012608e-204"))
+    print(-8065.0, std.fmt.fixed(-8065.0, 18))
+    print(std.string.to_float("-8065.0"))
+    print(-3.6958932336928586e-299, std.fmt.fixed(-3.6958932336928586e-299, 13))
+    print(std.string.to_float("-3.6958932336928586e-299"))
+    print(-6.835443372543572e+71, std.fmt.fixed(-6.835443372543572e+71, 4))
+    print(std.string.to_float("-6.835443372543572e+71"))
+    print(-3.020884455653757e+70, std.fmt.fixed(-3.020884455653757e+70, 6))
+    print(std.string.to_float("-3.020884455653757e+70"))
+    print(-9022.25, std.fmt.fixed(-9022.25, 12))
+    print(std.string.to_float("-9022.25"))
+    print(4.0406195165512454e-218, std.fmt.fixed(4.0406195165512454e-218, 1))
+    print(std.string.to_float("4.0406195165512454e-218"))
+    print(8.941527025743202e+119, std.fmt.fixed(8.941527025743202e+119, 20))
+    print(std.string.to_float("8.941527025743202e+119"))
+    print(-7.167260143582213e+227, std.fmt.fixed(-7.167260143582213e+227, 0))
+    print(std.string.to_float("-7.167260143582213e+227"))
+    print(3098.25, std.fmt.fixed(3098.25, 10))
+    print(std.string.to_float("3098.25"))
+    print(3.099312144799e+66, std.fmt.fixed(3.099312144799e+66, 14))
+    print(std.string.to_float("3.099312144799e+66"))
+    print(-3.071617488317084e+202, std.fmt.fixed(-3.071617488317084e+202, 3))
+    print(std.string.to_float("-3.071617488317084e+202"))
+    print(-2.647646606377053e+245, std.fmt.fixed(-2.647646606377053e+245, 14))
+    print(std.string.to_float("-2.647646606377053e+245"))
+    print(-6905.5, std.fmt.fixed(-6905.5, 4))
+    print(std.string.to_float("-6905.5"))
+    print(-1.7993501666811676e-284, std.fmt.fixed(-1.7993501666811676e-284, 6))
+    print(std.string.to_float("-1.7993501666811676e-284"))
+    print(-1.4138161917556053e-156, std.fmt.fixed(-1.4138161917556053e-156, 10))
+    print(std.string.to_float("-1.4138161917556053e-156"))
+    print(-1.5025066337540488e-187, std.fmt.fixed(-1.5025066337540488e-187, 7))
+    print(std.string.to_float("-1.5025066337540488e-187"))
+    print(-10222.375, std.fmt.fixed(-10222.375, 17))
+    print(std.string.to_float("-10222.375"))
+    print(1.4649080099922409e-266, std.fmt.fixed(1.4649080099922409e-266, 6))
+    print(std.string.to_float("1.4649080099922409e-266"))
+    print(-5.392809727605382e+211, std.fmt.fixed(-5.392809727605382e+211, 5))
+    print(std.string.to_float("-5.392809727605382e+211"))
+    print(-6.815233481250858e-126, std.fmt.fixed(-6.815233481250858e-126, 17))
+    print(std.string.to_float("-6.815233481250858e-126"))
+    print(-10921.0, std.fmt.fixed(-10921.0, 14))
+    print(std.string.to_float("-10921.0"))
+    print(-1353627.8680952683, std.fmt.fixed(-1353627.8680952683, 20))
+    print(std.string.to_float("-1353627.8680952683"))
+    print(4.4142589235996224e+288, std.fmt.fixed(4.4142589235996224e+288, 0))
+    print(std.string.to_float("4.4142589235996224e+288"))
+    print(-4.5930935525138564e-129, std.fmt.fixed(-4.5930935525138564e-129, 16))
+    print(std.string.to_float("-4.5930935525138564e-129"))
+    print(4436.125, std.fmt.fixed(4436.125, 4))
+    print(std.string.to_float("4436.125"))
+    print(-7.286832823867952e-110, std.fmt.fixed(-7.286832823867952e-110, 5))
+    print(std.string.to_float("-7.286832823867952e-110"))
+    print(2.8067675899276916e+28, std.fmt.fixed(2.8067675899276916e+28, 13))
+    print(std.string.to_float("2.8067675899276916e+28"))
+    print(4.308991310169464e+202, std.fmt.fixed(4.308991310169464e+202, 2))
+    print(std.string.to_float("4.308991310169464e+202"))
+    print(-6365.875, std.fmt.fixed(-6365.875, 11))
+    print(std.string.to_float("-6365.875"))
+    print(7.676674562516166e+16, std.fmt.fixed(7.676674562516166e+16, 14))
+    print(std.string.to_float("7.676674562516166e+16"))
+    print(-4.2711951009060743e+307, std.fmt.fixed(-4.2711951009060743e+307, 13))
+    print(std.string.to_float("-4.2711951009060743e+307"))
+    print(5.615651922889645e+268, std.fmt.fixed(5.615651922889645e+268, 5))
+    print(std.string.to_float("5.615651922889645e+268"))
+    print(3295.875, std.fmt.fixed(3295.875, 14))
+    print(std.string.to_float("3295.875"))
+    print(-4.689365682526669e-275, std.fmt.fixed(-4.689365682526669e-275, 16))
+    print(std.string.to_float("-4.689365682526669e-275"))
+    print(5.129604620064746e+29, std.fmt.fixed(5.129604620064746e+29, 3))
+    print(std.string.to_float("5.129604620064746e+29"))
+    print(2.129668380311282e-44, std.fmt.fixed(2.129668380311282e-44, 7))
+    print(std.string.to_float("2.129668380311282e-44"))
+    print(-9448.75, std.fmt.fixed(-9448.75, 14))
+    print(std.string.to_float("-9448.75"))
+    print(3.2613344041890405e+99, std.fmt.fixed(3.2613344041890405e+99, 13))
+    print(std.string.to_float("3.2613344041890405e+99"))
+    print(-2.5323330988262986e+41, std.fmt.fixed(-2.5323330988262986e+41, 5))
+    print(std.string.to_float("-2.5323330988262986e+41"))
+    print(3.895843819960249e-275, std.fmt.fixed(3.895843819960249e-275, 11))
+    print(std.string.to_float("3.895843819960249e-275"))
+    print(-975.5, std.fmt.fixed(-975.5, 17))
+    print(std.string.to_float("-975.5"))
+    print(-1.8029254690545748e-219, std.fmt.fixed(-1.8029254690545748e-219, 17))
+    print(std.string.to_float("-1.8029254690545748e-219"))
+    print(2.1098624262380116e-173, std.fmt.fixed(2.1098624262380116e-173, 19))
+    print(std.string.to_float("2.1098624262380116e-173"))
+    print(7.717796446680804e+37, std.fmt.fixed(7.717796446680804e+37, 17))
+    print(std.string.to_float("7.717796446680804e+37"))
+    print(11452.375, std.fmt.fixed(11452.375, 6))
+    print(std.string.to_float("11452.375"))
+    print(2.6768269329708735e+55, std.fmt.fixed(2.6768269329708735e+55, 18))
+    print(std.string.to_float("2.6768269329708735e+55"))
+    print(-1.1550201994857413e-98, std.fmt.fixed(-1.1550201994857413e-98, 17))
+    print(std.string.to_float("-1.1550201994857413e-98"))
+    print(1.4710879026633676e-183, std.fmt.fixed(1.4710879026633676e-183, 8))
+    print(std.string.to_float("1.4710879026633676e-183"))
+    print(1788.5, std.fmt.fixed(1788.5, 5))
+    print(std.string.to_float("1788.5"))
+    print(-4.018105247729e-81, std.fmt.fixed(-4.018105247729e-81, 1))
+    print(std.string.to_float("-4.018105247729e-81"))
+    print(2.153924284285396e+131, std.fmt.fixed(2.153924284285396e+131, 5))
+    print(std.string.to_float("2.153924284285396e+131"))
+    print(-2.8693439762790895e-148, std.fmt.fixed(-2.8693439762790895e-148, 3))
+    print(std.string.to_float("-2.8693439762790895e-148"))
+    print(-3430.375, std.fmt.fixed(-3430.375, 18))
+    print(std.string.to_float("-3430.375"))
+    print(7.403621031094195e-230, std.fmt.fixed(7.403621031094195e-230, 9))
+    print(std.string.to_float("7.403621031094195e-230"))
+    print(9.538712200064963e+79, std.fmt.fixed(9.538712200064963e+79, 5))
+    print(std.string.to_float("9.538712200064963e+79"))
+    print(72762128.69493145, std.fmt.fixed(72762128.69493145, 2))
+    print(std.string.to_float("72762128.69493145"))
+    print(-4077.25, std.fmt.fixed(-4077.25, 13))
+    print(std.string.to_float("-4077.25"))
+    print(1.2326437526003175e-289, std.fmt.fixed(1.2326437526003175e-289, 1))
+    print(std.string.to_float("1.2326437526003175e-289"))
+    print(1.2864321956045808e-18, std.fmt.fixed(1.2864321956045808e-18, 0))
+    print(std.string.to_float("1.2864321956045808e-18"))
+    print(5.509916950186949e-157, std.fmt.fixed(5.509916950186949e-157, 3))
+    print(std.string.to_float("5.509916950186949e-157"))
+    print(6390.125, std.fmt.fixed(6390.125, 11))
+    print(std.string.to_float("6390.125"))
+    print(-1.0015749554332567e+37, std.fmt.fixed(-1.0015749554332567e+37, 14))
+    print(std.string.to_float("-1.0015749554332567e+37"))
+    print(-1.1816851883272755e-153, std.fmt.fixed(-1.1816851883272755e-153, 20))
+    print(std.string.to_float("-1.1816851883272755e-153"))
+    print(-1.107886586697693e-166, std.fmt.fixed(-1.107886586697693e-166, 1))
+    print(std.string.to_float("-1.107886586697693e-166"))
+    print(-2143.25, std.fmt.fixed(-2143.25, 19))
+    print(std.string.to_float("-2143.25"))
+    print(-1.104053572266094e-192, std.fmt.fixed(-1.104053572266094e-192, 14))
+    print(std.string.to_float("-1.104053572266094e-192"))
+    print(-6.706546159712954e+282, std.fmt.fixed(-6.706546159712954e+282, 3))
+    print(std.string.to_float("-6.706546159712954e+282"))
+    print(2.5233569020375985e+153, std.fmt.fixed(2.5233569020375985e+153, 16))
+    print(std.string.to_float("2.5233569020375985e+153"))
+    print(-4256.375, std.fmt.fixed(-4256.375, 12))
+    print(std.string.to_float("-4256.375"))
+    print(-2.001627382868934e+243, std.fmt.fixed(-2.001627382868934e+243, 11))
+    print(std.string.to_float("-2.001627382868934e+243"))
+    print(-1.985969756214452e-18, std.fmt.fixed(-1.985969756214452e-18, 13))
+    print(std.string.to_float("-1.985969756214452e-18"))
+    print(1.696721525920355e-279, std.fmt.fixed(1.696721525920355e-279, 9))
+    print(std.string.to_float("1.696721525920355e-279"))
+    print(-3011.875, std.fmt.fixed(-3011.875, 3))
+    print(std.string.to_float("-3011.875"))
+    print(-2.4394599407614083e+22, std.fmt.fixed(-2.4394599407614083e+22, 13))
+    print(std.string.to_float("-2.4394599407614083e+22"))
+    print(-4.1909896805531295e-203, std.fmt.fixed(-4.1909896805531295e-203, 0))
+    print(std.string.to_float("-4.1909896805531295e-203"))
+    print(-1.8997841410335635e+255, std.fmt.fixed(-1.8997841410335635e+255, 10))
+    print(std.string.to_float("-1.8997841410335635e+255"))
+    print(-10660.25, std.fmt.fixed(-10660.25, 3))
+    print(std.string.to_float("-10660.25"))
+    print(-5.789497651137702e-162, std.fmt.fixed(-5.789497651137702e-162, 3))
+    print(std.string.to_float("-5.789497651137702e-162"))
+    print(1.1797928638607997e-262, std.fmt.fixed(1.1797928638607997e-262, 4))
+    print(std.string.to_float("1.1797928638607997e-262"))
+    print(3.9874681940698834e+128, std.fmt.fixed(3.9874681940698834e+128, 19))
+    print(std.string.to_float("3.9874681940698834e+128"))
+    print(8989.125, std.fmt.fixed(8989.125, 9))
+    print(std.string.to_float("8989.125"))
+    print(6.405954687230894e+215, std.fmt.fixed(6.405954687230894e+215, 18))
+    print(std.string.to_float("6.405954687230894e+215"))
+    print(9.396531954475944e+130, std.fmt.fixed(9.396531954475944e+130, 13))
+    print(std.string.to_float("9.396531954475944e+130"))
+    print(1.330505871341814e+157, std.fmt.fixed(1.330505871341814e+157, 7))
+    print(std.string.to_float("1.330505871341814e+157"))
+    print(9211.75, std.fmt.fixed(9211.75, 7))
+    print(std.string.to_float("9211.75"))
+    print(2.762908010037079e-154, std.fmt.fixed(2.762908010037079e-154, 5))
+    print(std.string.to_float("2.762908010037079e-154"))
+    print(1.2907602923158303e-273, std.fmt.fixed(1.2907602923158303e-273, 17))
+    print(std.string.to_float("1.2907602923158303e-273"))
+    print(-5.5872885019789486e-241, std.fmt.fixed(-5.5872885019789486e-241, 12))
+    print(std.string.to_float("-5.5872885019789486e-241"))
+    print(-7660.75, std.fmt.fixed(-7660.75, 7))
+    print(std.string.to_float("-7660.75"))
+    print(3.2448910952780765e-288, std.fmt.fixed(3.2448910952780765e-288, 8))
+    print(std.string.to_float("3.2448910952780765e-288"))
+    print(3.1184354659331383e+282, std.fmt.fixed(3.1184354659331383e+282, 13))
+    print(std.string.to_float("3.1184354659331383e+282"))
+    print(-2.3180423498267904e+257, std.fmt.fixed(-2.3180423498267904e+257, 10))
+    print(std.string.to_float("-2.3180423498267904e+257"))
+    print(8038.25, std.fmt.fixed(8038.25, 18))
+    print(std.string.to_float("8038.25"))
+    print(-5.4420051718340686e+110, std.fmt.fixed(-5.4420051718340686e+110, 5))
+    print(std.string.to_float("-5.4420051718340686e+110"))
+    print(8.557246212479332e-262, std.fmt.fixed(8.557246212479332e-262, 20))
+    print(std.string.to_float("8.557246212479332e-262"))
+    print(-7.416811320756911e+260, std.fmt.fixed(-7.416811320756911e+260, 16))
+    print(std.string.to_float("-7.416811320756911e+260"))
+    print(-1335.625, std.fmt.fixed(-1335.625, 20))
+    print(std.string.to_float("-1335.625"))
+    print(-819390.7602244626, std.fmt.fixed(-819390.7602244626, 10))
+    print(std.string.to_float("-819390.7602244626"))
+    print(-5.2827391205657844e-114, std.fmt.fixed(-5.2827391205657844e-114, 0))
+    print(std.string.to_float("-5.2827391205657844e-114"))
+    print(-4.1096782919770504e+281, std.fmt.fixed(-4.1096782919770504e+281, 7))
+    print(std.string.to_float("-4.1096782919770504e+281"))
+    print(-5230.875, std.fmt.fixed(-5230.875, 16))
+    print(std.string.to_float("-5230.875"))
+    print(1.1306808690623646e-122, std.fmt.fixed(1.1306808690623646e-122, 12))
+    print(std.string.to_float("1.1306808690623646e-122"))
+    print(-1.5850782976708894e+279, std.fmt.fixed(-1.5850782976708894e+279, 11))
+    print(std.string.to_float("-1.5850782976708894e+279"))
+    print(-7.06459487095726e+49, std.fmt.fixed(-7.06459487095726e+49, 7))
+    print(std.string.to_float("-7.06459487095726e+49"))
+    print(-3463.875, std.fmt.fixed(-3463.875, 10))
+    print(std.string.to_float("-3463.875"))
+    print(7.540002222696177e-61, std.fmt.fixed(7.540002222696177e-61, 11))
+    print(std.string.to_float("7.540002222696177e-61"))
+    print(2.230594614591909e+258, std.fmt.fixed(2.230594614591909e+258, 20))
+    print(std.string.to_float("2.230594614591909e+258"))
+    print(-1.6683664671024853e-248, std.fmt.fixed(-1.6683664671024853e-248, 15))
+    print(std.string.to_float("-1.6683664671024853e-248"))
+    print(9566.0, std.fmt.fixed(9566.0, 18))
+    print(std.string.to_float("9566.0"))
+    print(5.692003841874749e-77, std.fmt.fixed(5.692003841874749e-77, 5))
+    print(std.string.to_float("5.692003841874749e-77"))
+    print(1.8712469548945977e+198, std.fmt.fixed(1.8712469548945977e+198, 4))
+    print(std.string.to_float("1.8712469548945977e+198"))
+    print(-4.0428907311154746e+177, std.fmt.fixed(-4.0428907311154746e+177, 0))
+    print(std.string.to_float("-4.0428907311154746e+177"))
+    print(4645.0, std.fmt.fixed(4645.0, 13))
+    print(std.string.to_float("4645.0"))
+    print(2.0651653286834834e-262, std.fmt.fixed(2.0651653286834834e-262, 20))
+    print(std.string.to_float("2.0651653286834834e-262"))
+    print(7.627526018794517e-205, std.fmt.fixed(7.627526018794517e-205, 9))
+    print(std.string.to_float("7.627526018794517e-205"))
+    print(-4.831408992741688e-251, std.fmt.fixed(-4.831408992741688e-251, 8))
+    print(std.string.to_float("-4.831408992741688e-251"))
+    print(11732.5, std.fmt.fixed(11732.5, 3))
+    print(std.string.to_float("11732.5"))
+    print(-3.9254411944979704e+189, std.fmt.fixed(-3.9254411944979704e+189, 0))
+    print(std.string.to_float("-3.9254411944979704e+189"))
+    print(6.12589680721134e-41, std.fmt.fixed(6.12589680721134e-41, 18))
+    print(std.string.to_float("6.12589680721134e-41"))
+    print(-4.220296803745179e-219, std.fmt.fixed(-4.220296803745179e-219, 1))
+    print(std.string.to_float("-4.220296803745179e-219"))
+    print(-29.125, std.fmt.fixed(-29.125, 17))
+    print(std.string.to_float("-29.125"))
+    print(-8.524532504974812e+272, std.fmt.fixed(-8.524532504974812e+272, 16))
+    print(std.string.to_float("-8.524532504974812e+272"))
+    print(-4.578284427361584e-131, std.fmt.fixed(-4.578284427361584e-131, 5))
+    print(std.string.to_float("-4.578284427361584e-131"))
+    print(-7.213321975037676e-298, std.fmt.fixed(-7.213321975037676e-298, 3))
+    print(std.string.to_float("-7.213321975037676e-298"))
+    print(11505.0, std.fmt.fixed(11505.0, 12))
+    print(std.string.to_float("11505.0"))
+    print(-4.247453239112605e-250, std.fmt.fixed(-4.247453239112605e-250, 8))
+    print(std.string.to_float("-4.247453239112605e-250"))
+    print(2.242549664739857e-257, std.fmt.fixed(2.242549664739857e-257, 18))
+    print(std.string.to_float("2.242549664739857e-257"))
+    print(-1.7706330670524246e+46, std.fmt.fixed(-1.7706330670524246e+46, 6))
+    print(std.string.to_float("-1.7706330670524246e+46"))
+    print(-2901.875, std.fmt.fixed(-2901.875, 9))
+    print(std.string.to_float("-2901.875"))
+    print(1.5438675140342593e+44, std.fmt.fixed(1.5438675140342593e+44, 11))
+    print(std.string.to_float("1.5438675140342593e+44"))
+    print(-9.699686587024691e+274, std.fmt.fixed(-9.699686587024691e+274, 12))
+    print(std.string.to_float("-9.699686587024691e+274"))
+    print(-1.3405241290926321e+279, std.fmt.fixed(-1.3405241290926321e+279, 20))
+    print(std.string.to_float("-1.3405241290926321e+279"))
+    print(7355.75, std.fmt.fixed(7355.75, 20))
+    print(std.string.to_float("7355.75"))
+    print(-4.109994032906606e+233, std.fmt.fixed(-4.109994032906606e+233, 13))
+    print(std.string.to_float("-4.109994032906606e+233"))
+    print(-8.554600611237986e+76, std.fmt.fixed(-8.554600611237986e+76, 17))
+    print(std.string.to_float("-8.554600611237986e+76"))
+    print(-5.926283104985913e-35, std.fmt.fixed(-5.926283104985913e-35, 16))
+    print(std.string.to_float("-5.926283104985913e-35"))
+    print(-2188.875, std.fmt.fixed(-2188.875, 17))
+    print(std.string.to_float("-2188.875"))
+    print(1.6241997630728661e-106, std.fmt.fixed(1.6241997630728661e-106, 0))
+    print(std.string.to_float("1.6241997630728661e-106"))
+    print(8.651611737741637e-165, std.fmt.fixed(8.651611737741637e-165, 16))
+    print(std.string.to_float("8.651611737741637e-165"))
+    print(-2.8792631834909906e+163, std.fmt.fixed(-2.8792631834909906e+163, 20))
+    print(std.string.to_float("-2.8792631834909906e+163"))
+    print(-226.625, std.fmt.fixed(-226.625, 2))
+    print(std.string.to_float("-226.625"))
+    print(1.73704013525958e+65, std.fmt.fixed(1.73704013525958e+65, 6))
+    print(std.string.to_float("1.73704013525958e+65"))
+    print(1.6952020864940175e-118, std.fmt.fixed(1.6952020864940175e-118, 19))
+    print(std.string.to_float("1.6952020864940175e-118"))
+    print(0.011275035217542917, std.fmt.fixed(0.011275035217542917, 4))
+    print(std.string.to_float("0.011275035217542917"))
+    print(-1808.125, std.fmt.fixed(-1808.125, 15))
+    print(std.string.to_float("-1808.125"))
+    print(-1.5178655566999351e+153, std.fmt.fixed(-1.5178655566999351e+153, 2))
+    print(std.string.to_float("-1.5178655566999351e+153"))
+    print(6717631135890135.0, std.fmt.fixed(6717631135890135.0, 19))
+    print(std.string.to_float("6717631135890135.0"))
+    print(-9.947171417789469e-127, std.fmt.fixed(-9.947171417789469e-127, 3))
+    print(std.string.to_float("-9.947171417789469e-127"))
+    print(3843.0, std.fmt.fixed(3843.0, 3))
+    print(std.string.to_float("3843.0"))
+    print(-2.697120882959009e-285, std.fmt.fixed(-2.697120882959009e-285, 7))
+    print(std.string.to_float("-2.697120882959009e-285"))
+    print(2.076055198629657e+134, std.fmt.fixed(2.076055198629657e+134, 14))
+    print(std.string.to_float("2.076055198629657e+134"))
+    print(-1.8511313881336453e-203, std.fmt.fixed(-1.8511313881336453e-203, 11))
+    print(std.string.to_float("-1.8511313881336453e-203"))
+    print(-9620.875, std.fmt.fixed(-9620.875, 15))
+    print(std.string.to_float("-9620.875"))
+    print(6.133691180370139e+76, std.fmt.fixed(6.133691180370139e+76, 8))
+    print(std.string.to_float("6.133691180370139e+76"))
+    print(-8.497811985964304e-109, std.fmt.fixed(-8.497811985964304e-109, 7))
+    print(std.string.to_float("-8.497811985964304e-109"))
+    print(6.300986777866223e+92, std.fmt.fixed(6.300986777866223e+92, 13))
+    print(std.string.to_float("6.300986777866223e+92"))
+    print(-1630.5, std.fmt.fixed(-1630.5, 10))
+    print(std.string.to_float("-1630.5"))
+    print(-8.81981209322639e+182, std.fmt.fixed(-8.81981209322639e+182, 15))
+    print(std.string.to_float("-8.81981209322639e+182"))
+    print(6.829547332659281e+78, std.fmt.fixed(6.829547332659281e+78, 5))
+    print(std.string.to_float("6.829547332659281e+78"))
+    print(-6.636080282647252e+69, std.fmt.fixed(-6.636080282647252e+69, 14))
+    print(std.string.to_float("-6.636080282647252e+69"))
+    print(10082.375, std.fmt.fixed(10082.375, 11))
+    print(std.string.to_float("10082.375"))
+    print(-1.4907501087270616e+46, std.fmt.fixed(-1.4907501087270616e+46, 11))
+    print(std.string.to_float("-1.4907501087270616e+46"))
+    print(-9.24174446825191e+100, std.fmt.fixed(-9.24174446825191e+100, 18))
+    print(std.string.to_float("-9.24174446825191e+100"))
+    print(3.3950432599803716e-46, std.fmt.fixed(3.3950432599803716e-46, 4))
+    print(std.string.to_float("3.3950432599803716e-46"))
+    print(6065.25, std.fmt.fixed(6065.25, 4))
+    print(std.string.to_float("6065.25"))
+    print(1.1412963010052845e+22, std.fmt.fixed(1.1412963010052845e+22, 10))
+    print(std.string.to_float("1.1412963010052845e+22"))
+    print(2.3582930025200953e-163, std.fmt.fixed(2.3582930025200953e-163, 10))
+    print(std.string.to_float("2.3582930025200953e-163"))
+    print(-5.670601079066635e+112, std.fmt.fixed(-5.670601079066635e+112, 14))
+    print(std.string.to_float("-5.670601079066635e+112"))
+    print(5362.375, std.fmt.fixed(5362.375, 20))
+    print(std.string.to_float("5362.375"))
+    print(9.019061797837405e-20, std.fmt.fixed(9.019061797837405e-20, 10))
+    print(std.string.to_float("9.019061797837405e-20"))
+    print(9.197277426403281e-132, std.fmt.fixed(9.197277426403281e-132, 17))
+    print(std.string.to_float("9.197277426403281e-132"))
+    print(1.034550703483283e-156, std.fmt.fixed(1.034550703483283e-156, 8))
+    print(std.string.to_float("1.034550703483283e-156"))
+    print(2509.75, std.fmt.fixed(2509.75, 20))
+    print(std.string.to_float("2509.75"))
+    print(3.903930384143189e+184, std.fmt.fixed(3.903930384143189e+184, 0))
+    print(std.string.to_float("3.903930384143189e+184"))
+    print(-9.353079085725467e-42, std.fmt.fixed(-9.353079085725467e-42, 10))
+    print(std.string.to_float("-9.353079085725467e-42"))
+    print(1.4712328844963329e+197, std.fmt.fixed(1.4712328844963329e+197, 10))
+    print(std.string.to_float("1.4712328844963329e+197"))
+    print(3709.75, std.fmt.fixed(3709.75, 20))
+    print(std.string.to_float("3709.75"))
+    print(-3.5426241110709353e+112, std.fmt.fixed(-3.5426241110709353e+112, 17))
+    print(std.string.to_float("-3.5426241110709353e+112"))
+    print(7.716810857820049e-50, std.fmt.fixed(7.716810857820049e-50, 13))
+    print(std.string.to_float("7.716810857820049e-50"))
+    print(-6.683638215832648e-126, std.fmt.fixed(-6.683638215832648e-126, 10))
+    print(std.string.to_float("-6.683638215832648e-126"))
+    print(599.375, std.fmt.fixed(599.375, 5))
+    print(std.string.to_float("599.375"))
+    print(2.191997651972611e+21, std.fmt.fixed(2.191997651972611e+21, 17))
+    print(std.string.to_float("2.191997651972611e+21"))
+    print(975.2396004355285, std.fmt.fixed(975.2396004355285, 4))
+    print(std.string.to_float("975.2396004355285"))
+    print(-2.633014673040552e-211, std.fmt.fixed(-2.633014673040552e-211, 20))
+    print(std.string.to_float("-2.633014673040552e-211"))
+    print(3095.625, std.fmt.fixed(3095.625, 15))
+    print(std.string.to_float("3095.625"))
+    print(3.583840818668663e-294, std.fmt.fixed(3.583840818668663e-294, 1))
+    print(std.string.to_float("3.583840818668663e-294"))
+    print(1.4971649982172657e-37, std.fmt.fixed(1.4971649982172657e-37, 20))
+    print(std.string.to_float("1.4971649982172657e-37"))
+    print(-1.5050783390677817e-110, std.fmt.fixed(-1.5050783390677817e-110, 8))
+    print(std.string.to_float("-1.5050783390677817e-110"))
+    print(-5644.25, std.fmt.fixed(-5644.25, 14))
+    print(std.string.to_float("-5644.25"))
+    print(3.170063658173804e+33, std.fmt.fixed(3.170063658173804e+33, 19))
+    print(std.string.to_float("3.170063658173804e+33"))
+    print(3.8456821311095726e+147, std.fmt.fixed(3.8456821311095726e+147, 2))
+    print(std.string.to_float("3.8456821311095726e+147"))
+    print(-2.1899916723437922e-71, std.fmt.fixed(-2.1899916723437922e-71, 6))
+    print(std.string.to_float("-2.1899916723437922e-71"))
+    print(-12126.75, std.fmt.fixed(-12126.75, 3))
+    print(std.string.to_float("-12126.75"))
+    print(8.816183007130234e+98, std.fmt.fixed(8.816183007130234e+98, 7))
+    print(std.string.to_float("8.816183007130234e+98"))
+    print(3.396148224062768e+263, std.fmt.fixed(3.396148224062768e+263, 6))
+    print(std.string.to_float("3.396148224062768e+263"))
+    print(-3.5758206406761514e-95, std.fmt.fixed(-3.5758206406761514e-95, 5))
+    print(std.string.to_float("-3.5758206406761514e-95"))
+    print(-9738.25, std.fmt.fixed(-9738.25, 18))
+    print(std.string.to_float("-9738.25"))
+    print(-1.807791666197698e-47, std.fmt.fixed(-1.807791666197698e-47, 16))
+    print(std.string.to_float("-1.807791666197698e-47"))
+    print(-7.495584492161485e-199, std.fmt.fixed(-7.495584492161485e-199, 17))
+    print(std.string.to_float("-7.495584492161485e-199"))
+    print(2.0177091825011945e-175, std.fmt.fixed(2.0177091825011945e-175, 0))
+    print(std.string.to_float("2.0177091825011945e-175"))
+    print(1247.25, std.fmt.fixed(1247.25, 1))
+    print(std.string.to_float("1247.25"))
+    print(-1.0021236052314448e-246, std.fmt.fixed(-1.0021236052314448e-246, 16))
+    print(std.string.to_float("-1.0021236052314448e-246"))
+    print(2.1518800062968965e-23, std.fmt.fixed(2.1518800062968965e-23, 15))
+    print(std.string.to_float("2.1518800062968965e-23"))
+    print(-1.2660645296386417e-107, std.fmt.fixed(-1.2660645296386417e-107, 10))
+    print(std.string.to_float("-1.2660645296386417e-107"))
+    print(-2085.75, std.fmt.fixed(-2085.75, 19))
+    print(std.string.to_float("-2085.75"))
+    print(8019145.918769706, std.fmt.fixed(8019145.918769706, 15))
+    print(std.string.to_float("8019145.918769706"))
+    print(2.0406235573210154e+95, std.fmt.fixed(2.0406235573210154e+95, 8))
+    print(std.string.to_float("2.0406235573210154e+95"))
+    print(-1.3241202917698906e-131, std.fmt.fixed(-1.3241202917698906e-131, 15))
+    print(std.string.to_float("-1.3241202917698906e-131"))
+    print(3250.875, std.fmt.fixed(3250.875, 11))
+    print(std.string.to_float("3250.875"))
+    print(-1.0088868975086088e+107, std.fmt.fixed(-1.0088868975086088e+107, 14))
+    print(std.string.to_float("-1.0088868975086088e+107"))
+    print(1.811769284664685e+145, std.fmt.fixed(1.811769284664685e+145, 8))
+    print(std.string.to_float("1.811769284664685e+145"))
+    print(-1.135382662680321e+114, std.fmt.fixed(-1.135382662680321e+114, 12))
+    print(std.string.to_float("-1.135382662680321e+114"))
+    print(6562.5, std.fmt.fixed(6562.5, 1))
+    print(std.string.to_float("6562.5"))
+    print(4.489965826247843e+198, std.fmt.fixed(4.489965826247843e+198, 2))
+    print(std.string.to_float("4.489965826247843e+198"))
+    print(-7.576748598623403e-35, std.fmt.fixed(-7.576748598623403e-35, 20))
+    print(std.string.to_float("-7.576748598623403e-35"))
+    print(-1.3033534340412826e-297, std.fmt.fixed(-1.3033534340412826e-297, 17))
+    print(std.string.to_float("-1.3033534340412826e-297"))
+    print(-2715.375, std.fmt.fixed(-2715.375, 15))
+    print(std.string.to_float("-2715.375"))
+    print(8.466289719541421e-197, std.fmt.fixed(8.466289719541421e-197, 16))
+    print(std.string.to_float("8.466289719541421e-197"))
+    print(-5.3058065943825455e-281, std.fmt.fixed(-5.3058065943825455e-281, 19))
+    print(std.string.to_float("-5.3058065943825455e-281"))
+    print(1.9464757382276877e+295, std.fmt.fixed(1.9464757382276877e+295, 10))
+    print(std.string.to_float("1.9464757382276877e+295"))
+    print(-701.0, std.fmt.fixed(-701.0, 5))
+    print(std.string.to_float("-701.0"))
+    print(-6.924923063759089e+294, std.fmt.fixed(-6.924923063759089e+294, 17))
+    print(std.string.to_float("-6.924923063759089e+294"))
+    print(-2.650504413788508e+59, std.fmt.fixed(-2.650504413788508e+59, 5))
+    print(std.string.to_float("-2.650504413788508e+59"))
+    print(3606875667.09452, std.fmt.fixed(3606875667.09452, 16))
+    print(std.string.to_float("3606875667.09452"))
+    print(44.5, std.fmt.fixed(44.5, 20))
+    print(std.string.to_float("44.5"))
+    print(-5.1469775077115074e+216, std.fmt.fixed(-5.1469775077115074e+216, 19))
+    print(std.string.to_float("-5.1469775077115074e+216"))
+    print(8.967061368563892e-44, std.fmt.fixed(8.967061368563892e-44, 0))
+    print(std.string.to_float("8.967061368563892e-44"))
+    print(1.2421566995889315e-11, std.fmt.fixed(1.2421566995889315e-11, 6))
+    print(std.string.to_float("1.2421566995889315e-11"))
+    print(4754.75, std.fmt.fixed(4754.75, 4))
+    print(std.string.to_float("4754.75"))
+    print(3.8201025051062797e-48, std.fmt.fixed(3.8201025051062797e-48, 8))
+    print(std.string.to_float("3.8201025051062797e-48"))
+    print(-9.356389081765048e+152, std.fmt.fixed(-9.356389081765048e+152, 15))
+    print(std.string.to_float("-9.356389081765048e+152"))
+    print(-4.728893246284381e-236, std.fmt.fixed(-4.728893246284381e-236, 10))
+    print(std.string.to_float("-4.728893246284381e-236"))
+    print(8827.875, std.fmt.fixed(8827.875, 12))
+    print(std.string.to_float("8827.875"))
+    print(-1.3694194019320965e-166, std.fmt.fixed(-1.3694194019320965e-166, 17))
+    print(std.string.to_float("-1.3694194019320965e-166"))
+    print(3.025392611943925e-121, std.fmt.fixed(3.025392611943925e-121, 19))
+    print(std.string.to_float("3.025392611943925e-121"))
+    print(-3.943162196251275e-56, std.fmt.fixed(-3.943162196251275e-56, 4))
+    print(std.string.to_float("-3.943162196251275e-56"))
+    print(-8199.0, std.fmt.fixed(-8199.0, 18))
+    print(std.string.to_float("-8199.0"))
+    print(-1.8297513795570307e+64, std.fmt.fixed(-1.8297513795570307e+64, 1))
+    print(std.string.to_float("-1.8297513795570307e+64"))
+    print(-1.0744957765027917e+49, std.fmt.fixed(-1.0744957765027917e+49, 9))
+    print(std.string.to_float("-1.0744957765027917e+49"))
+    print(-1.6329599249473687e+86, std.fmt.fixed(-1.6329599249473687e+86, 5))
+    print(std.string.to_float("-1.6329599249473687e+86"))
+    print(5205.125, std.fmt.fixed(5205.125, 11))
+    print(std.string.to_float("5205.125"))
+    print(8.085536742960322e+255, std.fmt.fixed(8.085536742960322e+255, 5))
+    print(std.string.to_float("8.085536742960322e+255"))
+    print(-1.0506549776161972e-70, std.fmt.fixed(-1.0506549776161972e-70, 1))
+    print(std.string.to_float("-1.0506549776161972e-70"))
+    print(9.159311431396553e-80, std.fmt.fixed(9.159311431396553e-80, 4))
+    print(std.string.to_float("9.159311431396553e-80"))
+    print(7907.875, std.fmt.fixed(7907.875, 15))
+    print(std.string.to_float("7907.875"))
+    print(-7.439114661403178e-252, std.fmt.fixed(-7.439114661403178e-252, 0))
+    print(std.string.to_float("-7.439114661403178e-252"))
+    print(2.943196069746867e-36, std.fmt.fixed(2.943196069746867e-36, 16))
+    print(std.string.to_float("2.943196069746867e-36"))
+    print(-3.265084142021262e+170, std.fmt.fixed(-3.265084142021262e+170, 17))
+    print(std.string.to_float("-3.265084142021262e+170"))
+    print(9795.125, std.fmt.fixed(9795.125, 13))
+    print(std.string.to_float("9795.125"))
+    print(-2.6349451807020775e+185, std.fmt.fixed(-2.6349451807020775e+185, 10))
+    print(std.string.to_float("-2.6349451807020775e+185"))
+    print(-8.476979665183717e-44, std.fmt.fixed(-8.476979665183717e-44, 16))
+    print(std.string.to_float("-8.476979665183717e-44"))
+    print(4.1914393863048223e+272, std.fmt.fixed(4.1914393863048223e+272, 0))
+    print(std.string.to_float("4.1914393863048223e+272"))
+    print(-932.125, std.fmt.fixed(-932.125, 18))
+    print(std.string.to_float("-932.125"))
+    print(-2.477337350509237e-56, std.fmt.fixed(-2.477337350509237e-56, 8))
+    print(std.string.to_float("-2.477337350509237e-56"))
+    print(-450224468.1655495, std.fmt.fixed(-450224468.1655495, 0))
+    print(std.string.to_float("-450224468.1655495"))
+    print(-1.245665152759945e-304, std.fmt.fixed(-1.245665152759945e-304, 6))
+    print(std.string.to_float("-1.245665152759945e-304"))
+    print(-9549.125, std.fmt.fixed(-9549.125, 13))
+    print(std.string.to_float("-9549.125"))
+    print(1.313205646768609e+226, std.fmt.fixed(1.313205646768609e+226, 6))
+    print(std.string.to_float("1.313205646768609e+226"))
+    print(-3.262997053956967e+113, std.fmt.fixed(-3.262997053956967e+113, 5))
+    print(std.string.to_float("-3.262997053956967e+113"))
+    print(1.1622867230453498e-31, std.fmt.fixed(1.1622867230453498e-31, 15))
+    print(std.string.to_float("1.1622867230453498e-31"))
+    print(-7305.875, std.fmt.fixed(-7305.875, 17))
+    print(std.string.to_float("-7305.875"))
+    print(-5.865136258914057e+148, std.fmt.fixed(-5.865136258914057e+148, 13))
+    print(std.string.to_float("-5.865136258914057e+148"))
+    print(7.191580346576931e+213, std.fmt.fixed(7.191580346576931e+213, 14))
+    print(std.string.to_float("7.191580346576931e+213"))
+    print(7.768901363339406e+139, std.fmt.fixed(7.768901363339406e+139, 6))
+    print(std.string.to_float("7.768901363339406e+139"))
+    print(8122.375, std.fmt.fixed(8122.375, 14))
+    print(std.string.to_float("8122.375"))
+    print(-2.3449426348720067e+244, std.fmt.fixed(-2.3449426348720067e+244, 17))
+    print(std.string.to_float("-2.3449426348720067e+244"))
+    print(1.4088074852600636e+286, std.fmt.fixed(1.4088074852600636e+286, 2))
+    print(std.string.to_float("1.4088074852600636e+286"))
+    print(-3.0559762586601904e+181, std.fmt.fixed(-3.0559762586601904e+181, 6))
+    print(std.string.to_float("-3.0559762586601904e+181"))
+    print(-8703.75, std.fmt.fixed(-8703.75, 2))
+    print(std.string.to_float("-8703.75"))
+    print(-8.283134553447906e-44, std.fmt.fixed(-8.283134553447906e-44, 19))
+    print(std.string.to_float("-8.283134553447906e-44"))
+    print(9.358683375939835e-114, std.fmt.fixed(9.358683375939835e-114, 3))
+    print(std.string.to_float("9.358683375939835e-114"))
+    print(1.1558437584749802e-57, std.fmt.fixed(1.1558437584749802e-57, 20))
+    print(std.string.to_float("1.1558437584749802e-57"))
+    print(1521.25, std.fmt.fixed(1521.25, 0))
+    print(std.string.to_float("1521.25"))
+    print(-6.439495266858929e+272, std.fmt.fixed(-6.439495266858929e+272, 4))
+    print(std.string.to_float("-6.439495266858929e+272"))
+    print(-1.1305953938417381e+180, std.fmt.fixed(-1.1305953938417381e+180, 20))
+    print(std.string.to_float("-1.1305953938417381e+180"))
+    print(2.6052910081717505e+23, std.fmt.fixed(2.6052910081717505e+23, 9))
+    print(std.string.to_float("2.6052910081717505e+23"))
+    print(551.5, std.fmt.fixed(551.5, 0))
+    print(std.string.to_float("551.5"))
+    print(-9.362362056186806e-283, std.fmt.fixed(-9.362362056186806e-283, 14))
+    print(std.string.to_float("-9.362362056186806e-283"))
+    print(6.1811239509975845e+28, std.fmt.fixed(6.1811239509975845e+28, 11))
+    print(std.string.to_float("6.1811239509975845e+28"))
+    print(-5.2887484567435845e+289, std.fmt.fixed(-5.2887484567435845e+289, 4))
+    print(std.string.to_float("-5.2887484567435845e+289"))
+    print(-7781.75, std.fmt.fixed(-7781.75, 17))
+    print(std.string.to_float("-7781.75"))
+    print(-1.4994357438181394e+271, std.fmt.fixed(-1.4994357438181394e+271, 11))
+    print(std.string.to_float("-1.4994357438181394e+271"))
+    print(2.5257108188101036e+157, std.fmt.fixed(2.5257108188101036e+157, 19))
+    print(std.string.to_float("2.5257108188101036e+157"))
+    print(-5.935739057640104e-194, std.fmt.fixed(-5.935739057640104e-194, 1))
+    print(std.string.to_float("-5.935739057640104e-194"))
+    print(9455.25, std.fmt.fixed(9455.25, 17))
+    print(std.string.to_float("9455.25"))
+    print(-2295108.652503133, std.fmt.fixed(-2295108.652503133, 8))
+    print(std.string.to_float("-2295108.652503133"))
+    print(-3.2768276784975653e-84, std.fmt.fixed(-3.2768276784975653e-84, 2))
+    print(std.string.to_float("-3.2768276784975653e-84"))
+    print(6.44012353638538e+269, std.fmt.fixed(6.44012353638538e+269, 11))
+    print(std.string.to_float("6.44012353638538e+269"))
+    print(4716.125, std.fmt.fixed(4716.125, 16))
+    print(std.string.to_float("4716.125"))
+    print(1.9344821054641275e-187, std.fmt.fixed(1.9344821054641275e-187, 8))
+    print(std.string.to_float("1.9344821054641275e-187"))
+    print(9.49627424467371e-263, std.fmt.fixed(9.49627424467371e-263, 2))
+    print(std.string.to_float("9.49627424467371e-263"))
+    print(5.037639395569151e-257, std.fmt.fixed(5.037639395569151e-257, 2))
+    print(std.string.to_float("5.037639395569151e-257"))
+    print(2325.375, std.fmt.fixed(2325.375, 18))
+    print(std.string.to_float("2325.375"))
+    print(1.915468530345581e+168, std.fmt.fixed(1.915468530345581e+168, 20))
+    print(std.string.to_float("1.915468530345581e+168"))
+    print(-3.202522126740202e-216, std.fmt.fixed(-3.202522126740202e-216, 14))
+    print(std.string.to_float("-3.202522126740202e-216"))
+    print(1.7089357622272673e+282, std.fmt.fixed(1.7089357622272673e+282, 17))
+    print(std.string.to_float("1.7089357622272673e+282"))
+    print(-2066.25, std.fmt.fixed(-2066.25, 4))
+    print(std.string.to_float("-2066.25"))
+    print(5.2662633427946926e-179, std.fmt.fixed(5.2662633427946926e-179, 12))
+    print(std.string.to_float("5.2662633427946926e-179"))
+    print(2.6366106109237943e-101, std.fmt.fixed(2.6366106109237943e-101, 17))
+    print(std.string.to_float("2.6366106109237943e-101"))
+    print(2659097.720953994, std.fmt.fixed(2659097.720953994, 0))
+    print(std.string.to_float("2659097.720953994"))
+    print(12040.875, std.fmt.fixed(12040.875, 2))
+    print(std.string.to_float("12040.875"))
+    print(-6.090293970935242e-183, std.fmt.fixed(-6.090293970935242e-183, 16))
+    print(std.string.to_float("-6.090293970935242e-183"))
+    print(-4.528830492961533e-22, std.fmt.fixed(-4.528830492961533e-22, 10))
+    print(std.string.to_float("-4.528830492961533e-22"))
+    print(1.017357667197726e-119, std.fmt.fixed(1.017357667197726e-119, 9))
+    print(std.string.to_float("1.017357667197726e-119"))
+    print(-4570.0, std.fmt.fixed(-4570.0, 10))
+    print(std.string.to_float("-4570.0"))
+    print(-1.399008164911626e+181, std.fmt.fixed(-1.399008164911626e+181, 14))
+    print(std.string.to_float("-1.399008164911626e+181"))
+    print(1.3102067790304772e-09, std.fmt.fixed(1.3102067790304772e-09, 12))
+    print(std.string.to_float("1.3102067790304772e-09"))
+    print(-2.7296384658327216e-291, std.fmt.fixed(-2.7296384658327216e-291, 10))
+    print(std.string.to_float("-2.7296384658327216e-291"))
+    print(3522.0, std.fmt.fixed(3522.0, 7))
+    print(std.string.to_float("3522.0"))
+    print(1.9357818564725708e-81, std.fmt.fixed(1.9357818564725708e-81, 14))
+    print(std.string.to_float("1.9357818564725708e-81"))
+    print(-2.952711508457433e+23, std.fmt.fixed(-2.952711508457433e+23, 3))
+    print(std.string.to_float("-2.952711508457433e+23"))
+    print(2.2335843372046644e+279, std.fmt.fixed(2.2335843372046644e+279, 18))
+    print(std.string.to_float("2.2335843372046644e+279"))
+    print(4864.125, std.fmt.fixed(4864.125, 0))
+    print(std.string.to_float("4864.125"))
+    print(-2.0190206350803736e+241, std.fmt.fixed(-2.0190206350803736e+241, 6))
+    print(std.string.to_float("-2.0190206350803736e+241"))
+    print(-8.757400379261524e-25, std.fmt.fixed(-8.757400379261524e-25, 1))
+    print(std.string.to_float("-8.757400379261524e-25"))
+    print(8.804839750342705e+265, std.fmt.fixed(8.804839750342705e+265, 4))
+    print(std.string.to_float("8.804839750342705e+265"))
+    print(4583.5, std.fmt.fixed(4583.5, 10))
+    print(std.string.to_float("4583.5"))
+    print(-1.8589578745509868e+21, std.fmt.fixed(-1.8589578745509868e+21, 13))
+    print(std.string.to_float("-1.8589578745509868e+21"))
+    print(-1.4224577188539083e-18, std.fmt.fixed(-1.4224577188539083e-18, 18))
+    print(std.string.to_float("-1.4224577188539083e-18"))
+    print(7.851060243187784e+127, std.fmt.fixed(7.851060243187784e+127, 19))
+    print(std.string.to_float("7.851060243187784e+127"))
+    print(-7048.75, std.fmt.fixed(-7048.75, 16))
+    print(std.string.to_float("-7048.75"))
+    print(-2.628081090402219e-231, std.fmt.fixed(-2.628081090402219e-231, 11))
+    print(std.string.to_float("-2.628081090402219e-231"))
+    print(2.3440806983598087e-41, std.fmt.fixed(2.3440806983598087e-41, 18))
+    print(std.string.to_float("2.3440806983598087e-41"))
+    print(-2.83331202839183e-241, std.fmt.fixed(-2.83331202839183e-241, 5))
+    print(std.string.to_float("-2.83331202839183e-241"))
+    print(-8860.875, std.fmt.fixed(-8860.875, 3))
+    print(std.string.to_float("-8860.875"))
+    print(-1.4668434632442779e+296, std.fmt.fixed(-1.4668434632442779e+296, 13))
+    print(std.string.to_float("-1.4668434632442779e+296"))
+    print(-3.296587954402595e+279, std.fmt.fixed(-3.296587954402595e+279, 0))
+    print(std.string.to_float("-3.296587954402595e+279"))
+    print(3.444726540622385e-66, std.fmt.fixed(3.444726540622385e-66, 1))
+    print(std.string.to_float("3.444726540622385e-66"))
+
+# expect: 3966.375 3966.3750000000000000
+# expect: Ok(3966.375)
+# expect: -9.084866564617139e+135 -9084866564617139212607749052173635211167407252636426304967119136630007050542593152165708424260500070437725740989589960210678643672743936.000
+# expect: Ok(-9.084866564617139e+135)
+# expect: 2.4243908067430783e-33 0.0000000000000000000
+# expect: Ok(2.4243908067430783e-33)
+# expect: -6.395187664747899e-239 -0.0000000000000
+# expect: Ok(-6.395187664747899e-239)
+# expect: 5450.625 5450.625000000000000
+# expect: Ok(5450.625)
+# expect: -5.966270874898854e+28 -59662708748988539359731908608.000000000000000000
+# expect: Ok(-5.966270874898854e+28)
+# expect: 8.048993074024992e-13 0
+# expect: Ok(8.048993074024992e-13)
+# expect: 4.0008732257178524e-209 0.000
+# expect: Ok(4.0008732257178524e-209)
+# expect: -9287.125 -9287.12500000000000
+# expect: Ok(-9287.125)
+# expect: -1.5034404288330408e+80 -150344042883304081416692808361444193258577054917503962804796683294491325983883264.000000000000000
+# expect: Ok(-1.5034404288330408e+80)
+# expect: 3.2574177083336816e+79 32574177083336815638937774268549928198183748313602100132609955524547799607672832.000000
+# expect: Ok(3.2574177083336816e+79)
+# expect: 153.30424770720256 153.30424770720
+# expect: Ok(153.30424770720256)
+# expect: -813.75 -813.750000000000
+# expect: Ok(-813.75)
+# expect: -2.2777952830891023e-05 -0.0000227779528309
+# expect: Ok(-2.2777952830891023e-05)
+# expect: 1.4910856163826486e-214 0.0000000000
+# expect: Ok(1.4910856163826486e-214)
+# expect: -8.092452405915482e-238 -0.00000000000000000
+# expect: Ok(-8.092452405915482e-238)
+# expect: 2489.625 2489.6250
+# expect: Ok(2489.625)
+# expect: -3.896971358993035e-130 -0.000000000000000000
+# expect: Ok(-3.896971358993035e-130)
+# expect: 3.757553262601872e-278 0.00000000000
+# expect: Ok(3.757553262601872e-278)
+# expect: 3.820580859282809e+260 382058085928280883066897701214723908475897164630803295723615801016014856920333780636707803780733612441118132118241304745106474286474795774243639260442378905965882757223779839902626106142330323884384534004719653398535538390960786332325091807105701651445993963520.0000000000000
+# expect: Ok(3.820580859282809e+260)
+# expect: 6692.75 6692.75000000000000000
+# expect: Ok(6692.75)
+# expect: -7.209716160684589e+144 -7209716160684588666954801202327642265766762381824028811170857452335415835012824324320681825707084773522199510854919351890782426995843425902788608.000
+# expect: Ok(-7.209716160684589e+144)
+# expect: -7.805184752373818e-301 -0.0000000000000000000
+# expect: Ok(-7.805184752373818e-301)
+# expect: 3.300835153957664e+297 3300835153957664215642304902518390016004608580148018375510028755321007088711586986728147503500522836136760482507379248925950888228052862228813596303276864656482781802741033357142401593528345190060707865312905330719260805854463232599486340787019902899378939331784936146957296579360234650883135111168.000000000000
+# expect: Ok(3.300835153957664e+297)
+# expect: -4024.875 -4024.8750000000000
+# expect: Ok(-4024.875)
+# expect: -4.0834615194938054e+217 -40834615194938053862520160981765751706446417525959589773555089795685208308778912274536391299140284035787166401863209405004715719789150579927942501475090413808312933195993838931851479813112885028813482762546640767156224.000000000000000
+# expect: Ok(-4.0834615194938054e+217)
+# expect: -1.7607716454620038e-286 -0
+# expect: Ok(-1.7607716454620038e-286)
+# expect: 8.154073177322925e-32 0.0000
+# expect: Ok(8.154073177322925e-32)
+# expect: 10590.375 10590.3750000000000000
+# expect: Ok(10590.375)
+# expect: -1.8998801252635044e-98 -0.000
+# expect: Ok(-1.8998801252635044e-98)
+# expect: -7.21255942318513e-158 -0.0000000000000
+# expect: Ok(-7.21255942318513e-158)
+# expect: 4.655637514654697e-133 0.000000000000000
+# expect: Ok(4.655637514654697e-133)
+# expect: -8501.875 -8501.87500000000000000000
+# expect: Ok(-8501.875)
+# expect: 1.947885253890655e+255 1947885253890655010802308678380062715030381524050430709860122571183069155302063903934890877214995467745879126267075435965336374740017142432579771593216926803772556436577291250688982597270833972191628813828387274110799493759716691409649867194021751413538816.000000000000000
+# expect: Ok(1.947885253890655e+255)
+# expect: -3.930545895199581e+221 -393054589519958134546110049909813881448346282853873230961094402719964034709478078686757978893730387316871316248864343934512517072569384601829051987091854302981834769108525385311885071419945425083405091346808837777938972672.00000000000000000
+# expect: Ok(-3.930545895199581e+221)
+# expect: -6.053158016740732e-235 -0.000000000000
+# expect: Ok(-6.053158016740732e-235)
+# expect: -2419.75 -2419.75000000000000000
+# expect: Ok(-2419.75)
+# expect: -1.4320265515324463e-127 -0.0000000000000000
+# expect: Ok(-1.4320265515324463e-127)
+# expect: 3.5905201566945033e+282 3590520156694503289587026668103231574602390700610948064615323591789117765016943932602743460635127815518134228766773130754577137706612051519094104863996839958657677722682819917079816526869643740375045835703794463680218581921347965336603468007028842507184190734889289387558856990654464.000000000000
+# expect: Ok(3.5905201566945033e+282)
+# expect: 6.246383615856098e-59 0.000000000
+# expect: Ok(6.246383615856098e-59)
+# expect: -12196.125 -12196.1
+# expect: Ok(-12196.125)
+# expect: -9.59677379660409e-117 -0.0000000000000000000
+# expect: Ok(-9.59677379660409e-117)
+# expect: 1.1409309512294977e+257 114093095122949769365771244170674046475040727083320826804217549998746198981137974207674875484741846726817979224389511414751540729917771330883697576020977214750118518781797168517250247983095437330443333284253549830722855094195431385187726176224349619478331392.0000000000000000
+# expect: Ok(1.1409309512294977e+257)
+# expect: 4.348280864646566e+295 43482808646465664131030906834544141379813844030839025359860544528394144792433208263084120444819024989834342435518605941791321319578321815694365331992518841325821842914166370510930466698907248039730838635690487398012117266894320731038245783625103502299409240797121298329055430165682606835727597568.00000000000
+# expect: Ok(4.348280864646566e+295)
+# expect: -3976.75 -3976.750000000000000
+# expect: Ok(-3976.75)
+# expect: -8.993043703636586e-295 -0.000000000000000
+# expect: Ok(-8.993043703636586e-295)
+# expect: 3.0398243065020246e+227 303982430650202463429162098599033168487551215061257221462002513758429467444885383666757908755130349442563453896557646487159715272971353058182050156422193679861040652497935486860301573696872427558364516378110723494720198483640320.00000000000000000
+# expect: Ok(3.0398243065020246e+227)
+# expect: -1.6971890130243327e+194 -169718901302433269114352779993620294077885327784230456062241315828052423933788412942148399781283833750908379837735921210732012119301833037612604116356500073474182137437147291647623495678557159424.0
+# expect: Ok(-1.6971890130243327e+194)
+# expect: -2123.875 -2123.87500000000000
+# expect: Ok(-2123.875)
+# expect: -4.480296018346649e+76 -44802960183466491975719785117497981674520694033640727291109636270539292016640.000
+# expect: Ok(-4.480296018346649e+76)
+# expect: -3.335103256053287e-75 -0.0000000000000000
+# expect: Ok(-3.335103256053287e-75)
+# expect: 3.331240857407114e+250 33312408574071138853267837799224903480802616919958020511058534203240882370070687580563455217328561587554889366018081477690022049033654529032941163839168595471930448535685001823818064898176159864940385976966553267518506716494748332928093565670913998848.00000
+# expect: Ok(3.331240857407114e+250)
+# expect: 11354.25 11354.250000000000000
+# expect: Ok(11354.25)
+# expect: 2.2309285797923003e-229 0.00000000000000000000
+# expect: Ok(2.2309285797923003e-229)
+# expect: -1.9693856011061571e+189 -1969385601106157139310122059305852032613581004246823963752635006344545888591560769196723339548880466704815238495405174879456671995341003246191297204227112623672235206152524437285578339254272.000000000000000
+# expect: Ok(-1.9693856011061571e+189)
+# expect: 1.7325057427125661e-189 0.000000
+# expect: Ok(1.7325057427125661e-189)
+# expect: 977.75 977.7500
+# expect: Ok(977.75)
+# expect: -3.822455985307664e+205 -38224559853076639989058373160205450670865392180598037788196043790886101968090678627192081125777025739351555680058568808182122902414601266559411677074241562101801991441769226990348863302106203706568415903744
+# expect: Ok(-3.822455985307664e+205)
+# expect: 1.9500973515122037e-308 0.00000000000000
+# expect: Ok(1.9500973515122037e-308)
+# expect: -3.203358754485657e-251 -0.00
+# expect: Ok(-3.203358754485657e-251)
+# expect: -5986.0 -5986.0000000
+# expect: Ok(-5986.0)
+# expect: -2.187153498027893e-159 -0.0
+# expect: Ok(-2.187153498027893e-159)
+# expect: -2.1885261495715506e-251 -0.00000000
+# expect: Ok(-2.1885261495715506e-251)
+# expect: -5931973298.082308 -5931973298.08230781555175781250
+# expect: Ok(-5931973298.082308)
+# expect: -12331.875 -12331.8750000000
+# expect: Ok(-12331.875)
+# expect: -3.0799291331042804e-206 -0.000000000000000000
+# expect: Ok(-3.0799291331042804e-206)
+# expect: -3.812362963786873e+217 -38123629637868731600096938871054662252585935601432682578097707898462777671385488620121881165821273500394184903084464331924666179681853028330091797765569322856479633875302643131949511858100165505057396609961296937353216.000000000000000
+# expect: Ok(-3.812362963786873e+217)
+# expect: -7.943552952334989e-37 -0.0000
+# expect: Ok(-7.943552952334989e-37)
+# expect: 2998.625 2998.625000000000000000
+# expect: Ok(2998.625)
+# expect: -1.3267157032374708e+257 -132671570323747080466581042177895693119219550266553868876555588681919585728984948392729101790286781643242564885658271242532675866694534158802509216383893882770902476655588408731202608628227850537189206520546271500709041163593331101844038910869182439556644864.0000000000000000000
+# expect: Ok(-1.3267157032374708e+257)
+# expect: -3.024859275843194e-71 -0.0000000000000000
+# expect: Ok(-3.024859275843194e-71)
+# expect: 1.4659212817012608e-204 0.0000000000000
+# expect: Ok(1.4659212817012608e-204)
+# expect: -8065.0 -8065.000000000000000000
+# expect: Ok(-8065.0)
+# expect: -3.6958932336928586e-299 -0.0000000000000
+# expect: Ok(-3.6958932336928586e-299)
+# expect: -6.835443372543572e+71 -683544337254357178818456401755232123140884011132216329744276978894110720.0000
+# expect: Ok(-6.835443372543572e+71)
+# expect: -3.020884455653757e+70 -30208844556537571258545609427716250402995900891026720764645083134820352.000000
+# expect: Ok(-3.020884455653757e+70)
+# expect: -9022.25 -9022.250000000000
+# expect: Ok(-9022.25)
+# expect: 4.0406195165512454e-218 0.0
+# expect: Ok(4.0406195165512454e-218)
+# expect: 8.941527025743202e+119 894152702574320169611248998959823833991760444780367529368735020543855970676122357941821186278182902813851817625841041408.00000000000000000000
+# expect: Ok(8.941527025743202e+119)
+# expect: -7.167260143582213e+227 -716726014358221268387535500374633634554306899456079455634590731164261592309449130958297058844739992752331209184892378895497076832882783088034244778972076878069257051741011948850329850414301199197774719276900701551405404738551808
+# expect: Ok(-7.167260143582213e+227)
+# expect: 3098.25 3098.2500000000
+# expect: Ok(3098.25)
+# expect: 3.099312144799e+66 3099312144798999876879938409081808072576444219037697612176708075520.00000000000000
+# expect: Ok(3.099312144799e+66)
+# expect: -3.071617488317084e+202 -30716174883170841003700503648175282521755411732460141248183835222958523744236276146563556010571334856845849656700171444248329252837466838196535877061333980226969046465867709487309315195575823364710727680.000
+# expect: Ok(-3.071617488317084e+202)
+# expect: -2.647646606377053e+245 -264764660637705312297809837245758895204297510356789981056031368548335890567255315510149762428357818271442360629216430640094800596673328676408162977042002246962594518655339019663365377500528409940452733864911136747286608093418247758175630281146368.00000000000000
+# expect: Ok(-2.647646606377053e+245)
+# expect: -6905.5 -6905.5000
+# expect: Ok(-6905.5)
+# expect: -1.7993501666811676e-284 -0.000000
+# expect: Ok(-1.7993501666811676e-284)
+# expect: -1.4138161917556053e-156 -0.0000000000
+# expect: Ok(-1.4138161917556053e-156)
+# expect: -1.5025066337540488e-187 -0.0000000
+# expect: Ok(-1.5025066337540488e-187)
+# expect: -10222.375 -10222.37500000000000000
+# expect: Ok(-10222.375)
+# expect: 1.4649080099922409e-266 0.000000
+# expect: Ok(1.4649080099922409e-266)
+# expect: -5.392809727605382e+211 -53928097276053815488494030929252058563877871100441961570621099507201592517501247313432410610035266565248213665563843201433913931900423760617710933791000003102633763421803040754901346614002240511668208434786861056.00000
+# expect: Ok(-5.392809727605382e+211)
+# expect: -6.815233481250858e-126 -0.00000000000000000
+# expect: Ok(-6.815233481250858e-126)
+# expect: -10921.0 -10921.00000000000000
+# expect: Ok(-10921.0)
+# expect: -1353627.8680952683 -1353627.86809526826255023479
+# expect: Ok(-1353627.8680952683)
+# expect: 4.4142589235996224e+288 4414258923599622412478922883508023309334989225724235371747920455163310617961787166161482790331711742103397313459073015665213778689677775970953659002656960898300400067656991579059949817701027569165948612379410498787724483209979135381745450462017332323606989510707474389330727943633008328704
+# expect: Ok(4.4142589235996224e+288)
+# expect: -4.5930935525138564e-129 -0.0000000000000000
+# expect: Ok(-4.5930935525138564e-129)
+# expect: 4436.125 4436.1250
+# expect: Ok(4436.125)
+# expect: -7.286832823867952e-110 -0.00000
+# expect: Ok(-7.286832823867952e-110)
+# expect: 2.8067675899276916e+28 28067675899276915880350449664.0000000000000
+# expect: Ok(2.8067675899276916e+28)
+# expect: 4.308991310169464e+202 43089913101694636706522422675234620985785643208805687379515452929528246642024688498440957126851246379457727997935223346588351993410076066203863773001340961902387550425078068820812044144802296355199385600.00
+# expect: Ok(4.308991310169464e+202)
+# expect: -6365.875 -6365.87500000000
+# expect: Ok(-6365.875)
+# expect: 7.676674562516166e+16 76766745625161664.00000000000000
+# expect: Ok(7.676674562516166e+16)
+# expect: -4.2711951009060743e+307 -42711951009060743352826433544456201002698909970671556107674452963553498660611601086978968751163940313076004641997345473679224244403298766980444582073290830099554718244450087522853382654915753854787805413597102695339632091153453846775096841357331284824304943184058330298038479694655019275062584902077888069632.0000000000000
+# expect: Ok(-4.2711951009060743e+307)
+# expect: 5.615651922889645e+268 56156519228896451082040405433679575630026562648355452850447161259794312297044333820600243073981706082132811055718607683569225227444710531891403133690420738295748797399314575187493285658362074018623772100235509752193914542892435676276179288618012043865278987646900633600.00000
+# expect: Ok(5.615651922889645e+268)
+# expect: 3295.875 3295.87500000000000
+# expect: Ok(3295.875)
+# expect: -4.689365682526669e-275 -0.0000000000000000
+# expect: Ok(-4.689365682526669e-275)
+# expect: 5.129604620064746e+29 512960462006474610544488742912.000
+# expect: Ok(5.129604620064746e+29)
+# expect: 2.129668380311282e-44 0.0000000
+# expect: Ok(2.129668380311282e-44)
+# expect: -9448.75 -9448.75000000000000
+# expect: Ok(-9448.75)
+# expect: 3.2613344041890405e+99 3261334404189040474884147860516865246735021954069439960538307169716539775134458079555293562986823680.0000000000000
+# expect: Ok(3.2613344041890405e+99)
+# expect: -2.5323330988262986e+41 -253233309882629864438382515804584540110848.00000
+# expect: Ok(-2.5323330988262986e+41)
+# expect: 3.895843819960249e-275 0.00000000000
+# expect: Ok(3.895843819960249e-275)
+# expect: -975.5 -975.50000000000000000
+# expect: Ok(-975.5)
+# expect: -1.8029254690545748e-219 -0.00000000000000000
+# expect: Ok(-1.8029254690545748e-219)
+# expect: 2.1098624262380116e-173 0.0000000000000000000
+# expect: Ok(2.1098624262380116e-173)
+# expect: 7.717796446680804e+37 77177964466808039602133409990621265920.00000000000000000
+# expect: Ok(7.717796446680804e+37)
+# expect: 11452.375 11452.375000
+# expect: Ok(11452.375)
+# expect: 2.6768269329708735e+55 26768269329708734814623177793466142005369789220678270976.000000000000000000
+# expect: Ok(2.6768269329708735e+55)
+# expect: -1.1550201994857413e-98 -0.00000000000000000
+# expect: Ok(-1.1550201994857413e-98)
+# expect: 1.4710879026633676e-183 0.00000000
+# expect: Ok(1.4710879026633676e-183)
+# expect: 1788.5 1788.50000
+# expect: Ok(1788.5)
+# expect: -4.018105247729e-81 -0.0
+# expect: Ok(-4.018105247729e-81)
+# expect: 2.153924284285396e+131 215392428428539612457409340454363183667842259411127336121507493265832832115538195273303694083157766735098694570005894339042966765568.00000
+# expect: Ok(2.153924284285396e+131)
+# expect: -2.8693439762790895e-148 -0.000
+# expect: Ok(-2.8693439762790895e-148)
+# expect: -3430.375 -3430.375000000000000000
+# expect: Ok(-3430.375)
+# expect: 7.403621031094195e-230 0.000000000
+# expect: Ok(7.403621031094195e-230)
+# expect: 9.538712200064963e+79 95387122000649628789397790848706088210575929859407942713544473750486065973559296.00000
+# expect: Ok(9.538712200064963e+79)
+# expect: 72762128.69493145 72762128.69
+# expect: Ok(72762128.69493145)
+# expect: -4077.25 -4077.2500000000000
+# expect: Ok(-4077.25)
+# expect: 1.2326437526003175e-289 0.0
+# expect: Ok(1.2326437526003175e-289)
+# expect: 1.2864321956045808e-18 0
+# expect: Ok(1.2864321956045808e-18)
+# expect: 5.509916950186949e-157 0.000
+# expect: Ok(5.509916950186949e-157)
+# expect: 6390.125 6390.12500000000
+# expect: Ok(6390.125)
+# expect: -1.0015749554332567e+37 -10015749554332566584697240050850594816.00000000000000
+# expect: Ok(-1.0015749554332567e+37)
+# expect: -1.1816851883272755e-153 -0.00000000000000000000
+# expect: Ok(-1.1816851883272755e-153)
+# expect: -1.107886586697693e-166 -0.0
+# expect: Ok(-1.107886586697693e-166)
+# expect: -2143.25 -2143.2500000000000000000
+# expect: Ok(-2143.25)
+# expect: -1.104053572266094e-192 -0.00000000000000
+# expect: Ok(-1.104053572266094e-192)
+# expect: -6.706546159712954e+282 -6706546159712954368600929884291836761536443786149361269748731951777429626098929820902333230706340098549769689773303688951122872730866714236694613364333819599787450644042673518006290588911919507801694926274228273307659685120434312963322871788308910965962394541856999780714332651782144.000
+# expect: Ok(-6.706546159712954e+282)
+# expect: 2.5233569020375985e+153 2523356902037598515673307939520114788353418059480649555574364365589607886671410773476126553602577014797819557939028975543335106663475289121136186105004032.0000000000000000
+# expect: Ok(2.5233569020375985e+153)
+# expect: -4256.375 -4256.375000000000
+# expect: Ok(-4256.375)
+# expect: -2.001627382868934e+243 -2001627382868933962597883360645363706890614810467528055044394158944025347770564672174645652839607629624305951767643916599971123731746121901812482893748392088062765707306201475646124019079472384475557304109736431075004068026127635089728255033344.00000000000
+# expect: Ok(-2.001627382868934e+243)
+# expect: -1.985969756214452e-18 -0.0000000000000
+# expect: Ok(-1.985969756214452e-18)
+# expect: 1.696721525920355e-279 0.000000000
+# expect: Ok(1.696721525920355e-279)
+# expect: -3011.875 -3011.875
+# expect: Ok(-3011.875)
+# expect: -2.4394599407614083e+22 -24394599407614083203072.0000000000000
+# expect: Ok(-2.4394599407614083e+22)
+# expect: -4.1909896805531295e-203 -0
+# expect: Ok(-4.1909896805531295e-203)
+# expect: -1.8997841410335635e+255 -1899784141033563455881459608315675090999835125253107443155638231266971631097215085220778500867108849979034156703677906020864285311726252620306618500488287045327293559957931639221506936965120665039369305500004940863811498335192462953542963190945960771452928.0000000000
+# expect: Ok(-1.8997841410335635e+255)
+# expect: -10660.25 -10660.250
+# expect: Ok(-10660.25)
+# expect: -5.789497651137702e-162 -0.000
+# expect: Ok(-5.789497651137702e-162)
+# expect: 1.1797928638607997e-262 0.0000
+# expect: Ok(1.1797928638607997e-262)
+# expect: 3.9874681940698834e+128 398746819406988338931817841327964643685564888624824459423604256481003452714403985403136618691564372839082831832339392281723273216.0000000000000000000
+# expect: Ok(3.9874681940698834e+128)
+# expect: 8989.125 8989.125000000
+# expect: Ok(8989.125)
+# expect: 6.405954687230894e+215 640595468723089409461025529058507167325521644182305509474588821387612672374085372276773988890017088016395419696539982589080330053389414593882754574993184917791553386884720563410462721877077368259774184418006704062464.000000000000000000
+# expect: Ok(6.405954687230894e+215)
+# expect: 9.396531954475944e+130 93965319544759437239617546429086924543155495498009674675759335632332725258211537763669145202407005725016046977243552700060366012416.0000000000000
+# expect: Ok(9.396531954475944e+130)
+# expect: 1.330505871341814e+157 13305058713418139930829509786404064240807492187864976876758905052440527254626915883184949247629880847885727632059345339906869998175594533744753202433290665984.0000000
+# expect: Ok(1.330505871341814e+157)
+# expect: 9211.75 9211.7500000
+# expect: Ok(9211.75)
+# expect: 2.762908010037079e-154 0.00000
+# expect: Ok(2.762908010037079e-154)
+# expect: 1.2907602923158303e-273 0.00000000000000000
+# expect: Ok(1.2907602923158303e-273)
+# expect: -5.5872885019789486e-241 -0.000000000000
+# expect: Ok(-5.5872885019789486e-241)
+# expect: -7660.75 -7660.7500000
+# expect: Ok(-7660.75)
+# expect: 3.2448910952780765e-288 0.00000000
+# expect: Ok(3.2448910952780765e-288)
+# expect: 3.1184354659331383e+282 3118435465933138308722089118332140441238498338441331461483485383145451412705235280798502205052923606292034455739520707417731684298578417499098699192293560680455298948211279222288692196875683994386395737216590152303650810718478208055267479477202600352263837314805514264654180115283968.0000000000000
+# expect: Ok(3.1184354659331383e+282)
+# expect: -2.3180423498267904e+257 -231804234982679043468561102736856073123821957459611765305613946083637135777126179979627027729390656564505700850236466440137505407457647667586191230441010837025297426424657520269395754133439685000848096892127018440821643827651784848128301604724215217800609792.0000000000
+# expect: Ok(-2.3180423498267904e+257)
+# expect: 8038.25 8038.250000000000000000
+# expect: Ok(8038.25)
+# expect: -5.4420051718340686e+110 -544200517183406856741532392133948010483127213949113458929450877868146711624452415876226603261049758034484527104.00000
+# expect: Ok(-5.4420051718340686e+110)
+# expect: 8.557246212479332e-262 0.00000000000000000000
+# expect: Ok(8.557246212479332e-262)
+# expect: -7.416811320756911e+260 -741681132075691142986257242424701124342412585054980506866766557183386687810782621779563886475973574983300145499640288239939400110918274025421804932469426672368890203721161194891275936855438029206040694018706771576199844748051081212464397590487589801089554186240.0000000000000000
+# expect: Ok(-7.416811320756911e+260)
+# expect: -1335.625 -1335.62500000000000000000
+# expect: Ok(-1335.625)
+# expect: -819390.7602244626 -819390.7602244626
+# expect: Ok(-819390.7602244626)
+# expect: -5.2827391205657844e-114 -0
+# expect: Ok(-5.2827391205657844e-114)
+# expect: -4.1096782919770504e+281 -410967829197705035198880618279491393169406003706823800183421824143726535361486401794401279653303293503309618872355198409255465858149005220003585756481246111800493110084857409843255294914991620274426671241564761057350970425063301564763772374876261332680261738875476723402785498857472.0000000
+# expect: Ok(-4.1096782919770504e+281)
+# expect: -5230.875 -5230.8750000000000000
+# expect: Ok(-5230.875)
+# expect: 1.1306808690623646e-122 0.000000000000
+# expect: Ok(1.1306808690623646e-122)
+# expect: -1.5850782976708894e+279 -1585078297670889392958959471238559413753242068810702490736475223031955913240012165762277373237802699887357168722845538709350670290667592216174388421297582349421070154166818322512097959757288095720839717557082916686826258054059165402774988797208713746270009947406160689836851200000.00000000000
+# expect: Ok(-1.5850782976708894e+279)
+# expect: -7.06459487095726e+49 -70645948709572603117748601194990291718687873302528.0000000
+# expect: Ok(-7.06459487095726e+49)
+# expect: -3463.875 -3463.8750000000
+# expect: Ok(-3463.875)
+# expect: 7.540002222696177e-61 0.00000000000
+# expect: Ok(7.540002222696177e-61)
+# expect: 2.230594614591909e+258 2230594614591908941745515994904725131008491232101191406650454210499242156090998382685728584722430342903057760809230729380367790689957173223780990819042087146260210900209551253551005987312366975709927846105720660981770084968221532733885762854695494869290319872.00000000000000000000
+# expect: Ok(2.230594614591909e+258)
+# expect: -1.6683664671024853e-248 -0.000000000000000
+# expect: Ok(-1.6683664671024853e-248)
+# expect: 9566.0 9566.000000000000000000
+# expect: Ok(9566.0)
+# expect: 5.692003841874749e-77 0.00000
+# expect: Ok(5.692003841874749e-77)
+# expect: 1.8712469548945977e+198 1871246954894597679068720504084029131731870874515694061998972364310210767211562128158205342608970707950943362506471842374383624459094577673809806749358639358255049180512704617776782712672774522929152.0000
+# expect: Ok(1.8712469548945977e+198)
+# expect: -4.0428907311154746e+177 -4042890731115474618841162339047534614394429495337596710362484688737746751064431658942986872043207005631153461255047584247675236922520422377334905058361952325307810896406481207296
+# expect: Ok(-4.0428907311154746e+177)
+# expect: 4645.0 4645.0000000000000
+# expect: Ok(4645.0)
+# expect: 2.0651653286834834e-262 0.00000000000000000000
+# expect: Ok(2.0651653286834834e-262)
+# expect: 7.627526018794517e-205 0.000000000
+# expect: Ok(7.627526018794517e-205)
+# expect: -4.831408992741688e-251 -0.00000000
+# expect: Ok(-4.831408992741688e-251)
+# expect: 11732.5 11732.500
+# expect: Ok(11732.5)
+# expect: -3.9254411944979704e+189 -3925441194497970418799974986806609124610472099266106293080368706738309462256330685690598147926760997227145373482477781062993641036150922614352310523742612548088809169633593748550880604454912
+# expect: Ok(-3.9254411944979704e+189)
+# expect: 6.12589680721134e-41 0.000000000000000000
+# expect: Ok(6.12589680721134e-41)
+# expect: -4.220296803745179e-219 -0.0
+# expect: Ok(-4.220296803745179e-219)
+# expect: -29.125 -29.12500000000000000
+# expect: Ok(-29.125)
+# expect: -8.524532504974812e+272 -852453250497481203955520704520893768657302494700056937039933603166978413173293949205686686444892195900082510618716538499733034594640511686002045982753995215056440848020954781768363587915076719859970779794176348707368556839161134101147527678030469904124258693920498907086848.0000000000000000
+# expect: Ok(-8.524532504974812e+272)
+# expect: -4.578284427361584e-131 -0.00000
+# expect: Ok(-4.578284427361584e-131)
+# expect: -7.213321975037676e-298 -0.000
+# expect: Ok(-7.213321975037676e-298)
+# expect: 11505.0 11505.000000000000
+# expect: Ok(11505.0)
+# expect: -4.247453239112605e-250 -0.00000000
+# expect: Ok(-4.247453239112605e-250)
+# expect: 2.242549664739857e-257 0.000000000000000000
+# expect: Ok(2.242549664739857e-257)
+# expect: -1.7706330670524246e+46 -17706330670524246465592529102423934244667523072.000000
+# expect: Ok(-1.7706330670524246e+46)
+# expect: -2901.875 -2901.875000000
+# expect: Ok(-2901.875)
+# expect: 1.5438675140342593e+44 154386751403425925848964612196520797038182400.00000000000
+# expect: Ok(1.5438675140342593e+44)
+# expect: -9.699686587024691e+274 -96996865870246911584399423714047841144180115759177123851135447913340668365639385000548226037032214067890473617496366091848458081173860427804327078655422066992516565142148973148559204441922338301042585658595721089182638606750148693418349583299144136258177362819406560378224640.000000000000
+# expect: Ok(-9.699686587024691e+274)
+# expect: -1.3405241290926321e+279 -1340524129092632147295521655515577521782706358111621694934636294903773434269185099473805137680949838513066483089733087751753438480166450346279567120080652983358257696070601224931080737012724517393315825134854653241923708530026852584684710317368655767897050673347236947572190871552.00000000000000000000
+# expect: Ok(-1.3405241290926321e+279)
+# expect: 7355.75 7355.75000000000000000000
+# expect: Ok(7355.75)
+# expect: -4.109994032906606e+233 -410999403290660571313359115059246815870936753056999569295400813988792028319129077327859692015909529467078990675717424679606555816079238373362594696512663056982341367778916866315594948773725634282683534322976815583424640285118262411264.0000000000000
+# expect: Ok(-4.109994032906606e+233)
+# expect: -8.554600611237986e+76 -85546006112379859783048491669122451214321442589969845177165310753005788725248.00000000000000000
+# expect: Ok(-8.554600611237986e+76)
+# expect: -5.926283104985913e-35 -0.0000000000000000
+# expect: Ok(-5.926283104985913e-35)
+# expect: -2188.875 -2188.87500000000000000
+# expect: Ok(-2188.875)
+# expect: 1.6241997630728661e-106 0
+# expect: Ok(1.6241997630728661e-106)
+# expect: 8.651611737741637e-165 0.0000000000000000
+# expect: Ok(8.651611737741637e-165)
+# expect: -2.8792631834909906e+163 -28792631834909905622207599671419162436016707992371725528007951099196837931674206878902171907518131854547796656513258250669797855775611364222845480723597458736676864.00000000000000000000
+# expect: Ok(-2.8792631834909906e+163)
+# expect: -226.625 -226.62
+# expect: Ok(-226.625)
+# expect: 1.73704013525958e+65 173704013525957989671215696716689132823217024926257060240825516032.000000
+# expect: Ok(1.73704013525958e+65)
+# expect: 1.6952020864940175e-118 0.0000000000000000000
+# expect: Ok(1.6952020864940175e-118)
+# expect: 0.011275035217542917 0.0113
+# expect: Ok(0.011275035217542917)
+# expect: -1808.125 -1808.125000000000000
+# expect: Ok(-1808.125)
+# expect: -1.5178655566999351e+153 -1517865556699935135624931922870755196895590915894069074620341137347707424125751719023445165463817870384216366994099310865679248562810762138343333597020160.00
+# expect: Ok(-1.5178655566999351e+153)
+# expect: 6717631135890135.0 6717631135890135.0000000000000000000
+# expect: Ok(6717631135890135.0)
+# expect: -9.947171417789469e-127 -0.000
+# expect: Ok(-9.947171417789469e-127)
+# expect: 3843.0 3843.000
+# expect: Ok(3843.0)
+# expect: -2.697120882959009e-285 -0.0000000
+# expect: Ok(-2.697120882959009e-285)
+# expect: 2.076055198629657e+134 207605519862965686911387955531914289429589287607900660040140100295608004832613282552738827040014238068426402603104488963167175539949568.00000000000000
+# expect: Ok(2.076055198629657e+134)
+# expect: -1.8511313881336453e-203 -0.00000000000
+# expect: Ok(-1.8511313881336453e-203)
+# expect: -9620.875 -9620.875000000000000
+# expect: Ok(-9620.875)
+# expect: 6.133691180370139e+76 61336911803701385491298336052431828781599753283053409002712831441045146304512.00000000
+# expect: Ok(6.133691180370139e+76)
+# expect: -8.497811985964304e-109 -0.0000000
+# expect: Ok(-8.497811985964304e-109)
+# expect: 6.300986777866223e+92 630098677786622306889424395712047692666008659677564186153703625765146245343357084514337685504.0000000000000
+# expect: Ok(6.300986777866223e+92)
+# expect: -1630.5 -1630.5000000000
+# expect: Ok(-1630.5)
+# expect: -8.81981209322639e+182 -881981209322639038330476596345818190652341699925041754034361594553069231545265893518060608299146583024180693524249896946772503009909392792834817633125887209777625710433589233933352960.000000000000000
+# expect: Ok(-8.81981209322639e+182)
+# expect: 6.829547332659281e+78 6829547332659281072649148435230491011139326873840905545695753605145435853291520.00000
+# expect: Ok(6.829547332659281e+78)
+# expect: -6.636080282647252e+69 -6636080282647252002403482322563576979344852709763787465575686933053440.00000000000000
+# expect: Ok(-6.636080282647252e+69)
+# expect: 10082.375 10082.37500000000
+# expect: Ok(10082.375)
+# expect: -1.4907501087270616e+46 -14907501087270616193769945484798955774348886016.00000000000
+# expect: Ok(-1.4907501087270616e+46)
+# expect: -9.24174446825191e+100 -92417444682519106703300279322041055281848057025334896577195888155210690305151979487744964806202884096.000000000000000000
+# expect: Ok(-9.24174446825191e+100)
+# expect: 3.3950432599803716e-46 0.0000
+# expect: Ok(3.3950432599803716e-46)
+# expect: 6065.25 6065.2500
+# expect: Ok(6065.25)
+# expect: 1.1412963010052845e+22 11412963010052844683264.0000000000
+# expect: Ok(1.1412963010052845e+22)
+# expect: 2.3582930025200953e-163 0.0000000000
+# expect: Ok(2.3582930025200953e-163)
+# expect: -5.670601079066635e+112 -56706010790666354163579416854493590931199660259396550705247626863069036342903059909848043733367645627415875551232.00000000000000
+# expect: Ok(-5.670601079066635e+112)
+# expect: 5362.375 5362.37500000000000000000
+# expect: Ok(5362.375)
+# expect: 9.019061797837405e-20 0.0000000000
+# expect: Ok(9.019061797837405e-20)
+# expect: 9.197277426403281e-132 0.00000000000000000
+# expect: Ok(9.197277426403281e-132)
+# expect: 1.034550703483283e-156 0.00000000
+# expect: Ok(1.034550703483283e-156)
+# expect: 2509.75 2509.75000000000000000000
+# expect: Ok(2509.75)
+# expect: 3.903930384143189e+184 39039303841431889048019562941000620573495304922217255586475303755414974101560725887860022992618158725592040279089641929522013324160447922514194981849522149723369922239262023307734548480
+# expect: Ok(3.903930384143189e+184)
+# expect: -9.353079085725467e-42 -0.0000000000
+# expect: Ok(-9.353079085725467e-42)
+# expect: 1.4712328844963329e+197 147123288449633286984312899246019971751517788627339297596020284639192713846433845146910164455927411762994150738166334561820175565473708258964895061080713494932608438996982842397248435978802137399296.0000000000
+# expect: Ok(1.4712328844963329e+197)
+# expect: 3709.75 3709.75000000000000000000
+# expect: Ok(3709.75)
+# expect: -3.5426241110709353e+112 -35426241110709353226202787831849807912676090752787434626553283853012992255909505648288769715263935154948686217216.00000000000000000
+# expect: Ok(-3.5426241110709353e+112)
+# expect: 7.716810857820049e-50 0.0000000000000
+# expect: Ok(7.716810857820049e-50)
+# expect: -6.683638215832648e-126 -0.0000000000
+# expect: Ok(-6.683638215832648e-126)
+# expect: 599.375 599.37500
+# expect: Ok(599.375)
+# expect: 2.191997651972611e+21 2191997651972611112960.00000000000000000
+# expect: Ok(2.191997651972611e+21)
+# expect: 975.2396004355285 975.2396
+# expect: Ok(975.2396004355285)
+# expect: -2.633014673040552e-211 -0.00000000000000000000
+# expect: Ok(-2.633014673040552e-211)
+# expect: 3095.625 3095.625000000000000
+# expect: Ok(3095.625)
+# expect: 3.583840818668663e-294 0.0
+# expect: Ok(3.583840818668663e-294)
+# expect: 1.4971649982172657e-37 0.00000000000000000000
+# expect: Ok(1.4971649982172657e-37)
+# expect: -1.5050783390677817e-110 -0.00000000
+# expect: Ok(-1.5050783390677817e-110)
+# expect: -5644.25 -5644.25000000000000
+# expect: Ok(-5644.25)
+# expect: 3.170063658173804e+33 3170063658173803942417053182328832.0000000000000000000
+# expect: Ok(3.170063658173804e+33)
+# expect: 3.8456821311095726e+147 3845682131109572583402198866874124692812949026730601821082831593653683182478539853032984225449956805300520159204843855025344255225701137899256283136.00
+# expect: Ok(3.8456821311095726e+147)
+# expect: -2.1899916723437922e-71 -0.000000
+# expect: Ok(-2.1899916723437922e-71)
+# expect: -12126.75 -12126.750
+# expect: Ok(-12126.75)
+# expect: 8.816183007130234e+98 881618300713023410043831225184185823764928166434114758077096659411406516983067266506543436958531584.0000000
+# expect: Ok(8.816183007130234e+98)
+# expect: 3.396148224062768e+263 339614822406276788326042521240561574959968810279069519574790070164560073557250216224055678765206255919265668961852731661903777083878156839412503089429015655559177000889098660091446431239259246343070692588571509670630629475123186216922529232844830331310055662551040.000000
+# expect: Ok(3.396148224062768e+263)
+# expect: -3.5758206406761514e-95 -0.00000
+# expect: Ok(-3.5758206406761514e-95)
+# expect: -9738.25 -9738.250000000000000000
+# expect: Ok(-9738.25)
+# expect: -1.807791666197698e-47 -0.0000000000000000
+# expect: Ok(-1.807791666197698e-47)
+# expect: -7.495584492161485e-199 -0.00000000000000000
+# expect: Ok(-7.495584492161485e-199)
+# expect: 2.0177091825011945e-175 0
+# expect: Ok(2.0177091825011945e-175)
+# expect: 1247.25 1247.2
+# expect: Ok(1247.25)
+# expect: -1.0021236052314448e-246 -0.0000000000000000
+# expect: Ok(-1.0021236052314448e-246)
+# expect: 2.1518800062968965e-23 0.000000000000000
+# expect: Ok(2.1518800062968965e-23)
+# expect: -1.2660645296386417e-107 -0.0000000000
+# expect: Ok(-1.2660645296386417e-107)
+# expect: -2085.75 -2085.7500000000000000000
+# expect: Ok(-2085.75)
+# expect: 8019145.918769706 8019145.918769706040621
+# expect: Ok(8019145.918769706)
+# expect: 2.0406235573210154e+95 204062355732101542251270383885602831056552188850054590431370471172090062083942177770583250436096.00000000
+# expect: Ok(2.0406235573210154e+95)
+# expect: -1.3241202917698906e-131 -0.000000000000000
+# expect: Ok(-1.3241202917698906e-131)
+# expect: 3250.875 3250.87500000000
+# expect: Ok(3250.875)
+# expect: -1.0088868975086088e+107 -100888689750860882856327416351443426185412011023294537857518026047747047628722597112687827108283211566809088.00000000000000
+# expect: Ok(-1.0088868975086088e+107)
+# expect: 1.811769284664685e+145 18117692846646851025149454397184517428017763290759189906715269076272343408969326681326753765801304571857529513138838224599322870821431405663223808.00000000
+# expect: Ok(1.811769284664685e+145)
+# expect: -1.135382662680321e+114 -1135382662680320994314278852738620586410588679289549483416058368644405453349243165531894757250220168836593435541504.000000000000
+# expect: Ok(-1.135382662680321e+114)
+# expect: 6562.5 6562.5
+# expect: Ok(6562.5)
+# expect: 4.489965826247843e+198 4489965826247843202570709913334811927574641551208624506711013080483488582003720612237859614260315382712676509524770569860766944864342263510137819077547724390465513879329906725587698448708478479368192.00
+# expect: Ok(4.489965826247843e+198)
+# expect: -7.576748598623403e-35 -0.00000000000000000000
+# expect: Ok(-7.576748598623403e-35)
+# expect: -1.3033534340412826e-297 -0.00000000000000000
+# expect: Ok(-1.3033534340412826e-297)
+# expect: -2715.375 -2715.375000000000000
+# expect: Ok(-2715.375)
+# expect: 8.466289719541421e-197 0.0000000000000000
+# expect: Ok(8.466289719541421e-197)
+# expect: -5.3058065943825455e-281 -0.0000000000000000000
+# expect: Ok(-5.3058065943825455e-281)
+# expect: 1.9464757382276877e+295 19464757382276876946724614622024530576590428684980757910411882240690974436703450852150675113327829902677185675226413529266438982877861254817101217273838264688510497654864701639521311933420276845206266048454057138290515949762649871568689398636373716721078432078432388901344230610601533668644093952.0000000000
+# expect: Ok(1.9464757382276877e+295)
+# expect: -701.0 -701.00000
+# expect: Ok(-701.0)
+# expect: -6.924923063759089e+294 -6924923063759089124381395994019200525797961123659651491638264028355170970770450035148161901209584428849416687329787822710373404549501253487738956910281155142142632669104865391360175029258035348674639937801389212997467874566033726595493202575024428380651335868262667736578223540125538650182123520.00000000000000000
+# expect: Ok(-6.924923063759089e+294)
+# expect: -2.650504413788508e+59 -265050441378850790265534746617027832231163752225110138814464.00000
+# expect: Ok(-2.650504413788508e+59)
+# expect: 3606875667.09452 3606875667.0945200920104980
+# expect: Ok(3606875667.09452)
+# expect: 44.5 44.50000000000000000000
+# expect: Ok(44.5)
+# expect: -5.1469775077115074e+216 -5146977507711507389671309824306697524794533180484073895437225831906486695492767639260427200674236079151322640391303837754985365933694387137255408376444445774061457409077847133844387459739215396599062347329611096915968.0000000000000000000
+# expect: Ok(-5.1469775077115074e+216)
+# expect: 8.967061368563892e-44 0
+# expect: Ok(8.967061368563892e-44)
+# expect: 1.2421566995889315e-11 0.000000
+# expect: Ok(1.2421566995889315e-11)
+# expect: 4754.75 4754.7500
+# expect: Ok(4754.75)
+# expect: 3.8201025051062797e-48 0.00000000
+# expect: Ok(3.8201025051062797e-48)
+# expect: -9.356389081765048e+152 -935638908176504787309130414210058904201782981084123190013128265424995784259559838294449780556900764054075149299528539325634850925578784363203536453894144.000000000000000
+# expect: Ok(-9.356389081765048e+152)
+# expect: -4.728893246284381e-236 -0.0000000000
+# expect: Ok(-4.728893246284381e-236)
+# expect: 8827.875 8827.875000000000
+# expect: Ok(8827.875)
+# expect: -1.3694194019320965e-166 -0.00000000000000000
+# expect: Ok(-1.3694194019320965e-166)
+# expect: 3.025392611943925e-121 0.0000000000000000000
+# expect: Ok(3.025392611943925e-121)
+# expect: -3.943162196251275e-56 -0.0000
+# expect: Ok(-3.943162196251275e-56)
+# expect: -8199.0 -8199.000000000000000000
+# expect: Ok(-8199.0)
+# expect: -1.8297513795570307e+64 -18297513795570306960485128399078130658243382392236194445821739008.0
+# expect: Ok(-1.8297513795570307e+64)
+# expect: -1.0744957765027917e+49 -10744957765027917398541138321132089747915652726784.000000000
+# expect: Ok(-1.0744957765027917e+49)
+# expect: -1.6329599249473687e+86 -163295992494736868306666897174278322462452584410152957369541090857085471102430053662720.00000
+# expect: Ok(-1.6329599249473687e+86)
+# expect: 5205.125 5205.12500000000
+# expect: Ok(5205.125)
+# expect: 8.085536742960322e+255 8085536742960322278613323712077024445059322704506339010296194523233845219526208588505777721478332585534085914585069741664441862869208205899916751692364053568046517657791991744151614334500674198591198334221195092186124992940529836536963529529622904212291584.00000
+# expect: Ok(8.085536742960322e+255)
+# expect: -1.0506549776161972e-70 -0.0
+# expect: Ok(-1.0506549776161972e-70)
+# expect: 9.159311431396553e-80 0.0000
+# expect: Ok(9.159311431396553e-80)
+# expect: 7907.875 7907.875000000000000
+# expect: Ok(7907.875)
+# expect: -7.439114661403178e-252 -0
+# expect: Ok(-7.439114661403178e-252)
+# expect: 2.943196069746867e-36 0.0000000000000000
+# expect: Ok(2.943196069746867e-36)
+# expect: -3.265084142021262e+170 -326508414202126214677962095259064464721208161683306763263585469822890848139391027807552339883234767468259941328350644983489995296302040557547887383371647904565870471413760.00000000000000000
+# expect: Ok(-3.265084142021262e+170)
+# expect: 9795.125 9795.1250000000000
+# expect: Ok(9795.125)
+# expect: -2.6349451807020775e+185 -263494518070207754539184606491279201422931411999595219868708496704223260471940543624059517144103487826599246162565917240614211044304910299335311962615972268509758838104647934463818334208.0000000000
+# expect: Ok(-2.6349451807020775e+185)
+# expect: -8.476979665183717e-44 -0.0000000000000000
+# expect: Ok(-8.476979665183717e-44)
+# expect: 4.1914393863048223e+272 419143938630482230045437586704016214275126363113158975454824882374072279903617054686536811004124832779837236655120382370931317188580164580502486477916793200382751701809823937563774722618206791461910127211473987616409716799872269992927656753804463888834949043457493334753280
+# expect: Ok(4.1914393863048223e+272)
+# expect: -932.125 -932.125000000000000000
+# expect: Ok(-932.125)
+# expect: -2.477337350509237e-56 -0.00000000
+# expect: Ok(-2.477337350509237e-56)
+# expect: -450224468.1655495 -450224468
+# expect: Ok(-450224468.1655495)
+# expect: -1.245665152759945e-304 -0.000000
+# expect: Ok(-1.245665152759945e-304)
+# expect: -9549.125 -9549.1250000000000
+# expect: Ok(-9549.125)
+# expect: 1.313205646768609e+226 13132056467686091207775001081235543962427513748972114467044323019013345437852210879687742858252982900334587221194633610334698335009440137394772366920743878967282181996801744394463271208663582484466616373583628889585931618615296.000000
+# expect: Ok(1.313205646768609e+226)
+# expect: -3.262997053956967e+113 -326299705395696724783392029469061931814906258621830539343972232775925896844900421621661184692349444008328946515968.00000
+# expect: Ok(-3.262997053956967e+113)
+# expect: 1.1622867230453498e-31 0.000000000000000
+# expect: Ok(1.1622867230453498e-31)
+# expect: -7305.875 -7305.87500000000000000
+# expect: Ok(-7305.875)
+# expect: -5.865136258914057e+148 -58651362589140571214586891793275591039134432942896321172738104555501799639841614600378790431058973980875662031699911645117277486182430150612033208320.0000000000000
+# expect: Ok(-5.865136258914057e+148)
+# expect: 7.191580346576931e+213 7191580346576931345091651752547964570547098270933147832159209068214613640007304041468034000526387206949990478339882782579762593501616532831608397535499613158254405462264676296566912232062385526795950719247941894144.00000000000000
+# expect: Ok(7.191580346576931e+213)
+# expect: 7.768901363339406e+139 77689013633394062559608319284916060418185980069676363830944686852378699356858625066102949091166398663233694256256186424821239928986997358592.000000
+# expect: Ok(7.768901363339406e+139)
+# expect: 8122.375 8122.37500000000000
+# expect: Ok(8122.375)
+# expect: -2.3449426348720067e+244 -23449426348720066635851451683732217356307264076408185812404406469546355069056925791148524311524508232913581711859645878470309175597458762149716735310185068082787524159534107658430243551624686158992184655498844290612511055609600790794615782375424.00000000000000000
+# expect: Ok(-2.3449426348720067e+244)
+# expect: 1.4088074852600636e+286 14088074852600636155111283350094748673166852105184374578354599681643765132007644632471605184961950756795007765624149995612389407104611087613786277160280356955039636112607662281801061111301220825667796975079712494696980292853962641955340007964158320325101850135736829816678064701122281472.00
+# expect: Ok(1.4088074852600636e+286)
+# expect: -3.0559762586601904e+181 -30559762586601903624712428128970854418501830592417496412622980523684611184852278236391911354876245735058637254903252576505964927414832912607417471752568480499559487021288441851674624.000000
+# expect: Ok(-3.0559762586601904e+181)
+# expect: -8703.75 -8703.75
+# expect: Ok(-8703.75)
+# expect: -8.283134553447906e-44 -0.0000000000000000000
+# expect: Ok(-8.283134553447906e-44)
+# expect: 9.358683375939835e-114 0.000
+# expect: Ok(9.358683375939835e-114)
+# expect: 1.1558437584749802e-57 0.00000000000000000000
+# expect: Ok(1.1558437584749802e-57)
+# expect: 1521.25 1521
+# expect: Ok(1521.25)
+# expect: -6.439495266858929e+272 -643949526685892860471471842273896366036826552286625876355231747922261018970668137159023127919338877436707848351194320517248609065833448811377289372172141527252530514231075159855473446674240487232062043982558400156520260673407472478693573114954903404888119129339478535045120.0000
+# expect: Ok(-6.439495266858929e+272)
+# expect: -1.1305953938417381e+180 -1130595393841738148777983377754079341355006180480698398973675311585126299314326663000533884967870306124667561382940967167092240611203043043331647637031687806050066427913699663544320.00000000000000000000
+# expect: Ok(-1.1305953938417381e+180)
+# expect: 2.6052910081717505e+23 260529100817175045734400.000000000
+# expect: Ok(2.6052910081717505e+23)
+# expect: 551.5 552
+# expect: Ok(551.5)
+# expect: -9.362362056186806e-283 -0.00000000000000
+# expect: Ok(-9.362362056186806e-283)
+# expect: 6.1811239509975845e+28 61811239509975844886434283520.00000000000
+# expect: Ok(6.1811239509975845e+28)
+# expect: -5.2887484567435845e+289 -52887484567435844902948369532891100210109254929066593206463153762904147285993913553865335320185523732396476500634889397576168694091885288824625439724498698751206838953853030493247952685437687032410436541776635506572324084390298272708532230512277292842891555790154651985335985209039879405568.0000
+# expect: Ok(-5.2887484567435845e+289)
+# expect: -7781.75 -7781.75000000000000000
+# expect: Ok(-7781.75)
+# expect: -1.4994357438181394e+271 -14994357438181393857798842826715974069860993341194148965240916732360776721616073602101819614594145859047314564303943859032612004696803477802247628243470147879344165648045489745109945059485120072262786909525121011427839376938156958190372554435984212420096634002783481102336.00000000000
+# expect: Ok(-1.4994357438181394e+271)
+# expect: 2.5257108188101036e+157 25257108188101035743581688998419179087765820944344075734188538834367987361152884996566508917408324623086726795514315810297933881277940847831861082039972265984.0000000000000000000
+# expect: Ok(2.5257108188101036e+157)
+# expect: -5.935739057640104e-194 -0.0
+# expect: Ok(-5.935739057640104e-194)
+# expect: 9455.25 9455.25000000000000000
+# expect: Ok(9455.25)
+# expect: -2295108.652503133 -2295108.65250313
+# expect: Ok(-2295108.652503133)
+# expect: -3.2768276784975653e-84 -0.00
+# expect: Ok(-3.2768276784975653e-84)
+# expect: 6.44012353638538e+269 644012353638537990900015970340443894924851485776161210203639209377988133683282980019403844068859800228569450238618429393157068288536914425890562092452424990384148621901680174285028123936639695724784178429549928770941089943687326609600761553125034385179712757052215394304.00000000000
+# expect: Ok(6.44012353638538e+269)
+# expect: 4716.125 4716.1250000000000000
+# expect: Ok(4716.125)
+# expect: 1.9344821054641275e-187 0.00000000
+# expect: Ok(1.9344821054641275e-187)
+# expect: 9.49627424467371e-263 0.00
+# expect: Ok(9.49627424467371e-263)
+# expect: 5.037639395569151e-257 0.00
+# expect: Ok(5.037639395569151e-257)
+# expect: 2325.375 2325.375000000000000000
+# expect: Ok(2325.375)
+# expect: 1.915468530345581e+168 1915468530345581118056213894194684876663877223099414230046820498382091050729359272716323677783336469276359059562883736201848886311818565250384489824852644047153503666176.00000000000000000000
+# expect: Ok(1.915468530345581e+168)
+# expect: -3.202522126740202e-216 -0.00000000000000
+# expect: Ok(-3.202522126740202e-216)
+# expect: 1.7089357622272673e+282 1708935762227267340687696461770518696034366023150546554072861904093223585649173537221820515939117186127257892928367472866950636134289127243160581235251269704235721274967787791308358031214361826236876851444147043086101478202663230537404761914924674331581390977043279829205052297314304.00000000000000000
+# expect: Ok(1.7089357622272673e+282)
+# expect: -2066.25 -2066.2500
+# expect: Ok(-2066.25)
+# expect: 5.2662633427946926e-179 0.000000000000
+# expect: Ok(5.2662633427946926e-179)
+# expect: 2.6366106109237943e-101 0.00000000000000000
+# expect: Ok(2.6366106109237943e-101)
+# expect: 2659097.720953994 2659098
+# expect: Ok(2659097.720953994)
+# expect: 12040.875 12040.88
+# expect: Ok(12040.875)
+# expect: -6.090293970935242e-183 -0.0000000000000000
+# expect: Ok(-6.090293970935242e-183)
+# expect: -4.528830492961533e-22 -0.0000000000
+# expect: Ok(-4.528830492961533e-22)
+# expect: 1.017357667197726e-119 0.000000000
+# expect: Ok(1.017357667197726e-119)
+# expect: -4570.0 -4570.0000000000
+# expect: Ok(-4570.0)
+# expect: -1.399008164911626e+181 -13990081649116260190452454055164785441643536544813078049063056109777154316685735175065148198719569738265516689854614989938694872771758349287623469620008412394532782134666993894162432.00000000000000
+# expect: Ok(-1.399008164911626e+181)
+# expect: 1.3102067790304772e-09 0.000000001310
+# expect: Ok(1.3102067790304772e-09)
+# expect: -2.7296384658327216e-291 -0.0000000000
+# expect: Ok(-2.7296384658327216e-291)
+# expect: 3522.0 3522.0000000
+# expect: Ok(3522.0)
+# expect: 1.9357818564725708e-81 0.00000000000000
+# expect: Ok(1.9357818564725708e-81)
+# expect: -2.952711508457433e+23 -295271150845743291432960.000
+# expect: Ok(-2.952711508457433e+23)
+# expect: 2.2335843372046644e+279 2233584337204664425637911276368425558730838248963293317203711772669721757033990353695060008939860300355540061012151969514734585980611927101628328294570829260824307952546034090256949474536180864114576657581041354186328163081977550709808217657025738028461978131784198853878796517376.000000000000000000
+# expect: Ok(2.2335843372046644e+279)
+# expect: 4864.125 4864
+# expect: Ok(4864.125)
+# expect: -2.0190206350803736e+241 -20190206350803735590908454695818161463943883581070510659076205831379459260439876760498062261653058903510799817309663883515449257554872176492542576317623555844045251552348983641640764252519523505909996972496458539342330283531634403737178472448.000000
+# expect: Ok(-2.0190206350803736e+241)
+# expect: -8.757400379261524e-25 -0.0
+# expect: Ok(-8.757400379261524e-25)
+# expect: 8.804839750342705e+265 88048397503427045241379661943923870439929766440574226760942255034587408050449031517518065568033465179305286089377293611409883228538184683083890379650262728208843803277129512530242457303044969079461338866806541818385919318773109797164064184464992850239636347264434176.0000
+# expect: Ok(8.804839750342705e+265)
+# expect: 4583.5 4583.5000000000
+# expect: Ok(4583.5)
+# expect: -1.8589578745509868e+21 -1858957874550986768384.0000000000000
+# expect: Ok(-1.8589578745509868e+21)
+# expect: -1.4224577188539083e-18 -0.000000000000000001
+# expect: Ok(-1.4224577188539083e-18)
+# expect: 7.851060243187784e+127 78510602431877842753352079890318037046216614659843741538411172388233453522228882231656631609964725487935754378119109602931900416.0000000000000000000
+# expect: Ok(7.851060243187784e+127)
+# expect: -7048.75 -7048.7500000000000000
+# expect: Ok(-7048.75)
+# expect: -2.628081090402219e-231 -0.00000000000
+# expect: Ok(-2.628081090402219e-231)
+# expect: 2.3440806983598087e-41 0.000000000000000000
+# expect: Ok(2.3440806983598087e-41)
+# expect: -2.83331202839183e-241 -0.00000
+# expect: Ok(-2.83331202839183e-241)
+# expect: -8860.875 -8860.875
+# expect: Ok(-8860.875)
+# expect: -1.4668434632442779e+296 -146684346324427786679896061442672384990294135326978582339274289120470832749601641350475880677253553040648611387779403692797768683943176129705247195022849131507726664680746550869474395427163482551687773798996408401722837107111477171087344122881344651250999144777995073319729276152335434823149551616.0000000000000
+# expect: Ok(-1.4668434632442779e+296)
+# expect: -3.296587954402595e+279 -3296587954402595047608282589052149335872147468614464475617013584061836486868135833961935138780993794518726217114616090284454390665751996479986200970647524168675642012336166083568118835534910225303782636659205335784987625126676881550636673953631844754278516371542022853267652870144
+# expect: Ok(-3.296587954402595e+279)
+# expect: 3.444726540622385e-66 0.0
+# expect: Ok(3.444726540622385e-66)

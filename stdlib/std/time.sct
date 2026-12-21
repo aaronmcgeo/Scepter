@@ -1,0 +1,24 @@
+# std.time: clocks and waiting. docs/stdlib/time.md
+
+# Nanoseconds on a monotonic clock (only differences mean anything).
+def now_ns() -> i64:
+    return __clock_ns()
+
+def sleep_ms(ms: i64):
+    __sleep_ms(ms)
+
+# Measures how long something takes.
+struct Stopwatch:
+    start: i64
+
+    def elapsed_ns(self) -> i64:
+        return __clock_ns() - self.start
+
+    def elapsed_ms(self) -> f64:
+        return f64(__clock_ns() - self.start) / 1000000.0
+
+    def restart(self):
+        self.start = __clock_ns()
+
+def stopwatch() -> Stopwatch:
+    return Stopwatch(__clock_ns())

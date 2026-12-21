@@ -50,7 +50,9 @@ pub fn uses(inst: &Inst) -> Vec<LocalId> {
         | Inst::Move { src, .. } => vec![*src],
         Inst::StrAppend { dst, rhs } => vec![*dst, *rhs],
         Inst::Binary { lhs, rhs, .. } => vec![*lhs, *rhs],
-        Inst::Builtin { args, .. } | Inst::Call { args, .. } => args.clone(),
+        Inst::Builtin { args, .. } | Inst::Call { args, .. } | Inst::Intrinsic { args, .. } => {
+            args.clone()
+        }
         Inst::NewStruct { fields, .. } => fields.clone(),
         Inst::NewList { elems, .. } => elems.clone(),
         Inst::NewEnum { payload, .. } => payload.clone(),
@@ -64,6 +66,9 @@ pub fn uses(inst: &Inst) -> Vec<LocalId> {
         } => vec![*list, *index, *value],
         Inst::ListAppend { list, value } => vec![*list, *value],
         Inst::ListCopy { list, .. } => vec![*list],
+        Inst::ListMethod { list, args, .. } => {
+            std::iter::once(*list).chain(args.iter().copied()).collect()
+        }
         Inst::RangeContinues {
             cur, stop, step, ..
         }
@@ -97,7 +102,9 @@ pub fn def(inst: &Inst) -> Option<LocalId> {
         | Inst::RangeContinues { dst, .. }
         | Inst::RangeAdvance { dst, .. }
         | Inst::Move { dst, .. }
-        | Inst::StrAppend { dst, .. } => Some(*dst),
+        | Inst::StrAppend { dst, .. }
+        | Inst::Intrinsic { dst, .. }
+        | Inst::ListMethod { dst, .. } => Some(*dst),
         Inst::Builtin { dst, .. } | Inst::Call { dst, .. } => *dst,
         Inst::SetField { .. }
         | Inst::ListSet { .. }
@@ -473,6 +480,26 @@ impl FuncValidator<'_> {
                     if *self.ty(*l) != Type::Prim(scepter_sema::Prim::Str) {
                         self.fail(bi, "append on something that is not a str");
                     }
+                }
+            }
+            Inst::ListMethod { list, .. } => {
+                if !matches!(self.ty(*list), Type::List(_)) {
+                    self.fail(bi, "a list method on something that is not a list");
+                }
+            }
+            Inst::Intrinsic { dst, name, args } => {
+                match scepter_sema::intrinsics::intrinsic(name) {
+                    Some((params, ret)) => {
+                        let ok = args.len() == params.len()
+                            && args.iter().zip(&params).all(|(a, p)| self.ty(*a) == p);
+                        if !ok {
+                            self.fail(bi, format!("bad arguments for intrinsic {name}"));
+                        }
+                        if *self.ty(*dst) != ret {
+                            self.fail(bi, format!("bad result type for intrinsic {name}"));
+                        }
+                    }
+                    None => self.fail(bi, format!("unknown intrinsic {name}")),
                 }
             }
             Inst::FuncValue { .. } | Inst::Dup { .. } | Inst::Drop { .. } | Inst::Forget { .. } => {

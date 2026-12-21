@@ -1,0 +1,35 @@
+# Shows: std.list: pop, insert, remove, index, contains, reverse, clear, extend, copy.
+# Expected output comes from the Python prototype (the reference).
+
+def main():
+    xs = [5, 3, 9, 1]
+    last = xs.pop()
+    print(last, xs)
+    xs.insert(0, 7)
+    xs.insert(-1, 8)
+    xs.insert(100, 2)
+    xs.insert(-100, 0)
+    print(xs, xs.index(8), xs.index(42), xs.contains(3), xs.contains(4))
+    print(xs.remove(3), xs.remove(3), xs)
+    ys = xs.copy()
+    ys.reverse()
+    xs.extend(xs)
+    print(xs, ys)
+    names = ["ann", "bob"]
+    names.extend(["cy"])
+    names.insert(1, "al")
+    gone = names.pop()
+    print(names, gone, names.remove("al"), names)
+    names.clear()
+    print(names, len(names))
+    empty: list[i64] = []
+    empty.reverse()
+    print(empty, empty.index(1))
+
+# expect: 1 [5, 3, 9]
+# expect: [0, 7, 5, 3, 8, 9, 2] 4 -1 True False
+# expect: True False [0, 7, 5, 8, 9, 2]
+# expect: [0, 7, 5, 8, 9, 2, 0, 7, 5, 8, 9, 2] [2, 9, 8, 5, 7, 0]
+# expect: ["ann", "bob"] cy True ["ann", "bob"]
+# expect: [] 0
+# expect: [] -1

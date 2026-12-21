@@ -1,0 +1,18 @@
+# Shows: std.time: the monotonic clock, sleeping, a stopwatch.
+# Expected output comes from the Python prototype (the reference).
+
+import std.time
+
+def main():
+    a = std.time.now_ns()
+    b = std.time.now_ns()
+    print(b >= a, a > 0)
+    w = std.time.stopwatch()
+    std.time.sleep_ms(20)
+    print(w.elapsed_ms() >= 15.0, w.elapsed_ns() >= 15000000)
+    w.restart()
+    print(w.elapsed_ms() < 1000.0)
+
+# expect: True True
+# expect: True True
+# expect: True

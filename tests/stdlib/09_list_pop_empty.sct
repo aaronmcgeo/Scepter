@@ -1,0 +1,10 @@
+# Shows: std.list: pop on an empty list is a run-time error.
+# Expected output comes from the Python prototype (the reference).
+
+def main():
+    xs = [1]
+    print(xs.pop())
+    print(xs.pop())
+
+# expect: 1
+# expect runtime error[E0502]

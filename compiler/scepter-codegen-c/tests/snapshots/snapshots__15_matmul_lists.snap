@@ -17,8 +17,14 @@ static SCT_UNUSED const sct_type sct_t_l_f64;
 
 #define SCT_DUP_l_l_f64(x) do { sct_dup((sct_obj *)((x))); } while (0)
 SCT_DEFINE_LIST(sct_l_l_f64, sct_l_f64 *, sct_t_l_l_f64, SCT_DUP_l_l_f64)
+#define SCT_DROP_l_l_f64(x) do { sct_drop((sct_obj *)((x))); } while (0)
+SCT_DEFINE_LIST_METHODS(sct_l_l_f64, sct_l_f64 *, SCT_DUP_l_l_f64, SCT_DROP_l_l_f64)
 #define SCT_DUP_l_f64(x) do {  } while (0)
 SCT_DEFINE_LIST(sct_l_f64, double, sct_t_l_f64, SCT_DUP_l_f64)
+#define SCT_DROP_l_f64(x) do {  } while (0)
+SCT_DEFINE_LIST_METHODS(sct_l_f64, double, SCT_DUP_l_f64, SCT_DROP_l_f64)
+SCT_DEFINE_LIST_EQ(sct_l_f64, double, SCT_EQ_NUM)
+SCT_DEFINE_LIST_SORT(sct_l_f64, double, SCT_LESS_NUM)
 
 static void sct_dc_l_l_f64(sct_obj *o) {
     sct_l_l_f64 *l = (sct_l_l_f64 *)o;
@@ -306,8 +312,8 @@ static SCT_UNUSED void sct_fmt_l_f64(sct_buf *b, sct_l_f64 * v, int top, int kno
     sct_buf_putc(b, ']');
 }
 
-int main(void) {
-    sct_rt_init();
+int main(int argc, char **argv) {
+    sct_rt_init(argc, argv);
     sct_depth = 1; /* `main` is the first call */
     sct_f_main();
     sct_rt_exit();

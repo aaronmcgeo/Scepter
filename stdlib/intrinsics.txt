@@ -1,0 +1,58 @@
+# Intrinsics: the few operations the standard library cannot write in Scepter itself (system calls,
+# I/O, libm, byte-level string access). Both checkers read this file; the prototype implements each
+# one in prototype/scepter_proto/intrinsics.py and the C runtime as sct_i_<name> in scepter_rt.c.
+#
+# One per line: name(parameter types) -> result type. Only i64, f64, bool, str and None appear, so
+# the C runtime never needs a program's generated list or Option types. Names start with `__`: they
+# are internal to `std` (user programs should import the std module that wraps them).
+#
+# Strings are UTF-8; the __str_* intrinsics count BYTES (std.string turns them into characters).
+
+# libm (the same functions CPython calls; on Windows the runtime loads them from ucrtbase.dll)
+__sin(f64) -> f64
+__cos(f64) -> f64
+__tan(f64) -> f64
+__asin(f64) -> f64
+__acos(f64) -> f64
+__atan(f64) -> f64
+__atan2(f64, f64) -> f64
+__exp(f64) -> f64
+__log(f64) -> f64
+__log10(f64) -> f64
+__floor(f64) -> f64
+__ceil(f64) -> f64
+
+# time
+__clock_ns() -> i64
+__sleep_ms(i64) -> None
+
+# program arguments and environment
+__arg_count() -> i64
+__arg(i64) -> str
+__env_has(str) -> bool
+__env_get(str) -> str
+
+# standard input and error
+__read_line() -> str
+__stdin_eof() -> bool
+__eprint(str) -> None
+
+# files: failures return a default and set the message that __io_error() returns ("" = success)
+__file_read(str) -> str
+__file_write(str, str, bool) -> bool
+__file_exists(str) -> bool
+__file_remove(str) -> bool
+__io_error() -> str
+
+# strings (byte offsets)
+__str_byte_len(str) -> i64
+__str_byte(str, i64) -> i64
+__str_find(str, str, i64) -> i64
+__str_slice(str, i64, i64) -> str
+__str_upper(str) -> str
+__str_lower(str) -> str
+
+# number formatting
+__fmt_fixed(f64, i64) -> str
+# a decimal number that std.string has already checked (digits, optional fraction and exponent)
+__str_to_f64(str) -> f64

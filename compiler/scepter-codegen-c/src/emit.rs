@@ -217,6 +217,30 @@ impl<'a> Gen<'a> {
                     "SCT_DEFINE_LIST({tag}, {}, sct_t_{m}, SCT_DUP_{m})",
                     self.ct(elem)
                 );
+                let drop = self.drop_code(elem, "(x)").unwrap_or_default();
+                let _ = writeln!(out, "#define SCT_DROP_{m}(x) do {{ {drop} }} while (0)");
+                let _ = writeln!(
+                    out,
+                    "SCT_DEFINE_LIST_METHODS({tag}, {}, SCT_DUP_{m}, SCT_DROP_{m})",
+                    self.ct(elem)
+                );
+                // `index`/`contains`/`remove` and `sort` only where the items have `==` / an order.
+                let (eq, less) = match &**elem {
+                    Type::Prim(Prim::Str) => (Some("SCT_EQ_STR"), Some("SCT_LESS_STR")),
+                    Type::Prim(Prim::Bool) => (Some("SCT_EQ_NUM"), None),
+                    t if t.is_numeric() => (Some("SCT_EQ_NUM"), Some("SCT_LESS_NUM")),
+                    _ => (None, None),
+                };
+                if let Some(eq) = eq {
+                    let _ = writeln!(out, "SCT_DEFINE_LIST_EQ({tag}, {}, {eq})", self.ct(elem));
+                }
+                if let Some(less) = less {
+                    let _ = writeln!(
+                        out,
+                        "SCT_DEFINE_LIST_SORT({tag}, {}, {less})",
+                        self.ct(elem)
+                    );
+                }
             }
         }
         out.push('\n');
@@ -697,7 +721,9 @@ impl<'a> Gen<'a> {
     }
 
     fn emit_main(&self, out: &mut String) {
-        out.push_str("int main(void) {\n    sct_rt_init();\n    sct_depth = 1; /* `main` is the first call */\n");
+        out.push_str(
+            "int main(int argc, char **argv) {\n    sct_rt_init(argc, argv);\n    sct_depth = 1; /* `main` is the first call */\n",
+        );
         if let Some(init) = self.p.init {
             let _ = writeln!(
                 out,
@@ -1097,6 +1123,39 @@ impl<'a> Gen<'a> {
                 None => vec![],
             },
             Inst::Forget { src } => vec![format!("{} = {};", n(src), self.zero_expr(f.ty(*src)))],
+            Inst::ListMethod {
+                dst,
+                method,
+                list,
+                args,
+                loc,
+            } => {
+                let tag = Types::struct_tag(f.ty(*list));
+                let mut vals = vec![n(list)];
+                vals.extend(args.iter().map(n));
+                if method == "pop" {
+                    vals.push(self.loc(*loc));
+                }
+                let call = format!("{tag}_{method}({})", vals.join(", "));
+                if *f.ty(*dst) == Type::Prim(Prim::None) {
+                    vec![format!("{call};")]
+                } else {
+                    vec![format!("{} = {call};", n(dst))]
+                }
+            }
+            Inst::Intrinsic { dst, name, args } => {
+                let vals: Vec<String> = args.iter().map(n).collect();
+                let call = format!(
+                    "sct_i_{}({})",
+                    name.trim_start_matches("__"),
+                    vals.join(", ")
+                );
+                if *f.ty(*dst) == Type::Prim(Prim::None) {
+                    vec![format!("{call};")]
+                } else {
+                    vec![format!("{} = {call};", n(dst))]
+                }
+            }
             Inst::StrAppend { dst, rhs } => {
                 vec![format!(
                     "{d} = sct_str_append({d}, {});",

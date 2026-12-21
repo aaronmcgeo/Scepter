@@ -225,7 +225,7 @@ extern int64_t sct_depth;
 void *sct_xrealloc(void *p, size_t n);
 
 /* Start-up: binary stdout, a big buffer. Called by the generated `main`. */
-void sct_rt_init(void);
+void sct_rt_init(int argc, char **argv);
 
 /* ---- strings ---- */
 
@@ -317,6 +317,103 @@ sct_str sct_buf_take(sct_buf *b);
         }                                                                                 \
         return c;                                                                         \
     }
+
+/* The list methods of std.list (P3-M5), for any item type. `DUP`/`DROP` add or give up the
+ * reference an item holds (empty for plain values). Each matches the prototype's list_method. */
+#define SCT_DEFINE_LIST_METHODS(NAME, T, DUP, DROP)                                      \
+    static inline SCT_UNUSED T NAME##_pop(NAME *l, const sct_loc *loc) {                  \
+        if (SCT_UNLIKELY(l->len == 0))                                                    \
+            sct_panic("E0502", "index out of range", loc, "the list is empty");           \
+        return l->data[--l->len]; /* the list's reference goes to the caller */           \
+    }                                                                                     \
+    /* Python's rule: a negative index counts from the end; out of range is clamped. */   \
+    static inline SCT_UNUSED void NAME##_insert(NAME *l, int64_t i, T v) {                \
+        if (i < 0) i += l->len;                                                           \
+        if (i < 0) i = 0;                                                                 \
+        if (i > l->len) i = l->len;                                                       \
+        if (l->len == l->cap) NAME##_grow(l);                                             \
+        memmove(l->data + i + 1, l->data + i, (size_t)(l->len - i) * sizeof(T));          \
+        l->data[i] = v;                                                                   \
+        l->len++;                                                                         \
+    }                                                                                     \
+    static inline SCT_UNUSED void NAME##_remove_at(NAME *l, int64_t i) {                  \
+        T gone = l->data[i];                                                              \
+        memmove(l->data + i, l->data + i + 1, (size_t)(l->len - i - 1) * sizeof(T));      \
+        l->len--;                                                                         \
+        (void)gone; /* plain items have nothing to drop */                                \
+        DROP(gone);                                                                       \
+    }                                                                                     \
+    static inline SCT_UNUSED void NAME##_reverse(NAME *l) {                               \
+        for (int64_t i = 0, j = l->len - 1; i < j; i++, j--) {                            \
+            T t = l->data[i];                                                             \
+            l->data[i] = l->data[j];                                                      \
+            l->data[j] = t;                                                               \
+        }                                                                                 \
+    }                                                                                     \
+    static inline SCT_UNUSED void NAME##_clear(NAME *l) {                                 \
+        int64_t n = l->len;                                                               \
+        l->len = 0; /* first, so a drop that reaches this list sees it empty */           \
+        for (int64_t i = 0; i < n; i++) DROP(l->data[i]);                                 \
+    }                                                                                     \
+    /* `other` may be `l` itself: read its length once, its items through l->data. */     \
+    static inline SCT_UNUSED void NAME##_extend(NAME *l, NAME *other) {                   \
+        int64_t n = other->len;                                                           \
+        for (int64_t i = 0; i < n; i++) {                                                 \
+            T v = other->data[i];                                                         \
+            DUP(v);                                                                       \
+            NAME##_append(l, v);                                                          \
+        }                                                                                 \
+    }
+
+/* `index`, `contains` and `remove` for items with `==` (numbers, bool, str). */
+#define SCT_DEFINE_LIST_EQ(NAME, T, EQ)                                                   \
+    static inline SCT_UNUSED int64_t NAME##_index(NAME *l, T v) {                         \
+        for (int64_t i = 0; i < l->len; i++)                                              \
+            if (EQ(l->data[i], v)) return i;                                              \
+        return -1;                                                                        \
+    }                                                                                     \
+    static inline SCT_UNUSED bool NAME##_contains(NAME *l, T v) {                         \
+        return NAME##_index(l, v) >= 0;                                                   \
+    }                                                                                     \
+    static inline SCT_UNUSED bool NAME##_remove(NAME *l, T v) {                           \
+        int64_t i = NAME##_index(l, v);                                                   \
+        if (i < 0) return false;                                                          \
+        NAME##_remove_at(l, i);                                                           \
+        return true;                                                                      \
+    }
+
+/* `sort` for items with an order (numbers, str): a stable merge sort, so equal items keep their
+ * order exactly as in Python (it matters for -0.0 and 0.0, which are equal but print apart). */
+#define SCT_DEFINE_LIST_SORT(NAME, T, LESS)                                               \
+    static inline SCT_UNUSED void NAME##_sort(NAME *l) {                                  \
+        int64_t n = l->len;                                                               \
+        if (n < 2) return;                                                                \
+        T *a = l->data;                                                                   \
+        T *b = (T *)sct_xrealloc(NULL, (size_t)n * sizeof(T));                            \
+        for (int64_t width = 1; width < n; width *= 2) {                                  \
+            for (int64_t lo = 0; lo < n; lo += 2 * width) {                               \
+                int64_t mid = lo + width < n ? lo + width : n;                            \
+                int64_t hi = lo + 2 * width < n ? lo + 2 * width : n;                     \
+                int64_t i = lo, j = mid, k = lo;                                          \
+                while (i < mid && j < hi) b[k++] = LESS(a[j], a[i]) ? a[j++] : a[i++];    \
+                while (i < mid) b[k++] = a[i++];                                          \
+                while (j < hi) b[k++] = a[j++];                                           \
+            }                                                                             \
+            T *t = a;                                                                     \
+            a = b;                                                                        \
+            b = t;                                                                        \
+        }                                                                                 \
+        if (a != l->data) {                                                               \
+            memcpy(l->data, a, (size_t)n * sizeof(T));                                    \
+            b = a;                                                                        \
+        }                                                                                 \
+        free(b);                                                                          \
+    }
+
+#define SCT_LESS_NUM(a, b) ((a) < (b))
+#define SCT_EQ_NUM(a, b) ((a) == (b))
+#define SCT_LESS_STR(a, b) (sct_str_cmp((a), (b)) < 0)
+#define SCT_EQ_STR(a, b) sct_str_eq((a), (b))
 
 /* A bounds check for `index` into a list of `len` items; `index` may be any integer type. */
 #define SCT_CHECK_INDEX(index, len, loc)                                                  \
@@ -490,5 +587,42 @@ static inline sct_i128 sct_float_to_int(double x, double lo, double hi_excl, con
     if (SCT_UNLIKELY(t < lo || t >= hi_excl)) sct_convert_toobig(loc, name, t);
     return (sct_i128)t;
 }
+
+
+/* ---- standard library intrinsics (stdlib/intrinsics.txt; strings count bytes) ---- */
+double sct_i_sin(double x);
+double sct_i_cos(double x);
+double sct_i_tan(double x);
+double sct_i_asin(double x);
+double sct_i_acos(double x);
+double sct_i_atan(double x);
+double sct_i_atan2(double y, double x);
+double sct_i_exp(double x);
+double sct_i_log(double x);
+double sct_i_log10(double x);
+double sct_i_floor(double x);
+double sct_i_ceil(double x);
+int64_t sct_i_clock_ns(void);
+void sct_i_sleep_ms(int64_t ms);
+int64_t sct_i_arg_count(void);
+sct_str sct_i_arg(int64_t i);
+bool sct_i_env_has(sct_str name);
+sct_str sct_i_env_get(sct_str name);
+sct_str sct_i_read_line(void);
+bool sct_i_stdin_eof(void);
+void sct_i_eprint(sct_str text);
+sct_str sct_i_file_read(sct_str path);
+bool sct_i_file_write(sct_str path, sct_str text, bool append);
+bool sct_i_file_exists(sct_str path);
+bool sct_i_file_remove(sct_str path);
+sct_str sct_i_io_error(void);
+int64_t sct_i_str_byte_len(sct_str s);
+int64_t sct_i_str_byte(sct_str s, int64_t i);
+int64_t sct_i_str_find(sct_str s, sct_str sub, int64_t start);
+sct_str sct_i_str_slice(sct_str s, int64_t a, int64_t b);
+sct_str sct_i_str_upper(sct_str s);
+sct_str sct_i_str_lower(sct_str s);
+sct_str sct_i_fmt_fixed(double x, int64_t digits);
+double sct_i_str_to_f64(sct_str s);
 
 #endif /* SCEPTER_RT_H */

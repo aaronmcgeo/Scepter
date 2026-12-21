@@ -1,0 +1,18 @@
+# Shows: std.string: find, contains, count, starts_with, ends_with, slice (characters, UTF-8).
+# Expected output comes from the Python prototype (the reference).
+
+import std.string
+
+def main():
+    s = "héllo wörld"
+    print(std.string.find(s, "w"), std.string.find(s, "x"), std.string.find(s, ""))
+    print(std.string.contains(s, "wö"), std.string.count("banana", "an"), std.string.count("aaa", ""))
+    print(std.string.starts_with(s, "hé"), std.string.ends_with(s, "rld"), std.string.ends_with("a", "abc"))
+    print(std.string.slice(s, 1, 4), std.string.slice(s, -5, -1), std.string.slice(s, 3, 100))
+    print(std.string.slice(s, 5, 2) == "", len(std.string.slice(s, 0, 11)))
+
+# expect: 6 -1 0
+# expect: True 2 4
+# expect: True True False
+# expect: éll wörl lo wörld
+# expect: True 11

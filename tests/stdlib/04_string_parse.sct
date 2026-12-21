@@ -1,0 +1,23 @@
+# Shows: std.string: is_digit, is_alpha, to_int, to_float.
+# Expected output comes from the Python prototype (the reference).
+
+from std.string import is_digit, is_alpha, to_int, to_float
+
+def main():
+    print(is_digit("0123"), is_digit("12a"), is_digit(""), is_alpha("abcXYZ"), is_alpha("ab1"))
+    print(to_int("42"), to_int("-17"), to_int("+5"), to_int(""), to_int("-"), to_int("1.5"))
+    print(to_int("9223372036854775807"), to_int("-9223372036854775808"), to_int("9223372036854775808"))
+    print(to_float("3.25"), to_float("-0.5e-3"), to_float("1e10"), to_float(".5"), to_float("7."))
+    print(to_float("1e"), to_float("abc"), to_float("0.1"), to_float("2.5E+2"))
+    match to_int("123"):
+        case Ok(v):
+            print(v + 1)
+        case Err(e):
+            print(e)
+
+# expect: True False False True False
+# expect: Ok(42) Ok(-17) Ok(5) Err("not a number: \"\"") Err("not a number: \"-\"") Err("not a number: \"1.5\"")
+# expect: Ok(9223372036854775807) Ok(-9223372036854775808) Err("out of range: \"9223372036854775808\"")
+# expect: Ok(3.25) Ok(-0.0005) Ok(10000000000.0) Ok(0.5) Ok(7.0)
+# expect: Err("not a number: \"1e\"") Err("not a number: \"abc\"") Ok(0.1) Ok(250.0)
+# expect: 124

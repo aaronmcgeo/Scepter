@@ -1,0 +1,31 @@
+# Shows: std.list: sort is stable and works for integers, floats and strings.
+# Expected output comes from the Python prototype (the reference).
+
+def main():
+    xs = [5, -3, 9, 1, 5, 0, -3]
+    xs.sort()
+    print(xs)
+    fs = [2.5, -0.0, 1.0, 0.0, -1.5]
+    fs.sort()
+    print(fs)
+    ss = ["pear", "Apple", "fig", "apple", "éclair", ""]
+    ss.sort()
+    print(ss)
+    big: list[i64] = []
+    for i in range(1000):
+        big.append((i * 7919) % 1000)
+    big.sort()
+    ok = True
+    for i in range(1000):
+        if big[i] != i:
+            ok = False
+    print(ok)
+    one = [1]
+    one.sort()
+    print(one)
+
+# expect: [-3, -3, 0, 1, 5, 5, 9]
+# expect: [-1.5, -0.0, 0.0, 1.0, 2.5]
+# expect: ["", "Apple", "apple", "fig", "pear", "éclair"]
+# expect: True
+# expect: [1]

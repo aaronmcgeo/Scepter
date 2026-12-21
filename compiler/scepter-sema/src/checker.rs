@@ -61,6 +61,10 @@ pub enum CallKind {
     Value,
     /// `range(...)` as the iterable of a `for`.
     Range,
+    /// `__name(...)`: a standard-library intrinsic (stdlib/intrinsics.txt).
+    Intrinsic(String),
+    /// `xs.pop()`, `xs.sort()` ...: a list method other than `append` (std.list).
+    ListMethod(String),
 }
 
 /// How an attribute expression was resolved.
@@ -226,6 +230,11 @@ fn is_ordering(op: BinOp) -> bool {
 fn is_conversion(name: &str) -> bool {
     primitive_by_name(name).is_some_and(|p| !matches!(p, Prim::Bool | Prim::Str | Prim::None))
 }
+
+/// The list methods besides `append` (std.list).
+const LIST_METHODS: [&str; 10] = [
+    "pop", "insert", "remove", "index", "contains", "sort", "reverse", "clear", "extend", "copy",
+];
 
 /// Built-in functions and constructors: names that are always visible.
 pub fn is_builtin_function(name: &str) -> bool {
@@ -2075,6 +2084,10 @@ impl<'m> Checker<'m> {
                 self.calls.insert(e.id, CallKind::Builtin(name.clone()));
                 return self.builtin(e, args, name, expected);
             }
+            if let Some((params, ret)) = crate::intrinsics::intrinsic(name) {
+                self.calls.insert(e.id, CallKind::Intrinsic(name.clone()));
+                return self.call_signature(e, args, &params, &ret, name);
+            }
             if self.enums.contains(name) {
                 return self.error(
                     "E0409",
@@ -2142,6 +2155,48 @@ impl<'m> Checker<'m> {
             }
         }
         true
+    }
+
+    /// `xs.pop()`, `xs.sort()` ... (std.list, P3-M5).
+    fn list_method(
+        &mut self,
+        e: &'m Expr,
+        args: &'m [Arg],
+        lt: &Type,
+        elem: &Type,
+        name: &str,
+        name_span: Span,
+    ) -> Type {
+        let eq = elem.is_numeric() || matches!(elem, Type::Prim(Prim::Bool | Prim::Str));
+        let ord = elem.is_numeric() || *elem == STR;
+        let need = match name {
+            "remove" | "index" | "contains" if !eq => Some("items that can be compared with `==`"),
+            "sort" if !ord => Some("items that have an order"),
+            _ => None,
+        };
+        if let Some(need) = need {
+            self.infer_args(args);
+            return self.error(
+                "E0407",
+                format!("`{name}` needs {need}"),
+                name_span,
+                format!("the items are {elem}"),
+                "",
+            );
+        }
+        let (params, ret) = match name {
+            "pop" => (vec![], elem.clone()),
+            "insert" => (vec![I64, elem.clone()], NONE),
+            "remove" | "contains" => (vec![elem.clone()], BOOL),
+            "index" => (vec![elem.clone()], I64),
+            "extend" => (vec![lt.clone()], NONE),
+            "copy" => (vec![], lt.clone()),
+            _ => (vec![], NONE), // sort, reverse, clear
+        };
+        self.calls
+            .insert(e.id, CallKind::ListMethod(name.to_string()));
+        self.call_signature(e, args, &params, &ret, name);
+        ret
     }
 
     fn call_signature(
@@ -2335,6 +2390,12 @@ impl<'m> Checker<'m> {
             self.calls.insert(e.id, CallKind::Append);
             self.call_signature(e, args, std::slice::from_ref(elem), &NONE, "append");
             return NONE;
+        }
+        if let Type::List(elem) = &ot
+            && LIST_METHODS.contains(&name.as_str())
+        {
+            let (lt, elem) = (ot.clone(), (**elem).clone());
+            return self.list_method(e, args, &lt, &elem, name, *name_span);
         }
         self.infer_args(args);
         self.error(

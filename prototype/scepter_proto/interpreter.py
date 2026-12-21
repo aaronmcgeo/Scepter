@@ -36,6 +36,7 @@ from typing import Any, TextIO
 
 from . import ast
 from .diagnostics import Diagnostic, RuntimeFailure
+from .intrinsics import IMPLEMENTATIONS
 from .source import Span
 
 MAX_CALL_DEPTH = 2500  # Scepter calls; deeper than this is "stack overflow" (E0504)
@@ -406,8 +407,10 @@ class Interpreter:
                 return EnumVal(obj.name, name, ())
             if arity is not None:
                 return EnumCtor(obj.name, name, arity)
-        elif isinstance(obj, list) and name == "append":
-            return Builtin("append", lambda it, args, call, lst=obj: lst.append(args[0]))
+        elif isinstance(obj, list) and name in LIST_METHODS:
+            return Builtin(
+                name, lambda it, args, call, lst=obj: list_method(it, lst, name, args, call)
+            )
         raise self.error("E0404", f"no field or method `{name}`", node.name_span)
 
     # ---- calls ----
@@ -624,6 +627,8 @@ class Interpreter:
             g[type_name] = Builtin(type_name, make_int_conversion(type_name))
         for type_name in FLOAT_TYPES:
             g[type_name] = Builtin(type_name, make_float_conversion(type_name))
+        for name, impl in IMPLEMENTATIONS.items():
+            g[name] = Builtin(name, lambda it, args, call, impl=impl: impl(*args))
         g["Some"] = EnumCtor("Option", "Some", 1)
         g["Nothing"] = EnumVal("Option", "Nothing", ())
         g["Ok"] = EnumCtor("Result", "Ok", 1)
@@ -652,6 +657,45 @@ SIMPLE_OPS: dict[str, Callable[[Any, Any], Any]] = {
 def arg_ty(call: ast.Call, index: int) -> Any:
     """The static type of argument `index` of a call (known after the checker has run)."""
     return call.args[index].value.ty if index < len(call.args) else None
+
+
+LIST_METHODS = frozenset(
+    {"append", "pop", "insert", "remove", "index", "contains", "sort", "reverse", "clear"}
+    | {"extend", "copy"}
+)
+
+
+def list_method(it: Interpreter, lst: list[Any], name: str, args: list[Any], call: ast.Call) -> Any:
+    """The list methods; each matches the C version in runtime/scepter_rt.h."""
+    if name == "append":
+        lst.append(args[0])
+    elif name == "pop":
+        if not lst:
+            raise it.error("E0502", "index out of range", call.span, "the list is empty")
+        return lst.pop()
+    elif name == "insert":
+        lst.insert(args[0], args[1])
+    elif name == "remove":
+        for i, v in enumerate(lst):
+            if v == args[0]:
+                del lst[i]
+                return True
+        return False
+    elif name == "index":
+        return next((i for i, v in enumerate(lst) if v == args[0]), -1)
+    elif name == "contains":
+        return any(v == args[0] for v in lst)
+    elif name == "sort":
+        lst.sort()
+    elif name == "reverse":
+        lst.reverse()
+    elif name == "clear":
+        lst.clear()
+    elif name == "extend":
+        lst.extend(list(args[0]))
+    elif name == "copy":
+        return list(lst)
+    return None
 
 
 def builtin_print(it: Interpreter, args: list[Any], call: ast.Call) -> None:

@@ -108,6 +108,7 @@ fn stored(inst: &Inst) -> Vec<LocalId> {
             vec![*value]
         }
         Inst::StoreGlobal { src, .. } => vec![*src],
+        Inst::ListMethod { method, args, .. } if method == "insert" => vec![args[1]],
         _ => vec![],
     }
 }

@@ -39,6 +39,10 @@ static SCT_UNUSED void sct_drop_r_i64_str(sct_r_i64_str v);
 
 #define SCT_DUP_l_i64(x) do {  } while (0)
 SCT_DEFINE_LIST(sct_l_i64, int64_t, sct_t_l_i64, SCT_DUP_l_i64)
+#define SCT_DROP_l_i64(x) do {  } while (0)
+SCT_DEFINE_LIST_METHODS(sct_l_i64, int64_t, SCT_DUP_l_i64, SCT_DROP_l_i64)
+SCT_DEFINE_LIST_EQ(sct_l_i64, int64_t, SCT_EQ_NUM)
+SCT_DEFINE_LIST_SORT(sct_l_i64, int64_t, SCT_LESS_NUM)
 
 static void sct_dc_l_i64(sct_obj *o) {
     sct_l_i64 *l = (sct_l_i64 *)o;
@@ -327,8 +331,8 @@ b7:;
     sct_panic("E0405", "no case matched", &L8, "the match is not exhaustive");
 }
 
-int main(void) {
-    sct_rt_init();
+int main(int argc, char **argv) {
+    sct_rt_init(argc, argv);
     sct_depth = 1; /* `main` is the first call */
     sct_f_main();
     sct_rt_exit();

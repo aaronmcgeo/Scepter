@@ -34,6 +34,7 @@ from dataclasses import dataclass, field
 
 from . import ast
 from .diagnostics import CompileError, Diagnostic
+from .intrinsics import SIGNATURES as INTRINSICS
 from .source import Source, Span
 from .types import (
     BOOL,
@@ -74,6 +75,10 @@ BUILTIN_FUNCTIONS = (
     | CONVERSIONS
 )
 BUILTIN_VALUES = frozenset({"Nothing"})
+LIST_METHODS = frozenset(
+    {"append", "pop", "insert", "remove", "index", "contains", "sort", "reverse", "clear"}
+    | {"extend", "copy"}
+)
 BUILTIN_TYPE_NAMES = frozenset({"list", "Option", "Result", "Tensor"})
 
 
@@ -1134,6 +1139,9 @@ class _Checker:
                 return self.construct(e, self.structs[name])
             if name in BUILTIN_FUNCTIONS:
                 return self.builtin(e, name, expected)
+            if name in INTRINSICS:
+                params, ret = INTRINSICS[name]
+                return self.call_signature(e, params, ret, name)
             if name in self.enums:
                 return self.error(
                     "E0409",
@@ -1270,13 +1278,43 @@ class _Checker:
                     help=f"did you mean `{guess}`?" if guess else "",
                 )
             return self.call_signature(e, method.params, method.ret, f"{ot}.{func.name}")
-        if isinstance(ot, ListT) and func.name == "append":
-            self.call_signature(e, [ot.elem], NONE, "append")
-            return NONE
+        if isinstance(ot, ListT) and func.name in LIST_METHODS:
+            return self.list_method(e, ot, func)
         self.infer_args(e)
         return self.error(
             "E0404", f"a value of type {ot} has no method `{func.name}`", func.name_span
         )
+
+    def list_method(self, e: ast.Call, lt: ListT, func: ast.Attribute) -> Type:
+        """`xs.append(v)`, `xs.pop()`, `xs.sort()` ... (std.list, P3-M5)."""
+        name, elem = func.name, lt.elem
+        need = None
+        if name in ("remove", "index", "contains") and not (
+            is_numeric(elem) or elem in (BOOL, STR)
+        ):
+            need = "items that can be compared with `==`"
+        if name == "sort" and not (is_numeric(elem) or elem == STR):
+            need = "items that have an order"
+        if need is not None:
+            self.infer_args(e)
+            return self.error(
+                "E0407", f"`{name}` needs {need}", func.name_span, f"the items are {elem}"
+            )
+        params, ret = {
+            "append": ([elem], NONE),
+            "pop": ([], elem),
+            "insert": ([I64, elem], NONE),
+            "remove": ([elem], BOOL),
+            "index": ([elem], I64),
+            "contains": ([elem], BOOL),
+            "sort": ([], NONE),
+            "reverse": ([], NONE),
+            "clear": ([], NONE),
+            "extend": ([lt], NONE),
+            "copy": ([], lt),
+        }[name]
+        self.call_signature(e, params, ret, name)
+        return ret
 
     # ---- built-in functions ----
 

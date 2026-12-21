@@ -26,6 +26,7 @@ fn have_c_compiler() -> bool {
 }
 
 struct Expect {
+    stdin: String,
     output: Vec<String>,
     exit: i32,
     debug_only: bool,
@@ -33,6 +34,7 @@ struct Expect {
 
 fn expectations(text: &str) -> Expect {
     let mut output = Vec::new();
+    let mut stdin = String::new();
     let mut exit = 0;
     let mut debug_only = false;
     for line in text.lines() {
@@ -43,9 +45,13 @@ fn expectations(text: &str) -> Expect {
             exit = 65;
         } else if let Some((_, rest)) = line.split_once("# expect:") {
             output.push(rest.strip_prefix(' ').unwrap_or(rest).to_string());
+        } else if let Some((_, rest)) = line.split_once("# stdin:") {
+            stdin.push_str(rest.strip_prefix(' ').unwrap_or(rest));
+            stdin.push('\n');
         }
     }
     Expect {
+        stdin,
         output,
         exit,
         debug_only,
@@ -59,6 +65,7 @@ fn programs() -> Vec<PathBuf> {
         "tests/conformance",
         "tests/modules",
         "tests/memory",
+        "tests/stdlib",
     ] {
         let mut files: Vec<_> = fs::read_dir(root().join(dir))
             .unwrap()
@@ -89,7 +96,18 @@ fn check_program(path: &Path, release: bool) -> Option<String> {
     if release {
         cmd.arg("--release");
     }
-    let out = cmd.output().expect("scepter starts");
+    let mut child = cmd
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("scepter starts");
+    {
+        use std::io::Write;
+        let mut input = child.stdin.take().expect("stdin is piped");
+        let _ = input.write_all(want.stdin.as_bytes()); // closed when `input` goes out of scope
+    }
+    let out = child.wait_with_output().expect("scepter finishes");
     let stdout = String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n");
     let got: Vec<&str> = stdout.lines().collect();
     let code = out.status.code().unwrap_or(-1);
@@ -175,7 +193,7 @@ fn emit_c_prints_a_c_file_without_a_c_compiler() {
         .unwrap();
     assert!(out.status.success());
     let text = String::from_utf8_lossy(&out.stdout);
-    assert!(text.contains("int main(void)") && text.contains("Hello, Scepter!"));
+    assert!(text.contains("int main(int argc, char **argv)") && text.contains("Hello, Scepter!"));
 }
 
 #[test]

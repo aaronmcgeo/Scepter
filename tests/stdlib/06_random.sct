@@ -1,0 +1,44 @@
+# Shows: std.random: the PCG32 sequence for a seed, ranges, floats, shuffle.
+# Expected output comes from the Python prototype (the reference).
+
+import std.random
+import std.fmt
+
+def main():
+    r = std.random.rng(42)
+    print(std.fmt.hex(r.next_u32()), std.fmt.hex(r.next_u32()), std.fmt.hex(r.next_u32()))
+    a = std.random.rng(7)
+    b = std.random.rng(7)
+    same = True
+    for i in range(1000):
+        if a.next_u32() != b.next_u32():
+            same = False
+    print(same)
+    counts = [0, 0, 0, 0, 0, 0]
+    d = std.random.rng(1)
+    for i in range(6000):
+        counts[d.below(6)] += 1
+    ok = True
+    for c in counts:
+        if c < 850 or c > 1150:
+            ok = False
+    print(ok, d.between(10, 10))
+    u = std.random.rng(3)
+    inside = True
+    for i in range(1000):
+        x = u.uniform()
+        if x < 0.0 or x >= 1.0:
+            inside = False
+    print(inside)
+    xs = [1, 2, 3, 4, 5, 6, 7, 8]
+    std.random.rng(9).shuffle(xs)
+    print(xs)
+    xs.sort()
+    print(xs)
+
+# expect: 0xa15c02b7 0x7b47f409 0xba1d3330
+# expect: True
+# expect: True 10
+# expect: True
+# expect: [7, 2, 8, 6, 5, 3, 1, 4]
+# expect: [1, 2, 3, 4, 5, 6, 7, 8]

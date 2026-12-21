@@ -1,0 +1,24 @@
+# Shows: std.math: constants, trigonometry, logarithms, rounding.
+# Expected output comes from the Python prototype (the reference).
+
+import std.math
+from std.math import PI, floor, ceil, round, trunc
+
+def main():
+    print(PI, std.math.E, std.math.TAU)
+    print(std.math.sin(PI / 6.0), std.math.cos(0.0), std.math.tan(PI / 4.0))
+    print(std.math.atan2(1.0, 1.0), std.math.asin(1.0), std.math.acos(1.0), std.math.atan(1.0))
+    print(std.math.exp(1.0), std.math.log(std.math.E), std.math.log10(1000.0), std.math.log2(8.0))
+    print(std.math.log(0.0), std.math.is_nan(std.math.log(-1.0)), std.math.is_inf(std.math.exp(1000.0)))
+    print(floor(-2.5), ceil(-2.5), round(2.5), round(-2.5), round(2.4), trunc(-2.7))
+    print(std.math.pow(2.0, 10.0), std.math.hypot(3.0, 4.0), std.math.clamp(5.0, 0.0, 1.0))
+    print(std.math.gcd(84, -36), std.math.square(1.5), sqrt(2.0), abs(-3), min(2, 7), max(2.5, 1.0))
+
+# expect: 3.141592653589793 2.718281828459045 6.283185307179586
+# expect: 0.49999999999999994 1.0 0.9999999999999999
+# expect: 0.7853981633974483 1.5707963267948966 0.0 0.7853981633974483
+# expect: 2.718281828459045 1.0 3.0 3.0
+# expect: -inf True True
+# expect: -3.0 -2.0 3.0 -3.0 2.0 -2.0
+# expect: 1024.0 5.0 1.0
+# expect: 12 2.25 1.4142135623730951 3 2 2.5

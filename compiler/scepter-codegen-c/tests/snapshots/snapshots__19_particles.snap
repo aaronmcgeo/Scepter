@@ -22,6 +22,8 @@ static SCT_UNUSED const sct_type sct_t_l_s_Particle;
 
 #define SCT_DUP_l_s_Particle(x) do { sct_dup((sct_obj *)((x))); } while (0)
 SCT_DEFINE_LIST(sct_l_s_Particle, sct_s_Particle *, sct_t_l_s_Particle, SCT_DUP_l_s_Particle)
+#define SCT_DROP_l_s_Particle(x) do { sct_drop((sct_obj *)((x))); } while (0)
+SCT_DEFINE_LIST_METHODS(sct_l_s_Particle, sct_s_Particle *, SCT_DUP_l_s_Particle, SCT_DROP_l_s_Particle)
 
 static SCT_UNUSED const sct_type sct_t_s_Particle = {"Particle", NULL, NULL};
 
@@ -202,8 +204,8 @@ static SCT_UNUSED void sct_m_Particle_step(sct_s_Particle * self_0, double dt_1)
     return;
 }
 
-int main(void) {
-    sct_rt_init();
+int main(int argc, char **argv) {
+    sct_rt_init(argc, argv);
     sct_depth = 1; /* `main` is the first call */
     sct_f_main();
     sct_rt_exit();

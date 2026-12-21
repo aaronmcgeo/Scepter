@@ -10,6 +10,7 @@ import argparse
 import sys
 from pathlib import Path
 
+from . import intrinsics
 from .checker import check
 from .debug import dump_ast, dump_tokens
 from .diagnostics import CompileError, RuntimeFailure, render
@@ -39,6 +40,12 @@ def main(argv: list[str] | None = None) -> int:
         "command", choices=list(COMMANDS), help="; ".join(f"{k}: {v}" for k, v in COMMANDS.items())
     )
     parser.add_argument("file", help="a .sct source file")
+    argv = sys.argv[1:] if argv is None else argv
+    # `run file -- a b c`: everything after `--` goes to the program (std.env.args()).
+    if "--" in argv:
+        cut = argv.index("--")
+        intrinsics.PROGRAM_ARGS[:] = argv[cut + 1 :]
+        argv = argv[:cut]
     args = parser.parse_args(argv)
 
     path = Path(args.file)

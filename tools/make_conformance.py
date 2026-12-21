@@ -1443,6 +1443,11 @@ def capture(name: str, source: str) -> tuple[int, str, str]:
         p = subprocess.run(
             [sys.executable, "-m", "scepter_proto", "run", tmp.relative_to(ROOT).as_posix()],
             cwd=ROOT,
+            input="".join(
+                line.split("stdin:", 1)[1].removeprefix(" ") + chr(10)
+                for line in source.splitlines()
+                if line.lstrip().startswith("# stdin:")
+            ),
             capture_output=True,
             text=True,
             encoding="utf-8",

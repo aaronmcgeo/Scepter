@@ -242,8 +242,8 @@ static SCT_UNUSED sct_s_Vec2 * sct_m_Vec2_scale(sct_s_Vec2 * self_0, double k_1)
     return t7;
 }
 
-int main(void) {
-    sct_rt_init();
+int main(int argc, char **argv) {
+    sct_rt_init(argc, argv);
     sct_depth = 1; /* `main` is the first call */
     sct_f_main();
     sct_rt_exit();

@@ -14,6 +14,10 @@ static SCT_UNUSED const sct_type sct_t_l_str;
 
 #define SCT_DUP_l_str(x) do { sct_str_dup((x)); } while (0)
 SCT_DEFINE_LIST(sct_l_str, sct_str, sct_t_l_str, SCT_DUP_l_str)
+#define SCT_DROP_l_str(x) do { sct_str_drop((x)); } while (0)
+SCT_DEFINE_LIST_METHODS(sct_l_str, sct_str, SCT_DUP_l_str, SCT_DROP_l_str)
+SCT_DEFINE_LIST_EQ(sct_l_str, sct_str, SCT_EQ_STR)
+SCT_DEFINE_LIST_SORT(sct_l_str, sct_str, SCT_LESS_STR)
 
 static void sct_dc_l_str(sct_obj *o) {
     sct_l_str *l = (sct_l_str *)o;
@@ -299,8 +303,8 @@ b25:;
     return;
 }
 
-int main(void) {
-    sct_rt_init();
+int main(int argc, char **argv) {
+    sct_rt_init(argc, argv);
     sct_depth = 1; /* `main` is the first call */
     sct_f_main();
     sct_rt_exit();

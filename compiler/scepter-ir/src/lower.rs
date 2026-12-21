@@ -1215,7 +1215,37 @@ impl<'a> FnLower<'a> {
                 self.emit(Inst::ListAppend { list, value });
                 self.konst(ty, Const::None)
             }
+            Some(CallKind::ListMethod(method)) => {
+                let ExprKind::Attribute { obj, .. } = &func.kind else {
+                    return self.temp(ty);
+                };
+                let list = self.expr(obj);
+                let vals: Vec<LocalId> = args.iter().map(|a| self.expr(&a.value)).collect();
+                let dst = self.temp(ty);
+                if method == "copy" {
+                    self.emit(Inst::ListCopy { dst, list });
+                } else {
+                    self.emit(Inst::ListMethod {
+                        dst,
+                        method,
+                        list,
+                        args: vals,
+                        loc: e.span,
+                    });
+                }
+                dst
+            }
             Some(CallKind::Builtin(name)) => self.builtin(e, &name, args),
+            Some(CallKind::Intrinsic(name)) => {
+                let vals: Vec<LocalId> = args.iter().map(|a| self.expr(&a.value)).collect();
+                let dst = self.temp(ty);
+                self.emit(Inst::Intrinsic {
+                    dst,
+                    name,
+                    args: vals,
+                });
+                dst
+            }
             Some(CallKind::Value) => {
                 // Calling a function value (the result of `grad`) is not implemented in v0.
                 for a in args {

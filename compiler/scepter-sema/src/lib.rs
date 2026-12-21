@@ -5,6 +5,7 @@
 //! what the lowering to SIR consumes.
 
 pub mod checker;
+pub mod intrinsics;
 pub mod suggest;
 pub mod types;
 

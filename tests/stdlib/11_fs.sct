@@ -1,0 +1,33 @@
+# Shows: std.fs: write, append, read, lines, exists, remove, and the errors.
+# Expected output comes from the Python prototype (the reference).
+
+import std.fs
+import std.time
+
+def main():
+    path = "_fs_test_" + str(std.time.now_ns()) + ".txt"
+    print(std.fs.exists(path))
+    print(std.fs.write_text(path, "one\ntwo\n"))
+    print(std.fs.append_text(path, "thrée"))
+    print(std.fs.exists(path), std.fs.read_text(path))
+    print(std.fs.read_lines(path))
+    print(std.fs.remove(path), std.fs.exists(path))
+    match std.fs.read_text("no/such/dir/file.txt"):
+        case Ok(t):
+            print("unexpected", t)
+        case Err(e):
+            print(e)
+    match std.fs.remove(path):
+        case Ok(b):
+            print("unexpected", b)
+        case Err(e):
+            print("remove failed:", std.fs.exists(path))
+
+# expect: False
+# expect: Ok(8)
+# expect: Ok(5)
+# expect: True Ok("one\ntwo\nthrée")
+# expect: Ok(["one", "two", "thrée"])
+# expect: Ok(True) False
+# expect: no/such/dir/file.txt: No such file or directory
+# expect: remove failed: False

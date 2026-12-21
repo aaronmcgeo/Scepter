@@ -556,6 +556,31 @@ collector. This changes no program's output. See docs/memory-model.md.
 variables declared in the body and to `out[i]` where `i` is the loop variable; any other write to an
 outer variable, field or list is E0415 "possible data race".
 
+### Standard library and list methods (DQ-41 to DQ-44)
+
+The standard library is a set of `std.*` modules written in Scepter (`stdlib/std/`): `std.math`,
+`std.string`, `std.fmt`, `std.io`, `std.fs`, `std.time`, `std.random`, `std.env`, plus `dict` and
+`set` (see docs/stdlib/). Names that start with `__` and appear in `stdlib/intrinsics.txt` are
+intrinsics: calls into the runtime that only the standard library should use.
+
+Lists have these methods besides `append` (all checked like ordinary calls):
+
+```python
+xs.pop() -> T                 # E0502 "index out of range" if the list is empty
+xs.insert(i: i64, v: T)       # negative i counts from the end; out of range is clamped
+xs.remove(v: T) -> bool       # the first item equal to v; False if there is none
+xs.index(v: T) -> i64         # -1 if absent
+xs.contains(v: T) -> bool
+xs.sort()                     # stable; items must be numbers or str
+xs.reverse()
+xs.clear()
+xs.extend(ys: list[T])
+xs.copy() -> list[T]
+```
+
+`remove`, `index` and `contains` need items with `==` (numbers, `bool`, `str`), and `sort` needs
+items with an order (numbers, `str`); anything else is E0407.
+
 ### SIMD vectors (DQ-37)
 
 `vec[f32, 8]` is a fixed-size vector of 8 lanes with elementwise `+ - * /` and `.sum()`.
@@ -578,7 +603,7 @@ What v0 deliberately does not have, or does only partly. Each item is either def
 **Language, simply not there yet**
 
 - No tuples, dictionaries, sets, characters, string indexing, slicing, or `in` as an operator.
-- No negative list indexes (an error, E0502), no list methods other than `append`.
+- No negative list indexes (an error, E0502). (v0.2 adds the list methods above.)
 - No fixed-size arrays, no user-defined operators, no overloading, no default arguments for
   functions (only struct fields have defaults), no keyword arguments for functions.
 - No non-ASCII identifiers (non-ASCII text is fine inside strings).

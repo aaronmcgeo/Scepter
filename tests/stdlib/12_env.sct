@@ -1,0 +1,17 @@
+# Shows: std.env: arguments (none in tests) and environment variables.
+# Expected output comes from the Python prototype (the reference).
+
+import std.env
+
+def main():
+    print(std.env.args(), len(std.env.args()))
+    print(std.env.get("SCEPTER_SURELY_NOT_SET_42"))
+    match std.env.get("PATH"):
+        case Some(p):
+            print(len(p) > 0)
+        case _:
+            print("no PATH")
+
+# expect: [] 0
+# expect: Nothing
+# expect: True

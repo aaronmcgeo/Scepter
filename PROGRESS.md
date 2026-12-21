@@ -8,8 +8,8 @@ Plan: PHASE3_PROMPT.md. Started 2026-12-22. Rules: CLAUDE.md "Working mode: auto
 
 ## Resume point
 
-**Now:** P3-M5 (standard library: the modules in PHASE3_PROMPT.md 5.2, docs/stdlib/, tests/stdlib/) is next.
-**Last completed task:** P3-M4 cycles: cycle-capable kinds (type graph), Bacon-Rajan trial deletion, tests/memory/14-22, rc_fuzz with random links, no codegen change for acyclic programs.
+**Now:** P3-M5 in progress. Done: intrinsics, std.math/string/fmt/io/fs/time/random/env, list methods, tests/stdlib (14). Next: `dict[K, V]` and `set[T]` (prototype + compiler + runtime), then docs/stdlib/*.md, study note, commit.
+**Last completed task:** P3-M5 part 1 (stdlib modules, intrinsics, list methods, exact float text).
 **Next task:** design RC runtime (header, allocator, leak tracker) and the dup/drop insertion pass in scepter-ir.
 
 ## Milestones

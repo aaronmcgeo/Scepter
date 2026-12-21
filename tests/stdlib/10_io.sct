@@ -1,0 +1,20 @@
+# Shows: std.io: reading lines from standard input, writing to standard error.
+# Expected output comes from the Python prototype (the reference).
+
+# stdin: first line
+# stdin: second  line
+# stdin:
+# stdin: last
+import std.io
+
+def main():
+    first = std.io.read_line()
+    print(first)
+    rest = std.io.read_lines()
+    print(rest, len(rest))
+    print(std.io.read_line())
+    std.io.eprint("to stderr")
+
+# expect: Some("first line")
+# expect: ["second  line", "", "last"] 3
+# expect: Nothing
