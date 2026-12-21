@@ -1,6 +1,29 @@
 # Scepter progress
 
-Phase 2 (Rust compiler) is current. Phase 1 is finished; Phase 0 leftovers are carried forward (below).
+Phase 3 is current. Phases 1 and 2 are finished; Phase 0 leftovers are carried forward (below).
+
+# Phase 3 progress: Atom Economy, standard library, LLVM (v0.2)
+
+Plan: PHASE3_PROMPT.md. Started 2026-12-22. Rules: CLAUDE.md "Working mode: autonomous (Phase 3)".
+
+## Resume point
+
+**Now:** P3-M1 (modules) is next.
+**Last completed task:** P3-M0: gate, decisions DQ-31 to DQ-40, spec v0.2 additions, CI sanitizer job.
+**Next task:** module loader (Python and Rust), dotted names, E0306 to E0308, multi-file tests.
+
+## Milestones
+
+- [x] P3-M0 Gate and decisions
+- [ ] P3-M1 Modules
+- [ ] P3-M2 Memory foundation (RC, allocator, leak tracker; arena removed)
+- [ ] P3-M3 Atom Economy optimizations
+- [ ] P3-M4 Cycles
+- [ ] P3-M5 Standard library
+- [ ] P3-M6 LLVM backend
+- [ ] P3-M7 SIMD and par for
+- [ ] P3-M8 Performance
+- [ ] P3-M9 Release v0.2.0
 
 # Phase 2 progress: Stage 0 compiler (Rust, emits C)
 

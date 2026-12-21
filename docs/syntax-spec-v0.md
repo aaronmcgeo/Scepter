@@ -1,6 +1,7 @@
 # Scepter syntax spec v0
 
-**Version: v0. Frozen 2026-12-21** (end of Phase 1). Changes after this date go in a new version
+**Version: v0.2 (Phase 3, 2026-12-22).** v0 was frozen 2026-12-21 (end of Phase 1); the section
+"v0.2 additions" lists everything added since, each with its decision (DQ-31 to DQ-40). Changes after this date go in a new version
 (v0.1, v1) with a decision in `docs/decisions.md`. Every rule here was decided in
 `docs/decisions.md` (DQ-01 to DQ-30) and is implemented by the Python prototype in `prototype/`;
 the programs in `examples/` are its tests. See "Known gaps" at the end for what v0 leaves out.
@@ -523,6 +524,41 @@ par for i in range(n):                  # sequential in v0
 - `grad(f)` returns a function with the same signature as `f`. In v0 you can create and store it, but
   calling it is E0506.
 
+## v0.2 additions
+
+### Modules (DQ-36)
+
+A file is a module. Its name is its path from the main file's folder, with `/` written as `.` and
+without `.sct`: `geometry/shapes.sct` is `geometry.shapes`. The standard library lives under `std`.
+
+```python
+import geometry.shapes            # qualified access: geometry.shapes.area(s)
+from geometry.shapes import Shape, area
+```
+
+- Imports come first in a file, before any definition. `import` makes the module's functions,
+  constants, structs and enums usable as `a.b.name` (also in type annotations: `x: a.b.Point`);
+  `from a.b import x, y` makes `x` and `y` usable unqualified.
+- Only the main file needs `main`. Names of different modules never clash.
+- Errors: E0306 module not found, E0307 import cycle, E0308 name not found in a module.
+
+### Memory (DQ-31 to DQ-35)
+
+Structs, lists, strings (and later maps and sets) are reference-counted heap objects; assignment
+copies the reference, so `q = p` makes two names for one object, as before. Memory is freed the
+moment the last reference goes away (no garbage-collector pauses); cycles are found by a cycle
+collector. This changes no program's output. See docs/memory-model.md.
+
+### `par for` (DQ-38)
+
+`par for i in range(n):` runs iterations in parallel. Inside the body a program may assign only to
+variables declared in the body and to `out[i]` where `i` is the loop variable; any other write to an
+outer variable, field or list is E0415 "possible data race".
+
+### SIMD vectors (DQ-37)
+
+`vec[f32, 8]` is a fixed-size vector of 8 lanes with elementwise `+ - * /` and `.sum()`.
+
 ## Known gaps
 
 What v0 deliberately does not have, or does only partly. Each item is either deferred on purpose
@@ -593,6 +629,9 @@ file (after the 20th it stops).
 | E0303 | unknown type | A type name that does not exist. |
 | E0304 | no `main` function | The program has no `def main():`. |
 | E0305 | `break` or `continue` outside a loop | |
+| E0306 | module not found | An `import` names a module that has no file. |
+| E0307 | import cycle | Modules import each other in a circle. |
+| E0308 | name not found in module | `from m import x` or `m.x` where `m` has no `x`. |
 | E0401 | mismatched types | A value has a different type from the one required. |
 | E0402 | wrong number of arguments | A call has too many or too few arguments. |
 | E0403 | wrong return type | A `return` value does not match the declared return type. |
@@ -607,6 +646,7 @@ file (after the 20th it stops).
 | E0412 | pattern does not fit | A `case` pattern does not match the matched value's type. |
 | E0413 | cannot assign | Assignment to a constant or to something that is not assignable. |
 | E0414 | missing field | A struct is constructed without a value for a field that has no default. |
+| E0415 | possible data race | A `par for` body writes to something shared between iterations. |
 | E0501 | division by zero | `/`, `//` or `%` with a zero divisor. |
 | E0502 | index out of range | A list index is negative or too large. |
 | E0503 | integer overflow | A result does not fit its integer type. |

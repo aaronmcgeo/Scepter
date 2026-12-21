@@ -80,3 +80,24 @@ jobs:
       # Enable once pylox passes chapter 8, then raise --upto as you go.
       # - name: Lox tests
       #   run: python tasks.py lox --upto 8
+
+  # Compiled programs under AddressSanitizer and UndefinedBehaviorSanitizer (Linux, clang).
+  # Leak detection joins when the arena is replaced by reference counting (Phase 3, M2).
+  sanitizers:
+    name: sanitizers (ubuntu-latest)
+    runs-on: ubuntu-latest
+    env:
+      SCEPTER_CC: clang
+      SCEPTER_CFLAGS: -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all
+      ASAN_OPTIONS: detect_leaks=0
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build the compiler
+        run: cargo build -p scepter-driver
+      - name: Examples and conformance under ASan and UBSan
+        run: python tools/sct_test.py --backend native

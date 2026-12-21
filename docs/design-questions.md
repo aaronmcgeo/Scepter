@@ -61,5 +61,15 @@ New questions found during coding get the next ID and go into the right batch.
 | DQ-26 | Tensor type syntax: `Tensor[f32, B, 784]`; named dims vs literal dims; how dims are declared. | decided | decisions.md, 2026-12-21 | Syntax only; semantics in later phases. |
 | DQ-27 | `grad(f)` and `model` blocks: syntax only, so it's reserved and parseable. | decided | decisions.md, 2026-12-21 | Syntax and type rule only. |
 | DQ-28 | `par for` and `comptime` blocks: syntax only. | decided | decisions.md, 2026-12-21 | Parsed; sequential semantics for now. |
-| DQ-29 | Modules and imports: `import x`, `from x import y`; file = module? | deferred | decisions.md, 2026-12-21 | Deferred to Phase 2: modules and imports. v0 programs are one file. |
+| DQ-29 | Modules and imports: `import x`, `from x import y`; file = module? | decided | decisions.md, 2026-12-22 | Decided in Phase 3 as DQ-36. |
 | DQ-30 | Entry point: `def main()` required, or top-level statements allowed? | decided | decisions.md, 2026-12-21 | Definitions only at top level; `main` required. |
+| DQ-31 | Value types vs heap types | decided | decisions.md, 2026-12-22 | Structs stay heap objects (reference semantics). |
+| DQ-32 | Mutation semantics: shared references or copy-on-write | decided | decisions.md, 2026-12-22 | Shared references, as in Python. |
+| DQ-33 | Aliasing rule | decided | decisions.md, 2026-12-22 | No assumptions about parameters; `noalias` only when proven. |
+| DQ-34 | Cycle handling | decided | decisions.md, 2026-12-22 | Acyclicity analysis + trial deletion. |
+| DQ-35 | Thread sharing and RC atomicity | decided | decisions.md, 2026-12-22 | Atomic counts only for shared objects. |
+| DQ-36 | Module system | decided | decisions.md, 2026-12-22 | File = module; `import`, `from ... import`. |
+| DQ-37 | SIMD vector type syntax | decided | decisions.md, 2026-12-22 | `vec[f32, 8]`. |
+| DQ-38 | `par for` semantics | decided | decisions.md, 2026-12-22 | Independent iterations; E0415 for races. |
+| DQ-39 | User-facing arenas | deferred | decisions.md, 2026-12-22 | Phase 4. |
+| DQ-40 | Release-mode safety policy review | decided | decisions.md, 2026-12-22 | Phase 2 policy kept. |

@@ -5,7 +5,8 @@ Scepter is a compiled, statically typed language with Python syntax, built to ru
 C, C++, Rust and PyTorch on small machines ("train small, run big"). Solo project by Aaron.
 Apache 2.0. Public from day one. Roadmap: ROADMAP.md. Decisions: docs/decisions.md.
 
-**Current phase: Phase 2 is finished (v0.1.0, 2026-12-21); Phase 3 (Atom Economy, LLVM) is next. Report: docs/phase2-report.md.**
+**Current phase: Phase 3 (Atom Economy memory, stdlib, modules, LLVM; target v0.2.0) started 2026-12-22; plan: PHASE3_PROMPT.md.**
+Phase 2 is finished (v0.1.0, 2026-12-21; docs/phase2-report.md).
 Phase 1 is finished (2026-12-21).
 Phase 1 was the Python prototype (prototype/): spec v0 frozen, 30 design questions decided, 20 examples.
 The Phase 1 notes below stay valid for changes to the prototype and the spec.
@@ -88,28 +89,29 @@ On since 2026-12-21, at Aaron's instruction ("START PHASE 1 NOW"). Follow these 
 7. After each milestone post a 3-line status (done / decisions made / next) and continue.
 8. Keep these rules here until Aaron says "back to normal mode".
 
-## Working mode: autonomous (Phase 2)
-On since 2026-12-21, at Aaron's instruction ("Read PHASE2_PROMPT.md ... autonomous mode"). Follow these
-rules until he says "back to normal mode". They override older rules where they conflict.
+## Working mode: autonomous (Phase 3)
+On since 2026-12-22, at Aaron's instruction ("Read PHASE3_PROMPT.md ... autonomous mode"). Replaces the
+Phase 2 section. Follow until he says "back to normal mode".
 1. No questions, no checkpoints, no quizzes, no waiting. When a choice is needed, choose the sound
    engineering default, log it in docs/decisions.md (reason plus "autonomous default"), continue.
-2. Claude writes all the code: compiler, runtime, tests, tools, docs and CI.
-3. Work in milestone order (PHASE2_PROMPT.md section 5). Each milestone ends green:
+2. Claude writes all the code: compiler, runtime, standard library, tests, tools, docs and CI.
+3. Work in milestone order (PHASE3_PROMPT.md section 6). Each milestone ends green:
    `python tasks.py check` passes, plus the milestone's own tests.
 4. After each milestone: commit (Conventional Commits), push to origin main, tick PROGRESS.md, post a
    3-line status (done / decisions / next), continue immediately.
 5. Git safety: never force-push, never rewrite pushed history, never delete anything on GitHub. If a
    push fails, report the reason in one line and keep working locally.
 6. Resumable: PROGRESS.md always states the current milestone, the last completed task and the next
-   task. On "continue Phase 2 from PROGRESS.md", read it and resume exactly there.
-7. Installing software: only user-scope `winget install` of tools listed in PHASE2_PROMPT.md section 3
-   if missing. Never admin or system-wide; never anything not listed; log every install.
-8. Honesty: never fake test results, never skip a failing test to go green, never claim benchmark
-   numbers that were not measured. Anything not done goes in docs/phase2-report.md under "Not done".
-9. Environment: native Windows, PowerShell, quote every path (the path has a space), CI is Linux + Windows.
-10. Do NOT: change the language silently (spec change = decision entry + spec + prototype + compiler),
-    add dependencies without logging why, start Phase 3 work (ideas go in docs/ideas.md), publish
-    devlogs, create repos or open PRs.
+   task. On "continue Phase 3 from PROGRESS.md", read it and resume exactly there.
+7. Installing software: only user-scope `winget install` of tools in PHASE3_PROMPT.md section 3. If an
+   installer needs admin, do not force it: log it in docs/phase3-report.md, use the fallback, go on.
+8. Honesty: never fake test results, never skip or weaken a failing test, never claim unmeasured
+   numbers. Anything not done goes under "Not done" in docs/phase3-report.md with the reason.
+9. Environment: native Windows, PowerShell, quote every path (the path has a space). CI is Linux +
+   Windows; Linux CI also runs the sanitizers.
+10. Do NOT: change the language without a decision entry plus spec, tests and compiler; link against
+    LLVM libraries (textual IR + clang only); use a tracing GC; start Phase 4 work (ideas go in
+    docs/ideas.md); publish devlogs, create repos or open PRs.
 
 ## Environment
 - Native Windows development. Repo: D:\Aaron\T3 Code\Scepter

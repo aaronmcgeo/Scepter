@@ -82,7 +82,11 @@ pub fn build(
                 .to_string(),
         );
     }
-    let flags = mode.flags(cc);
+    let mut flags = mode.flags(cc);
+    // Extra C flags from the environment, e.g. sanitizers in CI: SCEPTER_CFLAGS="-fsanitize=address".
+    if let Ok(extra) = std::env::var("SCEPTER_CFLAGS") {
+        flags.extend(extra.split_whitespace().map(String::from));
+    }
     let cc_id = cc.describe();
     let hash = fnv1a(&[
         c_source.as_bytes(),
