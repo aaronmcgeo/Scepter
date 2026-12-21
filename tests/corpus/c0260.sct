@@ -1,0 +1,5 @@
+def f(a: i64) -> i64:
+    return a
+
+def main():
+    print(f(a=1))

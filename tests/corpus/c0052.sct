@@ -1,0 +1,8 @@
+
+
+def main():
+    print(1, 2.5, True, None, "text")
+    print([1, 2], ["a", "b"], [True])
+    print(1.0, 100.0, 1e-5, 0.1 + 0.2, 1e16)
+    print()
+    print(str(42) + "!")

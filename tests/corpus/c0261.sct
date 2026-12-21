@@ -1,0 +1,5 @@
+def f(a: i64, a: i64):
+    pass
+
+def main():
+    pass

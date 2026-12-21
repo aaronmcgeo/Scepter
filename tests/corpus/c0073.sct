@@ -1,0 +1,8 @@
+
+
+def main():
+    print(len("héllo"), len([1, 2, 3]))
+    print(abs(-4), abs(-2.5), min(3, 2), max(3, 2), min(1.5, 2.5))
+    print(sqrt(16.0), sqrt(2.0))
+    print(i64(3.9), i64(-3.9), f64(3), u8(200), i32(7))
+    print(int(2.0), float(2))

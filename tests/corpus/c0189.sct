@@ -1,0 +1,12 @@
+def double(n: i64) -> i64:
+    return n * 2
+
+struct Point:
+    x: f64
+    y: f64
+
+    def norm2(self) -> f64:
+        return self.x * self.x + self.y * self.y
+
+def main():
+    x: str = None

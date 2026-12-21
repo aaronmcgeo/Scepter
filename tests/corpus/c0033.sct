@@ -1,0 +1,7 @@
+
+
+def main():
+    par for i in range(2):
+        print(i)
+    comptime:
+        print("block")

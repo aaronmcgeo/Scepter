@@ -1,0 +1,5 @@
+def double(n: i64) -> i64:
+    return n
+
+def main():
+    f = double

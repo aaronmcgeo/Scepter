@@ -1,0 +1,8 @@
+enum Shape:
+    Circle(f64)
+    Rect(f64, f64)
+    Empty
+
+def main():
+    print(Shape.Circle(1.0), Shape.Rect(1.0, 2.0), Shape.Empty)
+    print([Shape.Empty])

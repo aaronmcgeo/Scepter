@@ -1141,7 +1141,13 @@ class _Checker:
                     func.span,
                     help=f"build a value with `{name}.Variant(...)`",
                 )
-            return self.infer_name(func, None)  # reports E0301 with a suggestion
+            # Reports E0301 with a suggestion for an unknown name. A constant is a name too, and
+            # calling it is E0409 (found while porting the checker to Rust: it used to pass).
+            t = self.infer_name(func, None)
+            if isinstance(t, ErrorT):
+                return ERROR
+            self.infer_args(e)
+            return self.error("E0409", f"a value of type {t} is not callable", func.span)
         if isinstance(func, ast.Attribute):
             return self.call_attribute(e, func)
         ft = self.infer(func, None)

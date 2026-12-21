@@ -1,0 +1,7 @@
+
+
+def main():
+    r: Result[i64, str] = Ok(1)
+    match r:
+        case Ok(v):
+            print(v)

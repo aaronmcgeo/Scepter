@@ -1,0 +1,4 @@
+
+
+def main():
+    x: Tensor[f32] = 1

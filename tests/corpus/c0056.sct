@@ -1,0 +1,4 @@
+
+
+def main():
+    print(10u8, 1.5f32, 2f64, 0xFFu8)

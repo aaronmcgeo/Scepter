@@ -1,0 +1,8 @@
+
+
+def main():
+    match 5:
+        case 1:
+            print(1)
+        case n:
+            print(n)

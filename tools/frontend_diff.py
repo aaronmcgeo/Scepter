@@ -24,6 +24,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "prototype"))
 
+from scepter_proto.checker import check  # noqa: E402
 from scepter_proto.debug import dump_ast, dump_tokens  # noqa: E402
 from scepter_proto.diagnostics import CompileError, render  # noqa: E402
 from scepter_proto.lexer import lex  # noqa: E402
@@ -42,6 +43,9 @@ def proto(name: str, text: str, mode: str) -> tuple[int, str, str]:
         if mode == "tokens":
             return 0, dump_tokens(tokens) + "\n", ""
         module = parse(tokens, source)
+        if mode == "check":
+            check(module, source)
+            return 0, "ok\n", ""
         return 0, dump_ast(module) + "\n", ""
     except CompileError as e:
         for d in e.diagnostics:
@@ -52,9 +56,9 @@ def proto(name: str, text: str, mode: str) -> tuple[int, str, str]:
 
 
 def native(path: Path, mode: str, name: str) -> tuple[int, str, str]:
-    flag = "--dump-tokens" if mode == "tokens" else "--dump-ast"
+    flags = {"tokens": ["--dump-tokens"], "ast": ["--dump-ast"], "check": []}[mode]
     proc = subprocess.run(
-        [str(EXE), "check", name, flag],
+        [str(EXE), "check", name, *flags],
         cwd=path.parent,
         capture_output=True,
         text=True,
@@ -71,7 +75,7 @@ def compare(name: str, text: str, tmp: Path) -> list[str]:
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     (tmp / name).write_bytes(text.encode("utf-8"))
     problems = []
-    for mode in ("tokens", "ast"):
+    for mode in ("tokens", "ast", "check"):
         want = proto(name, text, mode)
         got = native(tmp / name, mode, name)
         if want != got:
@@ -119,7 +123,11 @@ def main() -> int:
         print(f"error: build the compiler first (missing {EXE})", file=sys.stderr)
         return 2
     files = [Path(f) for f in args.files] or sorted(
-        [*(ROOT / "examples").glob("*.sct"), *(ROOT / "tests" / "conformance").glob("*.sct")]
+        [
+            *(ROOT / "examples").glob("*.sct"),
+            *(ROOT / "tests" / "conformance").glob("*.sct"),
+            *(ROOT / "tests" / "corpus").glob("*.sct"),
+        ]
     )
     rng = random.Random(args.seed)
     problems: list[str] = []

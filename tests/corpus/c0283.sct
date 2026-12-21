@@ -1,0 +1,7 @@
+def noisy(v: bool) -> bool:
+    print("evaluated")
+    return v
+
+def main():
+    x = True or noisy(False)
+    print(x)

@@ -1,0 +1,9 @@
+
+
+def main():
+    names = ["ada", "alan"]
+    out = ""
+    for n in names:
+        out += n + ";"
+    print(out, len(out))
+    print(names)

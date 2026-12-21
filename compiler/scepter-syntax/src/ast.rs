@@ -351,3 +351,103 @@ pub struct Module {
     /// How many expression ids were handed out (ids are `0..expr_count`).
     pub expr_count: u32,
 }
+
+// ---- walking the tree ----
+
+/// Call `f` on every expression of the module, parents before children, in source order.
+pub fn walk_exprs(module: &Module, f: &mut impl FnMut(&Expr)) {
+    for item in &module.items {
+        match item {
+            Item::Func(func) => walk_func(func, f),
+            Item::Struct(s) => {
+                for field in &s.fields {
+                    if let Some(d) = &field.default {
+                        walk_expr(d, f);
+                    }
+                }
+                for m in &s.methods {
+                    walk_func(m, f);
+                }
+            }
+            Item::Enum(_) => {}
+            Item::Const(c) => walk_expr(&c.value, f),
+        }
+    }
+}
+
+fn walk_func(func: &FuncDef, f: &mut impl FnMut(&Expr)) {
+    walk_stmts(&func.body, f);
+}
+
+fn walk_stmts(stmts: &[Stmt], f: &mut impl FnMut(&Expr)) {
+    for s in stmts {
+        match &s.kind {
+            StmtKind::Expr(e) => walk_expr(e, f),
+            StmtKind::Assign { target, value, .. } | StmtKind::AugAssign { target, value, .. } => {
+                walk_expr(target, f);
+                walk_expr(value, f);
+            }
+            StmtKind::Return(Some(e)) => walk_expr(e, f),
+            StmtKind::If { cond, body, orelse } => {
+                walk_expr(cond, f);
+                walk_stmts(body, f);
+                walk_stmts(orelse, f);
+            }
+            StmtKind::While { cond, body } => {
+                walk_expr(cond, f);
+                walk_stmts(body, f);
+            }
+            StmtKind::For { iterable, body, .. } => {
+                walk_expr(iterable, f);
+                walk_stmts(body, f);
+            }
+            StmtKind::Match { subject, cases } => {
+                walk_expr(subject, f);
+                for c in cases {
+                    if let PatternKind::Literal(e) = &c.pattern.kind {
+                        walk_expr(e, f);
+                    }
+                    walk_stmts(&c.body, f);
+                }
+            }
+            StmtKind::Comptime(body) => walk_stmts(body, f),
+            StmtKind::Return(None) | StmtKind::Pass | StmtKind::Break | StmtKind::Continue => {}
+        }
+    }
+}
+
+fn walk_expr(e: &Expr, f: &mut impl FnMut(&Expr)) {
+    f(e);
+    match &e.kind {
+        ExprKind::List(items) => items.iter().for_each(|i| walk_expr(i, f)),
+        ExprKind::Unary { operand, .. } => walk_expr(operand, f),
+        ExprKind::Binary { left, right, .. } => {
+            walk_expr(left, f);
+            walk_expr(right, f);
+        }
+        ExprKind::Ternary {
+            cond,
+            then,
+            otherwise,
+        } => {
+            walk_expr(cond, f);
+            walk_expr(then, f);
+            walk_expr(otherwise, f);
+        }
+        ExprKind::Call { func, args } => {
+            walk_expr(func, f);
+            args.iter().for_each(|a| walk_expr(&a.value, f));
+        }
+        ExprKind::Index { obj, index } => {
+            walk_expr(obj, f);
+            walk_expr(index, f);
+        }
+        ExprKind::Attribute { obj, .. } => walk_expr(obj, f),
+        ExprKind::Int { .. }
+        | ExprKind::Float { .. }
+        | ExprKind::Str(_)
+        | ExprKind::Bool(_)
+        | ExprKind::None
+        | ExprKind::Name(_) => {}
+    }
+}

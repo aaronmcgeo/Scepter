@@ -1,0 +1,4 @@
+
+
+def main():
+    print(i8(-129))

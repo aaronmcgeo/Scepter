@@ -16,6 +16,7 @@ mod cc;
 use std::fs;
 use std::process::ExitCode;
 
+use scepter_syntax::ast::walk_exprs;
 use scepter_syntax::diagnostics::{Diagnostic, render_all};
 use scepter_syntax::dump::{dump_ast, dump_tokens};
 use scepter_syntax::lexer::lex;
@@ -43,6 +44,7 @@ struct Options {
     file: String,
     dump_tokens: bool,
     dump_ast: bool,
+    dump_types: bool,
 }
 
 fn parse_args(args: &[String]) -> Result<Options, String> {
@@ -52,6 +54,7 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
         match arg.as_str() {
             "--dump-tokens" => opts.dump_tokens = true,
             "--dump-ast" => opts.dump_ast = true,
+            "--dump-types" => opts.dump_types = true,
             a if a.starts_with("--") => return Err(format!("unknown option `{a}`")),
             _ => positional.push(arg.clone()),
         }
@@ -127,6 +130,27 @@ fn run(opts: &Options) -> u8 {
     };
     if opts.dump_ast {
         println!("{}", dump_ast(&module));
+        return EXIT_OK;
+    }
+
+    let checked = match scepter_sema::check(&module) {
+        Ok(c) => c,
+        Err(e) => return compile_error(&e.diagnostics, &source),
+    };
+    if opts.dump_types {
+        walk_exprs(&module, &mut |e| {
+            println!(
+                "{}:{:<4} {:<30} : {}",
+                e.span.line,
+                e.span.col,
+                source.slice(e.span),
+                checked.ty(e)
+            );
+        });
+        return EXIT_OK;
+    }
+    if opts.command == "check" {
+        println!("ok");
         return EXIT_OK;
     }
 

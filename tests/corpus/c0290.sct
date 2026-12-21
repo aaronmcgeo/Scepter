@@ -1,0 +1,16 @@
+enum Shape:
+    Circle(f64)
+    Rect(f64, f64)
+    Empty
+
+def describe(s: Shape) -> str:
+    match s:
+        case Shape.Circle(r):
+            return "circle " + str(r)
+        case Rect(w, _):
+            return "rect, width " + str(w)
+        case _:
+            return "something else"
+
+def main():
+    print(describe(Shape.Circle(2.0)), describe(Shape.Rect(3.0, 4.0)), describe(Shape.Empty))

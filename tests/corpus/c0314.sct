@@ -1,0 +1,2 @@
+model N:
+    w: Tensor[f32, 784, B]

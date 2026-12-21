@@ -1,0 +1,7 @@
+
+
+def main():
+    xs = [1, 2]
+    for x in xs:
+        xs.append(x * 10)
+    print(xs)

@@ -1,0 +1,10 @@
+struct Point:
+    x: f64
+    y: f64
+
+struct Segment:
+    a: Point
+    b: Point
+
+def main():
+    print(Segment(Point(0.0, 0.0), Point(1.0, 2.0)))

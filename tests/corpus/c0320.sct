@@ -1,0 +1,12 @@
+struct Config:
+    size: i64
+    scale: f64 = 1.5
+    name: str = "cfg"
+
+def main():
+    a = Config(1)
+    b = Config(2, 3.0, "b")
+    c = Config(name="c", size=4)
+    print(a)
+    print(b)
+    print(c)

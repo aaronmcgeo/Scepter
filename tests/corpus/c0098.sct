@@ -1,0 +1,4 @@
+
+
+def main():
+    x: Result[i64] = Nothing

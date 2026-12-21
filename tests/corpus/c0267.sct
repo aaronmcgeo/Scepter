@@ -1,0 +1,8 @@
+def fill(xs: list[i64], n: i64):
+    for i in range(n):
+        xs.append(i * i)
+
+def main():
+    xs = [100]
+    fill(xs, 4)
+    print(xs)

@@ -1,0 +1,9 @@
+
+
+def main():
+    xs: list[i64] = []
+    x: Option[str] = Nothing
+    y: Result[i64, str] = Ok(1)
+    z: Result[i64, str] = Err("no")
+    w = Some(3)
+    print(xs, x, y, z, w)

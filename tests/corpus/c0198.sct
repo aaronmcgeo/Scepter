@@ -1,0 +1,7 @@
+def f():
+    1 = x
+    y = 2 +
+    return 3
+
+def g(a):
+    pass

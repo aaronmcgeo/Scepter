@@ -1,0 +1,6 @@
+
+
+def main():
+    a: u8 = 3
+    b: u8 = 5
+    print(a - b)

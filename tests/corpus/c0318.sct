@@ -1,0 +1,8 @@
+struct Bag:
+    items: list[i64] = []
+
+def main():
+    a = Bag()
+    b = Bag()
+    a.items.append(1)
+    print(a.items, b.items)

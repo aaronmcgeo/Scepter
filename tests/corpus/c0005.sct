@@ -1,0 +1,9 @@
+
+
+def main():
+    a: f32 = 0.1
+    b = f32(0.2)
+    print(a, b, a + b)
+    xs: list[f32] = [0.1, 0.25]
+    print(xs)
+    print(0.1 + 0.2)

@@ -1,0 +1,9 @@
+model Net:
+    w: Tensor[f32, 784, 10]
+    b: Tensor[f32, 10]
+
+    def forward(self, x: Tensor[f32, B, 784]) -> Tensor[f32, B, 10]:
+        return x @ self.w + self.b
+
+def main():
+    pass

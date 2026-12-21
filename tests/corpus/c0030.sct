@@ -1,0 +1,8 @@
+
+
+def main():
+    match True:
+        case True:
+            print(1)
+        case False:
+            print(0)

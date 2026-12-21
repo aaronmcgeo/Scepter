@@ -1,0 +1,6 @@
+def square(x: f64) -> f64:
+    return x * x
+
+def main():
+    g = grad(square)
+    print(1)

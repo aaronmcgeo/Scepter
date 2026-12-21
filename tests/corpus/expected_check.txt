@@ -1,0 +1,2891 @@
+=== c0001.sct exit 65
+error[E0208]: statement not allowed at the top level
+  --> c0001.sct:10:1
+   |
+10 | x = 1
+   | ^ only `def`, `struct`, `enum`, `model` and constants may appear here
+   |
+   = help: put the code inside `def main():`
+
+=== c0002.sct exit 65
+error[E0401]: mismatched types
+ --> c0002.sct:6:15
+  |
+6 |     print(a + b)
+  |               ^ expected i64, found f64
+  |
+  = help: convert explicitly, for example `i64(x)`
+
+=== c0003.sct exit 0
+ok
+=== c0004.sct exit 65
+error[E0301]: cannot find `undefined1`
+ --> c0004.sct:4:9
+  |
+4 |     a = undefined1
+  |         ^^^^^^^^^^ not defined in this scope
+
+error[E0401]: mismatched types
+ --> c0004.sct:5:13
+  |
+5 |     b = 1 + 2.0
+  |             ^^^ expected i64, found f64
+  |
+  = help: convert explicitly, for example `i64(x)`
+
+error[E0410]: literal out of range
+ --> c0004.sct:6:13
+  |
+6 |     c: u8 = 999
+  |             ^^^ 999 does not fit in u8 (0 to 255)
+
+error: could not run `c0004.sct` because of 3 errors
+=== c0005.sct exit 0
+ok
+=== c0006.sct exit 0
+ok
+=== c0007.sct exit 0
+ok
+=== c0008.sct exit 65
+error[E0301]: cannot find `missing_name`
+ --> c0008.sct:4:11
+  |
+4 |     bad = missing_name
+  |           ^^^^^^^^^^^^ not defined in this scope
+
+=== c0009.sct exit 65
+error[E0305]: `break` outside a loop
+ --> c0009.sct:4:5
+  |
+4 |     break
+  |     ^^^^^ there is no loop here
+
+=== c0010.sct exit 65
+error[E0305]: `continue` outside a loop
+ --> c0010.sct:4:5
+  |
+4 |     continue
+  |     ^^^^^^^^ there is no loop here
+
+=== c0011.sct exit 65
+error[E0402]: `range` takes 1 to 3 arguments
+ --> c0011.sct:4:14
+  |
+4 |     for i in range():
+  |              ^^^^^^^ range(stop), range(start, stop) or range(start, stop, step)
+
+=== c0012.sct exit 0
+ok
+=== c0013.sct exit 0
+ok
+=== c0014.sct exit 0
+ok
+=== c0015.sct exit 65
+error[E0301]: cannot find `i`
+ --> c0015.sct:6:11
+  |
+6 |     print(i)
+  |           ^ not defined in this scope
+
+=== c0016.sct exit 0
+ok
+=== c0017.sct exit 0
+ok
+=== c0018.sct exit 65
+error[E0407]: cannot loop over a value of type i64
+ --> c0018.sct:4:14
+  |
+4 |     for x in 5:
+  |              ^ a `for` loop needs a list or `range(...)`
+
+=== c0019.sct exit 65
+error[E0401]: `grad` needs a function
+ --> c0019.sct:4:14
+  |
+4 |     g = grad(5)
+  |              ^ found i64
+
+=== c0020.sct exit 65
+error[E0302]: `i` is already defined
+ --> c0020.sct:5:9
+  |
+5 |     for i in range(3):
+  |         ^ a name in an inner block cannot reuse an outer name
+  |
+  = help: choose another name, or assign to the existing variable
+
+=== c0021.sct exit 65
+error[E0408]: condition must be a bool
+ --> c0021.sct:4:8
+  |
+4 |     if 1:
+  |        ^ found i64
+  |
+  = help: compare explicitly, for example `x != 0`
+
+=== c0022.sct exit 65
+error[E0301]: cannot find `inner`
+ --> c0022.sct:6:11
+  |
+6 |     print(inner)
+  |           ^^^^^ not defined in this scope
+
+=== c0023.sct exit 65
+error[E0412]: pattern does not fit the matched value
+ --> c0023.sct:5:14
+  |
+5 |         case "a":
+  |              ^^^ expected i64, found str
+
+=== c0024.sct exit 65
+error[E0405]: non-exhaustive match
+ --> c0024.sct:4:11
+  |
+4 |     match 5:
+  |           ^ matching a i64 needs a final `case _:`
+  |
+  = help: numbers and strings have too many values to list
+
+=== c0025.sct exit 0
+ok
+=== c0026.sct exit 65
+error[E0412]: pattern does not fit the matched value
+ --> c0026.sct:5:14
+  |
+5 |         case Some(x):
+  |              ^^^^^^^ a i64 has no variants
+
+=== c0027.sct exit 65
+error[E0405]: non-exhaustive match
+ --> c0027.sct:4:11
+  |
+4 |     match Some(1):
+  |           ^^^^^^^ missing: Nothing
+  |
+  = help: add `case Nothing:`, or a `case _:`
+
+=== c0028.sct exit 0
+ok
+=== c0029.sct exit 65
+error[E0405]: non-exhaustive match
+ --> c0029.sct:4:11
+  |
+4 |     match True:
+  |           ^^^^ a bool needs both True and False
+  |
+  = help: add the missing case, or a `case _:`
+
+=== c0030.sct exit 0
+ok
+=== c0031.sct exit 0
+ok
+=== c0032.sct exit 0
+ok
+=== c0033.sct exit 0
+ok
+=== c0034.sct exit 0
+ok
+=== c0035.sct exit 65
+error[E0407]: `-` is not defined for str
+ --> c0035.sct:4:11
+  |
+4 |     print("a" - "b")
+  |           ^^^^^^^^^ operands are str
+
+=== c0036.sct exit 0
+ok
+=== c0037.sct exit 0
+ok
+=== c0038.sct exit 0
+ok
+=== c0039.sct exit 0
+ok
+=== c0040.sct exit 0
+ok
+=== c0041.sct exit 0
+ok
+=== c0042.sct exit 0
+ok
+=== c0043.sct exit 0
+ok
+=== c0044.sct exit 0
+ok
+=== c0045.sct exit 0
+ok
+=== c0046.sct exit 0
+ok
+=== c0047.sct exit 0
+ok
+=== c0048.sct exit 0
+ok
+=== c0049.sct exit 65
+error[E0407]: `@` is only defined for tensors
+ --> c0049.sct:4:11
+  |
+4 |     print(1 @ 2)
+  |           ^^^^^ found i64
+  |
+  = help: use loops, or Tensor types
+
+=== c0050.sct exit 65
+error[E0408]: `and` needs bool operands
+ --> c0050.sct:4:11
+  |
+4 |     print(1 and True)
+  |           ^ found i64
+
+=== c0051.sct exit 65
+error[E0408]: condition must be a bool
+ --> c0051.sct:4:16
+  |
+4 |     print(1 if "yes" else 2)
+  |                ^^^^^ found str
+  |
+  = help: compare explicitly, for example `x != 0`
+
+=== c0052.sct exit 0
+ok
+=== c0053.sct exit 0
+ok
+=== c0054.sct exit 65
+error[E0407]: `&` is not defined for f64
+ --> c0054.sct:4:11
+  |
+4 |     print(1.5 & 2.5)
+  |           ^^^^^^^^^ operands are f64
+
+=== c0055.sct exit 0
+ok
+=== c0056.sct exit 0
+ok
+=== c0057.sct exit 0
+ok
+=== c0058.sct exit 0
+ok
+=== c0059.sct exit 0
+ok
+=== c0060.sct exit 65
+error[E0410]: literal out of range
+ --> c0060.sct:4:11
+  |
+4 |     print(300u8)
+  |           ^^^^^ 300 does not fit in u8 (0 to 255)
+
+=== c0061.sct exit 0
+ok
+=== c0062.sct exit 0
+ok
+=== c0063.sct exit 65
+error[E0407]: `/` is not defined for i64
+ --> c0063.sct:4:11
+  |
+4 |     print(7 / 2)
+  |           ^^^^^ operands are i64
+  |
+  = help: use `//` for integer division, or convert with f64(x) first
+
+=== c0064.sct exit 65
+error[E0401]: mismatched types
+ --> c0064.sct:4:15
+  |
+4 |     print(7 / 2.0)
+  |               ^^^ expected i64, found f64
+  |
+  = help: convert explicitly, for example `i64(x)`
+
+=== c0065.sct exit 0
+ok
+=== c0066.sct exit 0
+ok
+=== c0067.sct exit 65
+error[E0410]: literal out of range
+ --> c0067.sct:4:11
+  |
+4 |     print(9223372036854775808)
+  |           ^^^^^^^^^^^^^^^^^^^ 9223372036854775808 does not fit in i64 (-9223372036854775808 to 9223372036854775807)
+
+=== c0068.sct exit 65
+error[E0407]: `+` is not defined for bool
+ --> c0068.sct:4:11
+  |
+4 |     print(True + True)
+  |           ^^^^^^^^^^^ operands are bool
+
+=== c0069.sct exit 65
+error[E0407]: `<` is not defined for bool
+ --> c0069.sct:4:11
+  |
+4 |     print(True < False)
+  |           ^^^^^^^^^^^^ operands are bool
+
+=== c0070.sct exit 0
+ok
+=== c0071.sct exit 0
+ok
+=== c0072.sct exit 0
+ok
+=== c0073.sct exit 0
+ok
+=== c0074.sct exit 65
+error[E0402]: `len` takes 1 argument
+ --> c0074.sct:4:11
+  |
+4 |     print(len())
+  |           ^^^^^ 0 given
+
+=== c0075.sct exit 65
+error[E0301]: cannot find `nope`
+ --> c0075.sct:4:11
+  |
+4 |     print(nope(1))
+  |           ^^^^ not defined in this scope
+
+=== c0076.sct exit 65
+error[E0408]: `not` needs a bool
+ --> c0076.sct:4:15
+  |
+4 |     print(not 1)
+  |               ^ found i64
+
+=== c0077.sct exit 0
+ok
+=== c0078.sct exit 65
+error[E0409]: `range` can only be used in a `for` loop
+ --> c0078.sct:4:11
+  |
+4 |     print(range(3))
+  |           ^^^^^^^^ write `for i in range(n):`
+
+=== c0079.sct exit 0
+ok
+=== c0080.sct exit 0
+ok
+=== c0081.sct exit 65
+error[E0301]: cannot find `zzzzzz`
+ --> c0081.sct:4:11
+  |
+4 |     print(zzzzzz)
+  |           ^^^^^^ not defined in this scope
+
+=== c0082.sct exit 65
+error[E0407]: `~` needs an integer, found f64
+ --> c0082.sct:4:12
+  |
+4 |     print(~1.5)
+  |            ^^^
+
+=== c0083.sct exit 65
+error[E0405]: non-exhaustive match
+ --> c0083.sct:5:11
+  |
+5 |     match r:
+  |           ^ missing: Err
+  |
+  = help: add `case Err(_):`, or a `case _:`
+
+=== c0084.sct exit 65
+error[E0301]: cannot find `totl`
+ --> c0084.sct:5:11
+  |
+5 |     print(totl)
+  |           ^^^^ not defined in this scope
+  |
+  = help: did you mean `total`?
+
+=== c0085.sct exit 65
+error[E0408]: condition must be a bool
+ --> c0085.sct:4:11
+  |
+4 |     while 0:
+  |           ^ found i64
+  |
+  = help: compare explicitly, for example `x != 0`
+
+=== c0086.sct exit 0
+ok
+=== c0087.sct exit 65
+error[E0302]: `x` is already defined
+ --> c0087.sct:6:9
+  |
+6 |         x: i64 = 2
+  |         ^ a name in an inner block cannot reuse an outer name
+  |
+  = help: choose another name, or assign to the existing variable
+
+=== c0088.sct exit 65
+error[E0409]: a value of type i64 is not callable
+ --> c0088.sct:5:11
+  |
+5 |     print(x(2))
+  |           ^
+
+=== c0089.sct exit 65
+error[E0404]: a value of type i64 has no field `foo`
+ --> c0089.sct:5:13
+  |
+5 |     print(x.foo)
+  |             ^^^
+
+=== c0090.sct exit 65
+error[E0407]: cannot index a value of type i64
+ --> c0090.sct:5:11
+  |
+5 |     print(x[0])
+  |           ^ only lists have items
+
+=== c0091.sct exit 0
+ok
+=== c0092.sct exit 0
+ok
+=== c0093.sct exit 0
+ok
+=== c0094.sct exit 65
+error[E0406]: cannot infer the full type of this `Err(...)`
+ --> c0094.sct:4:9
+  |
+4 |     x = Err(1)
+  |         ^^^^^^ a Result needs both an ok type and an error type
+  |
+  = help: give the variable or return type a type, for example `Result[i64, str]`
+
+=== c0095.sct exit 65
+error[E0406]: cannot infer the type of `Nothing`
+ --> c0095.sct:4:9
+  |
+4 |     x = Nothing
+  |         ^^^^^^^ it could be an Option of anything
+  |
+  = help: give the variable a type, for example `x: Option[i64] = Nothing`
+
+=== c0096.sct exit 65
+error[E0406]: cannot infer the full type of this `Ok(...)`
+ --> c0096.sct:4:9
+  |
+4 |     x = Ok(1)
+  |         ^^^^^ a Result needs both an ok type and an error type
+  |
+  = help: give the variable or return type a type, for example `Result[i64, str]`
+
+=== c0097.sct exit 65
+error[E0401]: `print` is a function, not a value
+ --> c0097.sct:4:9
+  |
+4 |     x = print
+  |         ^^^^^ functions can only be called, piped into or passed to `grad`
+  |
+  = help: call it: `print(...)`
+
+=== c0098.sct exit 65
+error[E0303]: `Result` takes 2 type arguments
+ --> c0098.sct:4:8
+  |
+4 |     x: Result[i64] = Nothing
+  |        ^^^^^^^^^^^ found 1
+
+=== c0099.sct exit 65
+error[E0303]: a tensor holds numbers
+ --> c0099.sct:4:15
+  |
+4 |     x: Tensor[bool, 3] = 1
+  |               ^^^^ found bool
+
+=== c0100.sct exit 65
+error[E0303]: `Tensor` needs an element type and at least one dimension
+ --> c0100.sct:4:8
+  |
+4 |     x: Tensor[f32] = 1
+  |        ^^^^^^^^^^^ for example Tensor[f32, 3, 784]
+
+=== c0101.sct exit 0
+ok
+=== c0102.sct exit 0
+ok
+=== c0103.sct exit 0
+ok
+=== c0104.sct exit 0
+ok
+=== c0105.sct exit 65
+error[E0401]: mismatched types
+ --> c0105.sct:4:14
+  |
+4 |     x: i64 = 1.5
+  |              ^^^ expected i64, found f64
+  |
+  = help: convert explicitly, for example `i64(x)`
+
+=== c0106.sct exit 65
+error[E0303]: `i64` takes no type arguments
+ --> c0106.sct:4:8
+  |
+4 |     x: i64[i64] = 1
+  |        ^^^^^^^^
+
+=== c0107.sct exit 65
+error[E0410]: literal out of range
+ --> c0107.sct:4:14
+  |
+4 |     x: i8 = -129
+  |              ^^^ -129 does not fit in i8 (-128 to 127)
+
+=== c0108.sct exit 0
+ok
+=== c0109.sct exit 65
+error[E0303]: `list` takes 1 type argument
+ --> c0109.sct:4:8
+  |
+4 |     x: list[i64, i64] = []
+  |        ^^^^^^^^^^^^^^ found 2
+
+=== c0110.sct exit 65
+error[E0303]: unknown type `strng`
+ --> c0110.sct:4:8
+  |
+4 |     x: strng = 1
+  |        ^^^^^ this type does not exist
+  |
+  = help: did you mean `str`?
+
+=== c0111.sct exit 65
+error[E0410]: literal out of range
+ --> c0111.sct:4:14
+  |
+4 |     x: u8 = -1
+  |              ^ -1 does not fit in u8 (0 to 255)
+
+=== c0112.sct exit 65
+error[E0407]: cannot negate a value of type u8
+ --> c0112.sct:5:12
+  |
+5 |     print(-x)
+  |            ^ unary `-` needs a signed integer or a float
+
+=== c0113.sct exit 0
+ok
+=== c0114.sct exit 0
+ok
+=== c0115.sct exit 65
+error[E0410]: literal out of range
+ --> c0115.sct:4:13
+  |
+4 |     x: u8 = 256
+  |             ^^^ 256 does not fit in u8 (0 to 255)
+
+=== c0116.sct exit 0
+ok
+=== c0117.sct exit 65
+error[E0404]: a value of type list[i64] has no method `push`
+ --> c0117.sct:5:8
+  |
+5 |     xs.push(2)
+  |        ^^^^
+
+=== c0118.sct exit 0
+ok
+=== c0119.sct exit 0
+ok
+=== c0120.sct exit 65
+error[E0406]: cannot infer the type of an empty list
+ --> c0120.sct:4:10
+  |
+4 |     xs = []
+  |          ^^ it could hold anything
+  |
+  = help: give the variable a type, for example `xs: list[i64] = []`
+
+=== c0121.sct exit 0
+ok
+=== c0122.sct exit 65
+error[E0106]: unexpected character '!'
+ --> c0122.sct:1:1
+  |
+1 | !x
+  | ^ Scepter does not use this character here
+
+=== c0123.sct exit 65
+error[E0104]: unknown escape `\q`
+ --> c0123.sct:1:3
+  |
+1 | "a\qb"
+  |   ^^ valid escapes are \n \t \\ \" \0
+  |
+  = help: use r"..." if you want backslashes kept as they are
+
+=== c0124.sct exit 65
+error[E0208]: statement not allowed at the top level
+ --> c0124.sct:1:1
+  |
+1 | "a\tb\n\"q\"\\\0"
+  | ^^^^^^^^^^^^^^^^^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+=== c0125.sct exit 65
+error[E0103]: unterminated string
+ --> c0125.sct:1:1
+  |
+1 | "abc
+  | ^^^^ this string has no closing quote on its line
+  |
+  = help: strings must end on the line where they start
+
+=== c0126.sct exit 65
+error[E0208]: statement not allowed at the top level
+ --> c0126.sct:1:1
+  |
+1 | "item #3"  # real comment
+  | ^^^^^^^^^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+=== c0127.sct exit 65
+error[E0208]: statement not allowed at the top level
+ --> c0127.sct:5:1
+  |
+5 | x
+  | ^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+=== c0128.sct exit 65
+error[E0304]: no `main` function
+ --> c0128.sct:1:1
+  |
+1 | # only a comment
+  | ^ the program has nothing to run
+  |
+  = help: add `def main():`
+
+=== c0129.sct exit 65
+error[E0208]: statement not allowed at the top level
+ --> c0129.sct:2:1
+  |
+2 | x
+  | ^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+=== c0130.sct exit 65
+error[E0107]: mismatched ']'
+ --> c0130.sct:1:3
+  |
+1 | (1]
+  |   ^ expected ')' here
+
+=== c0131.sct exit 65
+error[E0208]: statement not allowed at the top level
+ --> c0131.sct:1:1
+  |
+1 | ** **= // //= |> -> == != <= >= << >> += -= *= /= %=
+  | ^^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+=== c0132.sct exit 65
+error[E0208]: statement not allowed at the top level
+ --> c0132.sct:1:1
+  |
+1 | 0b1010
+  | ^^^^^^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+=== c0133.sct exit 65
+error[E0105]: invalid digit '2' in binary literal
+ --> c0133.sct:1:1
+  |
+1 | 0b102
+  | ^^^^^
+
+=== c0134.sct exit 65
+error[E0105]: float suffix `f32` on a binary literal
+ --> c0134.sct:1:1
+  |
+1 | 0b1f32
+  | ^^^^^^ float suffixes only follow decimal numbers
+
+=== c0135.sct exit 65
+error[E0208]: statement not allowed at the top level
+ --> c0135.sct:1:1
+  |
+1 | 0o17
+  | ^^^^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+=== c0136.sct exit 65
+error[E0105]: invalid hexadecimal literal
+ --> c0136.sct:1:1
+  |
+1 | 0x
+  | ^^ expected digits, with single `_` between groups
+
+=== c0137.sct exit 65
+error[E0208]: statement not allowed at the top level
+ --> c0137.sct:1:1
+  |
+1 | 0xDEAD_BEEF
+  | ^^^^^^^^^^^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+=== c0138.sct exit 65
+error[E0208]: statement not allowed at the top level
+ --> c0138.sct:1:1
+  |
+1 | 0xFF
+  | ^^^^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+=== c0139.sct exit 65
+error[E0105]: invalid hexadecimal literal
+ --> c0139.sct:1:1
+  |
+1 | 0xFFFF_
+  | ^^^^^^^ expected digits, with single `_` between groups
+
+=== c0140.sct exit 65
+error[E0208]: statement not allowed at the top level
+ --> c0140.sct:1:1
+  |
+1 | 0xFFu8
+  | ^^^^^^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+=== c0141.sct exit 65
+error[E0208]: statement not allowed at the top level
+ --> c0141.sct:1:1
+  |
+1 | 1.0f32
+  | ^^^^^^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+=== c0142.sct exit 65
+error[E0105]: integer suffix `u8` on a float literal
+ --> c0142.sct:1:1
+  |
+1 | 1.5u8
+  | ^^^^^ a number with a fraction or exponent can only be f32 or f64
+
+=== c0143.sct exit 65
+error[E0208]: statement not allowed at the top level
+ --> c0143.sct:1:1
+  |
+1 | 1.x
+  | ^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+=== c0144.sct exit 65
+error[E0208]: statement not allowed at the top level
+ --> c0144.sct:1:1
+  |
+1 | 10u8
+  | ^^^^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+=== c0145.sct exit 65
+error[E0105]: invalid suffix `u9` on a number
+ --> c0145.sct:1:1
+  |
+1 | 10u9
+  | ^^^^ valid suffixes: i8 i16 i32 i64 u8 u16 u32 u64 f32 f64
+
+=== c0146.sct exit 65
+error[E0105]: invalid suffix `abc` on a number
+ --> c0146.sct:1:1
+  |
+1 | 12abc
+  | ^^^^^ valid suffixes: i8 i16 i32 i64 u8 u16 u32 u64 f32 f64
+
+=== c0147.sct exit 65
+error[E0105]: invalid number literal
+ --> c0147.sct:1:1
+  |
+1 | 1_
+  | ^^ `_` may only sit between digits, one at a time
+
+=== c0148.sct exit 65
+error[E0208]: statement not allowed at the top level
+ --> c0148.sct:1:1
+  |
+1 | 1_000_000
+  | ^^^^^^^^^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+=== c0149.sct exit 65
+error[E0105]: invalid number literal
+ --> c0149.sct:1:1
+  |
+1 | 1__0
+  | ^^^^ `_` may only sit between digits, one at a time
+
+=== c0150.sct exit 65
+error[E0208]: statement not allowed at the top level
+ --> c0150.sct:1:1
+  |
+1 | 1e-3
+  | ^^^^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+=== c0151.sct exit 65
+error[E0208]: statement not allowed at the top level
+ --> c0151.sct:1:1
+  |
+1 | 1e-3f64
+  | ^^^^^^^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+=== c0152.sct exit 65
+error[E0105]: integer suffix `i32` on a float literal
+ --> c0152.sct:1:1
+  |
+1 | 1e5i32
+  | ^^^^^^ a number with a fraction or exponent can only be f32 or f64
+
+=== c0153.sct exit 65
+error[E0208]: statement not allowed at the top level
+ --> c0153.sct:1:1
+  |
+1 | 2.5e3
+  | ^^^^^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+=== c0154.sct exit 65
+error[E0208]: statement not allowed at the top level
+ --> c0154.sct:1:1
+  |
+1 | 2f32
+  | ^^^^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+=== c0155.sct exit 65
+error[E0208]: statement not allowed at the top level
+ --> c0155.sct:1:1
+  |
+1 | 3.14
+  | ^^^^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+=== c0156.sct exit 65
+error[E0208]: statement not allowed at the top level
+ --> c0156.sct:1:1
+  |
+1 | 42
+  | ^^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+=== c0157.sct exit 65
+error[E0208]: statement not allowed at the top level
+ --> c0157.sct:1:1
+  |
+1 | 5i64
+  | ^^^^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+=== c0158.sct exit 65
+error[E0413]: cannot assign to the constant `LIMIT`
+ --> c0158.sct:4:5
+  |
+4 |     LIMIT += 1
+  |     ^^^^^
+
+=== c0159.sct exit 65
+error[E0413]: cannot assign to the constant `LIMIT`
+ --> c0159.sct:4:5
+  |
+4 |     LIMIT = 5
+  |     ^^^^^ constants cannot be changed
+
+=== c0160.sct exit 0
+ok
+=== c0161.sct exit 0
+ok
+=== c0162.sct exit 65
+error[E0304]: no `main` function
+ --> c0162.sct:1:1
+  |
+1 | N: i64 = 5
+  | ^ the program has nothing to run
+  |
+  = help: add `def main():`
+
+=== c0163.sct exit 65
+error[E0106]: unexpected character '$'
+ --> c0163.sct:2:5
+  |
+2 | b = $
+  |     ^ Scepter does not use this character here
+
+=== c0164.sct exit 65
+error[E0101]: tab in indentation
+ --> c0164.sct:2:1
+  |
+2 | 	b
+  | ^ tabs are not allowed here
+  |
+  = help: indent with spaces
+
+=== c0165.sct exit 65
+error[E0102]: unindent does not match any outer indentation level
+ --> c0165.sct:3:1
+  |
+3 |     c
+  | ^^^^ this indentation was never opened
+  |
+  = help: use the same indentation as an enclosing block
+
+=== c0166.sct exit 65
+error[E0206]: expected a type
+ --> c0166.sct:1:3
+  |
+1 | a:
+  |   ^ found end of line
+
+=== c0167.sct exit 65
+error[E0206]: expected a type
+ --> c0167.sct:1:3
+  |
+1 | a:
+  |   ^ found end of line
+
+=== c0168.sct exit 65
+error[E0206]: expected a type
+ --> c0168.sct:1:3
+  |
+1 | a:
+  |   ^ found end of line
+
+=== c0169.sct exit 65
+error[E0206]: expected a type
+ --> c0169.sct:1:3
+  |
+1 | a:
+  |   ^ found end of line
+
+error[E0208]: statement not allowed at the top level
+ --> c0169.sct:4:1
+  |
+4 | d
+  | ^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+error: could not run `c0169.sct` because of 2 errors
+=== c0170.sct exit 65
+error[E0208]: statement not allowed at the top level
+ --> c0170.sct:1:1
+  |
+1 | bar "x"
+  | ^^^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+=== c0171.sct exit 65
+error[E0208]: statement not allowed at the top level
+ --> c0171.sct:1:1
+  |
+1 | count = 3
+  | ^^^^^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+=== c0172.sct exit 65
+error[E0401]: mismatched types
+ --> c0172.sct:5:18
+  |
+5 |     print(add(1, "2"))
+  |                  ^^^ expected i64, found str
+
+=== c0173.sct exit 65
+error[E0402]: `Point` has 2 fields
+  --> c0173.sct:12:25
+   |
+12 |     p = Point(1.0, 2.0, 3.0)
+   |                         ^^^ this is one value too many
+
+=== c0174.sct exit 65
+error[E0402]: `Point.norm2` takes 0 arguments
+  --> c0174.sct:12:11
+   |
+12 |     print(Point(1.0, 2.0).norm2(5))
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^ 1 given
+
+=== c0175.sct exit 65
+error[E0402]: `add` takes 2 arguments
+  --> c0175.sct:12:11
+   |
+12 |     print(add(1))
+   |           ^^^^^^ 1 given
+
+=== c0176.sct exit 65
+error[E0402]: `add` takes 2 arguments
+  --> c0176.sct:12:11
+   |
+12 |     print(add(1, 2, 3))
+   |           ^^^^^^^^^^^^ 3 given
+
+=== c0177.sct exit 65
+error[E0304]: no `main` function
+ --> c0177.sct:1:1
+  |
+1 | def add(a: i64, b: list[f64]) -> i64:
+  | ^ the program has nothing to run
+  |
+  = help: add `def main():`
+
+=== c0178.sct exit 0
+ok
+=== c0179.sct exit 65
+error[E0401]: `double` is a function, not a value
+ --> c0179.sct:5:9
+  |
+5 |     f = double
+  |         ^^^^^^ functions can only be called, piped into or passed to `grad`
+  |
+  = help: call it: `double(...)`
+
+=== c0180.sct exit 65
+error[E0301]: cannot find `doubel`
+ --> c0180.sct:5:11
+  |
+5 |     print(doubel(2))
+  |           ^^^^^^ not defined in this scope
+  |
+  = help: did you mean `double`?
+
+=== c0181.sct exit 65
+error[E0401]: mismatched types
+  --> c0181.sct:14:15
+   |
+14 |     print(a + b)
+   |               ^ expected i64, found f64
+   |
+   = help: convert explicitly, for example `i64(x)`
+
+=== c0182.sct exit 65
+error[E0401]: mismatched types
+  --> c0182.sct:14:15
+   |
+14 |     print(a < b)
+   |               ^ expected f32, found f64
+   |
+   = help: convert explicitly, for example `f32(x)`
+
+=== c0183.sct exit 65
+error[E0401]: mismatched types
+  --> c0183.sct:14:15
+   |
+14 |     print(a + b)
+   |               ^ expected i32, found i64
+   |
+   = help: convert explicitly, for example `i32(x)`
+
+=== c0184.sct exit 65
+error[E0401]: mismatched types
+  --> c0184.sct:12:12
+   |
+12 |     double(2.5)
+   |            ^^^ expected i64, found f64
+   |
+   = help: convert explicitly, for example `i64(x)`
+
+=== c0185.sct exit 65
+error[E0401]: mismatched types
+  --> c0185.sct:12:19
+   |
+12 |     print("ten" + 3)
+   |                   ^ expected str, found i64
+   |
+   = help: turn the value into text with `str(x)`
+
+=== c0186.sct exit 65
+error[E0401]: mismatched types
+  --> c0186.sct:12:26
+   |
+12 |     print(1 if True else 2.5)
+   |                          ^^^ expected i64, found f64
+   |
+   = help: convert explicitly, for example `i64(x)`
+
+=== c0187.sct exit 65
+error[E0401]: mismatched types
+  --> c0187.sct:13:9
+   |
+13 |     x = "a"
+   |         ^^^ expected i64, found str
+
+=== c0188.sct exit 65
+error[E0401]: mismatched types
+  --> c0188.sct:12:15
+   |
+12 |     x: bool = 1
+   |               ^ expected bool, found i64
+
+=== c0189.sct exit 65
+error[E0401]: mismatched types
+  --> c0189.sct:12:14
+   |
+12 |     x: str = None
+   |              ^^^^ expected str, found None
+
+=== c0190.sct exit 65
+error[E0401]: mismatched types
+  --> c0190.sct:12:25
+   |
+12 |     xs: list[i64] = [1, 2.5]
+   |                         ^^^ expected i64, found f64
+   |
+   = help: convert explicitly, for example `i64(x)`
+
+=== c0191.sct exit 65
+error[E0206]: expected a type
+ --> c0191.sct:1:12
+  |
+1 | def f() -> :
+  |            ^ found `:`
+
+=== c0192.sct exit 65
+error[E0304]: no `main` function
+ --> c0192.sct:1:1
+  |
+1 | def f() -> None:
+  | ^ the program has nothing to run
+  |
+  = help: add `def main():`
+
+=== c0193.sct exit 65
+error[E0411]: function `f` can reach its end without returning a value
+ --> c0193.sct:1:5
+  |
+1 | def f() -> i64:
+  |     ^ it should return i64 on every path
+  |
+  = help: add a `return` at the end
+
+=== c0194.sct exit 65
+error[E0403]: this `return` needs a value
+ --> c0194.sct:2:5
+  |
+2 |     return
+  |     ^^^^^^ the function returns i64
+
+=== c0195.sct exit 65
+error[E0403]: mismatched return type
+ --> c0195.sct:2:12
+  |
+2 |     return "a"
+  |            ^^^ expected i64, found str
+
+=== c0196.sct exit 65
+error[E0204]: invalid assignment target
+ --> c0196.sct:2:5
+  |
+2 |     1 = x
+  |     ^ you can only assign to a name, an item `xs[i]` or a field `p.x`
+
+=== c0197.sct exit 65
+error[E0204]: invalid assignment target
+ --> c0197.sct:2:5
+  |
+2 |     1 = x
+  |     ^ you can only assign to a name, an item `xs[i]` or a field `p.x`
+
+error[E0201]: expected an expression
+ --> c0197.sct:3:12
+  |
+3 |     y = 2 +
+  |            ^ found end of line
+
+error: could not run `c0197.sct` because of 2 errors
+=== c0198.sct exit 65
+error[E0204]: invalid assignment target
+ --> c0198.sct:2:5
+  |
+2 |     1 = x
+  |     ^ you can only assign to a name, an item `xs[i]` or a field `p.x`
+
+error[E0201]: expected an expression
+ --> c0198.sct:3:12
+  |
+3 |     y = 2 +
+  |            ^ found end of line
+
+error[E0201]: expected `:` and a type (every parameter needs a type)
+ --> c0198.sct:6:8
+  |
+6 | def g(a):
+  |        ^ found `)`
+
+error: could not run `c0198.sct` because of 3 errors
+=== c0199.sct exit 65
+error[E0304]: no `main` function
+ --> c0199.sct:1:1
+  |
+1 | def f():
+  | ^ the program has nothing to run
+  |
+  = help: add `def main():`
+
+=== c0200.sct exit 65
+error[E0209]: nested definitions are not supported yet
+ --> c0200.sct:2:5
+  |
+2 |     def g():
+  |     ^^^ define it at the top level of the file
+
+=== c0201.sct exit 65
+error[E0204]: invalid assignment target
+ --> c0201.sct:2:5
+  |
+2 |     f(x) += 1
+  |     ^^^^ you can only assign to a name, an item `xs[i]` or a field `p.x`
+
+=== c0202.sct exit 65
+error[E0304]: no `main` function
+ --> c0202.sct:1:1
+  |
+1 | def f():
+  | ^ the program has nothing to run
+  |
+  = help: add `def main():`
+
+error[E0301]: cannot find `xs`
+ --> c0202.sct:2:14
+  |
+2 |     for i in xs:
+  |              ^^ not defined in this scope
+
+error: could not run `c0202.sct` because of 2 errors
+=== c0203.sct exit 65
+error[E0201]: expected an expression
+ --> c0203.sct:2:8
+  |
+2 |     if :
+  |        ^ found `:`
+
+=== c0204.sct exit 65
+error[E0304]: no `main` function
+ --> c0204.sct:1:1
+  |
+1 | def f():
+  | ^ the program has nothing to run
+  |
+  = help: add `def main():`
+
+error[E0301]: cannot find `a`
+ --> c0204.sct:2:8
+  |
+2 |     if a:
+  |        ^ not defined in this scope
+
+error[E0301]: cannot find `b`
+ --> c0204.sct:4:10
+  |
+4 |     elif b:
+  |          ^ not defined in this scope
+
+error: could not run `c0204.sct` because of 3 errors
+=== c0205.sct exit 65
+error[E0304]: no `main` function
+ --> c0205.sct:1:1
+  |
+1 | def f():
+  | ^ the program has nothing to run
+  |
+  = help: add `def main():`
+
+error[E0301]: cannot find `v`
+ --> c0205.sct:2:11
+  |
+2 |     match v:
+  |           ^ not defined in this scope
+
+error: could not run `c0205.sct` because of 2 errors
+=== c0206.sct exit 65
+error[E0207]: invalid pattern
+ --> c0206.sct:3:14
+  |
+3 |         case 1.5:
+  |              ^^^ found `1.5`
+  |
+  = help: use `_`, a literal, a name, or a variant like `Circle(r)`
+
+=== c0207.sct exit 65
+error[E0304]: no `main` function
+ --> c0207.sct:1:1
+  |
+1 | def f():
+  | ^ the program has nothing to run
+  |
+  = help: add `def main():`
+
+error[E0301]: cannot find `p`
+ --> c0207.sct:2:5
+  |
+2 |     p.x = 1
+  |     ^ not defined in this scope
+
+error: could not run `c0207.sct` because of 2 errors
+=== c0208.sct exit 65
+error[E0304]: no `main` function
+ --> c0208.sct:1:1
+  |
+1 | def f():
+  | ^ the program has nothing to run
+  |
+  = help: add `def main():`
+
+error[E0301]: cannot find `xs`
+ --> c0208.sct:2:18
+  |
+2 |     par for i in xs:
+  |                  ^^ not defined in this scope
+
+error: could not run `c0208.sct` because of 2 errors
+=== c0209.sct exit 65
+error[E0304]: no `main` function
+ --> c0209.sct:1:1
+  |
+1 | def f():
+  | ^ the program has nothing to run
+  |
+  = help: add `def main():`
+
+=== c0210.sct exit 65
+error[E0302]: `f` is already defined
+ --> c0210.sct:4:5
+  |
+4 | def f():
+  |     ^ this name is used twice
+
+=== c0211.sct exit 65
+error[E0304]: no `main` function
+ --> c0211.sct:1:1
+  |
+1 | def f():
+  | ^ the program has nothing to run
+  |
+  = help: add `def main():`
+
+error[E0403]: this function returns nothing
+ --> c0211.sct:4:12
+  |
+4 |     return 1
+  |            ^ it has no `->` return type
+  |
+  = help: add `-> type` to the function, or remove the value
+
+error: could not run `c0211.sct` because of 2 errors
+=== c0212.sct exit 65
+error[E0403]: this function returns nothing
+ --> c0212.sct:2:12
+  |
+2 |     return 1
+  |            ^ it has no `->` return type
+  |
+  = help: add `-> type` to the function, or remove the value
+
+=== c0213.sct exit 65
+error[E0304]: no `main` function
+ --> c0213.sct:1:1
+  |
+1 | def f():
+  | ^ the program has nothing to run
+  |
+  = help: add `def main():`
+
+error[E0301]: cannot find `a`
+ --> c0213.sct:2:11
+  |
+2 |     while a:
+  |           ^ not defined in this scope
+
+error: could not run `c0213.sct` because of 2 errors
+=== c0214.sct exit 65
+error[E0304]: no `main` function
+ --> c0214.sct:1:1
+  |
+1 | def f():
+  | ^ the program has nothing to run
+  |
+  = help: add `def main():`
+
+error[E0301]: cannot find `x`
+ --> c0214.sct:2:5
+  |
+2 |     x **= 2
+  |     ^ not defined in this scope
+
+error: could not run `c0214.sct` because of 2 errors
+=== c0215.sct exit 65
+error[E0304]: no `main` function
+ --> c0215.sct:1:1
+  |
+1 | def f():
+  | ^ the program has nothing to run
+  |
+  = help: add `def main():`
+
+error[E0301]: cannot find `x`
+ --> c0215.sct:2:5
+  |
+2 |     x += 1
+  |     ^ not defined in this scope
+
+error: could not run `c0215.sct` because of 2 errors
+=== c0216.sct exit 65
+error[E0304]: no `main` function
+ --> c0216.sct:1:1
+  |
+1 | def f():
+  | ^ the program has nothing to run
+  |
+  = help: add `def main():`
+
+error[E0301]: cannot find `x`
+ --> c0216.sct:2:5
+  |
+2 |     x //= 2
+  |     ^ not defined in this scope
+
+error: could not run `c0216.sct` because of 2 errors
+=== c0217.sct exit 65
+error[E0304]: no `main` function
+ --> c0217.sct:1:1
+  |
+1 | def f():
+  | ^ the program has nothing to run
+  |
+  = help: add `def main():`
+
+=== c0218.sct exit 65
+error[E0210]: nested too deeply
+ --> c0218.sct:2:108
+  |
+2 |     x = ((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((1))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+  |                                                                                                            ^ more than 100 levels of nesting
+  |
+  = help: split this into several statements
+
+=== c0219.sct exit 65
+error[E0304]: no `main` function
+ --> c0219.sct:1:1
+  |
+1 | def f():
+  | ^ the program has nothing to run
+  |
+  = help: add `def main():`
+
+=== c0220.sct exit 65
+error[E0107]: unclosed '('
+ --> c0220.sct:2:9
+  |
+2 |     x = (1 +
+  |         ^ this bracket is never closed
+
+=== c0221.sct exit 65
+error[E0304]: no `main` function
+ --> c0221.sct:1:1
+  |
+1 | def f():
+  | ^ the program has nothing to run
+  |
+  = help: add `def main():`
+
+=== c0222.sct exit 65
+error[E0210]: nested too deeply
+ --> c0222.sct:2:108
+  |
+2 |     x = --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------1
+  |                                                                                                            ^ more than 100 levels of nesting
+  |
+  = help: split this into several statements
+
+=== c0223.sct exit 65
+error[E0304]: no `main` function
+ --> c0223.sct:1:1
+  |
+1 | def f():
+  | ^ the program has nothing to run
+  |
+  = help: add `def main():`
+
+error[E0301]: cannot find `a`
+ --> c0223.sct:2:11
+  |
+2 |     x = --a
+  |           ^ not defined in this scope
+
+error: could not run `c0223.sct` because of 2 errors
+=== c0224.sct exit 65
+error[E0304]: no `main` function
+ --> c0224.sct:1:1
+  |
+1 | def f():
+  | ^ the program has nothing to run
+  |
+  = help: add `def main():`
+
+error[E0301]: cannot find `a`
+ --> c0224.sct:2:10
+  |
+2 |     x = -a ** 2
+  |          ^ not defined in this scope
+
+error: could not run `c0224.sct` because of 2 errors
+=== c0225.sct exit 65
+error[E0304]: no `main` function
+ --> c0225.sct:1:1
+  |
+1 | def f():
+  | ^ the program has nothing to run
+  |
+  = help: add `def main():`
+
+=== c0226.sct exit 65
+error[E0203]: unexpected indent
+ --> c0226.sct:3:1
+  |
+3 |         y = 2
+  | ^^^^^^^^ this line is indented for no reason
+
+=== c0227.sct exit 65
+error[E0201]: expected an expression
+ --> c0227.sct:2:12
+  |
+2 |     x = 1 +
+  |            ^ found end of line
+
+=== c0228.sct exit 65
+error[E0304]: no `main` function
+ --> c0228.sct:1:1
+  |
+1 | def f():
+  | ^ the program has nothing to run
+  |
+  = help: add `def main():`
+
+=== c0229.sct exit 65
+error[E0304]: no `main` function
+ --> c0229.sct:1:1
+  |
+1 | def f():
+  | ^ the program has nothing to run
+  |
+  = help: add `def main():`
+
+=== c0230.sct exit 65
+error[E0304]: no `main` function
+ --> c0230.sct:1:1
+  |
+1 | def f():
+  | ^ the program has nothing to run
+  |
+  = help: add `def main():`
+
+=== c0231.sct exit 65
+error[E0304]: no `main` function
+ --> c0231.sct:1:1
+  |
+1 | def f():
+  | ^ the program has nothing to run
+  |
+  = help: add `def main():`
+
+error[E0401]: this expression has no value
+ --> c0231.sct:2:9
+  |
+2 |     x = None
+  |         ^^^^ it returns None, so there is nothing to store
+
+error: could not run `c0231.sct` because of 2 errors
+=== c0232.sct exit 65
+error[E0304]: no `main` function
+ --> c0232.sct:1:1
+  |
+1 | def f():
+  | ^ the program has nothing to run
+  |
+  = help: add `def main():`
+
+error[E0301]: cannot find `P`
+ --> c0232.sct:2:9
+  |
+2 |     x = P(1, y=2,)
+  |         ^ not defined in this scope
+
+error: could not run `c0232.sct` because of 2 errors
+=== c0233.sct exit 65
+error[E0304]: no `main` function
+ --> c0233.sct:1:1
+  |
+1 | def f():
+  | ^ the program has nothing to run
+  |
+  = help: add `def main():`
+
+=== c0234.sct exit 65
+error[E0304]: no `main` function
+ --> c0234.sct:1:1
+  |
+1 | def f():
+  | ^ the program has nothing to run
+  |
+  = help: add `def main():`
+
+=== c0235.sct exit 65
+error[E0304]: no `main` function
+ --> c0235.sct:1:1
+  |
+1 | def f():
+  | ^ the program has nothing to run
+  |
+  = help: add `def main():`
+
+error[E0406]: cannot infer the type of an empty list
+ --> c0235.sct:2:9
+  |
+2 |     x = []
+  |         ^^ it could hold anything
+  |
+  = help: give the variable a type, for example `xs: list[i64] = []`
+
+error: could not run `c0235.sct` because of 2 errors
+=== c0236.sct exit 65
+error[E0304]: no `main` function
+ --> c0236.sct:1:1
+  |
+1 | def f():
+  | ^ the program has nothing to run
+  |
+  = help: add `def main():`
+
+error[E0301]: cannot find `a`
+ --> c0236.sct:2:9
+  |
+2 |     x = a ** -1
+  |         ^ not defined in this scope
+
+error: could not run `c0236.sct` because of 2 errors
+=== c0237.sct exit 65
+error[E0304]: no `main` function
+ --> c0237.sct:1:1
+  |
+1 | def f():
+  | ^ the program has nothing to run
+  |
+  = help: add `def main():`
+
+error[E0301]: cannot find `a`
+ --> c0237.sct:2:9
+  |
+2 |     x = a ** b ** c
+  |         ^ not defined in this scope
+
+error[E0301]: cannot find `b`
+ --> c0237.sct:2:14
+  |
+2 |     x = a ** b ** c
+  |              ^ not defined in this scope
+
+error[E0301]: cannot find `c`
+ --> c0237.sct:2:19
+  |
+2 |     x = a ** b ** c
+  |                   ^ not defined in this scope
+
+error: could not run `c0237.sct` because of 4 errors
+=== c0238.sct exit 65
+error[E0304]: no `main` function
+ --> c0238.sct:1:1
+  |
+1 | def f():
+  | ^ the program has nothing to run
+  |
+  = help: add `def main():`
+
+error[E0301]: cannot find `g`
+ --> c0238.sct:2:23
+  |
+2 |     x = a + 1 |> f |> g
+  |                       ^ not defined in this scope
+
+error: could not run `c0238.sct` because of 2 errors
+=== c0239.sct exit 65
+error[E0304]: no `main` function
+ --> c0239.sct:1:1
+  |
+1 | def f():
+  | ^ the program has nothing to run
+  |
+  = help: add `def main():`
+
+error[E0301]: cannot find `a`
+ --> c0239.sct:2:9
+  |
+2 |     x = a - b - c
+  |         ^ not defined in this scope
+
+error[E0301]: cannot find `b`
+ --> c0239.sct:2:13
+  |
+2 |     x = a - b - c
+  |             ^ not defined in this scope
+
+error[E0301]: cannot find `c`
+ --> c0239.sct:2:17
+  |
+2 |     x = a - b - c
+  |                 ^ not defined in this scope
+
+error: could not run `c0239.sct` because of 4 errors
+=== c0240.sct exit 65
+error[E0205]: comparison operators cannot be chained
+ --> c0240.sct:2:15
+  |
+2 |     x = a < b < c
+  |               ^ compare two values at a time
+  |
+  = help: use `and`, for example `a < b and b < c`
+
+=== c0241.sct exit 65
+error[E0304]: no `main` function
+ --> c0241.sct:1:1
+  |
+1 | def f():
+  | ^ the program has nothing to run
+  |
+  = help: add `def main():`
+
+error[E0301]: cannot find `a`
+ --> c0241.sct:2:9
+  |
+2 |     x = a @ b + c
+  |         ^ not defined in this scope
+
+error[E0301]: cannot find `b`
+ --> c0241.sct:2:13
+  |
+2 |     x = a @ b + c
+  |             ^ not defined in this scope
+
+error[E0301]: cannot find `c`
+ --> c0241.sct:2:17
+  |
+2 |     x = a @ b + c
+  |                 ^ not defined in this scope
+
+error: could not run `c0241.sct` because of 4 errors
+=== c0242.sct exit 65
+error[E0304]: no `main` function
+ --> c0242.sct:1:1
+  |
+1 | def f():
+  | ^ the program has nothing to run
+  |
+  = help: add `def main():`
+
+error[E0301]: cannot find `a`
+ --> c0242.sct:2:9
+  |
+2 |     x = a if c else b
+  |         ^ not defined in this scope
+
+error[E0301]: cannot find `c`
+ --> c0242.sct:2:14
+  |
+2 |     x = a if c else b
+  |              ^ not defined in this scope
+
+error[E0301]: cannot find `b`
+ --> c0242.sct:2:21
+  |
+2 |     x = a if c else b
+  |                     ^ not defined in this scope
+
+error: could not run `c0242.sct` because of 4 errors
+=== c0243.sct exit 65
+error[E0304]: no `main` function
+ --> c0243.sct:1:1
+  |
+1 | def f():
+  | ^ the program has nothing to run
+  |
+  = help: add `def main():`
+
+error[E0301]: cannot find `a`
+ --> c0243.sct:2:9
+  |
+2 |     x = a if c else b if d else e
+  |         ^ not defined in this scope
+
+error[E0301]: cannot find `c`
+ --> c0243.sct:2:14
+  |
+2 |     x = a if c else b if d else e
+  |              ^ not defined in this scope
+
+error[E0301]: cannot find `b`
+ --> c0243.sct:2:21
+  |
+2 |     x = a if c else b if d else e
+  |                     ^ not defined in this scope
+
+error[E0301]: cannot find `d`
+ --> c0243.sct:2:26
+  |
+2 |     x = a if c else b if d else e
+  |                          ^ not defined in this scope
+
+error[E0301]: cannot find `e`
+ --> c0243.sct:2:33
+  |
+2 |     x = a if c else b if d else e
+  |                                 ^ not defined in this scope
+
+error: could not run `c0243.sct` because of 6 errors
+=== c0244.sct exit 65
+error[E0304]: no `main` function
+ --> c0244.sct:1:1
+  |
+1 | def f():
+  | ^ the program has nothing to run
+  |
+  = help: add `def main():`
+
+error[E0301]: cannot find `a`
+ --> c0244.sct:2:9
+  |
+2 |     x = a or b and not c
+  |         ^ not defined in this scope
+
+error[E0301]: cannot find `b`
+ --> c0244.sct:2:14
+  |
+2 |     x = a or b and not c
+  |              ^ not defined in this scope
+
+error[E0301]: cannot find `c`
+ --> c0244.sct:2:24
+  |
+2 |     x = a or b and not c
+  |                        ^ not defined in this scope
+
+error: could not run `c0244.sct` because of 4 errors
+=== c0245.sct exit 65
+error[E0304]: no `main` function
+ --> c0245.sct:1:1
+  |
+1 | def f():
+  | ^ the program has nothing to run
+  |
+  = help: add `def main():`
+
+error[E0301]: cannot find `a`
+ --> c0245.sct:2:9
+  |
+2 |     x = a | b ^ c & d << e + f * g
+  |         ^ not defined in this scope
+
+error[E0301]: cannot find `b`
+ --> c0245.sct:2:13
+  |
+2 |     x = a | b ^ c & d << e + f * g
+  |             ^ not defined in this scope
+
+error[E0301]: cannot find `c`
+ --> c0245.sct:2:17
+  |
+2 |     x = a | b ^ c & d << e + f * g
+  |                 ^ not defined in this scope
+
+error[E0301]: cannot find `d`
+ --> c0245.sct:2:21
+  |
+2 |     x = a | b ^ c & d << e + f * g
+  |                     ^ not defined in this scope
+
+error[E0301]: cannot find `e`
+ --> c0245.sct:2:26
+  |
+2 |     x = a | b ^ c & d << e + f * g
+  |                          ^ not defined in this scope
+
+error[E0401]: `f` is a function, not a value
+ --> c0245.sct:2:30
+  |
+2 |     x = a | b ^ c & d << e + f * g
+  |                              ^ functions can only be called, piped into or passed to `grad`
+  |
+  = help: call it: `f(...)`
+
+error[E0301]: cannot find `g`
+ --> c0245.sct:2:34
+  |
+2 |     x = a | b ^ c & d << e + f * g
+  |                                  ^ not defined in this scope
+
+error: could not run `c0245.sct` because of 8 errors
+=== c0246.sct exit 65
+error[E0304]: no `main` function
+ --> c0246.sct:1:1
+  |
+1 | def f():
+  | ^ the program has nothing to run
+  |
+  = help: add `def main():`
+
+error[E0301]: cannot find `a`
+ --> c0246.sct:2:9
+  |
+2 |     x = a.b(1)[2].c
+  |         ^ not defined in this scope
+
+error: could not run `c0246.sct` because of 2 errors
+=== c0247.sct exit 65
+error[E0304]: no `main` function
+ --> c0247.sct:1:1
+  |
+1 | def f():
+  | ^ the program has nothing to run
+  |
+  = help: add `def main():`
+
+error[E0301]: cannot find `a`
+ --> c0247.sct:2:13
+  |
+2 |     x = not a < b
+  |             ^ not defined in this scope
+
+error[E0301]: cannot find `b`
+ --> c0247.sct:2:17
+  |
+2 |     x = not a < b
+  |                 ^ not defined in this scope
+
+error: could not run `c0247.sct` because of 3 errors
+=== c0248.sct exit 65
+error[E0304]: no `main` function
+ --> c0248.sct:1:1
+  |
+1 | def f():
+  | ^ the program has nothing to run
+  |
+  = help: add `def main():`
+
+error[E0301]: cannot find `x`
+ --> c0248.sct:2:9
+  |
+2 |     x = x |> f
+  |         ^ not defined in this scope
+
+error[E0402]: `f` takes 0 arguments
+ --> c0248.sct:2:9
+  |
+2 |     x = x |> f
+  |         ^^^^^^ 1 given
+
+error[E0401]: this expression has no value
+ --> c0248.sct:2:9
+  |
+2 |     x = x |> f
+  |         ^^^^^^ it returns None, so there is nothing to store
+
+error: could not run `c0248.sct` because of 4 errors
+=== c0249.sct exit 65
+error[E0304]: no `main` function
+ --> c0249.sct:1:1
+  |
+1 | def f():
+  | ^ the program has nothing to run
+  |
+  = help: add `def main():`
+
+error[E0301]: cannot find `x`
+ --> c0249.sct:2:9
+  |
+2 |     x = x |> f(y)
+  |         ^ not defined in this scope
+
+error[E0402]: `f` takes 0 arguments
+ --> c0249.sct:2:9
+  |
+2 |     x = x |> f(y)
+  |         ^^^^^^^^^ 2 given
+
+error[E0401]: this expression has no value
+ --> c0249.sct:2:9
+  |
+2 |     x = x |> f(y)
+  |         ^^^^^^^^^ it returns None, so there is nothing to store
+
+error[E0301]: cannot find `y`
+ --> c0249.sct:2:16
+  |
+2 |     x = x |> f(y)
+  |                ^ not defined in this scope
+
+error: could not run `c0249.sct` because of 5 errors
+=== c0250.sct exit 65
+error[E0209]: dictionary and set literals are not supported yet
+ --> c0250.sct:2:9
+  |
+2 |     x = {1: 2}
+  |         ^ there is no `{ }` syntax in v0
+
+=== c0251.sct exit 65
+error[E0304]: no `main` function
+ --> c0251.sct:1:1
+  |
+1 | def f():
+  | ^ the program has nothing to run
+  |
+  = help: add `def main():`
+
+error[E0301]: cannot find `a`
+ --> c0251.sct:2:10
+  |
+2 |     x = ~a
+  |          ^ not defined in this scope
+
+error: could not run `c0251.sct` because of 2 errors
+=== c0252.sct exit 65
+error[E0304]: no `main` function
+ --> c0252.sct:1:1
+  |
+1 | def f():
+  | ^ the program has nothing to run
+  |
+  = help: add `def main():`
+
+=== c0253.sct exit 65
+error[E0304]: no `main` function
+ --> c0253.sct:1:1
+  |
+1 | def f():
+  | ^ the program has nothing to run
+  |
+  = help: add `def main():`
+
+error[E0301]: cannot find `xs`
+ --> c0253.sct:2:5
+  |
+2 |     xs[0] = 1
+  |     ^^ not defined in this scope
+
+error: could not run `c0253.sct` because of 2 errors
+=== c0254.sct exit 65
+error[E0202]: expected an indented block
+ --> c0254.sct:1:9
+  |
+1 | def f():
+  |         ^ the block after this `:` is empty or not indented
+  |
+  = help: indent the body, or write `pass`
+
+=== c0255.sct exit 65
+error[E0202]: expected an indented block
+ --> c0255.sct:1:10
+  |
+1 | def f(): pass
+  |          ^^^^ found `pass` on the same line
+  |
+  = help: put the body on the next line, indented
+
+=== c0256.sct exit 65
+error[E0201]: expected `:` and a type (every parameter needs a type)
+ --> c0256.sct:1:8
+  |
+1 | def f(a):
+  |        ^ found `)`
+
+=== c0257.sct exit 65
+error[E0206]: expected a type
+ --> c0257.sct:1:10
+  |
+1 | def f(a: 5):
+  |          ^ found `5`
+
+=== c0258.sct exit 65
+error[E0401]: tensor shapes do not match for `@`
+ --> c0258.sct:2:16
+  |
+2 |     return a @ b
+  |                ^ inner dimensions are 3 and 4
+
+=== c0259.sct exit 65
+error[E0401]: mismatched types
+ --> c0259.sct:2:16
+  |
+2 |     return a @ b
+  |                ^ expected Tensor[f32, 2, 3], found Tensor[f64, 3, 5]
+
+=== c0260.sct exit 65
+error[E0402]: `f` does not take keyword arguments
+ --> c0260.sct:5:13
+  |
+5 |     print(f(a=1))
+  |             ^^^ keyword arguments only work when building a struct
+
+=== c0261.sct exit 65
+error[E0302]: parameter `a` is defined twice
+ --> c0261.sct:1:15
+  |
+1 | def f(a: i64, a: i64):
+  |               ^^^^^^
+
+=== c0262.sct exit 65
+error[E0411]: function `f` can reach its end without returning a value
+ --> c0262.sct:1:5
+  |
+1 | def f(c: bool) -> i64:
+  |     ^ it should return i64 on every path
+  |
+  = help: add a `return` at the end
+
+=== c0263.sct exit 0
+ok
+=== c0264.sct exit 0
+ok
+=== c0265.sct exit 65
+error[E0411]: function `f` can reach its end without returning a value
+ --> c0265.sct:1:5
+  |
+1 | def f(xs: list[i64]) -> i64:
+  |     ^ it should return i64 on every path
+  |
+  = help: add a `return` at the end
+
+=== c0266.sct exit 65
+error[E0209]: generic functions are not supported yet
+ --> c0266.sct:1:6
+  |
+1 | def f[T](x: T):
+  |      ^ user-defined generics are deferred to Phase 2
+  |
+  = help: write one function per type for now
+
+=== c0267.sct exit 0
+ok
+=== c0268.sct exit 0
+ok
+=== c0269.sct exit 0
+ok
+=== c0270.sct exit 65
+error[E0201]: expected `(`
+ --> c0270.sct:1:11
+  |
+1 | def foo_1 True None
+  |           ^^^^ found `True`
+
+=== c0271.sct exit 0
+ok
+=== c0272.sct exit 0
+ok
+=== c0273.sct exit 0
+ok
+=== c0274.sct exit 65
+error[E0304]: no `main` function
+ --> c0274.sct:1:1
+  |
+1 | def helper():
+  | ^ the program has nothing to run
+  |
+  = help: add `def main():`
+
+=== c0275.sct exit 0
+ok
+=== c0276.sct exit 65
+error[E0402]: `main` takes no parameters and returns nothing
+ --> c0276.sct:1:5
+  |
+1 | def main() -> i64:
+  |     ^^^^
+
+=== c0277.sct exit 65
+error[E0301]: cannot find `nope1`
+ --> c0277.sct:2:9
+  |
+2 |     a = nope1
+  |         ^^^^^ not defined in this scope
+
+error[E0301]: cannot find `nope2`
+ --> c0277.sct:3:9
+  |
+3 |     b = nope2
+  |         ^^^^^ not defined in this scope
+
+error: could not run `c0277.sct` because of 2 errors
+=== c0278.sct exit 0
+ok
+=== c0279.sct exit 65
+error[E0402]: `main` takes no parameters and returns nothing
+ --> c0279.sct:1:5
+  |
+1 | def main(x: i64):
+  |     ^^^^
+
+=== c0280.sct exit 0
+ok
+=== c0281.sct exit 0
+ok
+=== c0282.sct exit 0
+ok
+=== c0283.sct exit 0
+ok
+=== c0284.sct exit 0
+ok
+=== c0285.sct exit 65
+error[E0401]: this expression has no value
+ --> c0285.sct:5:9
+  |
+5 |     x = nothing()
+  |         ^^^^^^^^^ it returns None, so there is nothing to store
+
+=== c0286.sct exit 65
+error[E0302]: `print` is a built-in name
+ --> c0286.sct:1:5
+  |
+1 | def print():
+  |     ^^^^^ choose another name
+
+=== c0287.sct exit 0
+ok
+=== c0288.sct exit 65
+error[E0302]: variant `A` is defined twice
+ --> c0288.sct:3:5
+  |
+3 |     A
+  |     ^
+
+=== c0289.sct exit 65
+error[E0304]: no `main` function
+ --> c0289.sct:1:1
+  |
+1 | enum S:
+  | ^ the program has nothing to run
+  |
+  = help: add `def main():`
+
+=== c0290.sct exit 0
+ok
+=== c0291.sct exit 0
+ok
+=== c0292.sct exit 65
+error[E0412]: pattern does not fit the matched value
+ --> c0292.sct:8:14
+  |
+8 |         case Shape.Empty():
+  |              ^^^^^^^^^^^^^ a i64 has no variants
+
+=== c0293.sct exit 65
+error[E0409]: `Shape` is an enum, not a function
+ --> c0293.sct:7:11
+  |
+7 |     print(Shape(1.0))
+  |           ^^^^^
+  |
+  = help: build a value with `Shape.Variant(...)`
+
+=== c0294.sct exit 65
+error[E0404]: enum `Shape` has no variant `Circel`
+ --> c0294.sct:7:17
+  |
+7 |     print(Shape.Circel(1.0))
+  |                 ^^^^^^
+  |
+  = help: did you mean `Circle`?
+
+=== c0295.sct exit 0
+ok
+=== c0296.sct exit 65
+error[E0404]: enum `Shape` has no variant `Square`
+ --> c0296.sct:7:17
+  |
+7 |     print(Shape.Square)
+  |                 ^^^^^^
+
+=== c0297.sct exit 65
+error[E0412]: variant `Circle` carries 1 value(s)
+ --> c0297.sct:9:14
+  |
+9 |         case Circle(a, b):
+  |              ^^^^^^^^^^^^ this pattern has 2
+
+=== c0298.sct exit 65
+error[E0401]: mismatched types
+  --> c0298.sct:10:22
+   |
+10 |             n: i64 = r
+   |                      ^ expected i64, found f64
+   |
+   = help: convert explicitly, for example `i64(x)`
+
+=== c0299.sct exit 65
+error[E0412]: variant `Circle` carries 1 value(s)
+ --> c0299.sct:9:14
+  |
+9 |         case Circle:
+  |              ^^^^^^ this pattern ignores them
+  |
+  = help: write `Circle(_)`
+
+=== c0300.sct exit 65
+error[E0412]: pattern does not fit the matched value
+ --> c0300.sct:9:14
+  |
+9 |         case Other.Empty():
+  |              ^^^^^^^^^^^^^ expected Shape, found Other
+
+=== c0301.sct exit 65
+error[E0404]: no variant `Circel` in Shape
+ --> c0301.sct:9:14
+  |
+9 |         case Circel(r):
+  |              ^^^^^^^^^
+  |
+  = help: did you mean `Circle`?
+
+=== c0302.sct exit 0
+ok
+=== c0303.sct exit 65
+error[E0405]: non-exhaustive match
+ --> c0303.sct:8:11
+  |
+8 |     match s:
+  |           ^ missing: Rect
+  |
+  = help: add `case Rect(_, _):`, or a `case _:`
+
+=== c0304.sct exit 65
+error[E0208]: statement not allowed at the top level
+ --> c0304.sct:1:1
+  |
+1 | f(
+  | ^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+error[E0208]: statement not allowed at the top level
+ --> c0304.sct:5:1
+  |
+5 | x
+  | ^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+error: could not run `c0304.sct` because of 2 errors
+=== c0305.sct exit 65
+error[E0107]: unclosed '('
+ --> c0305.sct:1:2
+  |
+1 | f(1,
+  |  ^ this bracket is never closed
+
+=== c0306.sct exit 65
+error[E0208]: statement not allowed at the top level
+ --> c0306.sct:1:1
+  |
+1 | if a:
+  | ^^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+error[E0208]: statement not allowed at the top level
+ --> c0306.sct:4:1
+  |
+4 | d
+  | ^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+error: could not run `c0306.sct` because of 2 errors
+=== c0307.sct exit 65
+error[E0208]: statement not allowed at the top level
+ --> c0307.sct:1:1
+  |
+1 | if a:
+  | ^^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+error[E0208]: statement not allowed at the top level
+ --> c0307.sct:4:1
+  |
+4 | d
+  | ^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+error: could not run `c0307.sct` because of 2 errors
+=== c0308.sct exit 65
+error[E0208]: statement not allowed at the top level
+ --> c0308.sct:1:1
+  |
+1 | if a:
+  | ^^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+error[E0208]: statement not allowed at the top level
+ --> c0308.sct:4:1
+  |
+4 | d
+  | ^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+error: could not run `c0308.sct` because of 2 errors
+=== c0309.sct exit 65
+error[E0208]: statement not allowed at the top level
+ --> c0309.sct:1:1
+  |
+1 | if a:
+  | ^^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+error[E0208]: statement not allowed at the top level
+ --> c0309.sct:4:1
+  |
+4 | d
+  | ^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+error: could not run `c0309.sct` because of 2 errors
+=== c0310.sct exit 65
+error[E0208]: statement not allowed at the top level
+ --> c0310.sct:1:1
+  |
+1 | if a:
+  | ^^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+error[E0208]: statement not allowed at the top level
+ --> c0310.sct:4:1
+  |
+4 | d
+  | ^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+error: could not run `c0310.sct` because of 2 errors
+=== c0311.sct exit 65
+error[E0208]: statement not allowed at the top level
+ --> c0311.sct:1:1
+  |
+1 | if x:
+  | ^^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+=== c0312.sct exit 65
+error[E0208]: statement not allowed at the top level
+ --> c0312.sct:1:1
+  |
+1 | if x:
+  | ^^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+error[E0208]: statement not allowed at the top level
+ --> c0312.sct:3:1
+  |
+3 | z
+  | ^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+error: could not run `c0312.sct` because of 2 errors
+=== c0313.sct exit 65
+error[E0108]: `import` is a reserved word
+ --> c0313.sct:1:1
+  |
+1 | import = 1
+  | ^^^^^^ reserved for a future version of Scepter
+  |
+  = help: choose another name
+
+=== c0314.sct exit 65
+error[E0304]: no `main` function
+ --> c0314.sct:1:1
+  |
+1 | model N:
+  | ^ the program has nothing to run
+  |
+  = help: add `def main():`
+
+=== c0315.sct exit 0
+ok
+=== c0316.sct exit 0
+ok
+=== c0317.sct exit 65
+error[E0208]: statement not allowed at the top level
+ --> c0317.sct:1:1
+  |
+1 | r"C:\data\x.bin"
+  | ^^^^^^^^^^^^^^^^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+=== c0318.sct exit 0
+ok
+=== c0319.sct exit 0
+ok
+=== c0320.sct exit 0
+ok
+=== c0321.sct exit 0
+ok
+=== c0322.sct exit 65
+error[E0304]: no `main` function
+ --> c0322.sct:1:1
+  |
+1 | struct P:
+  | ^ the program has nothing to run
+  |
+  = help: add `def main():`
+
+=== c0323.sct exit 65
+error[E0414]: missing field in `Point`
+ --> c0323.sct:9:9
+  |
+9 |     p = Point(1.0)
+  |         ^^^^^^^^^^ missing: y
+
+=== c0324.sct exit 65
+error[E0404]: `Point` has no field `z`
+  --> c0324.sct:10:7
+   |
+10 |     p.z = 1.0
+   |       ^
+
+=== c0325.sct exit 65
+error[E0404]: `norm2` is a method
+  --> c0325.sct:10:13
+   |
+10 |     print(p.norm2)
+   |             ^^^^^ methods must be called
+   |
+   = help: write `.norm2(...)`
+
+=== c0326.sct exit 65
+error[E0404]: `Point` has no method `nrom2`
+  --> c0326.sct:10:13
+   |
+10 |     print(p.nrom2())
+   |             ^^^^^
+   |
+   = help: did you mean `norm2`?
+
+=== c0327.sct exit 65
+error[E0404]: `Point` has no method `x`
+  --> c0327.sct:10:13
+   |
+10 |     print(p.x())
+   |             ^
+   |
+   = help: did you mean `x`?
+
+=== c0328.sct exit 65
+error[E0404]: `Point` has no field `z`
+  --> c0328.sct:10:13
+   |
+10 |     print(p.z)
+   |             ^
+
+=== c0329.sct exit 65
+error[E0402]: field `x` is given twice
+ --> c0329.sct:9:20
+  |
+9 |     p = Point(1.0, x=2.0)
+  |                    ^^^^^
+
+=== c0330.sct exit 0
+ok
+=== c0331.sct exit 65
+error[E0404]: `Point` has no field `z`
+ --> c0331.sct:9:15
+  |
+9 |     p = Point(z=1.0)
+  |               ^^^^^
+
+=== c0332.sct exit 0
+ok
+=== c0333.sct exit 0
+ok
+=== c0334.sct exit 0
+ok
+=== c0335.sct exit 0
+ok
+=== c0336.sct exit 65
+error[E0302]: `S` is already defined
+ --> c0336.sct:4:6
+  |
+4 | enum S:
+  |      ^ this name is used twice
+
+=== c0337.sct exit 65
+error[E0302]: field `x` is defined twice
+ --> c0337.sct:3:5
+  |
+3 |     x: i64
+  |     ^^^^^^
+
+=== c0338.sct exit 0
+ok
+=== c0339.sct exit 65
+error[E0302]: `int` is a built-in name
+ --> c0339.sct:1:8
+  |
+1 | struct int:
+  |        ^^^ choose another name
+
+=== c0340.sct exit 65
+error[E0208]: statement not allowed at the top level
+ --> c0340.sct:1:1
+  |
+1 | true
+  | ^^^^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+=== c0341.sct exit 65
+error[E0106]: unexpected character '$'
+ --> c0341.sct:1:5
+  |
+1 | x = $
+  |     ^ Scepter does not use this character here
+
+=== c0342.sct exit 65
+error[E0208]: statement not allowed at the top level
+ --> c0342.sct:1:1
+  |
+1 | x = 1
+  | ^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+=== c0343.sct exit 65
+error[E0208]: statement not allowed at the top level
+ --> c0343.sct:1:1
+  |
+1 | x = 1
+  | ^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+error[E0208]: statement not allowed at the top level
+ --> c0343.sct:2:1
+  |
+2 | x = 1
+  | ^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+error[E0208]: statement not allowed at the top level
+ --> c0343.sct:3:1
+  |
+3 | x = 1
+  | ^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+error[E0208]: statement not allowed at the top level
+ --> c0343.sct:4:1
+  |
+4 | x = 1
+  | ^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+error[E0208]: statement not allowed at the top level
+ --> c0343.sct:5:1
+  |
+5 | x = 1
+  | ^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+error[E0208]: statement not allowed at the top level
+ --> c0343.sct:6:1
+  |
+6 | x = 1
+  | ^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+error[E0208]: statement not allowed at the top level
+ --> c0343.sct:7:1
+  |
+7 | x = 1
+  | ^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+error[E0208]: statement not allowed at the top level
+ --> c0343.sct:8:1
+  |
+8 | x = 1
+  | ^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+error[E0208]: statement not allowed at the top level
+ --> c0343.sct:9:1
+  |
+9 | x = 1
+  | ^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+error[E0208]: statement not allowed at the top level
+  --> c0343.sct:10:1
+   |
+10 | x = 1
+   | ^ only `def`, `struct`, `enum`, `model` and constants may appear here
+   |
+   = help: put the code inside `def main():`
+
+error[E0208]: statement not allowed at the top level
+  --> c0343.sct:11:1
+   |
+11 | x = 1
+   | ^ only `def`, `struct`, `enum`, `model` and constants may appear here
+   |
+   = help: put the code inside `def main():`
+
+error[E0208]: statement not allowed at the top level
+  --> c0343.sct:12:1
+   |
+12 | x = 1
+   | ^ only `def`, `struct`, `enum`, `model` and constants may appear here
+   |
+   = help: put the code inside `def main():`
+
+error[E0208]: statement not allowed at the top level
+  --> c0343.sct:13:1
+   |
+13 | x = 1
+   | ^ only `def`, `struct`, `enum`, `model` and constants may appear here
+   |
+   = help: put the code inside `def main():`
+
+error[E0208]: statement not allowed at the top level
+  --> c0343.sct:14:1
+   |
+14 | x = 1
+   | ^ only `def`, `struct`, `enum`, `model` and constants may appear here
+   |
+   = help: put the code inside `def main():`
+
+error[E0208]: statement not allowed at the top level
+  --> c0343.sct:15:1
+   |
+15 | x = 1
+   | ^ only `def`, `struct`, `enum`, `model` and constants may appear here
+   |
+   = help: put the code inside `def main():`
+
+error[E0208]: statement not allowed at the top level
+  --> c0343.sct:16:1
+   |
+16 | x = 1
+   | ^ only `def`, `struct`, `enum`, `model` and constants may appear here
+   |
+   = help: put the code inside `def main():`
+
+error[E0208]: statement not allowed at the top level
+  --> c0343.sct:17:1
+   |
+17 | x = 1
+   | ^ only `def`, `struct`, `enum`, `model` and constants may appear here
+   |
+   = help: put the code inside `def main():`
+
+error[E0208]: statement not allowed at the top level
+  --> c0343.sct:18:1
+   |
+18 | x = 1
+   | ^ only `def`, `struct`, `enum`, `model` and constants may appear here
+   |
+   = help: put the code inside `def main():`
+
+error[E0208]: statement not allowed at the top level
+  --> c0343.sct:19:1
+   |
+19 | x = 1
+   | ^ only `def`, `struct`, `enum`, `model` and constants may appear here
+   |
+   = help: put the code inside `def main():`
+
+error[E0208]: statement not allowed at the top level
+  --> c0343.sct:20:1
+   |
+20 | x = 1
+   | ^ only `def`, `struct`, `enum`, `model` and constants may appear here
+   |
+   = help: put the code inside `def main():`
+
+error: could not run `c0343.sct` because of 20 errors
+=== c0344.sct exit 65
+error[E0208]: statement not allowed at the top level
+ --> c0344.sct:1:1
+  |
+1 | x = 1  # note
+  | ^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+=== c0345.sct exit 65
+error[E0106]: unexpected character '\\'
+ --> c0345.sct:1:9
+  |
+1 | x = 1 + \
+  |         ^ Scepter does not use this character here
+
+=== c0346.sct exit 65
+error[E0208]: statement not allowed at the top level
+ --> c0346.sct:1:1
+  |
+1 | x = 12
+  | ^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+error[E0208]: statement not allowed at the top level
+ --> c0346.sct:3:1
+  |
+3 | y
+  | ^ only `def`, `struct`, `enum`, `model` and constants may appear here
+  |
+  = help: put the code inside `def main():`
+
+error: could not run `c0346.sct` because of 2 errors
+=== c0347.sct exit 65
+error[E0106]: unexpected character 'é'
+ --> c0347.sct:1:5
+  |
+1 | x = é
+  |     ^ Scepter does not use this character here
+
+=== c0348.sct exit 65
+error[E0107]: unmatched ')'
+ --> c0348.sct:1:2
+  |
+1 | x)
+  |  ^ there is nothing to close
+

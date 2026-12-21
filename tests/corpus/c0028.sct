@@ -1,0 +1,8 @@
+
+
+def main():
+    match Some(1):
+        case Some(v):
+            print(v)
+        case Nothing:
+            print(0)

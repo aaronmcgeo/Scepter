@@ -1,0 +1,14 @@
+struct Counter:
+    n: i64 = 0
+
+    def bump(self, by: i64) -> i64:
+        self.n += by
+        return self.n
+
+    def twice(self) -> i64:
+        self.bump(1)
+        return self.bump(1)
+
+def main():
+    c = Counter()
+    print(c.twice(), c.n)

@@ -1,0 +1,22 @@
+enum Shape:
+    Circle(f64)
+    Rect(f64, f64)
+    Empty
+
+def main():
+    s = Shape.Empty
+    match s:
+        case Circle(_):
+            print(1)
+        case Shape.Rect(_, _):
+            print(2)
+        case Empty:
+            print(3)
+    match s:
+        case Empty:
+            print(0)
+        case _:
+            print(1)
+    match s:
+        case whole:
+            print(whole)

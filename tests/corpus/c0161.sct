@@ -1,0 +1,4 @@
+LIMIT: i64 = 41
+
+def main():
+    print(LIMIT + 1)

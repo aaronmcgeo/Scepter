@@ -1,0 +1,8 @@
+struct S:
+    pass
+
+enum S:
+    A
+
+def main():
+    pass

@@ -28,7 +28,7 @@ impl Rng {
 fn programs() -> Vec<Vec<u8>> {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut out = Vec::new();
-    for dir in ["examples", "tests/conformance"] {
+    for dir in ["examples", "tests/conformance", "tests/corpus"] {
         let Ok(entries) = fs::read_dir(root.join(dir)) else {
             continue;
         };

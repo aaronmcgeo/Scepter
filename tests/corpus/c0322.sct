@@ -1,0 +1,6 @@
+struct P:
+    x: f64
+    n: i64 = 1
+
+    def get(self) -> f64:
+        return 1.0

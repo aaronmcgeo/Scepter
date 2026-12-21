@@ -1,0 +1,6 @@
+
+
+def main():
+    if True:
+        inner = 1
+    print(inner)

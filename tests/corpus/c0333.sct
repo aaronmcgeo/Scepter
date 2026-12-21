@@ -1,0 +1,9 @@
+struct Point:
+    x: f64
+    y: f64
+
+def main():
+    p = Point(1.0, 2.0)
+    p.x = 5.0
+    p.y *= 3.0
+    print(p.x, p.y)

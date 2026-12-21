@@ -1,0 +1,6 @@
+
+
+def main():
+    a = undefined1
+    b = 1 + 2.0
+    c: u8 = 999

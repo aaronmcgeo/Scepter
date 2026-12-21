@@ -1,0 +1,8 @@
+
+
+def main():
+    match 5:
+        case Some(x):
+            pass
+        case _:
+            pass

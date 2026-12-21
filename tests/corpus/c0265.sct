@@ -1,0 +1,6 @@
+def f(xs: list[i64]) -> i64:
+    for x in xs:
+        return x
+
+def main():
+    pass
