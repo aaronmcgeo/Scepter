@@ -7,7 +7,7 @@ scalar. The test compiles the generated IR twice, as it is and with the alias me
 requires vector arithmetic on doubles in the first and none in the second. It also checks that the C
 back end passes `restrict` pointers only to loops behind a guard.
 
-Usage: python tools/alias_test.py        (needs clang; skipped without it)
+Usage: python tools/alias_test.py        (the LLVM half needs clang; the C half runs anywhere)
 """
 
 from __future__ import annotations
@@ -64,19 +64,26 @@ def vector_ops(ir: str, tmp: Path) -> int:
 
 
 def main() -> int:
-    if shutil.which("clang") is None:
-        print("alias_test: skipped (no clang)")
-        return 0
+    # The LLVM half needs clang to be the compiler `scepter` itself picks, not just a clang on PATH
+    # (the Windows CI runner has both clang and SCEPTER_CC=gcc). The C half works with any compiler.
+    chosen = os.environ.get("SCEPTER_CC", "")
+    with_llvm = shutil.which("clang") is not None and (not chosen or "clang" in chosen)
+    ok = True
     with tempfile.TemporaryDirectory() as t:
         tmp = Path(t)
         prog = tmp / "mix.sct"
         prog.write_text(PROGRAM, encoding="utf-8", newline="\n")
-        ir = scepter("emit-llvm", str(prog), "--release")
-        plain = re.sub(r", !(?:alias\.scope|noalias) !\d+", "", ir)
-        proved, unproved = vector_ops(ir, tmp), vector_ops(plain, tmp)
+        if with_llvm:
+            ir = scepter("emit-llvm", str(prog), "--release")
+            plain = re.sub(r", !(?:alias\.scope|noalias) !\d+", "", ir)
+            proved, unproved = vector_ops(ir, tmp), vector_ops(plain, tmp)
+            print(f"alias_test: vector additions with the proof {proved}, without it {unproved}")
+            ok = proved > 0 and unproved == 0
+        else:
+            print(
+                f"alias_test: only the C back end ({chosen or 'no clang'}: no LLVM back end here)"
+            )
         c = scepter("emit-c", str(prog), "--release")
-    print(f"alias_test: vector additions with the proof {proved}, without it {unproved}")
-    ok = proved > 0 and unproved == 0
     kernels = re.findall(r"^static inline int (\w+)\(.*restrict", c, re.M)
     # Every kernel is entered only from its loop's header, which only the guard jumps to.
     ok &= bool(kernels) and c.count("restrict") == sum(
