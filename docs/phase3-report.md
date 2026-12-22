@@ -15,8 +15,8 @@ and `par for`. Built in autonomous mode; every decision is in docs/decisions.md.
 | LLVM back end: identical output to C on the full suite; default where available | ✅ |
 | Aliasing: `noalias`/`restrict` only where proven, a loop that vectorizes because of it | ❌ not done |
 | SIMD vector types and `par for`, races rejected at compile time | ❌ partly: `par for` ✅, SIMD `vec` moved to Phase 4 |
-| Benchmarks: geometric mean within 10% of C, none over 1.5x | ❌ 1.41x (LLVM), 1.45x (C); published with analysis |
-| CI green on Linux and Windows; sanitizer jobs green | ✅ (see the release commit's run) |
+| Benchmarks: geometric mean within 10% of C, none over 1.5x | ❌ laptop 1.41x (LLVM) / 1.45x (C), Linux CI 1.28x / 1.34x; published with analysis |
+| CI green on Linux and Windows; sanitizer jobs green | ✅ (run of `5aae843`, tagged v0.2.0) |
 | Docs, CHANGELOG, devlog 004 draft, tag `v0.2.0`, GitHub release | ✅ |
 
 ## Built

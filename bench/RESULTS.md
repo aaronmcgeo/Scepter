@@ -135,6 +135,12 @@ standard deviations are in the tables above; spectral_norm `--unchecked` measure
 and 2.14x in the next). Read ratios under about 1.2x as "about equal". A run on a quiet Linux
 machine (CI) is the next step for precise numbers.
 
+**Linux CI (quieter machine).** The CI run of `5aae843` (AMD EPYC 9V45, 4 cores, Ubuntu, clang
+21.1 with lld, 10 runs; the log has the full table) gives a geometric mean of **1.28x** on the LLVM
+back end and 1.34x on the C back end: nbody 1.67, spectral_norm 1.00, binary_trees 1.54, fannkuch
+1.19, mandelbrot 0.92, word_freq 3.63, fib 1.00, matmul 0.98, matmul2d 0.92 (LLVM). The same two
+outliers, plus binary_trees just over 1.5x; the target is not met there either.
+
 **Found and fixed during M8** (both made the LLVM back end look 2 to 5 times slower than it is):
 
 1. *No LTO on Windows.* The driver looked for `ld.lld` with `Command::new("ld.lld")`, and on Windows
