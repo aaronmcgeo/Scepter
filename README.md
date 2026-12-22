@@ -1,13 +1,32 @@
-# Scepter
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/scepter-lockup-horizontal-dark.svg">
+    <img alt="Scepter" src="assets/brand/scepter-lockup-horizontal.svg" width="420">
+  </picture>
+</p>
 
-A compiled language with Python syntax, built to run AI fast on small machines.
+<p align="center">A compiled language with Python syntax, built to run AI fast on small machines.</p>
 
-**Status: v0.2.0.** `scepter` compiles Scepter to native programs through LLVM IR (with clang and lld) or C.
-The language has functions, structs, enums with `match`, lists, dicts, sets, `Option` and `Result`,
-modules, a standard library (`std.math`, `std.string`, `std.fs` ...), and `par for` loops that run
-on every core with data races rejected at compile time. Memory is "Atom Economy": reference counting
-with most counts optimized away, stack allocation and cycle collection, no garbage-collector pauses.
-Tensors are syntax only so far; the AI parts below are still goals.
+<p align="center">
+  <a href="https://github.com/aaronmcgeo/Scepter/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/aaronmcgeo/Scepter/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  <a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache%202.0-9B111E"></a>
+  <a href="https://github.com/aaronmcgeo/Scepter/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/aaronmcgeo/Scepter?color=9B111E"></a>
+</p>
+
+**Status: v0.3.0.** `scepter` compiles Scepter to native programs through LLVM IR (with clang and lld) or C.
+The language has functions, structs, enums with `match`, lists, dicts, sets, modules, a standard library
+and `par for` loops with data races rejected at compile time. New in v0.3: **tensors** whose shapes are
+checked at compile time, **`grad`** in the compiler, and **Orb**, a library for neural networks. A small GPT
+trains on a laptop ([docs/demos.md](docs/demos.md)). Everything runs on the CPU; a Vulkan back end is next.
+
+```python
+def loss(net: Net, x: Tensor[f32, B, 784], y: Tensor[i64, B]) -> Tensor[f32]:
+    return orb.cross_entropy(net.forward(x), y)
+
+
+r = value_and_grad(loss)(net, x, y)
+orb.update(net, r.grad, opt)
+```
 
 ## Quick start
 
@@ -22,9 +41,11 @@ scepter run "examples/19_particles.sct" --release
 and `scepter emit-c` show the generated code. `scepter --help` lists every option. Start with the 20 programs in `examples/` and the
 language reference in [docs/syntax-spec-v0.md](docs/syntax-spec-v0.md).
 
-Speed: across nine benchmarks Scepter takes 1.4x the time of hand-written C (geometric mean;
-mandelbrot, fib and spectral_norm are close to C, nbody and word_freq are 2 to 3x); see
+Speed: across nine benchmarks Scepter takes 1.1x the time of hand-written C (geometric mean; from
+0.4x where the memory manager helps to 1.7x for a string-heavy program); see
 [bench/RESULTS.md](bench/RESULTS.md). Memory: [docs/memory-model.md](docs/memory-model.md).
+Tensors: [docs/tensors.md](docs/tensors.md), gradients: [docs/grad.md](docs/grad.md), Orb:
+[docs/orb/api.md](docs/orb/api.md), compared with PyTorch: [bench/RESULTS-phase4.md](bench/RESULTS-phase4.md).
 How the compiler works: [docs/compiler-architecture.md](docs/compiler-architecture.md).
 
 ## What Scepter aims for
@@ -32,13 +53,13 @@ How the compiler works: [docs/compiler-architecture.md](docs/compiler-architectu
 - **Python syntax, static types, compiled ahead of time** to native code.
 - **"Atom Economy" memory:** garbage collected from your view, near-zero cost underneath
   (inferred lifetimes, stack allocation, reuse in place, reference counting, per-step arenas).
-- **Orb, a built-in AI library** aiming for PyTorch parity, loading GGUF and safetensors,
-  with 4-bit and 8-bit quantization.
+- **Orb, a built-in AI library** aiming for PyTorch parity ([where it stands](docs/orb/parity.md)),
+  loading GGUF and safetensors, with 4-bit and 8-bit quantization.
 - **Train small, run big:** built for laptops with 8 GB of RAM and integrated GPUs (Vulkan first).
 - **Linux, Windows and macOS/BSD**, on x86-64 and ARM64.
 
-These are goals. Today Scepter has the language core, a native compiler and Atom Economy memory;
-Orb, tensors, GPUs and quantization come in later phases.
+These are goals. Today Scepter has the language core, a native compiler, Atom Economy memory, tensors,
+gradients and the first version of Orb. GPUs, GGUF and quantization come in later phases.
 
 ## Roadmap
 
@@ -48,9 +69,9 @@ Design decisions are logged in [docs/decisions.md](docs/decisions.md).
 ## Layout
 
 ```
-compiler/    the Rust compiler (syntax, sema, ir, codegen-c, codegen-llvm, driver); binary `scepter`
-runtime/     the C runtime every compiled program uses (allocator, cycle collector, thread pool)
-stdlib/      the standard library, written in Scepter (`std.*`)
+compiler/    the Rust compiler (syntax, sema, ir, vizier, codegen-c, codegen-llvm, driver); binary `scepter`
+runtime/     the C runtime every compiled program uses (allocator, cycle collector, thread pool, tensors)
+stdlib/      the standard library and Orb, written in Scepter (`std.*`, `orb.*`)
 prototype/   the Python prototype interpreter (the reference for behaviour)
 examples/    20 example programs; tests/ has conformance, modules, memory, stdlib and par programs
              and a 352-program corpus from the prototype's tests
