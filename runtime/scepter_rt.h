@@ -43,14 +43,19 @@
 #define SCT_CHECK_BOUNDS 1
 #endif
 
+/* Is the 128-bit index `i` a position of a list of `n` items? (loop guards) */
+#define SCT_WITHIN(i, n) ((i) >= 0 && (i) < (n))
+
 /* The widest integer type: used for shifts, conversions and printing. */
 typedef __int128 sct_i128;
 
 /* ---- values ---- */
 
 typedef uint8_t sct_none;           /* the type of `None` (always 0) */
-typedef void (*sct_fn)(void);       /* a function value (`grad(f)`); it cannot be called in v0 */
-typedef void *sct_tensor;           /* tensors are syntax-only in v0 */
+typedef void (*sct_fn)(void);       /* a function value (`grad(f)`): only its type matters */
+typedef struct sct_tensor_obj *sct_tensor; /* runtime/tensor/sct_tensor.h */
+
+extern int sct_par_active; /* a `par for` is running (see below) */
 
 /* ---- heap objects: Atom Economy, layer 1 (precise reference counting) ---- */
 
@@ -96,7 +101,7 @@ static inline void sct_init_stack(sct_obj *o, const sct_type *type) {
     o->flags = SCT_FLAG_STACK;
     o->cls = 0;
     o->type = type;
-    sct_stat_stack++; /* shortcut: not atomic, so a `par for` may lose counts (a statistic only) */
+    if (!sct_par_active) sct_stat_stack++; /* a statistic: `par for` bodies are not counted */
 }
 
 /* Build with -DSCT_COUNT_RC to count every count change (docs/atom-economy-report.md). */
@@ -113,7 +118,6 @@ extern uint64_t sct_stat_rc_ops;
  * included) changes them with atomic instructions, because any object reachable from the loop's
  * captured values may be shared. `sct_par_active` is written only by the main thread, before the
  * workers start and after they all finished, so reading it needs no synchronization. */
-extern int sct_par_active;
 #define SCT_PAR() SCT_UNLIKELY(sct_par_active)
 
 /* Run `body(env, lo, hi)` on chunks of [lo, hi) on the thread pool (one thread per logical core,
@@ -185,10 +189,68 @@ typedef struct sct_str {
 static inline void sct_str_dup(sct_str s) { sct_dup(s.owner); }
 static inline void sct_str_drop(sct_str s) { sct_drop(s.owner); }
 
+/* A string object: the header, the size of its byte buffer and how much of the buffer is used. */
+typedef struct sct_strobj {
+    sct_obj hdr;
+    int64_t cap;
+    int64_t used;
+} sct_strobj;
+
+/* memcpy and memcmp for text, where most lengths are tiny: a call into the C library costs more than
+ * the copy (on Windows it goes through a DLL). Up to 16 bytes are two loads that may overlap. */
+static inline void sct_copy(char *d, const char *s, size_t n) {
+    uint64_t a, b;
+    uint32_t c, e;
+    if (n > 16) {
+        memcpy(d, s, n);
+    } else if (n >= 8) {
+        memcpy(&a, s, 8), memcpy(&b, s + n - 8, 8);
+        memcpy(d, &a, 8), memcpy(d + n - 8, &b, 8);
+    } else if (n >= 4) {
+        memcpy(&c, s, 4), memcpy(&e, s + n - 4, 4);
+        memcpy(d, &c, 4), memcpy(d + n - 4, &e, 4);
+    } else if (n > 0) {
+        char x = s[0], y = s[n / 2], z = s[n - 1];
+        d[0] = x, d[n / 2] = y, d[n - 1] = z;
+    }
+}
+
+static inline bool sct_bytes_eq(const char *p, const char *q, size_t n) {
+    uint64_t a, b, c, d;
+    uint32_t e, f, g, h;
+    if (n > 16) return memcmp(p, q, n) == 0;
+    if (n >= 8) {
+        memcpy(&a, p, 8), memcpy(&b, q, 8), memcpy(&c, p + n - 8, 8), memcpy(&d, q + n - 8, 8);
+        return ((a ^ b) | (c ^ d)) == 0;
+    }
+    if (n >= 4) {
+        memcpy(&e, p, 4), memcpy(&f, q, 4), memcpy(&g, p + n - 4, 4), memcpy(&h, q + n - 4, 4);
+        return ((e ^ f) | (g ^ h)) == 0;
+    }
+    return n == 0 || (p[0] == q[0] && p[n / 2] == q[n / 2] && p[n - 1] == q[n - 1]);
+}
+
 /* `a + b` where the caller gives up its reference to `a` (`s = s + x`, `s += x`). When nobody else
  * holds `a` and its buffer has room, the bytes are appended in place: a loop that builds a string
  * is linear instead of quadratic. */
-sct_str sct_str_append(sct_str a, sct_str b);
+sct_str sct_str_append_slow(sct_str a, sct_str b);
+static inline sct_str sct_str_append(sct_str a, sct_str b) {
+    sct_strobj *o = (sct_strobj *)a.owner;
+    int64_t n = a.len + b.len;
+    /* In place: only we hold the buffer, `a` is all of it, and the new bytes fit. When `b` is `a`
+     * itself, the source and destination ranges do not overlap. */
+    if (o != NULL && o->hdr.rc == 1 && a.len == o->used && a.ptr == (const char *)(o + 1) &&
+        n <= o->cap) {
+        sct_copy((char *)a.ptr + a.len, b.ptr, (size_t)b.len);
+        o->used = n;
+        a.len = n;
+#if !defined(SCT_RELEASE) || defined(SCT_COUNT_RC)
+        if (!sct_par_active) sct_stat_reuses++;
+#endif
+        return a;
+    }
+    return sct_str_append_slow(a, b);
+}
 
 /* ---- source locations and run-time errors ---- */
 
@@ -231,11 +293,11 @@ extern int64_t sct_depth;
 #define SCT_CALL_ENTER(loc) ((void)0)
 #define SCT_CALL_EXIT() ((void)0)
 #else
-#define SCT_CALL_ENTER(loc)                                                               \
-    do {                                                                                  \
-        if (SCT_UNLIKELY((sct_depth += !sct_par_active) > SCT_MAX_DEPTH)) sct_stack_overflow(loc); \
+#define SCT_CALL_ENTER(loc)                                                                \
+    do {                                                                                   \
+        if (!sct_par_active && SCT_UNLIKELY(++sct_depth > SCT_MAX_DEPTH)) sct_stack_overflow(loc); \
     } while (0)
-#define SCT_CALL_EXIT() (sct_depth -= !sct_par_active)
+#define SCT_CALL_EXIT() ((void)(sct_par_active || --sct_depth))
 #endif
 
 /* Control reached a place the compiler proved impossible: a bug, so say so in debug builds. */
@@ -264,7 +326,7 @@ static inline int sct_str_cmp(sct_str a, sct_str b) {
 }
 
 static inline bool sct_str_eq(sct_str a, sct_str b) {
-    return a.len == b.len && (a.len == 0 || memcmp(a.ptr, b.ptr, (size_t)a.len) == 0);
+    return a.len == b.len && sct_bytes_eq(a.ptr, b.ptr, (size_t)a.len);
 }
 
 /* ---- text buffers and value formatting (print, str) ---- */
@@ -446,10 +508,16 @@ static inline uint64_t sct_hash_u64(uint64_t x) { /* splitmix64's finalizer */
     x *= 0x94d049bb133111ebULL;
     return x ^ (x >> 31);
 }
-static inline uint64_t sct_hash_str(sct_str s) { /* FNV-1a, then mixed */
-    uint64_t h = 0xcbf29ce484222325ULL;
-    for (int64_t i = 0; i < s.len; i++) h = (h ^ (unsigned char)s.ptr[i]) * 0x100000001b3ULL;
-    return sct_hash_u64(h);
+static inline uint64_t sct_hash_str(sct_str s) { /* eight bytes at a time, then mixed */
+    uint64_t h = 0xcbf29ce484222325ULL ^ (uint64_t)s.len, w;
+    int64_t i = 0;
+    for (; i + 8 <= s.len; i += 8) {
+        memcpy(&w, s.ptr + i, 8);
+        h = (h ^ w) * 0x9e3779b97f4a7c15ULL;
+        h ^= h >> 32;
+    }
+    for (w = 0; i < s.len; i++) w = w << 8 | (unsigned char)s.ptr[i];
+    return sct_hash_u64(h ^ w);
 }
 #define SCT_HASH_INT(k) sct_hash_u64((uint64_t)(k))
 #define SCT_HASH_STR(k) sct_hash_str(k)
@@ -469,6 +537,7 @@ static inline uint64_t sct_hash_str(sct_str s) { /* FNV-1a, then mixed */
         int64_t len;     /* live entries */                                               \
         int64_t *idx;    /* the index: entry number, -1 empty, -2 deleted */              \
         int64_t mask;    /* index size - 1 (a power of two), -1 without an index */       \
+        int64_t last;    /* the entry found last: a hint, checked at every use */         \
     };                                                                                    \
     static inline SCT_UNUSED NAME *NAME##_new(const char *site) {                         \
         NAME *m = (NAME *)sct_new(sizeof(NAME), &TYPE, site);                             \
@@ -476,6 +545,7 @@ static inline uint64_t sct_hash_str(sct_str s) { /* FNV-1a, then mixed */
         m->n = m->cap = m->len = 0;                                                       \
         m->idx = NULL;                                                                    \
         m->mask = -1;                                                                     \
+        m->last = 0;                                                                      \
         return m;                                                                         \
     }                                                                                     \
     /* The index slot holding key `k` (hash `h`), or -1. */                               \
@@ -509,16 +579,31 @@ static inline uint64_t sct_hash_str(sct_str s) { /* FNV-1a, then mixed */
             m->idx[i] = j;                                                                \
         }                                                                                 \
     }                                                                                     \
-    static inline SCT_UNUSED V *NAME##_find(NAME *m, K k) {                               \
+    /* The entry of key `k`, or -1. `m[k] = f(m[k])` looks a key up twice, and a loop over */ \
+    /* the keys looks up each next one: try the last entry and the one after it before */ \
+    /* hashing. The hint is atomic: `par for` bodies may read one map together. */        \
+    static inline SCT_UNUSED int64_t NAME##_entry_of(NAME *m, K k) {                      \
+        int64_t j = __atomic_load_n(&m->last, __ATOMIC_RELAXED);                          \
+        if (j < m->n && m->e[j].live && EQ(m->e[j].key, k)) return j;                     \
+        if (++j < m->n && m->e[j].live && EQ(m->e[j].key, k)) {                           \
+            __atomic_store_n(&m->last, j, __ATOMIC_RELAXED);                              \
+            return j;                                                                     \
+        }                                                                                 \
         int64_t s = NAME##_slot(m, k, HASH(k));                                           \
-        return s < 0 ? NULL : &m->e[m->idx[s]].val;                                       \
+        if (s < 0) return -1;                                                             \
+        j = m->idx[s];                                                                    \
+        __atomic_store_n(&m->last, j, __ATOMIC_RELAXED);                                  \
+        return j;                                                                         \
+    }                                                                                     \
+    static inline SCT_UNUSED V *NAME##_find(NAME *m, K k) {                               \
+        int64_t j = NAME##_entry_of(m, k);                                                \
+        return j < 0 ? NULL : &m->e[j].val;                                               \
     }                                                                                     \
     /* m[k] = v, taking over the caller's references to k and v. */                       \
     static SCT_UNUSED void NAME##_set(NAME *m, K k, V v) {                                \
-        uint64_t h = HASH(k);                                                             \
-        int64_t s = NAME##_slot(m, k, h);                                                 \
-        if (s >= 0) { /* the key stays where it is; the new key reference is not needed */ \
-            NAME##_entry *en = &m->e[m->idx[s]];                                          \
+        int64_t at = NAME##_entry_of(m, k);                                               \
+        if (at >= 0) { /* the key stays where it is; the new key reference is not needed */ \
+            NAME##_entry *en = &m->e[at];                                                 \
             V old = en->val;                                                              \
             en->val = v;                                                                  \
             DROPK(k);                                                                     \
@@ -526,6 +611,7 @@ static inline uint64_t sct_hash_str(sct_str s) { /* FNV-1a, then mixed */
             (void)old;                                                                    \
             return;                                                                       \
         }                                                                                 \
+        uint64_t h = HASH(k);                                                             \
         if (m->n == m->cap) NAME##_rebuild(m, m->len + 1 > 4 ? 2 * (m->len + 1) : 8);     \
         int64_t j = m->n++;                                                               \
         m->e[j].key = k;                                                                  \
@@ -582,6 +668,50 @@ static inline uint64_t sct_hash_str(sct_str s) { /* FNV-1a, then mixed */
     do {                                                                                  \
         if (SCT_CHECK_BOUNDS && SCT_UNLIKELY((uint64_t)(index) >= (uint64_t)(len)))       \
             sct_index_error((loc), (sct_i128)(index), (len));                             \
+    } while (0)
+
+/* ---- vec[T, N]: SIMD vectors of f32 or f64 (DQ-37) ----
+ * A value is a plain array, so it has no special alignment and may be passed and stored anywhere;
+ * the arithmetic goes through GCC and clang vector types, which become registers. The sum adds the
+ * two halves until one lane is left. */
+#define SCT_VEC_OP(NAME, OP, SYM) \
+    static inline SCT_UNUSED NAME NAME##_##OP(NAME a, NAME b) { \
+        NAME##_simd r = NAME##_in(a) SYM NAME##_in(b); \
+        return NAME##_out(&r); \
+    }
+#define SCT_DEFINE_VEC(NAME, T, N)                                                       \
+    typedef struct NAME { T v[N]; } NAME;                                                \
+    typedef T NAME##_simd __attribute__((vector_size(N * sizeof(T))));                   \
+    static inline NAME##_simd NAME##_in(NAME a) {                                        \
+        NAME##_simd s;                                                                   \
+        memcpy(&s, &a, sizeof s);                                                        \
+        return s;                                                                        \
+    }                                                                                    \
+    static inline NAME NAME##_out(NAME##_simd *s) {                                      \
+        NAME a;                                                                          \
+        memcpy(&a, s, sizeof a);                                                         \
+        return a;                                                                        \
+    }                                                                                    \
+    SCT_VEC_OP(NAME, add, +)                                                             \
+    SCT_VEC_OP(NAME, sub, -)                                                             \
+    SCT_VEC_OP(NAME, mul, *)                                                             \
+    SCT_VEC_OP(NAME, div, /)                                                             \
+    static inline SCT_UNUSED NAME NAME##_fill(T x) {                                     \
+        NAME a;                                                                          \
+        for (int i = 0; i < N; i++) a.v[i] = x;                                          \
+        return a;                                                                        \
+    }                                                                                    \
+    static inline SCT_UNUSED T NAME##_sum(NAME a) {                                      \
+        for (int n = N / 2; n > 0; n /= 2)                                               \
+            for (int i = 0; i < n; i++) a.v[i] += a.v[i + n];                            \
+        return a.v[0];                                                                   \
+    }
+
+/* `n` items from `index` on must be items of a list of `len`. */
+#define SCT_CHECK_SPAN(index, n, len, loc) \
+    do { \
+        if (SCT_CHECK_BOUNDS && SCT_UNLIKELY((index) < 0 || (index) > (len) - (n))) \
+            sct_index_error((loc), (index) < 0 || (index) >= (len) ? (index) : (index) + (n) - 1, (len)); \
     } while (0)
 
 /* ---- integer arithmetic: one set of functions per integer type ---- */
@@ -779,7 +909,9 @@ bool sct_i_file_exists(sct_str path);
 bool sct_i_file_remove(sct_str path);
 sct_str sct_i_io_error(void);
 int64_t sct_i_str_byte_len(sct_str s);
-int64_t sct_i_str_byte(sct_str s, int64_t i);
+static inline int64_t sct_i_str_byte(sct_str s, int64_t i) {
+    return (i >= 0 && i < s.len) ? (int64_t)(unsigned char)s.ptr[i] : -1;
+}
 int64_t sct_i_str_find(sct_str s, sct_str sub, int64_t start);
 sct_str sct_i_str_slice(sct_str s, int64_t a, int64_t b);
 sct_str sct_i_str_upper(sct_str s);

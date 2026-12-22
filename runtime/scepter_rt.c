@@ -141,7 +141,7 @@ void sct_collect_cycles(void);
 
 void *sct_new(size_t size, const sct_type *type, const char *site) {
     int par = sct_par_active;
-    if (collect_pending && !par) sct_collect_cycles(); /* a safe point: see SCT_ROOTS_LIMIT */
+    if (!par && collect_pending) sct_collect_cycles(); /* a safe point: see SCT_ROOTS_LIMIT */
     if (par) rt_lock(); /* shortcut: one lock for all threads; per-thread free lists if it shows up in profiles */
     sct_obj *o;
     size_t cls = (size + 15) / 16;
@@ -404,12 +404,6 @@ void sct_rt_exit(void) {
 
 const sct_type sct_type_str = {"str", NULL, NULL};
 
-/* A string object: the header, the size of its byte buffer and how much of the buffer is used. */
-typedef struct sct_strobj {
-    sct_obj hdr;
-    int64_t cap;
-    int64_t used;
-} sct_strobj;
 
 /* A new string of `n` bytes copied from `bytes` (left for the caller to fill if NULL), in a buffer of
  * `cap` >= n bytes. */
@@ -611,26 +605,28 @@ sct_str sct_str_concat(sct_str a, sct_str b) {
     return r;
 }
 
-sct_str sct_str_append(sct_str a, sct_str b) {
+sct_str sct_str_append_slow(sct_str a, sct_str b) {
     if (b.len == 0) return a;
-    sct_strobj *o = (sct_strobj *)a.owner;
     int64_t n = a.len + b.len;
-    /* In place: only we hold the buffer, `a` is all of it, and the new bytes fit. When `b` is `a`
-     * itself, the source and destination ranges do not overlap. */
-    if (o != NULL && o->hdr.rc == 1 && a.ptr == (const char *)(o + 1) && a.len == o->used &&
-        n <= o->cap) {
-        memcpy((char *)a.ptr + a.len, b.ptr, (size_t)b.len);
-        o->used = n;
-        a.len = n;
-        sct_stat_reuses++;
-        return a;
-    }
     /* A new buffer with room to grow (x1.5), so repeated appends are amortized O(1) per byte. */
     size_t cap = (size_t)n + (size_t)n / 2;
     if (cap < 16) cap = 16;
+#if defined(SCT_RELEASE) && !defined(SCT_NO_POOL)
+    /* A big buffer that only we hold grows where it is (debug builds keep objects on a list). */
+    sct_strobj *o = (sct_strobj *)a.owner;
+    if (o != NULL && o->hdr.rc == 1 && o->hdr.cls == 0 && a.ptr == (const char *)(o + 1) &&
+        a.len == o->used && b.owner != &o->hdr) {
+        o = (sct_strobj *)sct_xrealloc(o, sizeof(sct_strobj) + cap);
+        o->cap = (int64_t)cap;
+        o->used = n;
+        memcpy((char *)(o + 1) + a.len, b.ptr, (size_t)b.len);
+        if (!sct_par_active) sct_stat_reuses++;
+        return (sct_str){(const char *)(o + 1), n, &o->hdr};
+    }
+#endif
     sct_str r = new_str_cap(NULL, (size_t)n, cap);
-    memcpy((char *)r.ptr, a.ptr, (size_t)a.len);
-    memcpy((char *)r.ptr + a.len, b.ptr, (size_t)b.len);
+    sct_copy((char *)r.ptr, a.ptr, (size_t)a.len);
+    sct_copy((char *)r.ptr + a.len, b.ptr, (size_t)b.len);
     sct_str_drop(a);
     return r;
 }
@@ -1039,23 +1035,31 @@ sct_str sct_i_file_read(sct_str path) {
         set_io_error(errno ? errno : ENOENT);
         return EMPTY_STR;
     }
-    size_t n = 0, cap = 4096;
-    char *buf = (char *)sct_xrealloc(NULL, cap);
-    size_t got;
-    while ((got = fread(buf + n, 1, cap - n, f)) > 0) {
+    /* Read straight into a string's buffer: one step when the size is known, growing otherwise. */
+    size_t n = 0, cap = 4096, got;
+    if (fseek(f, 0, SEEK_END) == 0) {
+        long size = ftell(f);
+        if (size > 0) cap = (size_t)size + 1; /* + 1: the read that finds the end */
+    }
+    rewind(f);
+    sct_str r = new_str_cap(NULL, 0, cap);
+    while ((got = fread((char *)r.ptr + n, 1, cap - n, f)) > 0) {
         n += got;
-        if (n == cap) buf = (char *)sct_xrealloc(buf, cap *= 2);
+        r.len = ((sct_strobj *)r.owner)->used = (int64_t)n;
+        if (n == cap) {
+            sct_str bigger = new_str_cap(r.ptr, n, cap *= 2);
+            sct_str_drop(r);
+            r = bigger;
+        }
     }
     int failed = ferror(f);
     fclose(f);
     if (failed) {
-        free(buf);
+        sct_str_drop(r);
         set_io_error(EIO);
         return EMPTY_STR;
     }
     set_io_error(0);
-    sct_str r = new_str(buf, n);
-    free(buf);
     return r;
 }
 
@@ -1109,10 +1113,6 @@ bool sct_i_file_remove(sct_str path) {
 sct_str sct_i_io_error(void) { return io_error[0] ? str_of_c(io_error) : EMPTY_STR; }
 
 int64_t sct_i_str_byte_len(sct_str s) { return s.len; }
-
-int64_t sct_i_str_byte(sct_str s, int64_t i) {
-    return (i >= 0 && i < s.len) ? (int64_t)(unsigned char)s.ptr[i] : -1;
-}
 
 int64_t sct_i_str_find(sct_str s, sct_str sub, int64_t start) {
     if (start < 0 || start > s.len) return -1;
@@ -1307,8 +1307,8 @@ static struct {
     void *const *env;
     int64_t hi, chunk;
     int64_t next;     /* the start of the next chunk (atomic) */
-    int busy;         /* workers still running the current loop */
-    uint64_t round;   /* bumped for every loop: wakes the workers */
+    int busy;         /* workers still running the current loop (atomic) */
+    uint64_t round;   /* bumped for every loop: wakes the workers (atomic) */
 } job;
 static int pool_size = 0; /* threads in all, the caller included; 0 until the first loop */
 
@@ -1328,6 +1328,17 @@ static void pool_wait(pthread_cond_t *c) { pthread_cond_wait(c, &pool_lock_); }
 static void pool_signal_all(pthread_cond_t *c) { pthread_cond_broadcast(c); }
 #endif
 
+/* Loops often follow each other closely (tensor code runs thousands per second), and waking a sleeping
+ * thread takes longer than a small loop: look for work a little while before going to sleep. */
+#define SPINS 4000
+static inline void spin_pause(void) {
+#if defined(__x86_64__) || defined(__i386__)
+    __builtin_ia32_pause();
+#elif defined(__aarch64__)
+    __asm__ volatile("yield");
+#endif
+}
+
 static void run_chunks(void) {
     for (;;) {
         int64_t lo = __atomic_fetch_add(&job.next, job.chunk, __ATOMIC_RELAXED);
@@ -1340,14 +1351,20 @@ static void run_chunks(void) {
 static void worker_loop(void) {
     uint64_t seen = 0;
     for (;;) {
-        pool_lock();
-        while (job.round == seen) pool_wait(&pool_wake);
-        seen = job.round;
-        pool_unlock();
+        int spins = 0;
+        while (__atomic_load_n(&job.round, __ATOMIC_ACQUIRE) == seen && spins++ < SPINS) spin_pause();
+        if (__atomic_load_n(&job.round, __ATOMIC_ACQUIRE) == seen) {
+            pool_lock();
+            while (__atomic_load_n(&job.round, __ATOMIC_ACQUIRE) == seen) pool_wait(&pool_wake);
+            pool_unlock();
+        }
+        seen++;
         run_chunks();
-        pool_lock();
-        if (--job.busy == 0) pool_signal_all(&pool_done);
-        pool_unlock();
+        if (__atomic_sub_fetch(&job.busy, 1, __ATOMIC_ACQ_REL) == 0) {
+            pool_lock(); /* the caller looks at `busy` with the lock held before it sleeps */
+            pool_signal_all(&pool_done);
+            pool_unlock();
+        }
     }
 }
 
@@ -1421,13 +1438,17 @@ void sct_par_for(sct_par_body body, void *const *env, int64_t lo, int64_t hi) {
     job.next = lo;
     sct_par_active = 1;
     pool_lock();
-    job.busy = pool_size - 1;
-    job.round++;
+    __atomic_store_n(&job.busy, pool_size - 1, __ATOMIC_RELAXED);
+    __atomic_store_n(&job.round, job.round + 1, __ATOMIC_RELEASE);
     pool_signal_all(&pool_wake);
     pool_unlock();
     run_chunks();
-    pool_lock();
-    while (job.busy > 0) pool_wait(&pool_done);
-    pool_unlock();
+    int spins = 0;
+    while (__atomic_load_n(&job.busy, __ATOMIC_ACQUIRE) > 0 && spins++ < SPINS) spin_pause();
+    if (__atomic_load_n(&job.busy, __ATOMIC_ACQUIRE) > 0) {
+        pool_lock();
+        while (__atomic_load_n(&job.busy, __ATOMIC_ACQUIRE) > 0) pool_wait(&pool_done);
+        pool_unlock();
+    }
     sct_par_active = 0;
 }

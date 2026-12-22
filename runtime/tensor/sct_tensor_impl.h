@@ -1,0 +1,84 @@
+/* sct_tensor_impl.h: what the files of the tensor runtime share. */
+#ifndef SCT_TENSOR_IMPL_H
+#define SCT_TENSOR_IMPL_H
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "sct_tensor.h"
+
+/* A matrix product: the sizes, the strides within a matrix, and the batch dimensions in front. */
+typedef struct sct_product {
+    int64_t m, k, n, a_row, a_col, b_row, b_col;
+    int batch;
+    int64_t batches, a_step[SCT_MAX_DIMS], b_step[SCT_MAX_DIMS];
+    int ndim;
+    int64_t shape[SCT_MAX_DIMS + 2];
+} sct_product;
+
+void *sct_buffer_new(size_t bytes);
+void sct_buffer_free(void *p);
+SCT_NORETURN void sct_shape_error(const char *what, const int64_t *a, int na, const int64_t *b, int nb,
+                                  const sct_loc *loc);
+int sct_broadcast(sct_tensor *in, int n, int64_t *shape, const sct_loc *loc);
+/* The shape after reducing dimension `axis` (-1: all). Returns the number of dimensions. */
+int sct_reduced_shape(int ndim, const int64_t *from, int keep, int axis, int64_t *shape);
+void sct_matmul_shapes(sct_tensor a, sct_tensor b, sct_product *p, const sct_loc *loc);
+void sct_batch_at(const sct_product *p, int64_t i, int64_t *a, int64_t *b);
+sct_tensor sct_t_matmul_ref(sct_tensor a, sct_tensor b, const sct_loc *loc);
+sct_tensor sct_t_reduce_fast(int kind, sct_tensor a, int keep, int64_t axis, const sct_loc *loc);
+/* A copy of `t` in CPU memory, row-major, into `out` (sct_t_numel items). */
+void sct_t_pack(sct_tensor t, void *out);
+
+/* Built with SCEPTER_CFLAGS=-DSCT_PROFILE, a program prints at its end how long each kernel and each large
+ * operation took: SCT_TIME(name) at the start of a function measures until it returns. */
+#ifdef SCT_PROFILE
+typedef struct sct_timer {
+    const char *name;
+    int64_t start, items;
+} sct_timer;
+int64_t sct_profile_now(void);
+void sct_profile_end(sct_timer *t);
+#define SCT_TIME(what, count) \
+    __attribute__((cleanup(sct_profile_end), unused)) sct_timer sct_timer_ = {(what), sct_profile_now(), (count)}
+#else
+#define SCT_TIME(what, count) ((void)0)
+#endif
+
+/* ---- the GPU back end (runtime/gpu/); a program that never asks for a GPU is built without it ---- */
+
+#ifdef SCT_GPU_BACKEND
+bool sct_gpu_available(void);
+void sct_gpu_alloc(sct_storage *s);
+void sct_gpu_free(sct_storage *s);
+/* Wait until the GPU has finished writing `s`, so that the CPU can read it. */
+void sct_gpu_sync(sct_storage *s);
+sct_tensor sct_gpu_move(sct_tensor t, int device);
+/* NULL: not possible on the GPU, do it on the CPU. */
+sct_tensor sct_gpu_kernel(const sct_kernel *k, sct_tensor *in, const double *scalars, int reduce, int keep,
+                          int64_t axis, int ndim, const int64_t *shape);
+sct_tensor sct_gpu_matmul(sct_tensor a, sct_tensor b, const sct_product *p);
+#else
+static inline bool sct_gpu_available(void) { return false; }
+static inline void sct_gpu_alloc(sct_storage *s) { s->ptr = sct_buffer_new(s->bytes); }
+static inline void sct_gpu_free(sct_storage *s) { sct_buffer_free(s->ptr); }
+static inline void sct_gpu_sync(sct_storage *s) { (void)s; }
+static inline sct_tensor sct_gpu_move(sct_tensor t, int device) {
+    (void)device;
+    sct_dup(&t->hdr);
+    return t;
+}
+static inline sct_tensor sct_gpu_kernel(const sct_kernel *k, sct_tensor *in, const double *scalars, int reduce,
+                                        int keep, int64_t axis, int ndim, const int64_t *shape) {
+    (void)k, (void)in, (void)scalars, (void)reduce, (void)keep, (void)axis, (void)ndim, (void)shape;
+    return NULL;
+}
+static inline sct_tensor sct_gpu_matmul(sct_tensor a, sct_tensor b, const sct_product *p) {
+    (void)a, (void)b, (void)p;
+    return NULL;
+}
+#endif
+
+#endif
