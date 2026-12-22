@@ -116,7 +116,8 @@ def conformance(args: list[str]) -> None:
     memory(args)
     # 6. the LLVM back end (needs clang): the same programs again with it, and with --full the
     #    byte-for-byte comparison of the two back ends (tools/backend_diff.py, also run by CI).
-    if shutil.which("clang"):
+    chosen = os.environ.get("SCEPTER_CC", "")  # the compiler scepter will use, if forced
+    if shutil.which("clang") and (not chosen or "clang" in chosen):
         for backend in ("c", "llvm"):
             os.environ["SCEPTER_BACKEND"] = backend
             run(py(), str(ROOT / "tools" / "sct_test.py"), "--backend", "native")
