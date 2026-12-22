@@ -2,6 +2,51 @@
 
 All notable changes to Scepter. Versions follow [Semantic Versioning](https://semver.org).
 
+## [0.2.0] - 2026-12-22
+
+Atom Economy memory, modules, a standard library, an LLVM back end and `par for`.
+
+### Added
+
+- **Modules** (DQ-36): `import a.b`, `from a.b import x, y`; E0306 to E0308.
+- **Atom Economy memory** (DQ-31 to DQ-35, docs/memory-model.md): precise reference counting replaces
+  the arena; every object is freed when its last reference goes. Layer 2 removes most count changes
+  (borrowed parameters and reads, ownership transfer, in-place string append, empty-drop removal,
+  drop specialization) and puts non-escaping structs on the stack. A size-class allocator with LIFO
+  free lists reuses memory at once. Debug builds report leaks (exit 71).
+- **Cycle collection**: synchronous trial deletion (Bacon-Rajan) for the object kinds the compiler
+  finds can form cycles; acyclic programs pay nothing.
+- **Standard library** (docs/stdlib/): `std.math`, `std.string`, `std.fmt`, `std.io`, `std.fs`,
+  `std.time`, `std.random`, `std.env`; list methods (`pop`, `insert`, `remove`, `index`, `contains`,
+  `sort`, `reverse`, `clear`, `extend`, `copy`); `dict[K, V]` and `set[T]` (DQ-45, E0507).
+- **LLVM back end**: textual LLVM IR compiled by clang (no LLVM libraries), with C helpers generated
+  from the C back end; the default when the C compiler is clang. `--backend c|llvm`, `emit-llvm`.
+  Release builds use LTO and the native CPU's features.
+- **`par for`** (DQ-38): iterations of `range` loops run on a thread pool (`SCEPTER_THREADS`);
+  reference counts are atomic while a loop runs. A compile-time race checker rejects bodies that
+  write shared data or do I/O (E0415) and `return`/`break` of the loop (E0416).
+- Tests: tests/memory (22), tests/stdlib (22), tests/par (12), RC fuzzing (tools/rc_fuzz.py), the
+  C-vs-LLVM differential test (tools/backend_diff.py), sanitizer CI (ASan, LSan, UBSan).
+- Benchmarks: nbody, spectral_norm, binary_trees, fannkuch, mandelbrot, word_freq (bench/, with C
+  references); tools/atom_report.py and docs/atom-economy-report.md.
+
+### Changed
+
+- Exact float printing and parsing in the runtime (MinGW's printf and strtod were wrong in the last
+  digit).
+- `par for` bodies must be race-free (they used to run sequentially without checks).
+
+### Fixed
+
+- String concatenation read past its left operand; the free lists never reused memory; clang on
+  Windows (target `x86_64-w64-windows-gnu`) never got the 64 MB stack; GCC `-march=native` release
+  builds crashed on Windows; LLVM release builds on Windows ran without LTO and without inlining.
+
+### Not done (see docs/phase3-report.md)
+
+- SIMD `vec[f32, 8]` (moved to Phase 4); the benchmark target (geometric mean 1.41x C, not within
+  10%); LLVM aliasing metadata and debug info; `map`/`filter`/`reduce`; f-strings.
+
 ## [0.1.0] - 2026-12-21
 
 The Stage 0 compiler: Scepter v0 programs compile to native executables through C.

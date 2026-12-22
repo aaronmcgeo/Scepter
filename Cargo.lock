@@ -113,7 +113,7 @@ dependencies = [
 
 [[package]]
 name = "scepter-codegen-c"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "insta",
  "scepter-ir",
@@ -123,7 +123,7 @@ dependencies = [
 
 [[package]]
 name = "scepter-codegen-llvm"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "scepter-codegen-c",
  "scepter-ir",
@@ -133,7 +133,7 @@ dependencies = [
 
 [[package]]
 name = "scepter-driver"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "scepter-codegen-c",
  "scepter-codegen-llvm",
@@ -144,7 +144,7 @@ dependencies = [
 
 [[package]]
 name = "scepter-ir"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "insta",
  "scepter-sema",
@@ -153,14 +153,14 @@ dependencies = [
 
 [[package]]
 name = "scepter-sema"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "scepter-syntax",
 ]
 
 [[package]]
 name = "scepter-syntax"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "insta",
 ]

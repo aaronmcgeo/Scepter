@@ -8,9 +8,9 @@ Plan: PHASE3_PROMPT.md. Started 2026-12-22. Rules: CLAUDE.md "Working mode: auto
 
 ## Resume point
 
-**Now:** P3-M8 (benchmarks: nbody, spectral_norm, binary_trees, fannkuch, mandelbrot, word_freq, fib, matmul; C references; bench/RESULTS.md) is next.
-**Last completed task:** P3-M7 `par for` (outlined bodies, thread pool, atomic counts during a loop, race checker E0415/E0416); speedup 4.3x (C) / 4.9x (LLVM) on 8 logical cores; SIMD `vec` cut to Phase 4.
-**Next task:** write bench/ programs and C references for the M8 list, extend bench/run_bench.py to both back ends.
+**Now:** PHASE 3 IS FINISHED (v0.2.0, 2026-12-22). Open: publish devlog 004 (Aaron's go-ahead).
+**Last completed task:** P3-M9: docs, phase3-report (exit criteria, recommendations), CHANGELOG 0.2.0, devlog 004 draft, tag v0.2.0, GitHub release.
+**Next task:** Phase 4 (tensors, `grad`, Orb on CPU, Vulkan): see docs/phase3-report.md, "Recommendations for Phase 4".
 
 ## Milestones
 
@@ -22,8 +22,8 @@ Plan: PHASE3_PROMPT.md. Started 2026-12-22. Rules: CLAUDE.md "Working mode: auto
 - [x] P3-M5 Standard library: std.math/string/fmt/io/fs/time/random/env, list methods, dict/set; tests/stdlib 22 on both backends; map/filter/reduce and f-strings deferred
 - [x] P3-M6 LLVM backend: textual IR + generated C helpers, LTO in release, --backend/emit-llvm; C vs LLVM byte-identical on 290 runs; default with clang
 - [x] P3-M7 par for: thread pool, race checker (E0415, E0416), atomic RC during loops; tests/par/ (12 programs); speedup recorded. SIMD `vec` cut to Phase 4 (prompt's cut order)
-- [ ] P3-M8 Performance
-- [ ] P3-M9 Release v0.2.0
+- [x] P3-M8 Performance: 6 new benchmarks + C references, both back ends, bench/RESULTS.md (geomean 1.41x C, target missed, analysed); LTO + inlining fixes
+- [x] P3-M9 Release v0.2.0: docs, report, CHANGELOG, devlog 004 draft (not published), tag v0.2.0, GitHub release
 
 # Phase 2 progress: Stage 0 compiler (Rust, emits C)
 

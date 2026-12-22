@@ -99,10 +99,22 @@ An LLVM build is two files compiled together with the runtime by one clang:
   C calling convention for aggregates. The file `_Static_assert`s every size and offset the IR uses.
 
 Release builds link with `-flto -fuse-ld=lld` when `ld.lld` is there, so the helpers are inlined
-into the IR's functions. The module carries the target triple that `clang -dumpmachine` reports.
+into the IR's functions; every IR function carries the `target-cpu`/`target-features` that clang
+uses at `-march=native` (asked once per build), since LLVM does not inline a helper into a function
+with fewer CPU features. The module carries the target triple that `clang -dumpmachine` reports.
 `tools/backend_diff.py` requires byte-identical output from both back ends on every program, in
 debug and release. Not done: aliasing metadata (`noalias` only where proven, DQ-33: nothing is
 proven yet) and debug info (`-g` covers the helpers only).
+
+## `par for` (P3-M7)
+
+The race checker runs after type checking (`scepter-sema/src/race.rs`, a port of the prototype's
+`race.py`): per-function summaries (does it do I/O, which parameters can it change), then a taint
+walk of each `par for` body (E0415, E0416). The lowering outlines a `par for` over `range` into a
+function `__par<k>(lo, hi, captured...)` marked `par_body`, and the loop into one call of it, so
+every SIR pass sees an ordinary call. Both back ends turn that call into
+`sct_par_for(trampoline, env, lo, hi)` (env: pointers to the caller's captured locals); the runtime's
+pool runs chunks of the range on one thread per core. See docs/memory-model.md, "Threads".
 
 ## Testing
 

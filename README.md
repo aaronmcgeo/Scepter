@@ -2,9 +2,12 @@
 
 A compiled language with Python syntax, built to run AI fast on small machines.
 
-**Status: v0.1.0, the Stage 0 compiler.** `scepter` compiles Scepter v0 to C and then to a native
-program. The language has functions, structs, enums with `match`, lists, `Option` and `Result`, and
-the syntax for tensors (checked, not executed yet). The AI parts below are still goals.
+**Status: v0.2.0.** `scepter` compiles Scepter to native programs through LLVM IR (with clang) or C.
+The language has functions, structs, enums with `match`, lists, dicts, sets, `Option` and `Result`,
+modules, a standard library (`std.math`, `std.string`, `std.fs` ...), and `par for` loops that run
+on every core with data races rejected at compile time. Memory is "Atom Economy": reference counting
+with most counts optimized away, stack allocation and cycle collection, no garbage-collector pauses.
+Tensors are syntax only so far; the AI parts below are still goals.
 
 ## Quick start
 
@@ -15,11 +18,13 @@ scepter run "examples/01_hello.sct"
 scepter run "examples/19_particles.sct" --release
 ```
 
-`scepter check` type-checks only; `scepter build -o prog` writes an executable; `scepter emit-c` shows
-the generated C. `scepter --help` lists every option. Start with the 20 programs in `examples/` and the
+`scepter check` type-checks only; `scepter build -o prog` writes an executable; `scepter emit-llvm`
+and `scepter emit-c` show the generated code. `scepter --help` lists every option. Start with the 20 programs in `examples/` and the
 language reference in [docs/syntax-spec-v0.md](docs/syntax-spec-v0.md).
 
-Speed: `fib(35)` runs within 5% of hand-written C; see [bench/RESULTS.md](bench/RESULTS.md).
+Speed: across nine benchmarks Scepter takes 1.4x the time of hand-written C (geometric mean;
+mandelbrot, fib and spectral_norm are close to C, nbody and word_freq are 2 to 3x); see
+[bench/RESULTS.md](bench/RESULTS.md). Memory: [docs/memory-model.md](docs/memory-model.md).
 How the compiler works: [docs/compiler-architecture.md](docs/compiler-architecture.md).
 
 ## What Scepter aims for
@@ -32,8 +37,8 @@ How the compiler works: [docs/compiler-architecture.md](docs/compiler-architectu
 - **Train small, run big:** built for laptops with 8 GB of RAM and integrated GPUs (Vulkan first).
 - **Linux, Windows and macOS/BSD**, on x86-64 and ARM64.
 
-These are goals. Today Scepter has the language core and a native compiler; Atom Economy, Orb,
-GPUs and quantization come in later phases.
+These are goals. Today Scepter has the language core, a native compiler and Atom Economy memory;
+Orb, tensors, GPUs and quantization come in later phases.
 
 ## Roadmap
 
@@ -43,10 +48,12 @@ Design decisions are logged in [docs/decisions.md](docs/decisions.md).
 ## Layout
 
 ```
-compiler/    the Rust compiler (syntax, sema, ir, codegen-c, driver); binary `scepter`
-runtime/     the small C runtime every compiled program uses
+compiler/    the Rust compiler (syntax, sema, ir, codegen-c, codegen-llvm, driver); binary `scepter`
+runtime/     the C runtime every compiled program uses (allocator, cycle collector, thread pool)
+stdlib/      the standard library, written in Scepter (`std.*`)
 prototype/   the Python prototype interpreter (the reference for behaviour)
-examples/    20 example programs; tests/ has 75 conformance programs and a 348-program corpus
+examples/    20 example programs; tests/ has conformance, modules, memory, stdlib and par programs
+             and a 352-program corpus from the prototype's tests
 bench/       benchmarks against hand-written C
 learning/    Phase 0 exercises: indent lexer, calculators (Python, Rust), Lox, micrograd
 tools/       test runners and differential testers

@@ -172,6 +172,15 @@ garbage rings (the collector runs while the program runs), a live cycle that mus
 collections, a graph with back edges, a cycle through an enum payload, garbage that points to a live
 object, a 100,000-node ring. `rc_fuzz.py` links `Nd` objects at random.
 
+## Planned
+
+- **A background cycle collector (Phase 7).** Today collections are synchronous: they run at an
+  allocation once 10,000 possible roots are waiting, and at exit, and walk everything reachable from
+  those roots. A concurrent or incremental collector would bound that pause for programs with large
+  live cyclic graphs.
+- **Reuse tokens** (drop-then-reuse at compile time) and **inline struct layout in lists**, if the
+  benchmarks keep pointing at allocation and pointer chasing (bench/RESULTS.md).
+
 ## Threads: `par for` (P3-M7)
 
 **Counts.** A count is a plain increment, except while a `par for` runs: then every thread, the main

@@ -222,5 +222,6 @@ fn usage_errors_exit_with_2() {
 #[test]
 fn the_version_flag_works() {
     let out = Command::new(SCEPTER).arg("--version").output().unwrap();
-    assert!(String::from_utf8_lossy(&out.stdout).starts_with("scepter 0.1."));
+    let want = format!("scepter {}", env!("CARGO_PKG_VERSION"));
+    assert!(String::from_utf8_lossy(&out.stdout).starts_with(&want));
 }
