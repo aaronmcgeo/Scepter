@@ -215,6 +215,10 @@ fn type_v(t: &TypeRef) -> V {
                 "args",
                 list(&t.args, |a| match a {
                     TypeArg::Type(t) => type_v(t),
+                    TypeArg::Any { .. } => V::Node("AnyDim", vec![]),
+                    TypeArg::Rest { name, .. } => {
+                        V::Node("RestDim", vec![("name", V::Scalar(name.clone()))])
+                    }
                     TypeArg::Int { value, .. } => {
                         V::Node("IntDim", vec![("value", V::Scalar(value.to_string()))])
                     }
@@ -353,6 +357,10 @@ fn stmt_v(st: &Stmt) -> V {
             vec![("subject", expr_v(subject)), ("cases", list(cases, case_v))],
         ),
         StmtKind::Comptime(body) => V::Node("Comptime", vec![("body", list(body, stmt_v))]),
+        StmtKind::With { context, body } => V::Node(
+            "With",
+            vec![("context", expr_v(context)), ("body", list(body, stmt_v))],
+        ),
     }
 }
 

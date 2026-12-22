@@ -125,11 +125,15 @@ pub fn primitive_names() -> Vec<&'static str> {
     names
 }
 
-/// A tensor dimension: a size, or a name for a symbolic dimension.
+/// A dimension of a tensor type.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Dim {
     Size(u128),
     Name(String),
+    /// `?`: known only at run time.
+    Dyn,
+    /// `*S`: any number of dimensions. `*?` (never written) is a shape nothing is known about.
+    Rest(String),
 }
 
 impl fmt::Display for Dim {
@@ -137,6 +141,8 @@ impl fmt::Display for Dim {
         match self {
             Dim::Size(n) => write!(f, "{n}"),
             Dim::Name(s) => write!(f, "{s}"),
+            Dim::Dyn => write!(f, "?"),
+            Dim::Rest(s) => write!(f, "*{s}"),
         }
     }
 }
@@ -151,6 +157,8 @@ pub enum Type {
     Dict(Box<Type>, Box<Type>),
     /// `set[T]`: a hash set in insertion order.
     Set(Box<Type>),
+    /// `vec[f32, 8]`: a SIMD vector, a plain value (DQ-37).
+    Vec(Prim, u32),
     Struct(String),
     Enum(String),
     Tensor {
@@ -158,6 +166,15 @@ pub enum Type {
         dims: Vec<Dim>,
     },
     Func {
+        params: Vec<Type>,
+        ret: Box<Type>,
+    },
+    /// `grad(f)`: a function that computes the gradient of `func` for the parameters `wrt` (P4-M5).
+    Grad {
+        func: String,
+        wrt: Vec<usize>,
+        /// The result is a record with the value and every gradient.
+        record: bool,
         params: Vec<Type>,
         ret: Box<Type>,
     },
@@ -239,6 +256,7 @@ impl fmt::Display for Type {
             Type::Result(ok, err) => write!(f, "Result[{ok}, {err}]"),
             Type::Dict(k, v) => write!(f, "dict[{k}, {v}]"),
             Type::Set(e) => write!(f, "set[{e}]"),
+            Type::Vec(t, n) => write!(f, "vec[{}, {n}]", t.name()),
             Type::Struct(n) | Type::Enum(n) => f.write_str(n),
             Type::Tensor { dtype, dims } => {
                 write!(f, "Tensor[{}", dtype.name())?;
@@ -247,7 +265,7 @@ impl fmt::Display for Type {
                 }
                 f.write_str("]")
             }
-            Type::Func { params, ret } => {
+            Type::Func { params, ret } | Type::Grad { params, ret, .. } => {
                 let ps: Vec<String> = params.iter().map(ToString::to_string).collect();
                 write!(f, "fn({}) -> {ret}", ps.join(", "))
             }

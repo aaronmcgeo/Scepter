@@ -107,6 +107,8 @@ struct Analysis<'c, 'm> {
     io: bool,
     shared: bool,
     errors: Vec<Diagnostic>,
+    /// The outer lists written as `out[i]`.
+    slots: HashSet<String>,
 }
 
 impl<'c, 'm> Analysis<'c, 'm> {
@@ -119,6 +121,7 @@ impl<'c, 'm> Analysis<'c, 'm> {
             io: false,
             shared: false,
             errors: Vec::new(),
+            slots: HashSet::new(),
         }
     }
 
@@ -183,7 +186,49 @@ impl<'c, 'm> Analysis<'c, 'm> {
                         self.taint_block(&case.body);
                     }
                 }
-                StmtKind::Comptime(body) => self.taint_block(body),
+                StmtKind::Comptime(body) | StmtKind::With { body, .. } => self.taint_block(body),
+                _ => {}
+            }
+        }
+    }
+
+    // ---- the lists the loop writes ----
+
+    /// Is `e` an outer list at the loop variable, `out[i]`? Then the list's name.
+    fn slot<'e>(&self, e: &'e Expr) -> Option<&'e str> {
+        if self.par()
+            && let ExprKind::Index { obj, index } = &e.kind
+            && let ExprKind::Name(o) = &obj.kind
+            && self.seeds.contains(o)
+            && matches!(self.c.ty(obj), Some(Type::List(_)))
+            && matches!(&index.kind, ExprKind::Name(i) if Some(i.as_str()) == self.loop_var)
+        {
+            return Some(o);
+        }
+        None
+    }
+
+    fn find_slots(&mut self, stmts: &[Stmt]) {
+        for s in stmts {
+            match &s.kind {
+                StmtKind::Assign { target, .. } | StmtKind::AugAssign { target, .. } => {
+                    if let Some(o) = self.slot(target) {
+                        self.slots.insert(o.to_string());
+                    }
+                }
+                StmtKind::If { body, orelse, .. } => {
+                    self.find_slots(body);
+                    self.find_slots(orelse);
+                }
+                StmtKind::While { body, .. }
+                | StmtKind::For { body, .. }
+                | StmtKind::With { body, .. }
+                | StmtKind::Comptime(body) => self.find_slots(body),
+                StmtKind::Match { cases, .. } => {
+                    for case in cases {
+                        self.find_slots(&case.body);
+                    }
+                }
                 _ => {}
             }
         }
@@ -289,7 +334,7 @@ impl<'c, 'm> Analysis<'c, 'm> {
                     self.block(&case.body, depth);
                 }
             }
-            StmtKind::Comptime(body) => self.block(body, depth),
+            StmtKind::Comptime(body) | StmtKind::With { body, .. } => self.block(body, depth),
             StmtKind::Pass | StmtKind::Continue => {}
         }
     }
@@ -313,18 +358,13 @@ impl<'c, 'm> Analysis<'c, 'm> {
                 return;
             }
             ExprKind::Index { obj, index } => {
-                self.expr(obj);
+                self.receiver(obj);
                 self.expr(index);
-                if self.par()
-                    && let ExprKind::Name(o) = &obj.kind
-                    && self.seeds.contains(o)
-                    && matches!(self.c.ty(obj), Some(Type::List(_)))
-                    && matches!(&index.kind, ExprKind::Name(i) if Some(i.as_str()) == self.loop_var)
-                {
+                if self.slot(target).is_some() {
                     return; // out[i]: each iteration writes its own item
                 }
             }
-            ExprKind::Attribute { obj, .. } => self.expr(obj),
+            ExprKind::Attribute { obj, .. } => self.receiver(obj),
             _ => {}
         }
         let mut root = target;
@@ -334,12 +374,40 @@ impl<'c, 'm> Analysis<'c, 'm> {
         self.write(root, target.span, WRITE.to_string());
     }
 
+    /// The object that is written through: a plain name is judged by the write itself.
+    fn receiver(&mut self, e: &Expr) {
+        if !matches!(e.kind, ExprKind::Name(_)) {
+            self.expr(e);
+        }
+    }
+
     fn expr(&mut self, e: &Expr) {
+        if self.slot(e).is_some() {
+            return;
+        }
         match &e.kind {
+            ExprKind::Name(n) => {
+                if self.slots.contains(n) {
+                    self.report(
+                        "E0415",
+                        e.span,
+                        format!(
+                            "other iterations write `{n}`: only its item at the loop variable may \
+                             be read"
+                        ),
+                    );
+                }
+            }
             ExprKind::Call { func, args } => {
                 self.call(e, func, args);
-                if let ExprKind::Attribute { obj, .. } = &func.kind {
-                    self.expr(obj);
+                match &func.kind {
+                    ExprKind::Attribute { obj, .. } => self.receiver(obj),
+                    // The length does not change.
+                    ExprKind::Name(n) if n == "len" && args.len() == 1 => {
+                        self.receiver(&args[0].value);
+                        return;
+                    }
+                    _ => {}
                 }
                 for a in args {
                     self.expr(&a.value);
@@ -374,6 +442,8 @@ impl<'c, 'm> Analysis<'c, 'm> {
             ExprKind::Name(name) => {
                 if self.c.funcs.contains_key(name) {
                     self.user_call(e, name, None, args);
+                } else if let ("vec_store", [to, ..]) = (name.as_str(), args) {
+                    self.write(&to.value, e.span, WRITE.to_string());
                 } else if name == "print" || IO_INTRINSICS.contains(&name.as_str()) {
                     self.input_output(e.span);
                 }
@@ -453,6 +523,22 @@ struct RaceChecker<'m> {
 }
 
 impl<'m> RaceChecker<'m> {
+    fn new(
+        funcs: &'m HashMap<String, Func<'m>>,
+        consts: &'m HashSet<String>,
+        types: &'m [Option<Type>],
+    ) -> Self {
+        RaceChecker {
+            funcs,
+            consts,
+            types,
+            summaries: funcs
+                .keys()
+                .map(|k| (k.clone(), Summary::default()))
+                .collect(),
+        }
+    }
+
     fn ty(&self, e: &Expr) -> Option<&Type> {
         self.types.get(e.id as usize).and_then(|t| t.as_ref())
     }
@@ -511,9 +597,79 @@ impl<'m> RaceChecker<'m> {
             a.tainted.insert(var.clone());
         }
         a.taint(body);
+        a.find_slots(body);
         a.block(body, 0);
         a.errors
     }
+}
+
+/// For every function: does it do input or output, and does it contain a `par for` (itself or in what
+/// it calls)?
+pub fn effects(
+    funcs: &HashMap<String, Func>,
+    consts: &HashSet<String>,
+    types: &[Option<Type>],
+) -> HashMap<String, (bool, bool)> {
+    let mut rc = RaceChecker::new(funcs, consts, types);
+    rc.summarize();
+    let mut out: HashMap<String, (bool, bool)> = rc
+        .summaries
+        .iter()
+        .map(|(k, s)| (k.clone(), (s.io, false)))
+        .collect();
+    loop {
+        let mut changed = false;
+        for (name, f) in funcs {
+            if !out[name].1 && has_par(f.body, &rc, &out) {
+                out.insert(name.clone(), (out[name].0, true));
+                changed = true;
+            }
+        }
+        if !changed {
+            return out;
+        }
+    }
+}
+
+fn has_par(stmts: &[Stmt], rc: &RaceChecker, known: &HashMap<String, (bool, bool)>) -> bool {
+    let calls_par = |e: &Expr| {
+        let mut found = false;
+        scepter_syntax::ast::walk_expr(e, &mut |e| {
+            if let ExprKind::Call { func, .. } = &e.kind {
+                let key = match &func.kind {
+                    ExprKind::Name(n) => Some(n.clone()),
+                    ExprKind::Attribute { obj, name, .. } => match rc.ty(obj) {
+                        Some(Type::Struct(s)) => Some(format!("{s}.{name}")),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                found |= key.is_some_and(|k| known.get(&k).is_some_and(|e| e.1));
+            }
+        });
+        found
+    };
+    stmts.iter().any(|s| match &s.kind {
+        StmtKind::Expr(e) | StmtKind::Return(Some(e)) => calls_par(e),
+        StmtKind::Assign { target, value, .. } | StmtKind::AugAssign { target, value, .. } => {
+            calls_par(target) || calls_par(value)
+        }
+        StmtKind::If { cond, body, orelse } => {
+            calls_par(cond) || has_par(body, rc, known) || has_par(orelse, rc, known)
+        }
+        StmtKind::While { cond, body } => calls_par(cond) || has_par(body, rc, known),
+        StmtKind::For {
+            iterable,
+            body,
+            parallel,
+            ..
+        } => *parallel || calls_par(iterable) || has_par(body, rc, known),
+        StmtKind::Match { subject, cases } => {
+            calls_par(subject) || cases.iter().any(|c| has_par(&c.body, rc, known))
+        }
+        StmtKind::Comptime(body) | StmtKind::With { body, .. } => has_par(body, rc, known),
+        _ => false,
+    })
 }
 
 /// The E0415 and E0416 errors of every `par for` in `loops`.
@@ -526,15 +682,7 @@ pub fn check_races(
     if loops.is_empty() {
         return vec![];
     }
-    let mut rc = RaceChecker {
-        funcs,
-        consts,
-        types,
-        summaries: funcs
-            .keys()
-            .map(|k| (k.clone(), Summary::default()))
-            .collect(),
-    };
+    let mut rc = RaceChecker::new(funcs, consts, types);
     rc.summarize();
     loops.iter().flat_map(|lp| rc.check_loop(lp)).collect()
 }

@@ -10,6 +10,9 @@ another iteration could see is rejected:
   reachable from outside: a value is "tainted" when it was computed from an outer variable (`row =
   grid[i]` is tainted; `x = len(grid)` too, harmlessly, since an int cannot be written through);
 - calling a function that changes one of its parameters (summaries below) with tainted data;
+- reading a list that the body writes (`out[i] = ...`) in any way but `out[i]` or `len(out)`:
+  another iteration may be writing the item (`out[i] = out[i - 1]`). Two names for one
+  list are caught when the loop starts: the compiled program then runs it on one thread;
 - input and output (`print`, files, stdin), whose order would depend on scheduling;
 - constants: writing to data reachable from one.
 
@@ -140,6 +143,7 @@ class Analysis:
         self.io = False
         self.shared = False  # summary mode: the tainted parameter is changed
         self.errors: list[Diagnostic] = []
+        self.slots: set[str] = set()  # the outer lists written as `out[i]`
 
     # ---- taint ----
 
@@ -176,6 +180,34 @@ class Analysis:
                     self.taint_block(case.body)
             elif isinstance(s, ast.Comptime):
                 self.taint_block(s.body)
+
+    # ---- the lists the loop writes ----
+
+    def is_slot(self, e: ast.Expr) -> bool:
+        """Is `e` an outer list at the loop variable, `out[i]`?"""
+        return (
+            self.par
+            and isinstance(e, ast.Index)
+            and isinstance(e.obj, ast.Name)
+            and e.obj.id in self.seeds
+            and isinstance(e.obj.ty, ListT)
+            and isinstance(e.index, ast.Name)
+            and e.index.id == self.loop_var
+        )
+
+    def find_slots(self, stmts: list[ast.Stmt]) -> None:
+        for s in stmts:
+            if isinstance(s, ast.Assign | ast.AugAssign):
+                if self.is_slot(s.target):
+                    self.slots.add(s.target.obj.id)
+            elif isinstance(s, ast.If):
+                self.find_slots(s.body)
+                self.find_slots(s.orelse)
+            elif isinstance(s, ast.While | ast.For | ast.Comptime):
+                self.find_slots(s.body)
+            elif isinstance(s, ast.Match):
+                for case in s.cases:
+                    self.find_slots(case.body)
 
     # ---- events ----
 
@@ -253,29 +285,40 @@ class Analysis:
                 )
             return
         if isinstance(target, ast.Index):
-            self.expr(target.obj)
+            self.receiver(target.obj)
             self.expr(target.index)
-            if (
-                self.par
-                and isinstance(target.obj, ast.Name)
-                and target.obj.id in self.seeds
-                and isinstance(target.obj.ty, ListT)
-                and isinstance(target.index, ast.Name)
-                and target.index.id == self.loop_var
-            ):
+            if self.is_slot(target):
                 return  # out[i]: each iteration writes its own item
         elif isinstance(target, ast.Attribute):
-            self.expr(target.obj)
+            self.receiver(target.obj)
         root = target
         while isinstance(root, ast.Index | ast.Attribute):
             root = root.obj
         self.write(root, target.span, "this changes data that other iterations can reach")
 
+    def receiver(self, e: ast.Expr) -> None:
+        """The object that is written through: a plain name is judged by the write itself."""
+        if not isinstance(e, ast.Name):
+            self.expr(e)
+
     def expr(self, e: ast.Expr) -> None:
-        if isinstance(e, ast.Call):
+        if isinstance(e, ast.Name):
+            if e.id in self.slots:
+                self.report(
+                    "E0415",
+                    e.span,
+                    f"other iterations write `{e.id}`: only its item at the loop "
+                    "variable may be read",
+                )
+        elif self.is_slot(e):
+            pass
+        elif isinstance(e, ast.Call):
             self.call(e)
             if isinstance(e.func, ast.Attribute):
-                self.expr(e.func.obj)
+                self.receiver(e.func.obj)
+            elif isinstance(e.func, ast.Name) and e.func.id == "len" and len(e.args) == 1:
+                self.receiver(e.args[0].value)  # the length does not change
+                return
             for a in e.args:
                 self.expr(a.value)
         elif isinstance(e, ast.ListLit):
@@ -364,6 +407,7 @@ class RaceChecker:
         if not is_range(loop.stmt.iterable) and a.mentions(loop.stmt.iterable):
             a.tainted.add(loop.stmt.var)
         a.taint(loop.stmt.body)
+        a.find_slots(loop.stmt.body)
         a.block(loop.stmt.body, 0)
         return a.errors
 

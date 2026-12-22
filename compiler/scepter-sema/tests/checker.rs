@@ -460,10 +460,10 @@ fn tensor_types() {
         codes(
             "def f(a: Tensor[f32, 2, 3], b: Tensor[f32, 4, 4]) -> Tensor[f32, 2, 4]:\n    return a @ b\ndef main():\n    pass\n"
         ),
-        ["E0401"]
+        ["E0417"]
     );
     assert_eq!(
-        codes("def f(a: Tensor[f32]):\n    pass\ndef main():\n    pass\n"),
+        codes("def f(a: Tensor[str]):\n    pass\ndef main():\n    pass\n"),
         ["E0303"]
     );
 }
@@ -471,7 +471,7 @@ fn tensor_types() {
 #[test]
 fn grad_returns_a_function_value() {
     let c = ok("def sq(x: f64) -> f64:\n    return x * x\ndef main():\n    g = grad(sq)\n");
-    assert!(c.types.iter().any(|t| matches!(t, Type::Func { .. })));
+    assert!(c.types.iter().any(|t| matches!(t, Type::Grad { .. })));
     assert_eq!(codes("def main():\n    g = grad(3)\n"), ["E0401"]);
 }
 

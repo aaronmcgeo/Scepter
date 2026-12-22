@@ -28,7 +28,7 @@ token_kinds! {
     // brackets and punctuation
     LPAREN, RPAREN, LBRACKET, RBRACKET, LBRACE, RBRACE, COMMA, COLON, DOT, ARROW,
     // operators (DQ-10)
-    PLUS, MINUS, STAR, SLASH, SLASHSLASH, PERCENT, STARSTAR, AT, AMP, PIPE, CARET, TILDE, LSHIFT,
+    QUESTION, WITH, PLUS, MINUS, STAR, SLASH, SLASHSLASH, PERCENT, STARSTAR, AT, AMP, PIPE, CARET, TILDE, LSHIFT,
     RSHIFT, EQEQ, NOTEQ, LT, LE, GT, GE, PIPEGT,
     // assignment
     ASSIGN, PLUSEQ, MINUSEQ, STAREQ, SLASHEQ, SLASHSLASHEQ, PERCENTEQ, STARSTAREQ,
@@ -59,6 +59,7 @@ pub fn keyword(word: &str) -> Option<TokenKind> {
         "model" => K::MODEL,
         "par" => K::PAR,
         "comptime" => K::COMPTIME,
+        "with" => K::WITH,
         "True" => K::TRUE,
         "False" => K::FALSE,
         "None" => K::NONE,
@@ -70,7 +71,7 @@ pub fn keyword(word: &str) -> Option<TokenKind> {
 
 /// Words that may become keywords later. Using one as a name is an error today (DQ-06).
 pub const RESERVED: &[&str] = &[
-    "as", "impl", "trait", "const", "mut", "var", "let", "class", "try", "except", "raise", "with",
+    "as", "impl", "trait", "const", "mut", "var", "let", "class", "try", "except", "raise",
     "yield", "async", "await", "global", "lambda", "del", "is", "assert", "fn", "type", "unsafe",
 ];
 
@@ -104,6 +105,7 @@ pub const OPERATORS: &[(&str, TokenKind)] = {
         ("@", K::AT),
         ("&", K::AMP),
         ("|", K::PIPE),
+        ("?", K::QUESTION),
         ("^", K::CARET),
         ("~", K::TILDE),
         ("<", K::LT),

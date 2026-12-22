@@ -122,10 +122,15 @@ fn parse_file(source: &Source, base: usize, first_id: u32) -> Result<Module, Com
 /// messages, the text), or Err(the name shown in the "not found" message).
 pub type Reader<'a> = dyn Fn(&[String]) -> Result<(String, String), String> + 'a;
 
+/// Modules built into the compiler: `std.*`, `orb` and `orb.*`.
+pub fn is_library(path: &[String]) -> bool {
+    path.first().is_some_and(|p| p == "std" || p == "orb")
+}
+
 /// The name shown for module `path` imported from a main file called `main_name`.
 pub fn shown_name(path: &[String], main_name: &str) -> String {
     let rel = format!("{}.sct", path.join("/"));
-    if path.first().is_some_and(|p| p == "std") {
+    if is_library(path) {
         return rel;
     }
     match main_name.rsplit_once('/') {
@@ -148,10 +153,44 @@ fn defined_names(module: &Module) -> HashSet<String> {
         .collect()
 }
 
+/// `from orb import nn` names a module of the library, not a member: it becomes an import of `orb.nn`
+/// without names, which the qualifier reads as "call it `nn` here".
+fn split_library_imports(module: &mut Module, read: &Reader<'_>) {
+    let mut items = Vec::new();
+    for item in std::mem::take(&mut module.items) {
+        let Item::Import {
+            span,
+            path,
+            names: Some(names),
+        } = item
+        else {
+            items.push(item);
+            continue;
+        };
+        let inner = |n: &String| [path.clone(), vec![n.clone()]].concat();
+        let (modules, members): (Vec<_>, Vec<_>) = names
+            .into_iter()
+            .partition(|n| is_library(&path) && read(&inner(n)).is_ok());
+        items.extend(modules.iter().map(|n| Item::Import {
+            span,
+            path: inner(n),
+            names: Some(vec![]),
+        }));
+        if !members.is_empty() {
+            items.push(Item::Import {
+                span,
+                path,
+                names: Some(members),
+            });
+        }
+    }
+    module.items = items;
+}
+
 /// Parse the main file and everything it imports, and merge them into one Module.
 pub fn load_program(smap: &mut SourceMap, read: &Reader<'_>) -> Result<Module, CompileError> {
     let main_source = smap.main();
-    let main_module = parse_file(main_source, 0, 0)?;
+    let mut main_module = parse_file(main_source, 0, 0)?;
     if !main_module
         .items
         .iter()
@@ -159,6 +198,7 @@ pub fn load_program(smap: &mut SourceMap, read: &Reader<'_>) -> Result<Module, C
     {
         return Ok(main_module); // the common case: one file
     }
+    split_library_imports(&mut main_module, read);
     let mut next_id = main_module.expr_count;
     let mut loaded: HashMap<String, Module> = HashMap::new();
     let mut order: Vec<String> = Vec::new();
@@ -218,7 +258,8 @@ pub fn load_program(smap: &mut SourceMap, read: &Reader<'_>) -> Result<Module, C
         })?;
         let source = Source::new(&shown, &text.replace("\r\n", "\n"));
         let base = smap.add(source);
-        let sub = parse_file(&smap.files.last().expect("just added").1, base, next_id)?;
+        let mut sub = parse_file(&smap.files.last().expect("just added").1, base, next_id)?;
+        split_library_imports(&mut sub, read);
         next_id = sub.expr_count;
         let mut sub_chain = chain;
         sub_chain.push(name);
@@ -253,7 +294,8 @@ struct Qualifier<'a> {
     prefix: String,
     exports: &'a HashMap<String, HashSet<String>>,
     env: HashMap<String, String>,
-    modules: HashSet<String>,
+    /// The imported modules: how this file writes them, and their full names.
+    modules: HashMap<String, String>,
     imports: Vec<(Span, Vec<String>, Option<Vec<String>>)>,
     locals: HashSet<String>,
 }
@@ -281,7 +323,11 @@ impl<'a> Qualifier<'a> {
             prefix,
             exports,
             env,
-            modules: HashSet::new(),
+            // The library `orb` may call its primitives like everyone else.
+            modules: (name == "orb")
+                .then(|| (name.to_string(), name.to_string()))
+                .into_iter()
+                .collect(),
             imports,
             locals: HashSet::new(),
         }
@@ -292,11 +338,15 @@ impl<'a> Qualifier<'a> {
             let target = path.join(".");
             match names {
                 None => {
-                    self.modules.insert(target);
+                    self.modules.insert(target.clone(), target);
+                }
+                Some(names) if names.is_empty() => {
+                    let short = path.last().cloned().unwrap_or_default();
+                    self.modules.insert(short, target);
                 }
                 Some(names) => {
                     for n in names {
-                        if !self.exports[&target].contains(&n) {
+                        if target != "orb" && !self.exports[&target].contains(&n) {
                             return Err(one(Diagnostic::new(
                                 "E0308",
                                 format!("`{n}` is not defined in module `{target}`"),
@@ -366,7 +416,9 @@ impl<'a> Qualifier<'a> {
     }
 
     fn check_member(&self, module: &str, member: &str, span: Span) -> Result<(), CompileError> {
-        if self.exports.get(module).is_some_and(|e| e.contains(member)) {
+        // The tensor primitives are part of the compiler (scepter-sema, shapes.rs), which reports
+        // a name that is neither.
+        if module == "orb" || self.exports.get(module).is_some_and(|e| e.contains(member)) {
             return Ok(());
         }
         Err(one(Diagnostic::new(
@@ -380,8 +432,9 @@ impl<'a> Qualifier<'a> {
 
     fn type_ref(&mut self, t: &mut TypeRef) -> Result<(), CompileError> {
         if let Some((module, member)) = t.name.rsplit_once('.') {
-            if self.modules.contains(module) {
+            if let Some(module) = self.modules.get(module) {
                 self.check_member(module, member, t.span)?;
+                t.name = format!("{module}.{member}");
             }
         } else if let Some(q) = self.env.get(&t.name) {
             t.name = q.clone();
@@ -434,6 +487,10 @@ impl<'a> Qualifier<'a> {
                     }
                 }
                 StmtKind::Comptime(body) => self.stmts(body)?,
+                StmtKind::With { context, body } => {
+                    self.expr(context)?;
+                    self.stmts(body)?;
+                }
                 StmtKind::Return(None) | StmtKind::Pass | StmtKind::Break | StmtKind::Continue => {}
             }
         }
@@ -482,10 +539,10 @@ impl<'a> Qualifier<'a> {
                 name_span,
             } => {
                 if let Some(chain) = self.dotted(obj)
-                    && self.modules.contains(&chain)
+                    && let Some(module) = self.modules.get(&chain)
                 {
-                    self.check_member(&chain, name, *name_span)?;
-                    e.kind = ExprKind::Name(format!("{chain}.{name}"));
+                    self.check_member(module, name, *name_span)?;
+                    e.kind = ExprKind::Name(format!("{module}.{name}"));
                     return Ok(());
                 }
                 self.expr(obj)
@@ -535,7 +592,9 @@ fn collect_locals(stmts: &[Stmt], out: &mut HashSet<String>) {
                 collect_locals(body, out);
                 collect_locals(orelse, out);
             }
-            StmtKind::While { body, .. } | StmtKind::Comptime(body) => collect_locals(body, out),
+            StmtKind::While { body, .. }
+            | StmtKind::Comptime(body)
+            | StmtKind::With { body, .. } => collect_locals(body, out),
             StmtKind::For { var, body, .. } => {
                 out.insert(var.clone());
                 collect_locals(body, out);

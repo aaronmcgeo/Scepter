@@ -577,6 +577,17 @@ impl Parser {
                 value: int_value(&token),
             });
         }
+        if let Some(token) = self.accept(K::QUESTION) {
+            return Ok(TypeArg::Any { span: token.span });
+        }
+        if self.at(K::STAR) && self.peek_at(1).kind == K::NAME {
+            let star = self.advance();
+            let name = self.advance();
+            return Ok(TypeArg::Rest {
+                span: star.span.join(name.span),
+                name: name.text,
+            });
+        }
         Ok(TypeArg::Type(self.type_ref()?))
     }
 
@@ -630,6 +641,16 @@ impl Parser {
             K::WHILE => return self.while_stmt(),
             K::FOR | K::PAR => return self.for_stmt(),
             K::MATCH => return self.match_stmt(),
+            K::WITH => {
+                let start = self.advance();
+                let context = self.expr()?;
+                self.expect(K::COLON, "`:`")?;
+                let body = self.block()?;
+                return Ok(Stmt {
+                    span: start.span,
+                    kind: StmtKind::With { context, body },
+                });
+            }
             K::COMPTIME => {
                 let start = self.advance();
                 self.expect(K::COLON, "`:`")?;

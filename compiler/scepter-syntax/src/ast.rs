@@ -25,14 +25,26 @@ pub struct TypeRef {
 #[derive(Clone, Debug, PartialEq)]
 pub enum TypeArg {
     Type(TypeRef),
-    Int { span: Span, value: u128 },
+    Int {
+        span: Span,
+        value: u128,
+    },
+    /// `?`: a size known only at run time.
+    Any {
+        span: Span,
+    },
+    /// `*S`: any number of dimensions.
+    Rest {
+        span: Span,
+        name: String,
+    },
 }
 
 impl TypeArg {
     pub fn span(&self) -> Span {
         match self {
             TypeArg::Type(t) => t.span,
-            TypeArg::Int { span, .. } => *span,
+            TypeArg::Int { span, .. } | TypeArg::Any { span } | TypeArg::Rest { span, .. } => *span,
         }
     }
 }
@@ -252,6 +264,11 @@ pub enum StmtKind {
         cases: Vec<Case>,
     },
     Comptime(Vec<Stmt>),
+    /// `with orb.step():`
+    With {
+        context: Expr,
+        body: Vec<Stmt>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -418,12 +435,16 @@ fn walk_stmts(stmts: &[Stmt], f: &mut impl FnMut(&Expr)) {
                 }
             }
             StmtKind::Comptime(body) => walk_stmts(body, f),
+            StmtKind::With { context, body } => {
+                walk_expr(context, f);
+                walk_stmts(body, f);
+            }
             StmtKind::Return(None) | StmtKind::Pass | StmtKind::Break | StmtKind::Continue => {}
         }
     }
 }
 
-fn walk_expr(e: &Expr, f: &mut impl FnMut(&Expr)) {
+pub fn walk_expr(e: &Expr, f: &mut impl FnMut(&Expr)) {
     f(e);
     match &e.kind {
         ExprKind::List(items) => items.iter().for_each(|i| walk_expr(i, f)),

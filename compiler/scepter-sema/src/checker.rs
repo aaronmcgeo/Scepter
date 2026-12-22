@@ -37,6 +37,9 @@ use scepter_syntax::ast::{
 use scepter_syntax::diagnostics::{CompileError, Diagnostic};
 use scepter_syntax::source::Span;
 
+mod tensors;
+
+use crate::shapes;
 use crate::suggest::suggest;
 use crate::types::{
     BOOL, Dim, F64, I64, NONE, Prim, STR, Type, primitive_by_name, primitive_names,
@@ -67,6 +70,23 @@ pub enum CallKind {
     ListMethod(String),
     /// `m.get(k)`, `s.add(v)` ...: a method of a dict or a set.
     MapMethod(String),
+    /// A tensor primitive (`shapes.rs`). `args`: which arguments it takes at run time, counted with
+    /// the receiver first when `method`. `ints`: what is fixed at compile time (axes, flags).
+    Tensor {
+        op: &'static str,
+        args: Vec<usize>,
+        ints: Vec<i64>,
+        method: bool,
+    },
+    /// `orb.parameters(model)`, `orb.update(model, grads, opt)` ...: walks the tensors of a model.
+    /// `step`: "Struct::step" of the optimizer, for `update`.
+    Model { op: &'static str, step: String },
+    /// `grad(f)(...)`.
+    Grad {
+        func: String,
+        wrt: Vec<usize>,
+        record: bool,
+    },
 }
 
 /// How an attribute expression was resolved.
@@ -146,6 +166,10 @@ pub struct Checked {
     pub calls: HashMap<u32, CallKind>,
     pub attrs: HashMap<u32, AttrKind>,
     pub names: HashMap<u32, NameKind>,
+    /// Tensor expressions whose shape is checked at run time: the shape they must have.
+    pub shape_checks: HashMap<u32, Vec<Dim>>,
+    /// The record types that `grad` returns: name and fields.
+    pub records: Vec<(String, Vec<(String, Type)>)>,
 }
 
 impl Checked {
@@ -249,6 +273,7 @@ fn map_method(t: &Type, name: &str) -> Option<(Vec<Type>, Type)> {
                 _ => return None,
             }
         }
+        Type::Vec(p, _) if name == "sum" => (vec![], Type::Prim(*p)),
         Type::Set(e) => {
             let e = (**e).clone();
             match name {
@@ -439,6 +464,13 @@ struct Checker<'m> {
     names: HashMap<u32, NameKind>,
     /// Every `par for`, for the race checker (race.rs).
     par_loops: Vec<crate::race::ParLoop<'m>>,
+    shape_checks: HashMap<u32, Vec<Dim>>,
+    records: Vec<(String, Vec<(String, Type)>)>,
+    grads: Vec<tensors::GradSite>,
+    /// Variables of the current function whose tensor shape was written down (it never changes), and
+    /// the dimension variables that can be used as numbers.
+    pinned: HashSet<String>,
+    dim_names: HashSet<String>,
 }
 
 impl<'m> Checker<'m> {
@@ -458,6 +490,11 @@ impl<'m> Checker<'m> {
             attrs: HashMap::new(),
             names: HashMap::new(),
             par_loops: Vec::new(),
+            shape_checks: HashMap::new(),
+            records: Vec::new(),
+            grads: Vec::new(),
+            pinned: HashSet::new(),
+            dim_names: HashSet::new(),
         }
     }
 
@@ -482,6 +519,8 @@ impl<'m> Checker<'m> {
         self.check_bodies();
         if self.errors.is_empty() {
             self.errors = self.check_races();
+            let grads = self.check_grads();
+            self.errors.extend(grads);
         }
         if !self.errors.is_empty() {
             self.errors.sort_by_key(|d| d.span.start); // stable: ties keep their order
@@ -494,6 +533,13 @@ impl<'m> Checker<'m> {
 
     /// E0415 and E0416 (race.rs), on a program that type-checked.
     fn check_races(&mut self) -> Vec<Diagnostic> {
+        let loops = std::mem::take(&mut self.par_loops);
+        let (funcs, consts) = self.race_inputs();
+        crate::race::check_races(&funcs, &consts, &self.types, &loops)
+    }
+
+    /// Every function and method (`Struct.method`), and the names of the constants.
+    fn race_inputs(&self) -> (HashMap<String, crate::race::Func<'m>>, HashSet<String>) {
         use crate::race::Func;
         let params = |node: &'m FuncDef| node.params.iter().map(|p| p.name.clone()).collect();
         let mut funcs: HashMap<String, Func<'m>> = HashMap::new();
@@ -513,9 +559,7 @@ impl<'m> Checker<'m> {
                 funcs.insert(format!("{}.{m}", info.name), f);
             }
         }
-        let consts: HashSet<String> = self.consts.keys().into_iter().collect();
-        let loops = std::mem::take(&mut self.par_loops);
-        crate::race::check_races(&funcs, &consts, &self.types, &loops)
+        (funcs, self.consts.keys().into_iter().collect())
     }
 
     fn finish(self) -> Checked {
@@ -557,6 +601,8 @@ impl<'m> Checker<'m> {
             calls: self.calls,
             attrs: self.attrs,
             names: self.names,
+            shape_checks: self.shape_checks,
+            records: self.records,
         }
     }
 
@@ -674,6 +720,21 @@ impl<'m> Checker<'m> {
                 return Type::result(ok, err);
             }
             "Tensor" => return self.resolve_tensor(r),
+            "vec" => {
+                if let [TypeArg::Type(t), TypeArg::Int { value, .. }] = &r.args[..]
+                    && let Some(p @ (Prim::F32 | Prim::F64)) = primitive_by_name(&t.name)
+                    && [2, 4, 8, 16].contains(value)
+                {
+                    return Type::Vec(p, *value as u32);
+                }
+                return self.error(
+                    "E0303",
+                    "not a vector type",
+                    r.span,
+                    "",
+                    "write `vec[f32, 8]`: an element type f32 or f64, and 2, 4, 8 or 16 lanes",
+                );
+            }
             "dict" | "set" => {
                 if !self.arity(r, if name == "dict" { 2 } else { 1 }) {
                     return Type::Error;
@@ -761,51 +822,11 @@ impl<'m> Checker<'m> {
             TypeArg::Int { span, .. } => {
                 self.error("E0303", "expected a type, found a number", *span, "", "")
             }
+            TypeArg::Any { span } | TypeArg::Rest { span, .. } => {
+                self.error("E0303", "expected a type, found a dimension", *span, "", "")
+            }
             TypeArg::Type(t) => self.resolve_type(t),
         }
-    }
-
-    fn resolve_tensor(&mut self, r: &TypeRef) -> Type {
-        if r.args.len() < 2 {
-            return self.error(
-                "E0303",
-                "`Tensor` needs an element type and at least one dimension",
-                r.span,
-                "for example Tensor[f32, 3, 784]",
-                "",
-            );
-        }
-        let dtype = self.type_arg(&r.args[0]);
-        let dtype = match dtype {
-            Type::Error => return Type::Error,
-            Type::Prim(p) if dtype.is_numeric() => p,
-            other => {
-                return self.error(
-                    "E0303",
-                    "a tensor holds numbers",
-                    r.args[0].span(),
-                    format!("found {other}"),
-                    "",
-                );
-            }
-        };
-        let mut dims = Vec::new();
-        for arg in &r.args[1..] {
-            match arg {
-                TypeArg::Int { value, .. } => dims.push(Dim::Size(*value)),
-                TypeArg::Type(t) if t.args.is_empty() => dims.push(Dim::Name(t.name.clone())),
-                TypeArg::Type(t) => {
-                    return self.error(
-                        "E0303",
-                        "a dimension is a number or a name",
-                        t.span,
-                        "",
-                        "",
-                    );
-                }
-            }
-        }
-        Type::Tensor { dtype, dims }
     }
 
     fn resolve_signatures(&mut self) {
@@ -1062,6 +1083,9 @@ impl<'m> Checker<'m> {
         for (param, ptype) in params.iter().zip(&sig.sig.params) {
             self.scopes[0].insert(param.name.clone(), ptype.clone());
         }
+        self.pinned.clear();
+        self.dim_names.clear();
+        self.declare_dims(&sig.sig.params);
         self.check_statements(&node.body);
         if sig.sig.ret != NONE && !sig.sig.ret.is_error() && !returns(&node.body) {
             self.error(
@@ -1155,14 +1179,27 @@ impl<'m> Checker<'m> {
             StmtKind::Return(value) => self.check_return(s, value.as_ref()),
             StmtKind::If { cond, body, orelse } => {
                 self.check_condition(cond);
+                let before = self.shapes_now();
                 self.check_block(body);
+                let after = self.shapes_now();
+                self.set_shapes(&before);
                 self.check_block(orelse);
+                let other = self.shapes_now();
+                // A path that has left does not reach the code after the `if`.
+                let joined = match (leaves(body), leaves(orelse)) {
+                    (true, false) => other,
+                    (false, true) => after,
+                    _ => Self::join_shapes(&after, &other),
+                };
+                self.set_shapes(&joined);
             }
             StmtKind::While { cond, body } => {
-                self.check_condition(cond);
-                self.loop_depth += 1;
-                self.check_block(body);
-                self.loop_depth -= 1;
+                self.check_loop(&mut |c| {
+                    c.check_condition(cond);
+                    c.loop_depth += 1;
+                    c.check_block(body);
+                    c.loop_depth -= 1;
+                });
             }
             StmtKind::For {
                 var,
@@ -1179,6 +1216,7 @@ impl<'m> Checker<'m> {
             }
             StmtKind::Match { subject, cases } => self.check_match(subject, cases),
             StmtKind::Comptime(body) => self.check_block(body),
+            StmtKind::With { context, body } => self.check_with(context, body),
             StmtKind::Break | StmtKind::Continue => {
                 if self.loop_depth == 0 {
                     let word = if matches!(s.kind, StmtKind::Break) {
@@ -1232,6 +1270,20 @@ impl<'m> Checker<'m> {
                 "",
             );
         }
+        if let (ExprKind::Index { obj, .. }, Type::Tensor { dtype, .. }) =
+            (&target.kind, &target_type)
+            && matches!(self.types[obj.id as usize], Some(Type::Tensor { .. }))
+        {
+            // `x[i] = 0.0` fills the item.
+            let t = self.infer(value, Some(&Type::Prim(*dtype)));
+            if t.is_error() || shapes::number_fits(*dtype, &t) {
+                return;
+            }
+            if !self.accept(value, &t, &target_type) {
+                self.mismatch(value.span, &target_type, &t);
+            }
+            return;
+        }
         self.check(value, &target_type);
     }
 
@@ -1245,9 +1297,15 @@ impl<'m> Checker<'m> {
         let existing = self.lookup_var(name);
         if let Some(annotation) = annotation {
             let declared = self.resolve_type(annotation);
+            let declared = self.open_dims(&declared);
             self.check(value, &declared);
             self.declare_var(name, declared.clone(), target.span);
+            self.pinned.insert(name.to_string());
             self.set_type(target, declared);
+        } else if let Some(existing) = &existing
+            && self.reassign_tensor(name, existing, value)
+        {
+            self.set_type(target, existing.clone());
         } else if let Some(existing) = existing {
             self.check(value, &existing); // a reassignment keeps the type
             self.set_type(target, existing);
@@ -1271,6 +1329,7 @@ impl<'m> Checker<'m> {
                     "",
                 );
             }
+            self.pinned.remove(name);
             // a new variable, visible to the end of this block
             if let Some(scope) = self.scopes.last_mut() {
                 scope.insert(name.to_string(), t.clone());
@@ -1300,6 +1359,13 @@ impl<'m> Checker<'m> {
         if tt.is_error() || vt.is_error() {
             return;
         }
+        if matches!(tt, Type::Tensor { .. }) {
+            let result = self.tensor_binary(value, op, &tt, &vt);
+            if !result.is_error() && shapes::compatible(&result, &tt) == shapes::Fit::No {
+                self.mismatch(value.span, &tt, &result);
+            }
+            return;
+        }
         if vt != tt {
             self.mismatch(value.span, &tt, &vt);
             return;
@@ -1323,6 +1389,12 @@ impl<'m> Checker<'m> {
         };
         let t = self.infer(value, Some(&ret));
         if t.is_error() || ret.is_error() {
+            return;
+        }
+        if ret != NONE && self.accept(value, &t, &ret) {
+            return;
+        }
+        if self.tensor_mismatch(value.span, &ret, &t).is_some() {
             return;
         }
         if ret == NONE {
@@ -1368,12 +1440,14 @@ impl<'m> Checker<'m> {
                 ),
             }
         };
-        self.scopes.push(HashMap::new());
-        self.declare_var(var, var_type, var_span);
-        self.loop_depth += 1;
-        self.check_statements(body);
-        self.loop_depth -= 1;
-        self.scopes.pop();
+        self.check_loop(&mut |c| {
+            c.scopes.push(HashMap::new());
+            c.declare_var(var, var_type.clone(), var_span);
+            c.loop_depth += 1;
+            c.check_statements(body);
+            c.loop_depth -= 1;
+            c.scopes.pop();
+        });
     }
 
     /// The type of the loop variable for `range(...)`: one integer type for all arguments.
@@ -1619,7 +1693,7 @@ impl<'m> Checker<'m> {
     /// Infer `e` where `expected` is required, and report E0401 if it is something else.
     fn check(&mut self, e: &'m Expr, expected: &Type) -> Type {
         let t = self.infer(e, Some(expected));
-        if t.is_error() || expected.is_error() || t == *expected {
+        if t.is_error() || expected.is_error() || t == *expected || self.accept(e, &t, expected) {
             return t;
         }
         self.mismatch(e.span, expected, &t);
@@ -1627,6 +1701,9 @@ impl<'m> Checker<'m> {
     }
 
     fn mismatch(&mut self, span: Span, expected: &Type, found: &Type) {
+        if self.tensor_mismatch(span, expected, found).is_some() {
+            return;
+        }
         self.error(
             "E0401",
             "mismatched types",
@@ -1785,9 +1862,23 @@ impl<'m> Checker<'m> {
                 "give the variable a type, for example `xs: list[i64] = []`",
             );
         }
-        let first = self.infer(&items[0], None);
+        let mut first = self.infer(&items[0], None);
         for item in &items[1..] {
-            if !first.is_error() {
+            if let Type::Tensor { dtype, dims } = &first {
+                // Tensors of different sizes make a list of tensors with `?`.
+                let t = self.infer(item, Some(&first));
+                first = match &t {
+                    Type::Error => Type::Error,
+                    Type::Tensor { dtype: d, dims: s } if d == dtype => Type::Tensor {
+                        dtype: *d,
+                        dims: shapes::join(dims, s),
+                    },
+                    _ => {
+                        self.mismatch(item.span, &first, &t);
+                        Type::Error
+                    }
+                };
+            } else if !first.is_error() {
                 self.check(item, &first);
             }
         }
@@ -1825,6 +1916,9 @@ impl<'m> Checker<'m> {
         };
         if t.is_error() {
             return Type::Error;
+        }
+        if op == UnOp::Neg && matches!(t, Type::Tensor { .. }) {
+            return t;
         }
         if op == UnOp::Neg {
             if !t.is_numeric() || (t.is_int() && !t.is_signed_int()) {
@@ -1903,7 +1997,15 @@ impl<'m> Checker<'m> {
             return Type::Error;
         }
         if matches!(lt, Type::Tensor { .. }) || matches!(rt, Type::Tensor { .. }) {
-            return self.tensor_binary(e, op, right, &lt, &rt);
+            return self.tensor_binary(e, op, &lt, &rt);
+        }
+        // `v * 2.0` and `2.0 * v`: the number goes into every lane.
+        let fills = |v: &Type, x: &Type| matches!(v, Type::Vec(p, _) if x.prim() == Some(*p));
+        if fills(&lt, &rt) {
+            return self.operator_result(e.span, op, &lt);
+        }
+        if fills(&rt, &lt) {
+            return self.operator_result(e.span, op, &rt);
         }
         if lt != rt {
             self.mismatch(right.span, &lt, &rt);
@@ -1912,8 +2014,76 @@ impl<'m> Checker<'m> {
         self.operator_result(e.span, op, &lt)
     }
 
+    /// `vec_load(xs, i)`, `vec_store(xs, i, v)` and `vec_fill(x)` (DQ-37). The vector type of a load
+    /// or a fill comes from where the value goes.
+    fn vec_builtin(
+        &mut self,
+        e: &'m Expr,
+        args: &'m [Arg],
+        name: &str,
+        expected: Option<&Type>,
+    ) -> Type {
+        if name == "vec_store" {
+            if let [xs, i, v] = args {
+                let lt = self.infer(&xs.value, None);
+                self.check(&i.value, &Type::Prim(Prim::I64));
+                let vt = self.infer(&v.value, None);
+                return match (&lt, &vt) {
+                    (Type::Error, _) | (_, Type::Error) => Type::Error,
+                    (Type::List(t), Type::Vec(p, _)) if t.prim() == Some(*p) => NONE,
+                    _ => self.error(
+                        "E0401",
+                        format!("cannot store a {vt} into a {lt}"),
+                        e.span,
+                        "",
+                        "store a vec[T, N] into a list[T]",
+                    ),
+                };
+            }
+        } else if let Some(Type::Vec(p, n)) = expected {
+            let elem = Type::Prim(*p);
+            match (name, args) {
+                ("vec_load", [xs, i]) => {
+                    self.check(&xs.value, &Type::list(elem));
+                    self.check(&i.value, &Type::Prim(Prim::I64));
+                    return Type::Vec(*p, *n);
+                }
+                ("vec_fill", [x]) => {
+                    self.check(&x.value, &elem);
+                    return Type::Vec(*p, *n);
+                }
+                _ => {}
+            }
+        } else if expected.is_some_and(Type::is_error) {
+            self.infer_args(args);
+            return Type::Error;
+        } else {
+            self.infer_args(args);
+            return self.error(
+                "E0406",
+                format!("the vector type of `{name}` is unknown here"),
+                e.span,
+                "",
+                format!("declare it: `v: vec[f32, 8] = {name}(...)`"),
+            );
+        }
+        self.infer_args(args);
+        self.error(
+            "E0402",
+            format!("wrong number of arguments for `{name}`"),
+            e.span,
+            "",
+            "vec_load(list, index), vec_store(list, index, vector), vec_fill(number)",
+        )
+    }
+
     /// The result type of `t op t`, or E0407 if the operator is not defined for `t`.
     fn operator_result(&mut self, span: Span, op: BinOp, t: &Type) -> Type {
+        if matches!(t, Type::Vec(..))
+            && matches!(op, BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div)
+        {
+            return t.clone();
+        }
         let (ok, result) = if is_equality(op) {
             (t.is_numeric() || *t == BOOL || *t == STR, BOOL)
         } else if is_ordering(op) {
@@ -1956,69 +2126,6 @@ impl<'m> Checker<'m> {
         )
     }
 
-    fn tensor_binary(&mut self, e: &Expr, op: BinOp, right: &Expr, lt: &Type, rt: &Type) -> Type {
-        if !matches!(
-            op,
-            BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::MatMul
-        ) {
-            return self.error(
-                "E0407",
-                format!("`{}` is not defined for tensors", op.symbol()),
-                e.span,
-                format!("{lt} and {rt}"),
-                "",
-            );
-        }
-        let (
-            Type::Tensor {
-                dtype: ld,
-                dims: ldims,
-            },
-            Type::Tensor {
-                dtype: rd,
-                dims: rdims,
-            },
-        ) = (lt, rt)
-        else {
-            self.mismatch(right.span, lt, rt);
-            return Type::Error;
-        };
-        if ld != rd {
-            self.mismatch(right.span, lt, rt);
-            return Type::Error;
-        }
-        if op != BinOp::MatMul {
-            // element-wise: the result has the shape with more dimensions
-            return if ldims.len() >= rdims.len() {
-                lt.clone()
-            } else {
-                rt.clone()
-            };
-        }
-        if ldims.len() != 2 || rdims.len() != 2 {
-            return self.error(
-                "E0407",
-                "`@` needs two-dimensional tensors",
-                e.span,
-                format!("{lt} @ {rt}"),
-                "",
-            );
-        }
-        if ldims[1] != rdims[0] {
-            return self.error(
-                "E0401",
-                "tensor shapes do not match for `@`",
-                right.span,
-                format!("inner dimensions are {} and {}", ldims[1], rdims[0]),
-                "",
-            );
-        }
-        Type::Tensor {
-            dtype: *ld,
-            dims: vec![ldims[0].clone(), rdims[1].clone()],
-        }
-    }
-
     fn infer_ternary(
         &mut self,
         cond: &'m Expr,
@@ -2039,6 +2146,15 @@ impl<'m> Checker<'m> {
             return Type::Error;
         }
         if tt != ot {
+            if let (Type::Tensor { dtype: a, dims: x }, Type::Tensor { dtype: b, dims: y }) =
+                (&tt, &ot)
+                && a == b
+            {
+                return Type::Tensor {
+                    dtype: *a,
+                    dims: shapes::join(x, y),
+                };
+            }
             self.mismatch(otherwise.span, &tt, &ot);
             return Type::Error;
         }
@@ -2064,6 +2180,33 @@ impl<'m> Checker<'m> {
         let it = self.infer(index, None);
         if ot.is_error() || it.is_error() {
             return Type::Error;
+        }
+        if let Type::Tensor { dtype, dims } = &ot
+            && it.is_int()
+        {
+            // x[i]: the i-th item of the first dimension
+            return match dims.split_first() {
+                None => self.error(
+                    "E0418",
+                    "a tensor without dimensions has no items",
+                    obj.span,
+                    format!("this is {ot}"),
+                    "use .item() for its number",
+                ),
+                Some((Dim::Rest(_), _)) => Type::Tensor {
+                    dtype: *dtype,
+                    dims: shapes::unknown(),
+                },
+                Some((_, rest)) => Type::Tensor {
+                    dtype: *dtype,
+                    dims: rest.to_vec(),
+                },
+            };
+        }
+        if let Type::Vec(p, _) = ot
+            && it.is_int()
+        {
+            return Type::Prim(p);
         }
         let Type::List(elem) = ot else {
             return self.error(
@@ -2132,13 +2275,30 @@ impl<'m> Checker<'m> {
         if ot.is_error() {
             return Type::Error;
         }
+        if let Type::Struct(sname) = &ot
+            && let Some((_, fields)) = self.records.iter().find(|(n, _)| n == sname)
+        {
+            if let Some((_, t)) = fields.iter().find(|(n, _)| n == name) {
+                self.attrs.insert(e.id, AttrKind::Field);
+                return t.clone();
+            }
+            let names: Vec<&str> = fields.iter().map(|(n, _)| n.as_str()).collect();
+            let label = format!("it has {}", names.join(", "));
+            return self.error(
+                "E0404",
+                format!("a gradient record has no field `{name}`"),
+                *name_span,
+                label,
+                "",
+            );
+        }
         if let Type::Struct(sname) = &ot {
             let Some(info) = self.structs.get(sname).cloned() else {
                 return Type::Error;
             };
             if let Some(t) = info.fields.get(name) {
                 self.attrs.insert(e.id, AttrKind::Field);
-                return t.clone();
+                return shapes::map_dims(t, &tensors::loosen);
             }
             if info.methods.contains(name) {
                 return self.error(
@@ -2197,9 +2357,24 @@ impl<'m> Checker<'m> {
                 self.calls.insert(e.id, CallKind::Construct(name.clone()));
                 return self.construct(e, args, &info);
             }
+            if name == "grad" || name == "value_and_grad" {
+                return self.grad(e, name, args);
+            }
+            if let Some(op) = tensors::model_op(name) {
+                return self.model_call(e, op, args);
+            }
+            if let Some(op) = name.strip_prefix("orb.")
+                && shapes::is_primitive(op)
+            {
+                return self.tensor_call(e, op, None, args);
+            }
             if is_builtin_function(name) {
                 self.calls.insert(e.id, CallKind::Builtin(name.clone()));
                 return self.builtin(e, args, name, expected);
+            }
+            if matches!(name.as_str(), "vec_load" | "vec_store" | "vec_fill") {
+                self.calls.insert(e.id, CallKind::Builtin(name.clone()));
+                return self.vec_builtin(e, args, name, expected);
             }
             if let Some((params, ret)) = crate::intrinsics::intrinsic(name) {
                 self.calls.insert(e.id, CallKind::Intrinsic(name.clone()));
@@ -2236,6 +2411,9 @@ impl<'m> Checker<'m> {
         if ft.is_error() {
             self.infer_args(args);
             return Type::Error;
+        }
+        if matches!(ft, Type::Grad { .. }) {
+            return self.call_grad(e, args, &ft);
         }
         if let Type::Func { params, ret } = &ft {
             self.calls.insert(e.id, CallKind::Value);
@@ -2343,10 +2521,13 @@ impl<'m> Checker<'m> {
             );
             return ret.clone(); // keep the declared type, so one mistake does not cause more errors
         }
+        if params.iter().any(tensors::mentions_tensor) {
+            return self.call_tensors(args, params, ret);
+        }
         for (arg, ptype) in args.iter().zip(params) {
             self.check(&arg.value, ptype);
         }
-        ret.clone()
+        shapes::map_dims(ret, &tensors::loosen)
     }
 
     fn construct(&mut self, e: &'m Expr, args: &'m [Arg], info: &SInfo<'m>) -> Type {
@@ -2408,7 +2589,7 @@ impl<'m> Checker<'m> {
         }
         for (name, arg) in &given {
             if let Some(t) = info.fields.get(name) {
-                self.check(&arg.value, t);
+                self.check(&arg.value, &shapes::map_dims(t, &tensors::loosen));
             }
         }
         let missing: Vec<&String> = names
@@ -2499,6 +2680,20 @@ impl<'m> Checker<'m> {
                 &method.sig.params,
                 &method.sig.ret,
                 &format!("{ot}.{name}"),
+            );
+        }
+        if matches!(ot, Type::Tensor { .. }) {
+            if shapes::is_method(name) {
+                return self.tensor_call(e, name, Some((obj, ot)), args);
+            }
+            self.infer_args(args);
+            let known: Vec<String> = shapes::NAMES.iter().map(ToString::to_string).collect();
+            return self.error(
+                "E0404",
+                format!("a tensor has no method `{name}`"),
+                *name_span,
+                "",
+                did_you_mean(suggest(name, &known)),
             );
         }
         if let Type::List(elem) = &ot
@@ -2614,7 +2809,6 @@ impl<'m> Checker<'m> {
             return Type::Error;
         }
         match name {
-            "grad" => return self.builtin_grad(exprs[0]),
             "Some" | "Ok" | "Err" => return self.builtin_wrapper(e, name, exprs[0], expected),
             "min" | "max" => return self.builtin_min_max(e, name, &exprs, expected),
             _ => {}
@@ -2731,35 +2925,6 @@ impl<'m> Checker<'m> {
         lt
     }
 
-    fn builtin_grad(&mut self, arg: &'m Expr) -> Type {
-        if let ExprKind::Name(n) = &arg.kind
-            && self.lookup_var(n).is_none()
-            && let Some(sig) = self.funcs.get(n).cloned()
-        {
-            let ft = Type::Func {
-                params: sig.sig.params.clone(),
-                ret: Box::new(sig.sig.ret.clone()),
-            };
-            self.names.insert(arg.id, NameKind::Func);
-            self.set_type(arg, ft.clone());
-            return ft;
-        }
-        let t = self.infer(arg, None);
-        if matches!(t, Type::Func { .. }) {
-            return t;
-        }
-        if !t.is_error() {
-            self.error(
-                "E0401",
-                "`grad` needs a function",
-                arg.span,
-                format!("found {t}"),
-                "",
-            );
-        }
-        Type::Error
-    }
-
     fn builtin_wrapper(
         &mut self,
         e: &Expr,
@@ -2817,6 +2982,14 @@ fn infer_float(suffix: &str, expected: Option<&Type>) -> Type {
     }
 }
 
+/// Does this block end by leaving (so the code after the surrounding `if` is not reached from it)?
+fn leaves(stmts: &[Stmt]) -> bool {
+    matches!(
+        stmts.last().map(|s| &s.kind),
+        Some(StmtKind::Return(_) | StmtKind::Break | StmtKind::Continue)
+    )
+}
+
 fn conversion_help(expected: &Type, found: &Type) -> String {
     if expected.is_numeric() && found.is_numeric() {
         return format!("convert explicitly, for example `{expected}(x)`");
@@ -2842,7 +3015,7 @@ fn stmt_returns(s: &Stmt) -> bool {
         StmtKind::Match { cases, .. } => {
             !cases.is_empty() && cases.iter().all(|c| returns(&c.body))
         }
-        StmtKind::Comptime(body) => returns(body),
+        StmtKind::Comptime(body) | StmtKind::With { body, .. } => returns(body),
         _ => false,
     }
 }

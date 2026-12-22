@@ -56,7 +56,8 @@ fn every_corpus_program_gets_the_prototypes_answer() {
 
 fn every_corpus_program() {
     let dir = root().join("tests/corpus");
-    let expected = fs::read_to_string(dir.join("expected_check.txt")).expect("expected_check.txt");
+    let mut expected =
+        fs::read_to_string(dir.join("expected_check.txt")).expect("expected_check.txt");
     let mut got = String::new();
     let mut count = 0;
     let mut names: Vec<_> = fs::read_dir(&dir)
@@ -69,6 +70,17 @@ fn every_corpus_program() {
     for path in names {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         let text = fs::read_to_string(&path).unwrap();
+        // Tensors and `grad` follow spec v0.3; the prototype is frozen at v0.2.
+        if text.contains("Tensor[") || text.contains("grad(") {
+            let section = format!("=== {name} exit ");
+            if let Some(i) = expected.find(&section) {
+                let end = expected[i + 4..]
+                    .find("=== ")
+                    .map_or(expected.len(), |k| i + 4 + k);
+                expected.replace_range(i..end, "");
+            }
+            continue;
+        }
         let (code, out) = run_check(&name, &text);
         got.push_str(&format!("=== {name} exit {code}\n{out}"));
         count += 1;
