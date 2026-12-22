@@ -1,0 +1,73 @@
+# The small GPT of examples/ai/tiny_gpt.sct with made-up data: one training step, and one forward pass.
+# Prints one line per timing; bench/phase4/run.py reads them.
+
+import orb
+from orb import nn, optim
+from std import env, time
+
+model Block:
+    ln_1: nn.LayerNorm
+    attn: nn.CausalSelfAttention
+    ln_2: nn.LayerNorm
+    up: nn.Linear
+    down: nn.Linear
+
+    def forward(self, x: Tensor[f32, B, T, C]) -> Tensor[f32, B, T, C]:
+        x = x + self.attn.forward(self.ln_1.forward(x))
+        return x + self.down.forward(orb.gelu(self.up.forward(self.ln_2.forward(x))))
+
+model Gpt:
+    wte: nn.Embedding
+    wpe: nn.Embedding
+    blocks: list[Block]
+    ln_f: nn.LayerNorm
+    head: nn.Linear
+
+    def forward(self, ids: Tensor[i64, B, T]) -> Tensor[f32, B, T, ?]:
+        x = self.wte.forward(ids) + self.wpe.forward(orb.arange(T).to(ids.device_of()))
+        for b in self.blocks:
+            x = b.forward(x)
+        return self.head.forward(self.ln_f.forward(x))
+
+def gpt(vocab: i64, context: i64, size: i64, heads: i64, layers: i64) -> Gpt:
+    blocks: list[Block] = []
+    for i in range(layers):
+        s = 100 * (i + 1)
+        attn = nn.causal_self_attention(size, heads, s)
+        up = nn.linear(size, 4 * size, s + 10)
+        down = nn.linear(4 * size, size, s + 20)
+        blocks.append(Block(nn.layer_norm(size), attn, nn.layer_norm(size), up, down))
+    return Gpt(
+        nn.embedding(vocab, size, 1), nn.embedding(context, size, 2), blocks,
+        nn.layer_norm(size), nn.linear_no_bias(size, vocab, 3),
+    )
+
+def loss(m: Gpt, x: Tensor[i64, B, T], y: Tensor[i64, B, T]) -> Tensor[f32]:
+    return orb.cross_entropy(m.forward(x).reshape(B * T, -1), y.flatten())
+
+def main():
+    device = orb.device(env.args()[0])
+    steps = len(env.args()[1])  # as many steps as the second argument has characters
+    m = gpt(65, 128, 192, 6, 4)
+    moved: list[Tensor[f32, *S]] = []
+    for p in orb.parameters(m):
+        moved.append(p.to(device))
+    orb.set_parameters(m, moved)
+    x = (orb.rand(1, 16, 128) * 65.0).to_i64().to(device)
+    y = (orb.rand(2, 16, 128) * 65.0).to_i64().to(device)
+    opt = optim.AdamW(0.001)
+    watch = time.stopwatch()
+    for i in range(steps + 5):
+        watch.restart()
+        with orb.step():
+            r = value_and_grad(loss)(m, x, y)
+            orb.update(m, r.grad, opt)
+            r.value.item()
+        if i >= 5:
+            print("gpt_train", watch.elapsed_ms())
+    for i in range(steps + 5):
+        watch.restart()
+        m.forward(x).to(orb.device("cpu")).numel()
+        if i >= 5:
+            print("gpt_infer", watch.elapsed_ms())
+    print("peak", orb.memory(1))

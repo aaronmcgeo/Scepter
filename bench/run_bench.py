@@ -235,7 +235,7 @@ def time_all(
     return timings
 
 
-def report(timings: dict, info: dict[str, str], runs: int, warmup: int) -> str:
+def report(timings: dict, info: dict[str, str], runs: int, warmup: int, peaks: list[str]) -> str:
     lines = ["# Benchmarks", ""]
     lines += [
         "Scepter against hand-written C, timed with [hyperfine](https://github.com/sharkdp/hyperfine)",
@@ -266,7 +266,7 @@ def report(timings: dict, info: dict[str, str], runs: int, warmup: int) -> str:
         "`--unchecked` also removes those. See docs/decisions.md.",
         "",
     ]
-    lines += summary(timings)
+    lines += summary(timings) + peaks
     for name, desc in BENCHMARKS.items():
         rows = timings[name]
         base = rows["C (hand-written)"]["median"]
@@ -285,6 +285,44 @@ def report(timings: dict, info: dict[str, str], runs: int, warmup: int) -> str:
             )
         lines.append("")
     return "\n".join(lines)
+
+
+def peak_mb(exe: Path) -> float:
+    """The most physical memory one run of `exe` held, in MB (peak working set / max RSS)."""
+    with subprocess.Popen([str(exe)], cwd=ROOT, stdout=subprocess.DEVNULL) as p:
+        if os.name != "nt":
+            return os.wait4(p.pid, 0)[2].ru_maxrss / 1024
+        import ctypes
+        from ctypes import wintypes
+
+        class Counters(ctypes.Structure):
+            _fields_ = [
+                ("cb", wintypes.DWORD),
+                ("faults", wintypes.DWORD),
+                ("peak", ctypes.c_size_t),
+                ("rest", ctypes.c_size_t * 7),
+            ]
+
+        p.wait()
+        c = Counters()
+        c.cb = ctypes.sizeof(c)
+        handle = wintypes.HANDLE(int(p._handle))  # still open: the counters outlive the process
+        ctypes.windll.psapi.GetProcessMemoryInfo(handle, ctypes.byref(c), c.cb)
+        return c.peak / 1024 / 1024
+
+
+def memory(built: dict[str, dict[str, Path]]) -> list[str]:
+    lines = [
+        "## Peak memory (MB, one run each)",
+        "",
+        "| Benchmark | C (hand-written) | Scepter LLVM --release | Ratio |",
+        "| --- | ---: | ---: | ---: |",
+    ]
+    for name, variants in built.items():
+        c = peak_mb(variants["C (hand-written)"])
+        s = peak_mb(variants["Scepter LLVM --release"])
+        lines.append(f"| {name} | {c:.1f} | {s:.1f} | {s / c:.2f} |")
+    return [*lines, ""]
 
 
 def summary(timings: dict) -> list[str]:
@@ -335,7 +373,7 @@ def main() -> int:
     built = build_all(include_debug=args.debug)
     check_results(built)
     timings = time_all(built, args.runs, args.warmup)
-    text = report(timings, info, args.runs, args.warmup)
+    text = report(timings, info, args.runs, args.warmup, memory(built))
 
     kept = ""
     if args.out.exists():

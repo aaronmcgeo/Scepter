@@ -1,0 +1,56 @@
+# A network with two hidden layers learns which of three spiral arms a point lies on. Needs no data.
+#
+#     scepter run --release examples/ai/mlp_synthetic.sct -- [cpu|gpu]
+
+import orb
+from orb import data, nn, optim
+from std import env, fmt
+
+model Mlp:
+    a: nn.Linear
+    b: nn.Linear
+    c: nn.Linear
+
+    def forward(self, x: Tensor[f32, B, N]) -> Tensor[f32, B, ?]:
+        h = orb.relu(self.a.forward(x))
+        return self.c.forward(orb.relu(self.b.forward(h)))
+
+def loss(m: Mlp, x: Tensor[f32, B, N], y: Tensor[i64, B]) -> Tensor[f32]:
+    return orb.cross_entropy(m.forward(x), y)
+
+# `n` points on three arms: the distance from the middle gives the angle, plus some noise.
+def points(n: i64, y: Tensor[i64, N], seed: i64) -> Tensor[f32, ?, 2]:
+    r = orb.rand(seed, n)
+    angle = r * 5.0 + y.to_f32() * 2.0943951 + orb.randn(seed + 1, n) * 0.15
+    return orb.stack([r * angle.cos(), r * angle.sin()], 1)
+
+def main():
+    where = "cpu"
+    if len(env.args()) > 0:
+        where = env.args()[0]
+    device = orb.device(where)
+    n = 3000
+    y = (orb.rand(1, n) * 3.0).to_i64()
+    x = points(n, y, 2).to(device)
+    y = y.to(device)
+    test_y = (orb.rand(11, 1000) * 3.0).to_i64()
+    test_x = points(1000, test_y, 12).to(device)
+
+    m = Mlp(nn.linear(2, 64, 1), nn.linear(64, 64, 3), nn.linear(64, 3, 5))
+    moved: list[Tensor[f32, *S]] = []
+    for p in orb.parameters(m):
+        moved.append(p.to(device))
+    orb.set_parameters(m, moved)
+    opt = optim.AdamW(0.005)
+    for epoch in range(20):
+        order = data.shuffled(n, epoch).to(device)
+        total = 0.0
+        for k in range(n // 100):
+            with orb.step():
+                pick = data.batch(order, k, 100)
+                r = value_and_grad(loss)(m, x.take(pick), y.take(pick))
+                orb.update(m, r.grad, opt)
+                total += f64(r.value.item())
+        if (epoch + 1) % 4 == 0:
+            right = orb.accuracy(m.forward(test_x), test_y.to(device))
+            print("epoch", epoch + 1, "loss", fmt.fixed(total / f64(n // 100), 4), "test", fmt.fixed(right, 3))

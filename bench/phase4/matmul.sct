@@ -1,0 +1,16 @@
+# Products of square f32 matrices. See run.py.
+
+import orb
+from std import env, time
+
+def main():
+    steps = len(env.args()[1])
+    watch = time.stopwatch()
+    for n in [256, 512, 1024]:
+        a = orb.randn(1, n, n)
+        b = orb.randn(2, n, n)
+        for i in range(steps + 5):
+            watch.restart()
+            (a @ b).numel()
+            if i >= 5:
+                print("matmul_" + str(n), watch.elapsed_ms())

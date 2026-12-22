@@ -1,0 +1,56 @@
+# The same kind of network reads handwritten digits.
+#
+#     python examples/ai/get_data.py          (once: downloads MNIST)
+#     scepter run --release examples/ai/mlp_mnist.sct -- [cpu|gpu]
+
+import orb
+from orb import data, nn, optim
+from std import env, fmt, time
+
+model Mlp:
+    a: nn.Linear
+    b: nn.Linear
+    c: nn.Linear
+
+    def forward(self, x: Tensor[f32, B, N]) -> Tensor[f32, B, ?]:
+        h = orb.relu(self.a.forward(x))
+        return self.c.forward(orb.relu(self.b.forward(h)))
+
+def loss(m: Mlp, x: Tensor[f32, B, N], y: Tensor[i64, B]) -> Tensor[f32]:
+    return orb.cross_entropy(m.forward(x), y)
+
+def main():
+    where = "cpu"
+    if len(env.args()) > 0:
+        where = env.args()[0]
+    device = orb.device(where)
+    parts = orb.load_tensors(
+        "examples/ai/data/mnist.safetensors", ["train.x", "train.y", "test.x", "test.y"]
+    )
+    x = (parts[0] / 255.0 - 0.1307) / 0.3081
+    y = parts[1].to_i64()
+    test_x = ((parts[2] / 255.0 - 0.1307) / 0.3081).to(device)
+    test_y = parts[3].to_i64().to(device)
+    m = Mlp(nn.linear(784, 256, 1), nn.linear(256, 128, 3), nn.linear(128, 10, 5))
+    moved: list[Tensor[f32, *S]] = []
+    for p in orb.parameters(m):
+        moved.append(p.to(device))
+    orb.set_parameters(m, moved)
+    opt = optim.AdamW(0.001)
+    batches = x.size(0) // 128
+    for epoch in range(3):
+        order = data.shuffled(x.size(0), epoch)
+        watch = time.stopwatch()
+        total = 0.0
+        for k in range(batches):
+            with orb.step():
+                pick = data.batch(order, k, 128)
+                r = value_and_grad(loss)(m, x.take(pick).to(device), y.take(pick).to(device))
+                orb.update(m, r.grad, opt)
+                total += f64(r.value.item())
+        seconds = watch.elapsed_ms() / 1000.0
+        right = orb.accuracy(m.forward(test_x), test_y)
+        print(
+            "epoch", epoch + 1, "loss", fmt.fixed(total / f64(batches), 4), "test",
+            fmt.fixed(right, 4), "seconds", fmt.fixed(seconds, 1),
+        )

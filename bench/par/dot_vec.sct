@@ -1,0 +1,38 @@
+# The SIMD measurement (DQ-37): a dot product of two f32 lists, item by item and with vec[f32, 8].
+# A float sum may not be reordered, so compilers keep the plain loop scalar; `vec` asks for it.
+import std.time
+
+def dot(x: list[f32], y: list[f32]) -> f32:
+    s: f32 = 0.0
+    for i in range(len(x)):
+        s += x[i] * y[i]
+    return s
+
+def dot_vec(x: list[f32], y: list[f32]) -> f32:
+    a: vec[f32, 8] = vec_fill(0.0)
+    b: vec[f32, 8] = vec_fill(0.0)
+    for k in range(len(x) // 16):
+        xa: vec[f32, 8] = vec_load(x, 16 * k)
+        ya: vec[f32, 8] = vec_load(y, 16 * k)
+        xb: vec[f32, 8] = vec_load(x, 16 * k + 8)
+        yb: vec[f32, 8] = vec_load(y, 16 * k + 8)
+        a += xa * ya
+        b += xb * yb
+    return (a + b).sum()
+
+def main():
+    x: list[f32] = []
+    y: list[f32] = []
+    for i in range(4096):
+        x.append(f32(i % 7))
+        y.append(f32(i % 5))
+    s: f32 = 0.0
+    t0 = std.time.now_ns()
+    for r in range(20000):
+        s += dot(x, y)
+    t1 = std.time.now_ns()
+    v: f32 = 0.0
+    for r in range(20000):
+        v += dot_vec(x, y)
+    t2 = std.time.now_ns()
+    print(s == v, "scalar ms", (t1 - t0) // 1000000, "vec ms", (t2 - t1) // 1000000)

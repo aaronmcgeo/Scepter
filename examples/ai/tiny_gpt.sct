@@ -1,0 +1,152 @@
+# A small GPT that learns to write like Shakespeare, one character at a time.
+#
+#     python examples/ai/get_data.py          (once: downloads the text)
+#     scepter run --release examples/ai/tiny_gpt.sct -- [--steps 1000] [--device gpu] [--layers 4]
+#
+# docs/demos.md explains it and shows a loss curve and a sample.
+
+import orb
+from orb import data, nn, optim
+from std import env, fmt, fs, random, time
+from std.string import to_int, to_float
+
+model Block:
+    ln_1: nn.LayerNorm
+    attn: nn.CausalSelfAttention
+    ln_2: nn.LayerNorm
+    up: nn.Linear
+    down: nn.Linear
+
+    def forward(self, x: Tensor[f32, B, T, C]) -> Tensor[f32, B, T, C]:
+        x = x + self.attn.forward(self.ln_1.forward(x))
+        return x + self.down.forward(orb.gelu(self.up.forward(self.ln_2.forward(x))))
+
+model Gpt:
+    wte: nn.Embedding  # what each character means
+    wpe: nn.Embedding  # what each position means
+    blocks: list[Block]
+    ln_f: nn.LayerNorm
+    head: nn.Linear
+
+    def forward(self, ids: Tensor[i64, B, T]) -> Tensor[f32, B, T, ?]:
+        x = self.wte.forward(ids) + self.wpe.forward(orb.arange(T).to(ids.device_of()))
+        for b in self.blocks:
+            x = b.forward(x)
+        return self.head.forward(self.ln_f.forward(x))
+
+def gpt(vocab: i64, context: i64, size: i64, heads: i64, layers: i64) -> Gpt:
+    blocks: list[Block] = []
+    for i in range(layers):
+        s = 100 * (i + 1)
+        attn = nn.causal_self_attention(size, heads, s)
+        blocks.append(
+            Block(
+                nn.layer_norm(size), attn, nn.layer_norm(size),
+                nn.linear(size, 4 * size, s + 10), nn.linear(4 * size, size, s + 20),
+            )
+        )
+    m = Gpt(
+        nn.embedding(vocab, size, 1), nn.embedding(context, size, 2), blocks,
+        nn.layer_norm(size), nn.linear_no_bias(size, vocab, 3),
+    )
+    m.wte.weight = m.wte.weight * 0.02
+    m.wpe.weight = m.wpe.weight * 0.02
+    return m
+
+def loss(m: Gpt, x: Tensor[i64, B, T], y: Tensor[i64, B, T]) -> Tensor[f32]:
+    return orb.cross_entropy(m.forward(x).reshape(B * T, -1), y.flatten())
+
+# Write `count` more characters after `start`, picking each at random by its probability.
+def write(m: Gpt, vocab: data.Chars, start: str, count: i64, context: i64, device: i64) -> str:
+    rng = random.rng(7)
+    ids = vocab.encode(start).tolist()
+    text = start
+    for i in range(count):
+        with orb.step():
+            seen: list[i64] = []
+            for k in range(max(0, len(ids) - context), len(ids)):
+                seen.append(ids[k])
+            logits = m.forward(orb.tensor(seen).unsqueeze(0).to(device))
+            p = orb.softmax(logits[0][len(seen) - 1] / 0.8).to(orb.device("cpu")).tolist()
+            pick = rng.uniform()
+            next = 0
+            while next < len(p) - 1 and pick >= f64(p[next]):
+                pick -= f64(p[next])
+                next += 1
+            ids.append(next)
+            text += vocab.text[next]
+    return text
+
+def option(name: str, default: str) -> str:
+    args = env.args()
+    for i in range(len(args) - 1):
+        if args[i] == "--" + name:
+            return args[i + 1]
+    return default
+
+def number(name: str, default: i64) -> i64:
+    match to_int(option(name, str(default))):
+        case Ok(v):
+            return v
+        case Err(message):
+            print("--" + name + ":", message)
+            return default
+
+def main():
+    match fs.read_text(option("text", "examples/ai/data/tinyshakespeare.txt")):
+        case Ok(text):
+            train(text)
+        case Err(message):
+            print(message)
+            print("run `python examples/ai/get_data.py` first")
+
+def train(text: str):
+    vocab = data.chars(text)
+    tokens = vocab.encode(text)
+    n = tokens.numel() * 9 // 10
+    device = orb.device(option("device", "cpu"))
+    context = number("context", 128)
+    batch = number("batch", 16)
+    steps = number("steps", 1000)
+    m = gpt(vocab.size(), context, number("size", 192), number("heads", 6), number("layers", 4))
+    count = 0
+    for p in orb.parameters(m):
+        count += p.numel()
+    print(tokens.numel(), "characters,", vocab.size(), "different;", count, "parameters")
+    moved: list[Tensor[f32, *S]] = []
+    for p in orb.parameters(m):
+        moved.append(p.to(device))
+    orb.set_parameters(m, moved)
+
+    learn = tokens.slice(0, 0, n)
+    test = tokens.slice(0, n, tokens.numel())
+    rng = random.rng(1)
+    opt = optim.AdamW(0.001, clip=1.0, beta2=0.99, weight_decay=0.1)
+    every = max(1, steps // 10)
+    watch = time.stopwatch()
+    recent = 0.0
+    for step in range(steps):
+        with orb.step():
+            w = data.windows(learn, rng, batch, context + 1)
+            x = w.slice(1, 0, context).to(device)
+            y = w.slice(1, 1, context + 1).to(device)
+            opt.lr = optim.cosine_lr(step, steps // 20 + 1, steps, 0.001, 0.0001)
+            r = value_and_grad(loss)(m, x, y)
+            orb.update(m, r.grad, opt)
+            recent += f64(r.value.item())
+        if (step + 1) % every == 0:
+            total = 0.0
+            for i in range(4):
+                v = data.windows(test, random.rng(i), batch, context + 1)
+                vx = v.slice(1, 0, context).to(device)
+                total += f64(loss(m, vx, v.slice(1, 1, context + 1).to(device)).item()) / 4.0
+            ms = watch.elapsed_ms() / f64(every)
+            print(
+                "step", step + 1, "loss", fmt.fixed(recent / f64(every), 4), "test",
+                fmt.fixed(total, 4), "ms per step", fmt.fixed(ms, 1), "MB",
+                orb.memory(1) // 1000000,
+            )
+            recent = 0.0
+            watch.restart()
+    orb.save(m, option("save", "examples/ai/data/tiny_gpt.safetensors"))
+    print(write(m, vocab, "ROMEO:", number("write", 500), context, device))

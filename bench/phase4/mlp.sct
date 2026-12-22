@@ -1,0 +1,39 @@
+# A network 784-512-512-10 with a batch of 128: one training step, one forward pass. See run.py.
+
+import orb
+from orb import nn, optim
+from std import env, time
+
+model Mlp:
+    a: nn.Linear
+    b: nn.Linear
+    c: nn.Linear
+
+    def forward(self, x: Tensor[f32, B, N]) -> Tensor[f32, B, ?]:
+        h = orb.relu(self.a.forward(x))
+        return self.c.forward(orb.relu(self.b.forward(h)))
+
+def loss(m: Mlp, x: Tensor[f32, B, N], y: Tensor[i64, B]) -> Tensor[f32]:
+    return orb.cross_entropy(m.forward(x), y)
+
+def main():
+    steps = len(env.args()[1])
+    m = Mlp(nn.linear(784, 512, 1), nn.linear(512, 512, 3), nn.linear(512, 10, 5))
+    x = orb.randn(1, 128, 784)
+    y = (orb.rand(2, 128) * 10.0).to_i64()
+    opt = optim.AdamW(0.001)
+    watch = time.stopwatch()
+    for i in range(steps + 5):
+        watch.restart()
+        with orb.step():
+            r = value_and_grad(loss)(m, x, y)
+            orb.update(m, r.grad, opt)
+            r.value.item()
+        if i >= 5:
+            print("mlp_train", watch.elapsed_ms())
+    for i in range(steps + 5):
+        watch.restart()
+        m.forward(x).numel()
+        if i >= 5:
+            print("mlp_infer", watch.elapsed_ms())
+    print("peak", orb.memory(1))
