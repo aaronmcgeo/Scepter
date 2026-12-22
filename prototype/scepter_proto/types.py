@@ -34,6 +34,35 @@ class Prim(Type):
 
 
 @dataclass(frozen=True)
+class DictT(Type):
+    """dict[K, V]: a hash map that remembers insertion order (P3-M5)."""
+
+    key: Type
+    val: Type
+
+    @property
+    def name(self) -> str:
+        return "dict"
+
+    def __str__(self) -> str:
+        return f"dict[{self.key}, {self.val}]"
+
+
+@dataclass(frozen=True)
+class SetT(Type):
+    """set[T]: a hash set that remembers insertion order (P3-M5)."""
+
+    elem: Type
+
+    @property
+    def name(self) -> str:
+        return "set"
+
+    def __str__(self) -> str:
+        return f"set[{self.elem}]"
+
+
+@dataclass(frozen=True)
 class ListT(Type):
     elem: Type
 

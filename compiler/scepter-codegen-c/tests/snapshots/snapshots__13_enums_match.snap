@@ -31,6 +31,7 @@ SCT_DEFINE_LIST(sct_l_e_Shape, sct_e_Shape, sct_t_l_e_Shape, SCT_DUP_l_e_Shape)
 #define SCT_DROP_l_e_Shape(x) do {  } while (0)
 SCT_DEFINE_LIST_METHODS(sct_l_e_Shape, sct_e_Shape, SCT_DUP_l_e_Shape, SCT_DROP_l_e_Shape)
 
+
 static void sct_dc_l_e_Shape(sct_obj *o) {
     sct_l_e_Shape *l = (sct_l_e_Shape *)o;
     free(l->data);

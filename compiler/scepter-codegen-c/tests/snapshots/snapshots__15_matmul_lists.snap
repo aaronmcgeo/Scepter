@@ -26,6 +26,7 @@ SCT_DEFINE_LIST_METHODS(sct_l_f64, double, SCT_DUP_l_f64, SCT_DROP_l_f64)
 SCT_DEFINE_LIST_EQ(sct_l_f64, double, SCT_EQ_NUM)
 SCT_DEFINE_LIST_SORT(sct_l_f64, double, SCT_LESS_NUM)
 
+
 static void sct_dc_l_l_f64(sct_obj *o) {
     sct_l_l_f64 *l = (sct_l_l_f64 *)o;
     for (int64_t i = 0; i < l->len; i++) { sct_drop((sct_obj *)(l->data[i])); }

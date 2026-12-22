@@ -1,0 +1,8 @@
+# std.env
+
+| Function | |
+| --- | --- |
+| `args() -> list[str]` | the arguments after the program name: `scepter run prog.sct -- a b` gives `["a", "b"]` (also with `python -m scepter_proto run prog.sct -- a b`) |
+| `get(name) -> Option[str]` | an environment variable |
+
+Arguments and variables are read as UTF-8 on every platform (on Windows through the UTF-16 APIs).

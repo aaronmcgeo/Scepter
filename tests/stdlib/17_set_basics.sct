@@ -1,0 +1,27 @@
+# Shows: set: add, contains, remove, items, order, printing, loops.
+# Expected output comes from the Python prototype (the reference).
+
+def main():
+    s: set[i64] = set()
+    print(s, len(s))
+    for x in [5, 3, 5, 1, 3, 9]:
+        s.add(x)
+    print(s, len(s), s.contains(3), s.contains(4))
+    print(s.remove(3), s.remove(3), s, s.items())
+    total = 0
+    for x in s:
+        total += x
+    print(total)
+    names: set[str] = set()
+    names.add("bo")
+    names.add("al")
+    t = names.copy()
+    t.add("cy")
+    names.clear()
+    print(names, t)
+
+# expect: set() 0
+# expect: {5, 3, 1, 9} 4 True False
+# expect: True False {5, 1, 9} [5, 1, 9]
+# expect: 15
+# expect: set() {"bo", "al", "cy"}

@@ -140,7 +140,11 @@ impl<'a> Gen<'a> {
         let boxes = self.box_types();
         out.push_str("/* ---- types ---- */\n");
         for t in all {
-            if matches!(t, Type::Struct(_) | Type::List(_)) || Types::is_enum_like(t) {
+            if matches!(
+                t,
+                Type::Struct(_) | Type::List(_) | Type::Dict(..) | Type::Set(_)
+            ) || Types::is_enum_like(t)
+            {
                 let tag = Types::struct_tag(t);
                 let _ = writeln!(out, "typedef struct {tag} {tag};");
             }
@@ -244,6 +248,46 @@ impl<'a> Gen<'a> {
             }
         }
         out.push('\n');
+        // dict[K, V] and set[T] (a set is a dict whose values are bool).
+        for t in all {
+            let Some((k, v)) = Self::map_kv(t) else {
+                continue;
+            };
+            let (tag, m) = (Types::struct_tag(t), Types::mangle(t));
+            let code = |c: Option<String>| c.unwrap_or_default();
+            let _ = writeln!(
+                out,
+                "#define SCT_DUPK_{m}(x) do {{ {} }} while (0)",
+                code(self.dup_code(&k, "(x)"))
+            );
+            let _ = writeln!(
+                out,
+                "#define SCT_DROPK_{m}(x) do {{ {} }} while (0)",
+                code(self.drop_code(&k, "(x)"))
+            );
+            let _ = writeln!(
+                out,
+                "#define SCT_DUPV_{m}(x) do {{ {} }} while (0)",
+                code(self.dup_code(&v, "(x)"))
+            );
+            let _ = writeln!(
+                out,
+                "#define SCT_DROPV_{m}(x) do {{ {} }} while (0)",
+                code(self.drop_code(&v, "(x)"))
+            );
+            let (hash, eq) = if k == Type::Prim(Prim::Str) {
+                ("SCT_HASH_STR", "SCT_EQ_STR")
+            } else {
+                ("SCT_HASH_INT", "SCT_EQ_NUM")
+            };
+            let _ = writeln!(
+                out,
+                "SCT_DEFINE_DICT({tag}, {}, {}, sct_t_{m}, {hash}, {eq}, SCT_DUPK_{m}, SCT_DROPK_{m}, SCT_DUPV_{m}, SCT_DROPV_{m})",
+                self.ct(&k),
+                self.ct(&v)
+            );
+        }
+        out.push('\n');
         for (m, body) in &objects {
             let dc = if body.trim().is_empty() {
                 "NULL".to_string()
@@ -300,10 +344,32 @@ impl<'a> Gen<'a> {
 
     /// Every kind of heap object (structs, lists, boxes) with the body of its drop-children
     /// function.
+    /// The key and value types of a dict, or (item, bool) for a set.
+    fn map_kv(t: &Type) -> Option<(Type, Type)> {
+        match t {
+            Type::Dict(k, v) => Some(((**k).clone(), (**v).clone())),
+            Type::Set(e) => Some(((**e).clone(), Type::Prim(Prim::Bool))),
+            _ => None,
+        }
+    }
+
     fn heap_objects(&self, boxes: &[Type]) -> Vec<(String, String)> {
         let mut out = Vec::new();
         for t in &self.types.all {
             match t {
+                Type::Dict(..) | Type::Set(_) => {
+                    let (k, v) = Self::map_kv(t).unwrap_or((Type::Error, Type::Error));
+                    let tag = Types::struct_tag(t);
+                    let mut body = format!("    {tag} *m = ({tag} *)o;\n");
+                    body.push_str("    for (int64_t j = 0; j < m->n; j++) {\n        if (!m->e[j].live) continue;\n");
+                    for (ty, f) in [(&k, "key"), (&v, "val")] {
+                        if let Some(d) = self.drop_code(ty, &format!("m->e[j].{f}")) {
+                            let _ = writeln!(body, "        {d}");
+                        }
+                    }
+                    body.push_str("    }\n    free(m->e);\n    free(m->idx);\n");
+                    out.push((Types::mangle(t), body));
+                }
                 Type::Struct(name) => {
                     let tag = Types::struct_tag(t);
                     let mut body = format!("    {tag} *p = ({tag} *)o;\n    (void)p;\n");
@@ -394,7 +460,9 @@ impl<'a> Gen<'a> {
     /// looking through enum values (`seen` stops recursive enums).
     fn objects_in(&self, ty: &Type, seen: &mut Vec<String>) -> Vec<String> {
         match ty {
-            Type::Struct(_) | Type::List(_) => vec![Types::mangle(ty)],
+            Type::Struct(_) | Type::List(_) | Type::Dict(..) | Type::Set(_) => {
+                vec![Types::mangle(ty)]
+            }
             _ if Types::is_enum_like(ty) => {
                 let m = Types::mangle(ty);
                 if seen.contains(&m) {
@@ -434,7 +502,10 @@ impl<'a> Gen<'a> {
                         out.push((Types::mangle(t), tys));
                     }
                 }
-                Type::List(e) => out.push((Types::mangle(t), vec![(**e).clone()])),
+                Type::List(e) | Type::Set(e) => out.push((Types::mangle(t), vec![(**e).clone()])),
+                Type::Dict(k, v) => {
+                    out.push((Types::mangle(t), vec![(**k).clone(), (**v).clone()]))
+                }
                 _ => {}
             }
         }
@@ -499,7 +570,9 @@ impl<'a> Gen<'a> {
     /// A C statement calling `fn` on each cycle-capable object that `e` (of type `ty`) refers to.
     fn visit_code(&self, ty: &Type, e: &str) -> Option<String> {
         match ty {
-            Type::Struct(_) | Type::List(_) if self.tracked.contains(&Types::mangle(ty)) => {
+            Type::Struct(_) | Type::List(_) | Type::Dict(..) | Type::Set(_)
+                if self.tracked.contains(&Types::mangle(ty)) =>
+            {
                 Some(format!("fn((sct_obj *)({e}));"))
             }
             _ if Types::is_enum_like(ty) && self.visits(ty) => {
@@ -562,6 +635,21 @@ impl<'a> Gen<'a> {
             } else if let Some(t) = self.types.all.iter().find(|t| Types::mangle(t) == m) {
                 let tag = Types::struct_tag(t);
                 match t {
+                    Type::Dict(..) | Type::Set(_) => {
+                        let (k, v) = Self::map_kv(t).unwrap_or((Type::Error, Type::Error));
+                        let _ = writeln!(out, "    {tag} *m = ({tag} *)o;");
+                        let mut items = String::new();
+                        for (ty, f) in [(&k, "key"), (&v, "val")] {
+                            if let Some(c) = self.visit_code(ty, &format!("m->e[j].{f}")) {
+                                items.push_str(&c);
+                                items.push(' ');
+                            }
+                        }
+                        let _ = writeln!(
+                            out,
+                            "    for (int64_t j = 0; j < m->n; j++) {{ if (m->e[j].live) {{ {items}}} }}"
+                        );
+                    }
                     Type::List(elem) => {
                         let _ = writeln!(out, "    {tag} *l = ({tag} *)o;");
                         if let Some(v) = self.visit_code(elem, "l->data[i]") {
@@ -594,7 +682,9 @@ impl<'a> Gen<'a> {
     fn dup_code(&self, ty: &Type, e: &str) -> Option<String> {
         match ty {
             Type::Prim(Prim::Str) => Some(format!("sct_str_dup({e});")),
-            Type::List(_) | Type::Struct(_) => Some(format!("sct_dup((sct_obj *)({e}));")),
+            Type::List(_) | Type::Struct(_) | Type::Dict(..) | Type::Set(_) => {
+                Some(format!("sct_dup((sct_obj *)({e}));"))
+            }
             _ if Types::is_enum_like(ty) && self.heap(ty) => {
                 Some(format!("sct_dup_{}({e});", Types::mangle(ty)))
             }
@@ -607,10 +697,14 @@ impl<'a> Gen<'a> {
         match ty {
             Type::Prim(Prim::Str) => Some(format!("sct_str_drop({e});")),
             // A cycle-capable object that survives a drop may be the root of a garbage cycle.
-            Type::List(_) | Type::Struct(_) if self.tracked.contains(&Types::mangle(ty)) => {
+            Type::List(_) | Type::Struct(_) | Type::Dict(..) | Type::Set(_)
+                if self.tracked.contains(&Types::mangle(ty)) =>
+            {
                 Some(format!("sct_drop_cyc((sct_obj *)({e}));"))
             }
-            Type::List(_) | Type::Struct(_) => Some(format!("sct_drop((sct_obj *)({e}));")),
+            Type::List(_) | Type::Struct(_) | Type::Dict(..) | Type::Set(_) => {
+                Some(format!("sct_drop((sct_obj *)({e}));"))
+            }
             _ if Types::is_enum_like(ty) && self.heap(ty) => {
                 Some(format!("sct_drop_{}({e});", Types::mangle(ty)))
             }
@@ -1123,6 +1217,82 @@ impl<'a> Gen<'a> {
                 None => vec![],
             },
             Inst::Forget { src } => vec![format!("{} = {};", n(src), self.zero_expr(f.ty(*src)))],
+            Inst::NewMap { dst } => {
+                let tag = Types::struct_tag(f.ty(*dst));
+                vec![format!("{} = {tag}_new(__func__);", n(dst))]
+            }
+            Inst::MapGet { dst, map, key, loc } => {
+                let mt = f.ty(*map).clone();
+                let (k, v) = Self::map_kv(&mt).unwrap_or((Type::Error, Type::Error));
+                let tag = Types::struct_tag(&mt);
+                let fmt_key = self.fmt_stmt(&k, "&sct_kb", &n(key), "0", "0");
+                let l = self.loc(*loc);
+                vec![
+                    format!(
+                        "{{ {} *sct_p = {tag}_find({}, {});",
+                        self.ct(&v),
+                        n(map),
+                        n(key)
+                    ),
+                    "  if (SCT_UNLIKELY(sct_p == NULL)) { sct_buf sct_kb = {NULL, 0, 0};"
+                        .to_string(),
+                    format!("    sct_buf_puts(&sct_kb, \"the key is \"); {fmt_key}"),
+                    format!("    sct_key_error(&sct_kb, {l}); }}"),
+                    format!("  {} = *sct_p; }}", n(dst)),
+                ]
+            }
+            Inst::MapSet { map, key, value } => {
+                let tag = Types::struct_tag(f.ty(*map));
+                vec![format!("{tag}_set({}, {}, {});", n(map), n(key), n(value))]
+            }
+            Inst::MapMethod {
+                dst,
+                method,
+                map,
+                args,
+            } => {
+                let mt = f.ty(*map).clone();
+                let (k, v) = Self::map_kv(&mt).unwrap_or((Type::Error, Type::Error));
+                let (tag, m) = (Types::struct_tag(&mt), Types::mangle(&mt));
+                let (d, mp) = (n(dst), n(map));
+                let a = |i: usize| n(&args[i]);
+                match method.as_str() {
+                    "get" => vec![
+                        format!("{{ {} *sct_p = {tag}_find({mp}, {});", self.ct(&v), a(0)),
+                        format!(
+                            "  if (sct_p != NULL) {{ {d}.tag = 0; {d}.u.v0.f0 = *sct_p; SCT_DUPV_{m}({d}.u.v0.f0); }}"
+                        ),
+                        format!("  else {{ {d}.tag = 1; }} }}"),
+                    ],
+                    "get_or" => vec![format!(
+                        "{{ {} *sct_p = {tag}_find({mp}, {}); {d} = sct_p != NULL ? *sct_p : {}; SCT_DUPV_{m}({d}); }}",
+                        self.ct(&v),
+                        a(0),
+                        a(1)
+                    )],
+                    "contains" => vec![format!("{d} = {tag}_find({mp}, {}) != NULL;", a(0))],
+                    "remove" => vec![format!("{d} = {tag}_remove({mp}, {});", a(0))],
+                    "add" => vec![format!("{tag}_set({mp}, {}, true);", a(0))],
+                    "clear" => vec![format!("{tag}_clear({mp});")],
+                    "copy" => vec![format!("{d} = {tag}_copy({mp}, __func__);")],
+                    "keys" | "items" | "values" => {
+                        let (ty, field, dup) = if method == "values" {
+                            (v, "val", format!("SCT_DUPV_{m}"))
+                        } else {
+                            (k, "key", format!("SCT_DUPK_{m}"))
+                        };
+                        let lt = Types::struct_tag(&Type::list(ty.clone()));
+                        vec![
+                            format!("{d} = {lt}_new(0, __func__);"),
+                            format!(
+                                "for (int64_t sct_j = 0; sct_j < {mp}->n; sct_j++) {{ if (!{mp}->e[sct_j].live) continue; {} sct_x = {mp}->e[sct_j].{field}; {dup}(sct_x); {lt}_append({d}, sct_x); }}",
+                                self.ct(&ty)
+                            ),
+                        ]
+                    }
+                    _ => vec![],
+                }
+            }
             Inst::ListMethod {
                 dst,
                 method,
@@ -1526,6 +1696,27 @@ impl<'a> Gen<'a> {
     fn formatter_body(&mut self, ty: &Type) -> String {
         let mut s = String::new();
         match ty {
+            Type::Dict(k, val) => {
+                s.push_str("    sct_buf_putc(b, '{');\n    int first = 1;\n");
+                s.push_str("    for (int64_t j = 0; j < v->n; j++) {\n        if (!v->e[j].live) continue;\n");
+                s.push_str("        if (!first) sct_buf_puts(b, \", \");\n        first = 0;\n");
+                let key = self.fmt_stmt(k, "b", "v->e[j].key", "0", "known");
+                let item = self.fmt_stmt(val, "b", "v->e[j].val", "0", "known");
+                let _ = writeln!(
+                    s,
+                    "        {key}\n        sct_buf_puts(b, \": \");\n        {item}"
+                );
+                s.push_str("    }\n    sct_buf_putc(b, '}');\n");
+            }
+            Type::Set(elem) => {
+                s.push_str("    if (v->len == 0) {\n        sct_buf_puts(b, \"set()\");\n        return;\n    }\n");
+                s.push_str("    sct_buf_putc(b, '{');\n    int first = 1;\n");
+                s.push_str("    for (int64_t j = 0; j < v->n; j++) {\n        if (!v->e[j].live) continue;\n");
+                s.push_str("        if (!first) sct_buf_puts(b, \", \");\n        first = 0;\n");
+                let item = self.fmt_stmt(elem, "b", "v->e[j].key", "0", "known");
+                let _ = writeln!(s, "        {item}");
+                s.push_str("    }\n    sct_buf_putc(b, '}');\n");
+            }
             Type::List(elem) => {
                 s.push_str("    sct_buf_putc(b, '[');\n");
                 s.push_str("    for (int64_t i = 0; i < v->len; i++) {\n");

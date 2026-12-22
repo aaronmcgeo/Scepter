@@ -10,6 +10,7 @@ expression: "c_for(&name, &text)"
 /* ---- reference counting ---- */
 
 
+
 /* ---- where run-time errors point ---- */
 static SCT_UNUSED const sct_loc L0 = {"examples/02_arithmetic.sct", 7, 11, 5, "    print(a + b, a - b, a * b)"};
 static SCT_UNUSED const sct_loc L1 = {"examples/02_arithmetic.sct", 7, 18, 5, "    print(a + b, a - b, a * b)"};

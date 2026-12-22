@@ -410,6 +410,144 @@ sct_str sct_buf_take(sct_buf *b);
         free(b);                                                                          \
     }
 
+/* ---- dict[K, V] and set[T] (P3-M5) ----
+ * A compact hash map, like CPython's dict: entries are appended to an array in insertion order
+ * (iteration walks it, so the order is deterministic), and an open-addressing index (linear
+ * probing; -1 empty, -2 deleted) maps hashes to entries. A removed entry stays as a dead slot until
+ * the next rebuild. A set is a dict whose values are `bool`. Keys are integers, bool or str. */
+static inline uint64_t sct_hash_u64(uint64_t x) { /* splitmix64's finalizer */
+    x ^= x >> 30;
+    x *= 0xbf58476d1ce4e5b9ULL;
+    x ^= x >> 27;
+    x *= 0x94d049bb133111ebULL;
+    return x ^ (x >> 31);
+}
+static inline uint64_t sct_hash_str(sct_str s) { /* FNV-1a, then mixed */
+    uint64_t h = 0xcbf29ce484222325ULL;
+    for (int64_t i = 0; i < s.len; i++) h = (h ^ (unsigned char)s.ptr[i]) * 0x100000001b3ULL;
+    return sct_hash_u64(h);
+}
+#define SCT_HASH_INT(k) sct_hash_u64((uint64_t)(k))
+#define SCT_HASH_STR(k) sct_hash_str(k)
+
+#define SCT_DEFINE_DICT(NAME, K, V, TYPE, HASH, EQ, DUPK, DROPK, DUPV, DROPV)             \
+    typedef struct NAME##_entry {                                                         \
+        K key;                                                                            \
+        V val;                                                                            \
+        uint64_t hash;                                                                    \
+        bool live;                                                                        \
+    } NAME##_entry;                                                                       \
+    struct NAME {                                                                         \
+        sct_obj hdr;                                                                      \
+        NAME##_entry *e; /* entries in insertion order, dead ones included */             \
+        int64_t n;       /* entries used */                                               \
+        int64_t cap;     /* entries allocated */                                          \
+        int64_t len;     /* live entries */                                               \
+        int64_t *idx;    /* the index: entry number, -1 empty, -2 deleted */              \
+        int64_t mask;    /* index size - 1 (a power of two), -1 without an index */       \
+    };                                                                                    \
+    static inline SCT_UNUSED NAME *NAME##_new(const char *site) {                         \
+        NAME *m = (NAME *)sct_new(sizeof(NAME), &TYPE, site);                             \
+        m->e = NULL;                                                                      \
+        m->n = m->cap = m->len = 0;                                                       \
+        m->idx = NULL;                                                                    \
+        m->mask = -1;                                                                     \
+        return m;                                                                         \
+    }                                                                                     \
+    /* The index slot holding key `k` (hash `h`), or -1. */                               \
+    static inline SCT_UNUSED int64_t NAME##_slot(NAME *m, K k, uint64_t h) {              \
+        if (m->idx == NULL) return -1;                                                    \
+        for (int64_t i = (int64_t)(h & (uint64_t)m->mask);; i = (i + 1) & m->mask) {      \
+            int64_t j = m->idx[i];                                                        \
+            if (j == -1) return -1;                                                       \
+            if (j >= 0 && m->e[j].hash == h && EQ(m->e[j].key, k)) return i;              \
+        }                                                                                 \
+    }                                                                                     \
+    /* Drop dead entries and build an index for `cap` entries (at most half full). */     \
+    static SCT_UNUSED void NAME##_rebuild(NAME *m, int64_t cap) {                         \
+        int64_t w = 0;                                                                    \
+        for (int64_t r = 0; r < m->n; r++)                                                \
+            if (m->e[r].live) m->e[w++] = m->e[r];                                        \
+        m->n = w;                                                                         \
+        if (cap > m->cap) {                                                               \
+            m->e = (NAME##_entry *)sct_xrealloc(m->e, (size_t)cap * sizeof(NAME##_entry)); \
+            m->cap = cap;                                                                 \
+        }                                                                                 \
+        int64_t size = 8;                                                                 \
+        while (size < 2 * m->cap) size *= 2;                                              \
+        free(m->idx);                                                                     \
+        m->idx = (int64_t *)sct_xrealloc(NULL, (size_t)size * sizeof(int64_t));           \
+        for (int64_t i = 0; i < size; i++) m->idx[i] = -1;                                \
+        m->mask = size - 1;                                                               \
+        for (int64_t j = 0; j < m->n; j++) {                                              \
+            int64_t i = (int64_t)(m->e[j].hash & (uint64_t)m->mask);                      \
+            while (m->idx[i] != -1) i = (i + 1) & m->mask;                                \
+            m->idx[i] = j;                                                                \
+        }                                                                                 \
+    }                                                                                     \
+    static inline SCT_UNUSED V *NAME##_find(NAME *m, K k) {                               \
+        int64_t s = NAME##_slot(m, k, HASH(k));                                           \
+        return s < 0 ? NULL : &m->e[m->idx[s]].val;                                       \
+    }                                                                                     \
+    /* m[k] = v, taking over the caller's references to k and v. */                       \
+    static SCT_UNUSED void NAME##_set(NAME *m, K k, V v) {                                \
+        uint64_t h = HASH(k);                                                             \
+        int64_t s = NAME##_slot(m, k, h);                                                 \
+        if (s >= 0) { /* the key stays where it is; the new key reference is not needed */ \
+            NAME##_entry *en = &m->e[m->idx[s]];                                          \
+            V old = en->val;                                                              \
+            en->val = v;                                                                  \
+            DROPK(k);                                                                     \
+            DROPV(old);                                                                   \
+            (void)old;                                                                    \
+            return;                                                                       \
+        }                                                                                 \
+        if (m->n == m->cap) NAME##_rebuild(m, m->len + 1 > 4 ? 2 * (m->len + 1) : 8);     \
+        int64_t j = m->n++;                                                               \
+        m->e[j].key = k;                                                                  \
+        m->e[j].val = v;                                                                  \
+        m->e[j].hash = h;                                                                 \
+        m->e[j].live = true;                                                              \
+        m->len++;                                                                         \
+        int64_t i = (int64_t)(h & (uint64_t)m->mask);                                     \
+        while (m->idx[i] >= 0) i = (i + 1) & m->mask; /* reuse a deleted slot */          \
+        m->idx[i] = j;                                                                    \
+    }                                                                                     \
+    static SCT_UNUSED bool NAME##_remove(NAME *m, K k) {                                  \
+        int64_t s = NAME##_slot(m, k, HASH(k));                                           \
+        if (s < 0) return false;                                                          \
+        NAME##_entry *en = &m->e[m->idx[s]];                                              \
+        m->idx[s] = -2;                                                                   \
+        en->live = false;                                                                 \
+        m->len--;                                                                         \
+        DROPK(en->key);                                                                   \
+        DROPV(en->val);                                                                   \
+        return true;                                                                      \
+    }                                                                                     \
+    static SCT_UNUSED void NAME##_clear(NAME *m) {                                        \
+        int64_t n = m->n;                                                                 \
+        m->n = m->len = 0; /* first, so a drop that reaches this map sees it empty */     \
+        for (int64_t i = 0; i <= m->mask; i++) m->idx[i] = -1;                            \
+        for (int64_t j = 0; j < n; j++) {                                                 \
+            if (m->e[j].live) {                                                           \
+                DROPK(m->e[j].key);                                                       \
+                DROPV(m->e[j].val);                                                       \
+            }                                                                             \
+        }                                                                                 \
+    }                                                                                     \
+    static SCT_UNUSED NAME *NAME##_copy(NAME *m, const char *site) {                      \
+        NAME *c = NAME##_new(site);                                                       \
+        for (int64_t j = 0; j < m->n; j++) {                                              \
+            if (!m->e[j].live) continue;                                                  \
+            K k = m->e[j].key;                                                            \
+            V v = m->e[j].val;                                                            \
+            DUPK(k);                                                                      \
+            DUPV(v);                                                                      \
+            NAME##_set(c, k, v);                                                          \
+        }                                                                                 \
+        return c;                                                                         \
+    }
+
 #define SCT_LESS_NUM(a, b) ((a) < (b))
 #define SCT_EQ_NUM(a, b) ((a) == (b))
 #define SCT_LESS_STR(a, b) (sct_str_cmp((a), (b)) < 0)
@@ -624,5 +762,8 @@ sct_str sct_i_str_upper(sct_str s);
 sct_str sct_i_str_lower(sct_str s);
 sct_str sct_i_fmt_fixed(double x, int64_t digits);
 double sct_i_str_to_f64(sct_str s);
+
+struct sct_loc;
+SCT_NORETURN void sct_key_error(sct_buf *label, const struct sct_loc *loc);
 
 #endif /* SCEPTER_RT_H */

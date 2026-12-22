@@ -1,0 +1,11 @@
+# Shows: dict: reading a missing key is a run-time error.
+# Expected output comes from the Python prototype (the reference).
+
+def main():
+    m: dict[str, i64] = dict()
+    m["here"] = 1
+    print(m["here"])
+    print(m["gone"])
+
+# expect: 1
+# expect runtime error[E0507]

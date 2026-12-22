@@ -18,6 +18,7 @@ struct sct_s_Net {
 static SCT_UNUSED const sct_type sct_t_s_Net;
 
 
+
 static SCT_UNUSED const sct_type sct_t_s_Net = {"Net", NULL, NULL};
 
 /* ---- where run-time errors point ---- */

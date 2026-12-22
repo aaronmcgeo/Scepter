@@ -494,6 +494,14 @@ impl<'a> FnLower<'a> {
             ExprKind::Index { obj, index } => {
                 let list = self.expr(obj);
                 let i = self.expr(index);
+                if matches!(self.local_ty(list), Type::Dict(..)) {
+                    self.emit(Inst::MapSet {
+                        map: list,
+                        key: i,
+                        value: v,
+                    });
+                    return;
+                }
                 self.emit(Inst::ListSet {
                     list,
                     index: i,
@@ -536,6 +544,26 @@ impl<'a> FnLower<'a> {
                     rhs: v,
                     loc: span,
                 });
+            }
+            ExprKind::Index { obj, index } if matches!(self.ty(obj), Type::Dict(..)) => {
+                let map = self.expr(obj);
+                let key = self.expr(index);
+                let cur = self.temp(ty.clone());
+                self.emit(Inst::MapGet {
+                    dst: cur,
+                    map,
+                    key,
+                    loc: index.span,
+                });
+                let r = self.temp(ty);
+                self.emit(Inst::Binary {
+                    dst: r,
+                    op,
+                    lhs: cur,
+                    rhs: v,
+                    loc: span,
+                });
+                self.emit(Inst::MapSet { map, key, value: r });
             }
             ExprKind::Index { obj, index } => {
                 let list = self.expr(obj);
@@ -720,12 +748,33 @@ impl<'a> FnLower<'a> {
     fn for_list(&mut self, var: &'a str, iterable: &'a Expr, body: &'a [Stmt]) {
         let list = self.expr(iterable);
         let list_ty = self.local_ty(list);
-        let elem_ty = match &list_ty {
-            Type::List(e) => (**e).clone(),
-            _ => Type::Error,
+        let (elem_ty, snap) = match &list_ty {
+            // A dict or set is walked through a fresh list of its keys (also a snapshot).
+            Type::Dict(k, _) | Type::Set(k) => {
+                let snap = self.temp(Type::list((**k).clone()));
+                let method = if matches!(list_ty, Type::Dict(..)) {
+                    "keys"
+                } else {
+                    "items"
+                };
+                self.emit(Inst::MapMethod {
+                    dst: snap,
+                    method: method.to_string(),
+                    map: list,
+                    args: vec![],
+                });
+                ((**k).clone(), snap)
+            }
+            _ => {
+                let elem_ty = match &list_ty {
+                    Type::List(e) => (**e).clone(),
+                    _ => Type::Error,
+                };
+                let snap = self.temp(list_ty.clone());
+                self.emit(Inst::ListCopy { dst: snap, list });
+                (elem_ty, snap)
+            }
         };
-        let snap = self.temp(list_ty);
-        self.emit(Inst::ListCopy { dst: snap, list });
         let n = self.temp(Self::i64_ty());
         let no_loc = Span::default();
         self.emit(Inst::Builtin {
@@ -976,6 +1025,18 @@ impl<'a> FnLower<'a> {
                 otherwise,
             } => self.ternary(e, cond, then, otherwise),
             ExprKind::Call { func, args } => self.call(e, func, args),
+            ExprKind::Index { obj, index } if matches!(self.ty(obj), Type::Dict(..)) => {
+                let map = self.expr(obj);
+                let key = self.expr(index);
+                let dst = self.temp(self.ty(e));
+                self.emit(Inst::MapGet {
+                    dst,
+                    map,
+                    key,
+                    loc: index.span,
+                });
+                dst
+            }
             ExprKind::Index { obj, index } => {
                 let list = self.expr(obj);
                 let i = self.expr(index);
@@ -1215,6 +1276,21 @@ impl<'a> FnLower<'a> {
                 self.emit(Inst::ListAppend { list, value });
                 self.konst(ty, Const::None)
             }
+            Some(CallKind::MapMethod(method)) => {
+                let ExprKind::Attribute { obj, .. } = &func.kind else {
+                    return self.temp(ty);
+                };
+                let map = self.expr(obj);
+                let vals: Vec<LocalId> = args.iter().map(|a| self.expr(&a.value)).collect();
+                let dst = self.temp(ty);
+                self.emit(Inst::MapMethod {
+                    dst,
+                    method,
+                    map,
+                    args: vals,
+                });
+                dst
+            }
             Some(CallKind::ListMethod(method)) => {
                 let ExprKind::Attribute { obj, .. } = &func.kind else {
                     return self.temp(ty);
@@ -1308,6 +1384,11 @@ impl<'a> FnLower<'a> {
 
     fn builtin(&mut self, e: &'a Expr, name: &str, args: &'a [Arg]) -> LocalId {
         let ty = self.ty(e);
+        if name == "dict" || name == "set" {
+            let dst = self.temp(ty);
+            self.emit(Inst::NewMap { dst });
+            return dst;
+        }
         let vals: Vec<LocalId> = args.iter().map(|a| self.expr(&a.value)).collect();
         let simple = |which| (which, vals.clone());
         let (which, vals) = match name {

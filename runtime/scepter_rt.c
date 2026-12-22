@@ -1260,3 +1260,10 @@ double sct_i_str_to_f64(sct_str s) {
     free(c);
     return v;
 }
+
+/* E0507 for m[key] with a missing key; `label` holds "the key is <key as print shows it inside a
+ * list>". */
+void sct_key_error(sct_buf *label, const sct_loc *loc) {
+    sct_buf_putc(label, '\0');
+    sct_panic("E0507", "key not found", loc, label->data);
+}

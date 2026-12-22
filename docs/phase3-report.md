@@ -13,6 +13,9 @@ Written as Phase 3 goes; finished at P3-M9.
   docs/atom-economy-report.md.
 - P3-M4: cycle collection: cycle-capable object kinds found on the type graph, synchronous
   trial deletion (Bacon-Rajan) at a safe point; `tests/memory/14_*` to `22_*`.
+- P3-M5: standard library: std.math, std.string, std.fmt, std.io, std.fs, std.time, std.random,
+  std.env (Scepter on a small table of intrinsics), list methods, `dict` and `set`;
+  docs/stdlib/, tests/stdlib/ (22 programs on both backends).
 
 ## Bugs found by the Phase 3 tests
 
@@ -24,6 +27,11 @@ Written as Phase 3 goes; finished at P3-M9.
   so they could not see it).
 - Ownership transfer hid the drop that tells the cycle collector to look, so `n.kids.append(n)`
   leaked (rc_fuzz with random links, M4).
+- Float text was wrong in two places on MinGW: printf rounds exact halves away from zero, and the
+  17th digit of `print` could be off (1962311374373454.2 printed as ...454.3, a Phase 2 bug). The
+  runtime now converts exactly (differential tests, M5).
+- `s = f(s)` with an intrinsic or a list/dict method would have dropped the new value (the RC pass
+  did not know those instructions could be redirected; found by review, M5).
 
 ## Not done
 
@@ -33,4 +41,7 @@ Written as Phase 3 goes; finished at P3-M9.
 | Scratch arena for temporaries | Stack allocation covers the non-escaping structs measured so far | Revisit with tensors (DQ-39) |
 | Borrowed reads across blocks and calls | Kept conservative (any call ends a borrow) so the rule is easy to trust | Needs a "callee frees nothing" summary per function |
 | Cycle collection cost on large live graphs | Each collection walks everything reachable from the possible roots (a 100,000-node ring is walked 10 times while it is built) | Generational or incremental marking; Phase 7's background collector |
+| `map`, `filter`, `reduce` on lists | They need function values and generics | Phase 4, with generics |
+| f-strings | DQ-04 kept them out of v0; v0.2 has `std.fmt` | A later language milestone |
+| `{...}` literals for dict and set | Construction is `dict()` / `set()` plus assignments | Small parser change when wanted |
 | Stack allocation for loop sites with copies | The slot is reused each iteration; copies would need per-iteration liveness | Only if a benchmark needs it |

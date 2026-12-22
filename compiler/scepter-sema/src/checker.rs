@@ -65,6 +65,8 @@ pub enum CallKind {
     Intrinsic(String),
     /// `xs.pop()`, `xs.sort()` ...: a list method other than `append` (std.list).
     ListMethod(String),
+    /// `m.get(k)`, `s.add(v)` ...: a method of a dict or a set.
+    MapMethod(String),
 }
 
 /// How an attribute expression was resolved.
@@ -231,6 +233,37 @@ fn is_conversion(name: &str) -> bool {
     primitive_by_name(name).is_some_and(|p| !matches!(p, Prim::Bool | Prim::Str | Prim::None))
 }
 
+/// The signature of a dict or set method, if `t` has one called `name`.
+fn map_method(t: &Type, name: &str) -> Option<(Vec<Type>, Type)> {
+    Some(match t {
+        Type::Dict(k, v) => {
+            let (k, v) = ((**k).clone(), (**v).clone());
+            match name {
+                "get" => (vec![k], Type::option(v)),
+                "get_or" => (vec![k, v.clone()], v),
+                "contains" | "remove" => (vec![k], BOOL),
+                "keys" => (vec![], Type::list(k)),
+                "values" => (vec![], Type::list(v)),
+                "clear" => (vec![], NONE),
+                "copy" => (vec![], t.clone()),
+                _ => return None,
+            }
+        }
+        Type::Set(e) => {
+            let e = (**e).clone();
+            match name {
+                "add" => (vec![e], NONE),
+                "contains" | "remove" => (vec![e], BOOL),
+                "items" => (vec![], Type::list(e)),
+                "clear" => (vec![], NONE),
+                "copy" => (vec![], t.clone()),
+                _ => return None,
+            }
+        }
+        _ => return None,
+    })
+}
+
 /// The list methods besides `append` (std.list).
 const LIST_METHODS: [&str; 10] = [
     "pop", "insert", "remove", "index", "contains", "sort", "reverse", "clear", "extend", "copy",
@@ -252,12 +285,15 @@ pub fn is_builtin_function(name: &str) -> bool {
             | "Some"
             | "Ok"
             | "Err"
+            | "dict"
+            | "set"
     ) || is_conversion(name)
 }
 
 fn builtin_function_names() -> Vec<String> {
     let mut v: Vec<String> = [
         "print", "str", "len", "abs", "min", "max", "sqrt", "range", "grad", "Some", "Ok", "Err",
+        "dict", "set",
     ]
     .iter()
     .map(ToString::to_string)
@@ -272,7 +308,10 @@ fn builtin_function_names() -> Vec<String> {
 }
 
 fn is_builtin_type_name(name: &str) -> bool {
-    matches!(name, "list" | "Option" | "Result" | "Tensor")
+    matches!(
+        name,
+        "list" | "Option" | "Result" | "Tensor" | "dict" | "set"
+    )
 }
 
 /// A number written without a type suffix: its type can adapt to its surroundings.
@@ -603,6 +642,35 @@ impl<'m> Checker<'m> {
                 return Type::result(ok, err);
             }
             "Tensor" => return self.resolve_tensor(r),
+            "dict" | "set" => {
+                if !self.arity(r, if name == "dict" { 2 } else { 1 }) {
+                    return Type::Error;
+                }
+                let key = self.type_arg(&r.args[0]);
+                if !key.is_error() && !key.is_hashable() {
+                    let what = if name == "dict" { "keys" } else { "items" };
+                    let span = r.args[0].span();
+                    return self.error(
+                        "E0303",
+                        format!("`{name}` {what} must be integers, bool or str"),
+                        span,
+                        format!("found {key}"),
+                        "",
+                    );
+                }
+                if name == "set" {
+                    return if key.is_error() {
+                        Type::Error
+                    } else {
+                        Type::Set(Box::new(key))
+                    };
+                }
+                let val = self.type_arg(&r.args[1]);
+                if key.is_error() || val.is_error() {
+                    return Type::Error;
+                }
+                return Type::Dict(Box::new(key), Box::new(val));
+            }
             _ => {}
         }
         if self.structs.contains(name) {
@@ -615,7 +683,8 @@ impl<'m> Checker<'m> {
             .into_iter()
             .map(ToString::to_string)
             .collect();
-        known.extend(["list", "Option", "Result", "Tensor"].map(ToString::to_string));
+        known
+            .extend(["list", "Option", "Result", "Tensor", "dict", "set"].map(ToString::to_string));
         known.extend(self.structs.keys());
         known.extend(self.enums.keys());
         let guess = suggest(name, &known);
@@ -1252,13 +1321,13 @@ impl<'m> Checker<'m> {
         } else {
             let t = self.infer(it, None);
             match t {
-                Type::List(elem) => *elem,
+                Type::List(elem) | Type::Set(elem) | Type::Dict(elem, _) => *elem,
                 Type::Error => Type::Error,
                 other => self.error(
                     "E0407",
                     format!("cannot loop over a value of type {other}"),
                     it.span,
-                    "a `for` loop needs a list or `range(...)`",
+                    "a `for` loop needs a list, dict, set or `range(...)`",
                     "",
                 ),
             }
@@ -1944,6 +2013,18 @@ impl<'m> Checker<'m> {
 
     fn infer_index(&mut self, obj: &'m Expr, index: &'m Expr) -> Type {
         let ot = self.infer(obj, None);
+        if let Type::Dict(key, val) = &ot {
+            let (key, val) = ((**key).clone(), (**val).clone());
+            let kt = self.infer(index, Some(&key));
+            if kt.is_error() {
+                return Type::Error;
+            }
+            if kt != key {
+                self.mismatch(index.span, &key, &kt);
+                return Type::Error;
+            }
+            return val;
+        }
         let it = self.infer(index, None);
         if ot.is_error() || it.is_error() {
             return Type::Error;
@@ -2391,6 +2472,11 @@ impl<'m> Checker<'m> {
             self.call_signature(e, args, std::slice::from_ref(elem), &NONE, "append");
             return NONE;
         }
+        if let Some((params, ret)) = map_method(&ot, name) {
+            self.calls.insert(e.id, CallKind::MapMethod(name.clone()));
+            self.call_signature(e, args, &params, &ret, name);
+            return ret;
+        }
         if let Type::List(elem) = &ot
             && LIST_METHODS.contains(&name.as_str())
         {
@@ -2431,6 +2517,38 @@ impl<'m> Checker<'m> {
                     }
                 }
                 return NONE;
+            }
+            "dict" | "set" => {
+                if !exprs.is_empty() {
+                    self.infer_args(args);
+                    self.error(
+                        "E0402",
+                        format!("`{name}` takes 0 arguments"),
+                        e.span,
+                        format!("{} given", exprs.len()),
+                        "",
+                    );
+                    return Type::Error;
+                }
+                match (name, expected) {
+                    ("dict", Some(t @ Type::Dict(..))) | ("set", Some(t @ Type::Set(_))) => {
+                        return t.clone();
+                    }
+                    (_, Some(Type::Error)) => return Type::Error,
+                    _ => {}
+                }
+                let example = if name == "dict" {
+                    "m: dict[str, i64] = dict()"
+                } else {
+                    "s: set[i64] = set()"
+                };
+                return self.error(
+                    "E0406",
+                    format!("cannot infer the type of `{name}()`"),
+                    e.span,
+                    "it could hold anything",
+                    format!("give the variable a type, for example `{example}`"),
+                );
             }
             "range" => {
                 self.infer_args(args);
@@ -2476,10 +2594,10 @@ impl<'m> Checker<'m> {
                 if t.is_error() {
                     return Type::Error;
                 }
-                if !matches!(t, Type::List(_)) && t != STR {
+                if !matches!(t, Type::List(_) | Type::Dict(..) | Type::Set(_)) && t != STR {
                     return self.error(
                         "E0401",
-                        format!("`len` needs a list or a str, found {t}"),
+                        format!("`len` needs a list, dict, set or str, found {t}"),
                         arg.span,
                         "",
                         "",

@@ -147,6 +147,10 @@ pub enum Type {
     List(Box<Type>),
     Option(Box<Type>),
     Result(Box<Type>, Box<Type>),
+    /// `dict[K, V]`: a hash map in insertion order (P3-M5). Keys are integers, bool or str.
+    Dict(Box<Type>, Box<Type>),
+    /// `set[T]`: a hash set in insertion order.
+    Set(Box<Type>),
     Struct(String),
     Enum(String),
     Tensor {
@@ -219,6 +223,11 @@ impl Type {
     pub fn result(ok: Type, err: Type) -> Type {
         Type::Result(Box::new(ok), Box::new(err))
     }
+
+    /// Can values of this type be dict keys or set items? (Integers, bool and str.)
+    pub fn is_hashable(&self) -> bool {
+        self.is_int() || matches!(self, Type::Prim(Prim::Bool | Prim::Str))
+    }
 }
 
 impl fmt::Display for Type {
@@ -228,6 +237,8 @@ impl fmt::Display for Type {
             Type::List(e) => write!(f, "list[{e}]"),
             Type::Option(e) => write!(f, "Option[{e}]"),
             Type::Result(ok, err) => write!(f, "Result[{ok}, {err}]"),
+            Type::Dict(k, v) => write!(f, "dict[{k}, {v}]"),
+            Type::Set(e) => write!(f, "set[{e}]"),
             Type::Struct(n) | Type::Enum(n) => f.write_str(n),
             Type::Tensor { dtype, dims } => {
                 write!(f, "Tensor[{}", dtype.name())?;

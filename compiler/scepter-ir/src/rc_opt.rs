@@ -276,7 +276,12 @@ pub fn may_cycle(ty: &Type, program: &Program) -> bool {
     };
     from_ty
         .iter()
-        .filter(|t| matches!(t, Type::Struct(_) | Type::List(_)))
+        .filter(|t| {
+            matches!(
+                t,
+                Type::Struct(_) | Type::List(_) | Type::Dict(..) | Type::Set(_)
+            )
+        })
         .any(|t| reach(t).contains(t))
 }
 
@@ -289,7 +294,8 @@ fn contents(ty: &Type, program: &Program) -> Vec<Type> {
             .find(|s| &s.name == name)
             .map(|s| s.fields.iter().map(|(_, t)| t.clone()).collect())
             .unwrap_or_default(),
-        Type::List(e) | Type::Option(e) => vec![(**e).clone()],
+        Type::List(e) | Type::Option(e) | Type::Set(e) => vec![(**e).clone()],
+        Type::Dict(k, v) => vec![(**k).clone(), (**v).clone()],
         Type::Result(a, b) => vec![(**a).clone(), (**b).clone()],
         Type::Enum(name) => program
             .enums
@@ -377,6 +383,8 @@ fn stored(inst: &Inst) -> Vec<LocalId> {
         | Inst::ListAppend { value, .. }
         | Inst::StoreGlobal { src: value, .. } => vec![*value],
         Inst::ListMethod { method, args, .. } if method == "insert" => vec![args[1]],
+        Inst::MapSet { key, value, .. } => vec![*key, *value],
+        Inst::MapMethod { method, args, .. } if method == "add" => vec![args[0]],
         _ => vec![],
     }
 }
@@ -397,6 +405,8 @@ fn may_free(inst: &Inst) -> bool {
         inst,
         Inst::Call { .. }
             | Inst::ListMethod { .. }
+            | Inst::MapSet { .. }
+            | Inst::MapMethod { .. }
             | Inst::SetField { .. }
             | Inst::ListSet { .. }
             | Inst::StoreGlobal { .. }
@@ -496,6 +506,7 @@ fn borrowed_read_at(
             | Inst::ListGetUnchecked { .. }
             | Inst::EnumPayload { .. }
             | Inst::LoadGlobal { .. }
+            | Inst::MapGet { .. }
     );
     let d = def(&insts[i])?;
     if !reads || !heap[d as usize] || f.params.contains(&d) {

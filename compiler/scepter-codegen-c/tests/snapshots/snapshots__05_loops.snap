@@ -19,6 +19,7 @@ SCT_DEFINE_LIST_METHODS(sct_l_str, sct_str, SCT_DUP_l_str, SCT_DROP_l_str)
 SCT_DEFINE_LIST_EQ(sct_l_str, sct_str, SCT_EQ_STR)
 SCT_DEFINE_LIST_SORT(sct_l_str, sct_str, SCT_LESS_STR)
 
+
 static void sct_dc_l_str(sct_obj *o) {
     sct_l_str *l = (sct_l_str *)o;
     for (int64_t i = 0; i < l->len; i++) { sct_str_drop(l->data[i]); }

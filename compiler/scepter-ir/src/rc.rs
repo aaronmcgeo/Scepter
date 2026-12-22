@@ -33,7 +33,9 @@ pub fn needs_rc(ty: &Type, program: &Program) -> bool {
 
 fn needs(ty: &Type, program: &Program, visiting: &mut HashSet<String>) -> bool {
     match ty {
-        Type::Prim(Prim::Str) | Type::List(_) | Type::Struct(_) => true,
+        Type::Prim(Prim::Str) | Type::List(_) | Type::Dict(..) | Type::Set(_) | Type::Struct(_) => {
+            true
+        }
         Type::Option(e) => needs(e, program, visiting),
         Type::Result(a, b) => needs(a, program, visiting) || needs(b, program, visiting),
         Type::Enum(name) => {
@@ -109,6 +111,8 @@ fn stored(inst: &Inst) -> Vec<LocalId> {
         }
         Inst::StoreGlobal { src, .. } => vec![*src],
         Inst::ListMethod { method, args, .. } if method == "insert" => vec![args[1]],
+        Inst::MapSet { key, value, .. } => vec![*key, *value],
+        Inst::MapMethod { method, args, .. } if method == "add" => vec![args[0]],
         _ => vec![],
     }
 }
@@ -122,6 +126,7 @@ fn borrows(inst: &Inst) -> bool {
             | Inst::ListGetUnchecked { .. }
             | Inst::EnumPayload { .. }
             | Inst::LoadGlobal { .. }
+            | Inst::MapGet { .. }
     )
 }
 
@@ -145,6 +150,11 @@ fn set_def(inst: &mut Inst, new: LocalId) {
         | Inst::FuncValue { dst, .. }
         | Inst::RangeContinues { dst, .. }
         | Inst::RangeAdvance { dst, .. }
+        | Inst::Intrinsic { dst, .. }
+        | Inst::ListMethod { dst, .. }
+        | Inst::NewMap { dst }
+        | Inst::MapGet { dst, .. }
+        | Inst::MapMethod { dst, .. }
         | Inst::Move { dst, .. } => *dst = new,
         Inst::Builtin { dst, .. } | Inst::Call { dst, .. } => *dst = Some(new),
         _ => {}

@@ -96,7 +96,7 @@ error[E0407]: cannot loop over a value of type i64
  --> c0018.sct:4:14
   |
 4 |     for x in 5:
-  |              ^ a `for` loop needs a list or `range(...)`
+  |              ^ a `for` loop needs a list, dict, set or `range(...)`
 
 === c0019.sct exit 65
 error[E0401]: `grad` needs a function

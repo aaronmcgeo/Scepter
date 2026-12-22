@@ -46,6 +46,7 @@ from .types import (
     PRIMITIVES,
     SIGNED_TYPES,
     STR,
+    DictT,
     EnumT,
     ErrorT,
     FuncT,
@@ -53,6 +54,7 @@ from .types import (
     OptionT,
     Prim,
     ResultT,
+    SetT,
     StructT,
     TensorT,
     Type,
@@ -71,6 +73,7 @@ CONVERSIONS = frozenset(name for name in PRIMITIVES if name not in ("bool", "str
 BUILTIN_FUNCTIONS = (
     frozenset(
         {"print", "str", "len", "abs", "min", "max", "sqrt", "range", "grad", "Some", "Ok", "Err"}
+        | {"dict", "set"}
     )
     | CONVERSIONS
 )
@@ -79,7 +82,14 @@ LIST_METHODS = frozenset(
     {"append", "pop", "insert", "remove", "index", "contains", "sort", "reverse", "clear"}
     | {"extend", "copy"}
 )
-BUILTIN_TYPE_NAMES = frozenset({"list", "Option", "Result", "Tensor"})
+BUILTIN_TYPE_NAMES = frozenset({"list", "Option", "Result", "Tensor", "dict", "set"})
+DICT_METHODS = frozenset({"get", "get_or", "contains", "remove", "keys", "values", "clear", "copy"})
+SET_METHODS = frozenset({"add", "contains", "remove", "items", "clear", "copy"})
+
+
+def hashable(t: Type) -> bool:
+    """Dict keys and set items: integers, bool and str."""
+    return is_int(t) or t in (BOOL, STR)
 
 
 @dataclass
@@ -201,6 +211,24 @@ class _Checker:
             return ResultT(self.type_arg(ref.args[0]), self.type_arg(ref.args[1]))
         if name == "Tensor":
             return self.resolve_tensor(ref)
+        if name in ("dict", "set"):
+            if not self.arity(ref, 2 if name == "dict" else 1):
+                return ERROR
+            key = self.type_arg(ref.args[0])
+            if not isinstance(key, ErrorT) and not hashable(key):
+                what = "keys" if name == "dict" else "items"
+                return self.error(
+                    "E0303",
+                    f"`{name}` {what} must be integers, bool or str",
+                    ref.args[0].span,
+                    f"found {key}",
+                )
+            if name == "set":
+                return ERROR if isinstance(key, ErrorT) else SetT(key)
+            val = self.type_arg(ref.args[1])
+            if isinstance(key, ErrorT) or isinstance(val, ErrorT):
+                return ERROR
+            return DictT(key, val)
         if name in self.structs:
             return self.no_args(ref, StructT(name))
         if name in self.enums:
@@ -563,8 +591,10 @@ class _Checker:
             var_type = self.range_type(it)
         else:
             t = self.infer(it, None)
-            if isinstance(t, ListT):
+            if isinstance(t, ListT | SetT):
                 var_type = t.elem
+            elif isinstance(t, DictT):
+                var_type = t.key
             elif isinstance(t, ErrorT):
                 var_type = ERROR
             else:
@@ -572,7 +602,7 @@ class _Checker:
                     "E0407",
                     f"cannot loop over a value of type {t}",
                     it.span,
-                    "a `for` loop needs a list or `range(...)`",
+                    "a `for` loop needs a list, dict, set or `range(...)`",
                 )
         self.scopes.append({})
         self.declare_var(s.var, var_type, s.var_span)
@@ -1062,6 +1092,14 @@ class _Checker:
 
     def infer_index(self, e: ast.Index) -> Type:
         ot = self.infer(e.obj, None)
+        if isinstance(ot, DictT):
+            kt = self.infer(e.index, ot.key)
+            if isinstance(kt, ErrorT):
+                return ERROR
+            if kt != ot.key:
+                self.mismatch(e.index, ot.key, kt)
+                return ERROR
+            return ot.val
         it = self.infer(e.index, None)
         if isinstance(ot, ErrorT) or isinstance(it, ErrorT):
             return ERROR
@@ -1280,10 +1318,41 @@ class _Checker:
             return self.call_signature(e, method.params, method.ret, f"{ot}.{func.name}")
         if isinstance(ot, ListT) and func.name in LIST_METHODS:
             return self.list_method(e, ot, func)
+        if isinstance(ot, DictT) and func.name in DICT_METHODS:
+            return self.map_method(e, ot, func)
+        if isinstance(ot, SetT) and func.name in SET_METHODS:
+            return self.map_method(e, ot, func)
         self.infer_args(e)
         return self.error(
             "E0404", f"a value of type {ot} has no method `{func.name}`", func.name_span
         )
+
+    def map_method(self, e: ast.Call, mt: DictT | SetT, func: ast.Attribute) -> Type:
+        """Methods of dict[K, V] and set[T] (P3-M5)."""
+        if isinstance(mt, DictT):
+            k, v = mt.key, mt.val
+            params, ret = {
+                "get": ([k], OptionT(v)),
+                "get_or": ([k, v], v),
+                "contains": ([k], BOOL),
+                "remove": ([k], BOOL),
+                "keys": ([], ListT(k)),
+                "values": ([], ListT(v)),
+                "clear": ([], NONE),
+                "copy": ([], mt),
+            }[func.name]
+        else:
+            t = mt.elem
+            params, ret = {
+                "add": ([t], NONE),
+                "contains": ([t], BOOL),
+                "remove": ([t], BOOL),
+                "items": ([], ListT(t)),
+                "clear": ([], NONE),
+                "copy": ([], mt),
+            }[func.name]
+        self.call_signature(e, params, ret, func.name)
+        return ret
 
     def list_method(self, e: ast.Call, lt: ListT, func: ast.Attribute) -> Type:
         """`xs.append(v)`, `xs.pop()`, `xs.sort()` ... (std.list, P3-M5)."""
@@ -1336,6 +1405,22 @@ class _Checker:
                 return False
             return True
 
+        if name in ("dict", "set"):
+            if not arity(0):
+                return ERROR
+            want = DictT if name == "dict" else SetT
+            if isinstance(expected, want):
+                return expected
+            if isinstance(expected, ErrorT):
+                return ERROR
+            example = "m: dict[str, i64] = dict()" if name == "dict" else "s: set[i64] = set()"
+            return self.error(
+                "E0406",
+                f"cannot infer the type of `{name}()`",
+                e.span,
+                "it could hold anything",
+                f"give the variable a type, for example `{example}`",
+            )
         if name == "print":
             for a in args:
                 t = self.infer(a, None)
@@ -1366,8 +1451,10 @@ class _Checker:
             t = self.infer(arg, None)
             if isinstance(t, ErrorT):
                 return ERROR
-            if not isinstance(t, ListT) and t != STR:
-                return self.error("E0401", f"`len` needs a list or a str, found {t}", arg.span)
+            if not isinstance(t, ListT | DictT | SetT) and t != STR:
+                return self.error(
+                    "E0401", f"`len` needs a list, dict, set or str, found {t}", arg.span
+                )
             return I64
         if name == "abs":
             t = self.infer(arg, expected if expected is not None and is_numeric(expected) else None)

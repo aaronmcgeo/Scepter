@@ -1,0 +1,39 @@
+# Shows: dict: insert, update, read, get, get_or, contains, remove, keys, values, order, printing.
+# Expected output comes from the Python prototype (the reference).
+
+def main():
+    m: dict[str, i64] = dict()
+    print(m, len(m))
+    m["b"] = 2
+    m["a"] = 1
+    m["c"] = 3
+    m["b"] += 10
+    print(m, len(m), m["a"], m["b"])
+    print(m.get("z"), m.get("b"), m.get_or("z", -1), m.get_or("c", -1))
+    print(m.contains("a"), m.contains("q"), m.remove("a"), m.remove("a"), m)
+    m["a"] = 5
+    print(m.keys(), m.values())
+    for k in m:
+        m[k] = m[k] * 2
+    print(m)
+    ids: dict[i64, str] = dict()
+    for i in range(20):
+        ids[i * 37 % 101] = "v" + str(i)
+    for i in range(0, 20, 3):
+        ids.remove(i * 37 % 101)
+    print(len(ids), ids.get(74), ids.get(0))
+    print(ids)
+    flags: dict[bool, f64] = dict()
+    flags[True] = 1.5
+    flags[False] = -0.0
+    print(flags)
+
+# expect: {} 0
+# expect: {"b": 12, "a": 1, "c": 3} 3 1 12
+# expect: Nothing Some(12) -1 3
+# expect: True False True False {"b": 12, "c": 3}
+# expect: ["b", "c", "a"] [12, 3, 5]
+# expect: {"b": 24, "c": 6, "a": 10}
+# expect: 13 Some("v2") Nothing
+# expect: {37: "v1", 74: "v2", 47: "v4", 84: "v5", 57: "v7", 94: "v8", 67: "v10", 3: "v11", 77: "v13", 13: "v14", 87: "v16", 23: "v17", 97: "v19"}
+# expect: {True: 1.5, False: -0.0}

@@ -70,6 +70,19 @@ impl<'a> Types<'a> {
         self.all.push(ty.clone());
         match ty {
             Type::List(e) | Type::Option(e) => self.add(e),
+            // A dict or set also needs the lists that keys() / values() / items() return, and the
+            // Option that get() returns.
+            Type::Dict(k, v) => {
+                self.add(k);
+                self.add(v);
+                self.add(&Type::list((**k).clone()));
+                self.add(&Type::list((**v).clone()));
+                self.add(&Type::option((**v).clone()));
+            }
+            Type::Set(e) => {
+                self.add(e);
+                self.add(&Type::list((**e).clone()));
+            }
             Type::Result(a, b) => {
                 self.add(a);
                 self.add(b);
@@ -130,6 +143,8 @@ impl<'a> Types<'a> {
             Type::Prim(Prim::None) => "none".to_string(),
             Type::Prim(p) => p.name().to_string(),
             Type::List(e) => format!("l_{}", Self::mangle(e)),
+            Type::Dict(k, v) => format!("d_{}_{}", Self::mangle(k), Self::mangle(v)),
+            Type::Set(e) => format!("h_{}", Self::mangle(e)),
             Type::Option(e) => format!("o_{}", Self::mangle(e)),
             Type::Result(a, b) => format!("r_{}_{}", Self::mangle(a), Self::mangle(b)),
             Type::Struct(n) => format!("s_{}", c_ident(n)),
@@ -159,7 +174,7 @@ impl<'a> Types<'a> {
                 Prim::None => "sct_none",
             }
             .to_string(),
-            Type::List(_) => format!("sct_{} *", Self::mangle(ty)),
+            Type::List(_) | Type::Dict(..) | Type::Set(_) => format!("sct_{} *", Self::mangle(ty)),
             Type::Struct(_) => format!("sct_{} *", Self::mangle(ty)),
             Type::Enum(_) | Type::Option(_) | Type::Result(..) => {
                 format!("sct_{}", Self::mangle(ty))
@@ -180,7 +195,12 @@ impl<'a> Types<'a> {
         match ty {
             Type::Prim(Prim::Str) | Type::Enum(_) | Type::Option(_) | Type::Result(..) => "{0}",
             Type::Prim(Prim::F32 | Prim::F64) => "0.0",
-            Type::List(_) | Type::Struct(_) | Type::Tensor { .. } | Type::Func { .. } => "NULL",
+            Type::List(_)
+            | Type::Dict(..)
+            | Type::Set(_)
+            | Type::Struct(_)
+            | Type::Tensor { .. }
+            | Type::Func { .. } => "NULL",
             _ => "0",
         }
     }

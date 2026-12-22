@@ -164,6 +164,10 @@ def quote(text: str) -> str:
     return '"' + escaped.replace("\n", "\\n").replace("\t", "\\t").replace("\0", "\\0") + '"'
 
 
+class SetVal(dict):
+    """A set[T]: a dict whose keys are the items, so it remembers insertion order like the C one."""
+
+
 def format_value(value: Any, ty: Any = None, top: bool = True) -> str:
     """The text `print` and `str` produce. Strings are bare at the top and quoted inside others."""
     if isinstance(value, bool):  # before int: bool is a subclass of int in Python
@@ -179,6 +183,17 @@ def format_value(value: Any, ty: Any = None, top: bool = True) -> str:
     if isinstance(value, list):
         item_ty = getattr(ty, "elem", None)
         return "[" + ", ".join(format_value(v, item_ty, False) for v in value) + "]"
+    if isinstance(value, SetVal):
+        if not value:
+            return "set()"
+        item_ty = getattr(ty, "elem", None)
+        return "{" + ", ".join(format_value(k, item_ty, False) for k in value) + "}"
+    if isinstance(value, dict):
+        kt, vt = getattr(ty, "key", None), getattr(ty, "val", None)
+        items = (
+            f"{format_value(k, kt, False)}: {format_value(v, vt, False)}" for k, v in value.items()
+        )
+        return "{" + ", ".join(items) + "}"
     if isinstance(value, StructVal):
         parts = ", ".join(f"{k}={format_value(v, None, False)}" for k, v in value.fields.items())
         return f"{value.stype.name}({parts})"
@@ -377,8 +392,17 @@ class Interpreter:
     def eval_index(self, node: ast.Index, frame: dict[str, Any]) -> Any:
         container = self.eval(node.obj, frame)
         index = self.eval(node.index, frame)
+        if isinstance(container, dict):
+            self.check_key(container, index, node.index)
+            return container[index]
         self.check_index(container, index, node.index)
         return container[index]
+
+    def check_key(self, d: dict[Any, Any], key: Any, at: ast.Node) -> None:
+        if key not in d:
+            raise self.error(
+                "E0507", "key not found", at.span, f"the key is {format_value(key, None, False)}"
+            )
 
     def check_index(self, container: list[Any], index: int, at: ast.Node) -> None:
         if not 0 <= index < len(container):
@@ -407,6 +431,10 @@ class Interpreter:
                 return EnumVal(obj.name, name, ())
             if arity is not None:
                 return EnumCtor(obj.name, name, arity)
+        elif isinstance(obj, dict) and name in (
+            SET_METHODS if isinstance(obj, SetVal) else DICT_METHODS
+        ):
+            return Builtin(name, lambda it, args, call, m=obj: map_method(m, name, args))
         elif isinstance(obj, list) and name in LIST_METHODS:
             return Builtin(
                 name, lambda it, args, call, lst=obj: list_method(it, lst, name, args, call)
@@ -500,7 +528,8 @@ class Interpreter:
         elif isinstance(target, ast.Index):
             container = self.eval(target.obj, frame)
             index = self.eval(target.index, frame)
-            self.check_index(container, index, target.index)
+            if not isinstance(container, dict):
+                self.check_index(container, index, target.index)
             container[index] = value
         elif isinstance(target, ast.Attribute):
             obj = self.eval(target.obj, frame)
@@ -520,7 +549,10 @@ class Interpreter:
         elif isinstance(target, ast.Index):
             container = self.eval(target.obj, frame)
             index = self.eval(target.index, frame)
-            self.check_index(container, index, target.index)
+            if isinstance(container, dict):
+                self.check_key(container, index, target.index)
+            else:
+                self.check_index(container, index, target.index)
             container[index] = self.binary_op(node.op, container[index], value, node)
         elif isinstance(target, ast.Attribute):
             obj = self.eval(target.obj, frame)
@@ -627,6 +659,8 @@ class Interpreter:
             g[type_name] = Builtin(type_name, make_int_conversion(type_name))
         for type_name in FLOAT_TYPES:
             g[type_name] = Builtin(type_name, make_float_conversion(type_name))
+        g["dict"] = Builtin("dict", lambda it, args, call: {})
+        g["set"] = Builtin("set", lambda it, args, call: SetVal())
         for name, impl in IMPLEMENTATIONS.items():
             g[name] = Builtin(name, lambda it, args, call, impl=impl: impl(*args))
         g["Some"] = EnumCtor("Option", "Some", 1)
@@ -657,6 +691,42 @@ SIMPLE_OPS: dict[str, Callable[[Any, Any], Any]] = {
 def arg_ty(call: ast.Call, index: int) -> Any:
     """The static type of argument `index` of a call (known after the checker has run)."""
     return call.args[index].value.ty if index < len(call.args) else None
+
+
+DICT_METHODS = frozenset({"get", "get_or", "contains", "remove", "keys", "values", "clear", "copy"})
+SET_METHODS = frozenset({"add", "contains", "remove", "items", "clear", "copy"})
+
+
+def map_method(m: dict[Any, Any], name: str, args: list[Any]) -> Any:
+    """Methods of dict and set; each matches the C version generated by the compiler."""
+    if name == "get":
+        return (
+            EnumVal("Option", "Some", (m[args[0]],))
+            if args[0] in m
+            else EnumVal("Option", "Nothing", ())
+        )
+    if name == "get_or":
+        return m.get(args[0], args[1])
+    if name == "contains":
+        return args[0] in m
+    if name == "remove":
+        if args[0] in m:
+            del m[args[0]]
+            return True
+        return False
+    if name in ("keys", "items"):
+        return list(m.keys())
+    if name == "values":
+        return list(m.values())
+    if name == "clear":
+        m.clear()
+        return None
+    if name == "add":
+        m[args[0]] = True
+        return None
+    if name == "copy":
+        return SetVal(m) if isinstance(m, SetVal) else dict(m)
+    raise AssertionError(name)
 
 
 LIST_METHODS = frozenset(

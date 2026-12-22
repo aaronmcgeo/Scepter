@@ -37,7 +37,15 @@ pub fn validate(program: &Program) -> Result<(), Vec<String>> {
 /// The locals an instruction reads.
 pub fn uses(inst: &Inst) -> Vec<LocalId> {
     match inst {
-        Inst::Const { .. } | Inst::LoadGlobal { .. } | Inst::FuncValue { .. } => vec![],
+        Inst::Const { .. }
+        | Inst::LoadGlobal { .. }
+        | Inst::FuncValue { .. }
+        | Inst::NewMap { .. } => vec![],
+        Inst::MapGet { map, key, .. } => vec![*map, *key],
+        Inst::MapSet { map, key, value } => vec![*map, *key, *value],
+        Inst::MapMethod { map, args, .. } => {
+            std::iter::once(*map).chain(args.iter().copied()).collect()
+        }
         Inst::Copy { src, .. }
         | Inst::Unary { src, .. }
         | Inst::Convert { src, .. }
@@ -104,7 +112,10 @@ pub fn def(inst: &Inst) -> Option<LocalId> {
         | Inst::Move { dst, .. }
         | Inst::StrAppend { dst, .. }
         | Inst::Intrinsic { dst, .. }
-        | Inst::ListMethod { dst, .. } => Some(*dst),
+        | Inst::ListMethod { dst, .. }
+        | Inst::NewMap { dst }
+        | Inst::MapGet { dst, .. }
+        | Inst::MapMethod { dst, .. } => Some(*dst),
         Inst::Builtin { dst, .. } | Inst::Call { dst, .. } => *dst,
         Inst::SetField { .. }
         | Inst::ListSet { .. }
@@ -112,7 +123,8 @@ pub fn def(inst: &Inst) -> Option<LocalId> {
         | Inst::StoreGlobal { .. }
         | Inst::Dup { .. }
         | Inst::Drop { .. }
-        | Inst::Forget { .. } => None,
+        | Inst::Forget { .. }
+        | Inst::MapSet { .. } => None,
     }
 }
 
@@ -480,6 +492,24 @@ impl FuncValidator<'_> {
                     if *self.ty(*l) != Type::Prim(scepter_sema::Prim::Str) {
                         self.fail(bi, "append on something that is not a str");
                     }
+                }
+            }
+            Inst::NewMap { dst } => {
+                if !matches!(self.ty(*dst), Type::Dict(..) | Type::Set(_)) {
+                    self.fail(bi, "a new map that is not a dict or a set");
+                }
+            }
+            Inst::MapGet { dst, map, key, .. } => match self.ty(*map) {
+                Type::Dict(k, v) if **k == *self.ty(*key) && **v == *self.ty(*dst) => {}
+                _ => self.fail(bi, "a map read with the wrong types"),
+            },
+            Inst::MapSet { map, key, value } => match self.ty(*map) {
+                Type::Dict(k, v) if **k == *self.ty(*key) && **v == *self.ty(*value) => {}
+                _ => self.fail(bi, "a map store with the wrong types"),
+            },
+            Inst::MapMethod { map, .. } => {
+                if !matches!(self.ty(*map), Type::Dict(..) | Type::Set(_)) {
+                    self.fail(bi, "a map method on something that is not a dict or a set");
                 }
             }
             Inst::ListMethod { list, .. } => {

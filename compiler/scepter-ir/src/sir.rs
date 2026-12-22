@@ -117,6 +117,29 @@ pub enum Inst {
         args: Vec<LocalId>,
         loc: Span,
     },
+    /// `dst = dict()` or `set()` (the kind is the type of `dst`).
+    NewMap { dst: LocalId },
+    /// `dst = map[key]`, E0507 if the key is missing (error span `loc`). A borrowed read.
+    MapGet {
+        dst: LocalId,
+        map: LocalId,
+        key: LocalId,
+        loc: Span,
+    },
+    /// `map[key] = value`: stores both (a key that is already there keeps its place).
+    MapSet {
+        map: LocalId,
+        key: LocalId,
+        value: LocalId,
+    },
+    /// `dst = map.method(args)`: get, get_or, contains, remove, keys, values, clear, copy (dict);
+    /// add, contains, remove, items, clear, copy (set). Results are new values.
+    MapMethod {
+        dst: LocalId,
+        method: String,
+        map: LocalId,
+        args: Vec<LocalId>,
+    },
     /// A standard-library intrinsic (`__sin`, `__file_read` ...): a call into the C runtime with
     /// primitive and `str` arguments only. The result (if any) is a new value.
     Intrinsic {
@@ -451,6 +474,15 @@ impl Program {
             Inst::Drop { src } => format!("drop {}", n(src)),
             Inst::Move { dst, src } => format!("{} = move {}", n(dst), n(src)),
             Inst::Forget { src } => format!("forget {}", n(src)),
+            Inst::NewMap { dst } => format!("{} = new {}", n(dst), f.ty(*dst)),
+            Inst::MapGet { dst, map, key, .. } => format!("{} = {}[{}]", n(dst), n(map), n(key)),
+            Inst::MapSet { map, key, value } => format!("{}[{}] = {}", n(map), n(key), n(value)),
+            Inst::MapMethod {
+                dst,
+                method,
+                map,
+                args,
+            } => format!("{} = {}.{method}({})", n(dst), n(map), list(f, args)),
             Inst::ListMethod {
                 dst,
                 method,

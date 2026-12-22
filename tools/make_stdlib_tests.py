@@ -305,6 +305,177 @@ def main():
 )
 
 
+prog(
+    "dict_basics",
+    "dict: insert, update, read, get, get_or, contains, remove, keys, values, order, printing",
+    r"""
+def main():
+    m: dict[str, i64] = dict()
+    print(m, len(m))
+    m["b"] = 2
+    m["a"] = 1
+    m["c"] = 3
+    m["b"] += 10
+    print(m, len(m), m["a"], m["b"])
+    print(m.get("z"), m.get("b"), m.get_or("z", -1), m.get_or("c", -1))
+    print(m.contains("a"), m.contains("q"), m.remove("a"), m.remove("a"), m)
+    m["a"] = 5
+    print(m.keys(), m.values())
+    for k in m:
+        m[k] = m[k] * 2
+    print(m)
+    ids: dict[i64, str] = dict()
+    for i in range(20):
+        ids[i * 37 % 101] = "v" + str(i)
+    for i in range(0, 20, 3):
+        ids.remove(i * 37 % 101)
+    print(len(ids), ids.get(74), ids.get(0))
+    print(ids)
+    flags: dict[bool, f64] = dict()
+    flags[True] = 1.5
+    flags[False] = -0.0
+    print(flags)
+""",
+)
+
+prog(
+    "dict_nested",
+    "dict values that are lists, structs and other dicts; copy and clear",
+    r"""
+struct Acc:
+    name: str
+    total: i64
+
+def main():
+    groups: dict[str, list[i64]] = dict()
+    for i in range(10):
+        key = "odd"
+        if i % 2 == 0:
+            key = "even"
+        if not groups.contains(key):
+            groups[key] = []
+        groups[key].append(i)
+    print(groups)
+    accs: dict[i64, Acc] = dict()
+    accs[1] = Acc("ann", 0)
+    accs[2] = Acc("bob", 0)
+    accs[1].total += 5
+    shared = accs[2]
+    shared.total = 7
+    print(accs)
+    nested: dict[str, dict[str, i64]] = dict()
+    nested["x"] = dict()
+    nested["x"]["y"] = 1
+    print(nested, nested["x"]["y"])
+    c = groups.copy()
+    c.clear()
+    c["new"] = [1]
+    print(c, len(groups))
+""",
+)
+
+prog(
+    "word_count",
+    "a word-frequency count with dict, split and sort",
+    r"""
+# stdin: the quick brown fox jumps over the lazy dog
+# stdin: the dog barks  and the fox runs
+import std.io
+import std.string
+
+def main():
+    counts: dict[str, i64] = dict()
+    for line in std.io.read_lines():
+        for w in std.string.split_whitespace(line):
+            counts[w] = counts.get_or(w, 0) + 1
+    words = counts.keys()
+    words.sort()
+    for w in words:
+        if counts[w] > 1:
+            print(w, counts[w])
+    print(len(counts))
+""",
+)
+
+prog(
+    "set_basics",
+    "set: add, contains, remove, items, order, printing, loops",
+    r"""
+def main():
+    s: set[i64] = set()
+    print(s, len(s))
+    for x in [5, 3, 5, 1, 3, 9]:
+        s.add(x)
+    print(s, len(s), s.contains(3), s.contains(4))
+    print(s.remove(3), s.remove(3), s, s.items())
+    total = 0
+    for x in s:
+        total += x
+    print(total)
+    names: set[str] = set()
+    names.add("bo")
+    names.add("al")
+    t = names.copy()
+    t.add("cy")
+    names.clear()
+    print(names, t)
+""",
+)
+
+prog(
+    "dict_missing_key",
+    "dict: reading a missing key is a run-time error",
+    r"""
+def main():
+    m: dict[str, i64] = dict()
+    m["here"] = 1
+    print(m["here"])
+    print(m["gone"])
+""",
+)
+
+prog(
+    "dict_key_type",
+    "dict keys and set items must be integers, bool or str",
+    r"""
+def main():
+    m: dict[f64, i64] = dict()
+    print(len(m))
+""",
+)
+
+prog(
+    "dict_infer",
+    "dict() needs a type to come from",
+    r"""
+def main():
+    m = dict()
+    print(m)
+""",
+)
+
+prog(
+    "dict_cycle",
+    "objects that refer to each other through dicts are freed by the cycle collector",
+    r"""
+struct Node:
+    name: str
+    links: dict[str, Node]
+
+def main():
+    for i in range(3000):
+        a = Node("a", dict())
+        b = Node("b", dict())
+        a.links["b"] = b
+        b.links["a"] = a
+        a.links["self"] = a
+    keep = Node("keep", dict())
+    keep.links["me"] = keep
+    print(len(keep.links), keep.links["me"].name)
+""",
+)
+
+
 def float_text_program() -> str:
     """print, std.fmt.fixed and std.string.to_float on 400 seeded random doubles (all bit patterns,
     exact ties). printf and strtod are not correctly rounded on MinGW; the runtime's own exact

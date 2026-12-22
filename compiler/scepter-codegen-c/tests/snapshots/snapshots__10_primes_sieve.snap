@@ -27,6 +27,7 @@ SCT_DEFINE_LIST(sct_l_bool, bool, sct_t_l_bool, SCT_DUP_l_bool)
 SCT_DEFINE_LIST_METHODS(sct_l_bool, bool, SCT_DUP_l_bool, SCT_DROP_l_bool)
 SCT_DEFINE_LIST_EQ(sct_l_bool, bool, SCT_EQ_NUM)
 
+
 static void sct_dc_l_i64(sct_obj *o) {
     sct_l_i64 *l = (sct_l_i64 *)o;
     free(l->data);

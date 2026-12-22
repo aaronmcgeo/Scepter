@@ -8,8 +8,8 @@ Plan: PHASE3_PROMPT.md. Started 2026-12-22. Rules: CLAUDE.md "Working mode: auto
 
 ## Resume point
 
-**Now:** P3-M5 in progress. Done: intrinsics, std.math/string/fmt/io/fs/time/random/env, list methods, tests/stdlib (14). Next: `dict[K, V]` and `set[T]` (prototype + compiler + runtime), then docs/stdlib/*.md, study note, commit.
-**Last completed task:** P3-M5 part 1 (stdlib modules, intrinsics, list methods, exact float text).
+**Now:** P3-M6 (LLVM backend: textual IR via clang, `--backend`, differential tests against the C backend) is next.
+**Last completed task:** P3-M5 standard library: 8 std modules, intrinsics, list methods, dict/set, exact float text, tests/stdlib (22), docs/stdlib.
 **Next task:** design RC runtime (header, allocator, leak tracker) and the dup/drop insertion pass in scepter-ir.
 
 ## Milestones
@@ -19,7 +19,7 @@ Plan: PHASE3_PROMPT.md. Started 2026-12-22. Rules: CLAUDE.md "Working mode: auto
 - [x] P3-M2 Memory foundation (RC, allocator, leak tracker; arena removed): all programs leak-free, rc_fuzz 300/300, ASan/LSan/UBSan 107/107 + 100 fuzz
 - [x] P3-M3 Atom Economy optimizations: matmul2d 672M -> 771 count changes; all tests, rc_fuzz 300 and ASan 260 green
 - [x] P3-M4 Cycles: 9 cycle programs leak-free on both backends; rc_fuzz 900 with random cycles; acyclic C unchanged
-- [ ] P3-M5 Standard library
+- [x] P3-M5 Standard library: std.math/string/fmt/io/fs/time/random/env, list methods, dict/set; tests/stdlib 22 on both backends; map/filter/reduce and f-strings deferred
 - [ ] P3-M6 LLVM backend
 - [ ] P3-M7 SIMD and par for
 - [ ] P3-M8 Performance

@@ -581,6 +581,14 @@ xs.copy() -> list[T]
 `remove`, `index` and `contains` need items with `==` (numbers, `bool`, `str`), and `sort` needs
 items with an order (numbers, `str`); anything else is E0407.
 
+`dict[K, V]` and `set[T]` are built-in types (DQ-45). Keys and items are integers, `bool` or `str`
+(otherwise E0303). An empty one takes its type from the context: `m: dict[str, i64] = dict()`,
+`s: set[i64] = set()` (otherwise E0406). `m[k]` reads (E0507 "key not found" if missing),
+`m[k] = v` adds or replaces, `len(m)` and `for k in m` work, and both remember insertion order.
+Methods: dict `get -> Option[V]`, `get_or(k, default)`, `contains`, `remove -> bool`, `keys`,
+`values`, `clear`, `copy`; set `add`, `contains`, `remove -> bool`, `items`, `clear`, `copy`.
+Printing: `{"a": 1}`, `{1, 2}`, and `set()` for an empty set. Details: docs/stdlib/map.md.
+
 ### SIMD vectors (DQ-37)
 
 `vec[f32, 8]` is a fixed-size vector of 8 lanes with elementwise `+ - * /` and `.sum()`.
@@ -602,7 +610,7 @@ What v0 deliberately does not have, or does only partly. Each item is either def
 
 **Language, simply not there yet**
 
-- No tuples, dictionaries, sets, characters, string indexing, slicing, or `in` as an operator.
+- No tuples, characters, string indexing, slicing, or `in` as an operator. (v0.2 adds `dict` and `set`.)
 - No negative list indexes (an error, E0502). (v0.2 adds the list methods above.)
 - No fixed-size arrays, no user-defined operators, no overloading, no default arguments for
   functions (only struct fields have defaults), no keyword arguments for functions.
@@ -679,3 +687,4 @@ file (after the 20th it stops).
 | E0504 | stack overflow | Recursion is too deep. |
 | E0505 | invalid operation | A negative integer exponent, a zero `range` step, `sqrt` of a negative number, a shift too large. |
 | E0506 | not implemented | Tensors and `grad` are syntax-only in v0. |
+| E0507 | key not found | `m[k]` where the dict has no key `k` (use `m.get(k)` or `m.contains(k)`). |

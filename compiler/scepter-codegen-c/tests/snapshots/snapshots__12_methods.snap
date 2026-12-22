@@ -26,6 +26,7 @@ static SCT_UNUSED const sct_type sct_t_s_Counter;
 static SCT_UNUSED const sct_type sct_t_s_Vec2;
 
 
+
 static SCT_UNUSED const sct_type sct_t_s_Counter = {"Counter", NULL, NULL};
 
 static SCT_UNUSED const sct_type sct_t_s_Vec2 = {"Vec2", NULL, NULL};

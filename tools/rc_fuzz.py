@@ -97,7 +97,7 @@ class Gen:
 
     def stmt(self, depth: int) -> None:
         r, c, n = self.r, self.pick, self.num
-        k = r.randrange(33)
+        k = r.randrange(41)
         if k == 0:
             self.emit(depth, f'{c(S)} = {c(S)} + "{chr(97 + n() % 26)}"')
         elif k == 1:
@@ -178,6 +178,31 @@ class Gen:
             self.emit(depth + 2, f"{c(ND)}.kids = []")
         elif k == 32:
             self.emit(depth, f"print(nd_sum({c(ND)}), len({c(ND)}.kids))")
+        elif k == 33:
+            self.emit(depth, f"dm[{c(S)}] = {c(B)}")
+        elif k == 34:
+            key = c(S)
+            self.emit(depth, f"if dm.contains({key}):")
+            self.emit(depth + 1, f"{c(B)} = dm[{key}]")
+        elif k == 35:
+            self.emit(depth, f"dm.remove({c(S)})")
+        elif k == 36:
+            self.emit(depth, f"dl[{r.randint(0, 5)}] = {c(L)}")
+        elif k == 37:
+            self.emit(depth, f"{c(L)} = dl.get_or({r.randint(0, 5)}, {c(L)})")
+        elif k == 38:
+            self.emit(depth, f"st.add({c(S)})")
+            self.emit(depth, f"st.remove({c(S)})")
+        elif k == 39:
+            self.emit(depth, "for dk in dm:")
+            self.emit(depth + 1, f"dm[dk].tag({c(S)})")
+        elif k == 40:
+            self.emit(depth, "print(len(dm), dm.keys(), len(dl), st)")
+            self.emit(depth, f"match dm.get({c(S)}):")
+            self.emit(depth + 1, "case Some(x):")
+            self.emit(depth + 2, "print(x.name)")
+            self.emit(depth + 1, "case _:")
+            self.emit(depth + 2, "print(dl.values())")
         elif k == 22 and depth < 3:
             self.emit(depth, f"for i{depth} in range({r.randint(1, 3)}):")
             for _ in range(r.randint(1, 3)):
@@ -222,6 +247,9 @@ class Gen:
             self.emit(d, f'{t} = Tree.Leaf("t{i}")')
         for i, v in enumerate(ND):
             self.emit(d, f"{v} = Nd({i}, Nothing, [])")
+        self.emit(d, "dm: dict[str, Box] = dict()")
+        self.emit(d, "dl: dict[i64, list[i64]] = dict()")
+        self.emit(d, "st: set[str] = set()")
         for _ in range(r.randint(10, 30)):
             self.stmt(d)
         for s in S:
@@ -234,6 +262,7 @@ class Gen:
             self.emit(d, f"print(size({t}))")
         for v in ND:
             self.emit(d, f"print(nd_sum({v}), len({v}.kids))")
+        self.emit(d, "print(len(dm), dl, st)")
         return HEADER + "\n".join(self.lines) + "\n"
 
 

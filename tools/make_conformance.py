@@ -1477,6 +1477,9 @@ def main() -> int:
         if code == 70:
             err = [part for part in stderr.split("error[")[1:2]][0][:5]
             body.append(f"# expect runtime error[{err}]")
+        elif code == 65:
+            for part in stderr.split("error[")[1:]:
+                body.append(f"# expect error[{part[:5]}]")
         elif code != 0:
             print(f"!! {name}: the prototype exited with {code}:\n{stderr}", file=sys.stderr)
             bad += 1

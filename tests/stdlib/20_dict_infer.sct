@@ -1,0 +1,8 @@
+# Shows: dict() needs a type to come from.
+# Expected output comes from the Python prototype (the reference).
+
+def main():
+    m = dict()
+    print(m)
+
+# expect error[E0406]
