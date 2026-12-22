@@ -71,5 +71,15 @@ New questions found during coding get the next ID and go into the right batch.
 | DQ-36 | Module system | decided | decisions.md, 2026-12-22 | File = module; `import`, `from ... import`. |
 | DQ-37 | SIMD vector type syntax | decided | decisions.md, 2026-12-22 | `vec[f32, 8]`. |
 | DQ-38 | `par for` semantics | decided | decisions.md, 2026-12-22 | Independent iterations; E0415 for races. |
-| DQ-39 | User-facing arenas | deferred | decisions.md, 2026-12-22 | Phase 4. |
+| DQ-39 | User-facing arenas | decided | decisions.md, 2026-12-22 | Decided in Phase 4 as DQ-59. |
 | DQ-40 | Release-mode safety policy review | decided | decisions.md, 2026-12-22 | Phase 2 policy kept. |
+| DQ-51 | Tensor type syntax and semantics | decided | decisions.md, 2026-12-22 | `Tensor[f32, B, 784]`, `*S` for any dimensions. |
+| DQ-52 | Dynamic dimensions | decided | decisions.md, 2026-12-22 | `?`, checked where a type says more. |
+| DQ-53 | Broadcasting | decided | decisions.md, 2026-12-22 | NumPy and PyTorch rules, at compile time. |
+| DQ-54 | Tensor value semantics | decided | decisions.md, 2026-12-22 | Shared buffers, copy-on-write. |
+| DQ-55 | `grad` API | decided | decisions.md, 2026-12-22 | `grad(f)`, `wrt=[...]`, `value_and_grad(f)`. |
+| DQ-56 | Which functions are differentiable | decided | decisions.md, 2026-12-22 | Float code with control flow; no I/O. |
+| DQ-57 | `model` blocks | decided | decisions.md, 2026-12-22 | Parameters are the tensors inside. |
+| DQ-58 | Device placement | decided | decisions.md, 2026-12-22 | `orb.device`, `.to(...)`, CPU fallback. |
+| DQ-59 | Step arenas | decided | decisions.md, 2026-12-22 | `with orb.step():`. |
+| DQ-60 | Default dtype and precision | decided | decisions.md, 2026-12-22 | `f32`; reductions in a fixed order. |

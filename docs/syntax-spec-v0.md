@@ -562,6 +562,9 @@ The check is conservative:
 - calling a function or method that changes one of its parameters (directly or through other calls)
   with shared data is E0415;
 - `print`, reading stdin and file access are E0415 (their order would depend on the scheduling);
+- a list that the body writes as `out[i]` may only be read as `out[i]` (or `len(out)`): any other read
+  of it (`out[i - 1]`, `total(out)`) is E0415. If two different names are the same list at run time, the
+  loop runs on one thread, in order;
 - the loop variable cannot be assigned;
 - `return`, and `break` of the `par for` itself, are E0416 "not allowed in a `par for` body".
 
@@ -613,7 +616,69 @@ Printing: `{"a": 1}`, `{1, 2}`, and `set()` for an empty set. Details: docs/stdl
 
 ### SIMD vectors (DQ-37)
 
-`vec[f32, 8]` is a fixed-size vector of 8 lanes with elementwise `+ - * /` and `.sum()`.
+`vec[T, N]` is a value of N lanes; T is `f32` or `f64`, N is 2, 4, 8 or 16.
+
+```python
+def dot(x: list[f32], y: list[f32]) -> f32:
+    acc: vec[f32, 8] = vec_fill(0.0)
+    for k in range(len(x) // 8):
+        a: vec[f32, 8] = vec_load(x, 8 * k)  # x[8k], ... x[8k + 7]; E0502 if not all exist
+        b: vec[f32, 8] = vec_load(y, 8 * k)
+        acc += a * b  # + - * / lane by lane; a number fills all lanes
+    return acc.sum()  # adds the two halves until one lane is left
+```
+
+`vec_store(xs, i, v)` writes the lanes to a list, `v[i]` reads one lane. The vector type of
+`vec_load` and `vec_fill` comes from where the value goes (E0406 when nothing says it). Dividing by
+zero gives inf or nan in that lane, not E0501. Only the compiler has vectors; the Python prototype is
+frozen at v0.2.
+
+## v0.3: tensors and gradients (Phase 4)
+
+Replaces "AI syntax (syntax and type rules only in v0)" where they differ. The compiler implements this
+section; the Python prototype is frozen at v0.2.
+
+### Tensor types (DQ-51 to DQ-53)
+
+```
+tensor_type = "Tensor" "[" dtype { "," dim } "]" ;
+dim         = INT | NAME | "?" | "*" NAME ;
+dtype       = "f32" | "f64" | "i32" | "i64" ;
+```
+
+- An integer is a fixed size. A name is a dimension variable: in one function the same name is the same
+  size. `?` is a size known only at run time. `*S` is any number of dimensions (at most one per type).
+- `Tensor[f32]` has no dimensions: one number.
+- Calling a function solves its dimension variables from the arguments: with
+  `def f(x: Tensor[f32, B, N], w: Tensor[f32, N, M]) -> Tensor[f32, B, M]`, both `N` must agree.
+- A mismatch that can be seen is an error at compile time: E0417 (shapes do not fit), E0418 (wrong
+  number of dimensions), E0419 (dtypes differ). Sizes behind `?` are checked where a value reaches a type
+  that says more: E0511 at run time.
+- Elementwise operations broadcast: shapes are aligned at the last dimension and a size of 1 stretches.
+
+### Tensor values (DQ-54, DQ-60)
+
+`+ - * /`, comparisons (1.0 where true, 0.0 elsewhere), `-x`, `x ** p` with a number, `x @ y`. A number
+next to a tensor takes its dtype. `b = a` shares the buffer; nothing one name does can be seen through
+another. Functions and methods: docs/tensors.md.
+
+### Gradients (DQ-55, DQ-56)
+
+```python
+def loss(w: Tensor[f32, N], x: Tensor[f32, B, N], y: Tensor[f32, B]) -> Tensor[f32]:
+    d = x @ w - y
+    return (d * d).mean()
+
+
+dloss = grad(loss)  # the gradient for w
+g = dloss(w, x, y)
+r = value_and_grad(loss)(w, x, y)  # r.value, r.grad
+s = grad(loss, wrt=[0, 1])(w, x, y)  # s.g0, s.g1
+```
+
+`f` returns a float or a tensor of one item. Integers are constants; floats, float tensors, and structs
+and lists of them have gradients. Inside `f`, input and output are E0420, and `par for` and other
+constructs without a derivative are E0421.
 
 ## Known gaps
 
@@ -704,6 +769,11 @@ file (after the 20th it stops).
 | E0414 | missing field | A struct is constructed without a value for a field that has no default. |
 | E0415 | possible data race | A `par for` body writes to something shared between iterations, or does input/output. |
 | E0416 | not allowed in a `par for` body | `return`, or `break` of the `par for` itself. |
+| E0417 | shapes do not fit | Two tensor shapes that an operation, a call or an assignment needs to agree. |
+| E0418 | wrong number of dimensions | An operation needs a tensor with more or fewer dimensions. |
+| E0419 | dtypes differ | Tensors of different element types meet, or an operation is not defined for one. |
+| E0420 | input or output in a gradient | `grad` of a function that prints, reads or writes. |
+| E0421 | no derivative | `grad` of something that cannot be differentiated. |
 | E0501 | division by zero | `/`, `//` or `%` with a zero divisor. |
 | E0502 | index out of range | A list index is negative or too large. |
 | E0503 | integer overflow | A result does not fit its integer type. |
@@ -711,3 +781,4 @@ file (after the 20th it stops).
 | E0505 | invalid operation | A negative integer exponent, a zero `range` step, `sqrt` of a negative number, a shift too large. |
 | E0506 | not implemented | Tensors and `grad` are syntax-only in v0. |
 | E0507 | key not found | `m[k]` where the dict has no key `k` (use `m.get(k)` or `m.contains(k)`). |
+| E0511 | shape mismatch | Tensor sizes that were only known at run time do not fit. |

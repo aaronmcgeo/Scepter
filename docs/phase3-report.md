@@ -13,9 +13,9 @@ and `par for`. Built in autonomous mode; every decision is in docs/decisions.md.
 | Standard library (strings, lists, maps, sets, formatting, files, math, time, random, arguments), docs and tests | ✅ |
 | Modules as specified; the standard library imported like user code | ✅ |
 | LLVM back end: identical output to C on the full suite; default where available | ✅ |
-| Aliasing: `noalias`/`restrict` only where proven, a loop that vectorizes because of it | ❌ not done |
-| SIMD vector types and `par for`, races rejected at compile time | ❌ partly: `par for` ✅, SIMD `vec` moved to Phase 4 |
-| Benchmarks: geometric mean within 10% of C, none over 1.5x | ❌ laptop 1.41x (LLVM) / 1.45x (C), Linux CI 1.28x / 1.34x; published with analysis |
+| Aliasing: `noalias`/`restrict` only where proven, a loop that vectorizes because of it | ✅ after v0.2.0 (tools/alias_test.py) |
+| SIMD vector types and `par for`, races rejected at compile time | ✅ `vec` after v0.2.0 (tests/native/) |
+| Benchmarks: geometric mean within 10% of C, none over 1.5x | ❌ at v0.2.0: laptop 1.41x (LLVM) / 1.45x (C), Linux CI 1.28x / 1.34x. After the audit 1.11x / 1.09x on the laptop; word_freq (1.7x) is still over 1.5x |
 | CI green on Linux and Windows; sanitizer jobs green | ✅ (run of `5aae843`, tagged v0.2.0) |
 | Docs, CHANGELOG, devlog 004 draft, tag `v0.2.0`, GitHub release | ✅ |
 
@@ -50,6 +50,20 @@ and `par for`. Built in autonomous mode; every decision is in docs/decisions.md.
   mean 1.41x C (LLVM) and 1.45x (C back end): the 10% target is **not met**; nbody (2.1x) and
   word_freq (2.9x) exceed 1.5x. The analysis and next steps are in bench/RESULTS.md. Two LLVM
   back end bugs found and fixed on the way (no LTO on Windows; helpers never inlined).
+
+## Finished after v0.2.0
+
+The gaps left at the release were closed at the start of Phase 4 (released with v0.3.0):
+
+- **Aliasing**: loop guards that prove buffers disjoint and indices in range (docs/memory-model.md).
+- **SIMD `vec`**: on a 4096-item dot product 7 to 10 times as fast as the plain loop, which compilers
+  must keep scalar (bench/par/dot_vec.sct).
+- **Atom Economy**: quiet functions, shared `for` snapshots, moves into new containers, drops at the last
+  use, in-place growth of long strings.
+- **ThreadSanitizer** on tests/par: found the debug call counter and one flag of the runtime being
+  touched by all threads (harmless values, still data races); fixed.
+- **Race checker**: it accepted `out[i] = out[i - 1]`. Fixed in both checkers.
+- **Peak memory against C** is part of `python tasks.py bench`.
 
 ## Bugs found by the Phase 3 tests
 
@@ -102,17 +116,13 @@ and `par for`. Built in autonomous mode; every decision is in docs/decisions.md.
 | --- | --- | --- |
 | Compile-time reuse tokens (Perceus-style drop-then-reuse) | The LIFO free lists already hand the dead object's memory to the next object of its size; tokens would also skip the free-list push/pop | Phase 4 if profiles show allocator time |
 | Scratch arena for temporaries | Stack allocation covers the non-escaping structs measured so far | Revisit with tensors (DQ-39) |
-| Borrowed reads across blocks and calls | Kept conservative (any call ends a borrow) so the rule is easy to trust | Needs a "callee frees nothing" summary per function |
 | Cycle collection cost on large live graphs | Each collection walks everything reachable from the possible roots (a 100,000-node ring is walked 10 times while it is built) | Generational or incremental marking; Phase 7's background collector |
 | `map`, `filter`, `reduce` on lists | They need function values and generics | Phase 4, with generics |
 | f-strings | DQ-04 kept them out of v0; v0.2 has `std.fmt` | A later language milestone |
 | `{...}` literals for dict and set | Construction is `dict()` / `set()` plus assignments | Small parser change when wanted |
-| LLVM aliasing metadata (`noalias`, TBAA) | DQ-33 allows it only where proven; there is no proof machinery yet | With the tensor work in Phase 4 (non-overlapping buffers) |
 | LLVM debug info (DWARF line tables) | Correctness first; `-g` covers the C helpers and the runtime | Add `!DILocation` from SIR spans |
 | LLVM back end on the Windows CI runner | Its clang targets MSVC; the back end is tested on Windows locally with MinGW clang and on Linux in CI | A MinGW clang on the runner |
-| Benchmark target (geometric mean within 10% of C, none over 1.5x) | Measured 1.41x (LLVM); nbody 2.1x, word_freq 2.9x; the causes are in bench/RESULTS.md | Inline struct layout in lists, bounds-check hoisting, single-lookup dict update, `split_whitespace` intrinsic; then re-measure on quiet Linux CI |
-| Peak memory against the C references | The C references have no allocation counter; Scepter's peaks are in docs/atom-economy-report.md | Count malloc calls in the references (or measure peak RSS on Linux) |
-| SIMD `vec[f32, 8]` (DQ-37) | Second on the prompt's cut order; M8 and the release needed the time | Phase 4, with the tensor work |
+| Benchmark target: no benchmark over 1.5x | word_freq is at 1.7x: it builds a list of all words where C counts while it scans | A lazy `split`, or reading words from a cursor |
 | Per-thread free lists for `par for` | One runtime lock serializes allocation inside `par for` bodies; the measured bodies allocate little | When a profile shows the lock |
 | `par for` over a list, with a step, over u64 | These run on one thread (correct, not parallel) | Chunk list indexes the same way as ranges |
 | E0504 inside `par for` bodies (debug) | Call depth is not counted there (no working thread-local storage on MinGW clang) | Per-thread depth passed in the trampoline |

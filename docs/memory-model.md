@@ -129,8 +129,42 @@ end to end: all programs run leak-free under the debug tracker and the sanitizer
 `rc_fuzz.py` compares 300 random programs with the prototype.
 
 Not done in P3-M3 (see docs/phase3-report.md): compile-time reuse tokens (Perceus-style
-`drop`-then-reuse of the same memory for a new object), a scratch arena for temporaries, and
-borrowing across blocks or calls.
+`drop`-then-reuse of the same memory for a new object) and a scratch arena for temporaries.
+
+### Quiet functions, shared snapshots, early drops
+
+- A function that only looks at heap values (reads fields and items, compares, calls functions like
+  itself) is **quiet**: nothing can be freed while it runs, so none of its locals needs a count. The
+  compiler finds these functions over the whole program (`quiet_funcs`). `count` in
+  bench/binary_trees.sct and `advance` in bench/nbody.sct change no count at all.
+- `for x in xs` walks over a snapshot of `xs`. When nothing that runs during the loop changes a list of
+  that type, the snapshot is `xs` itself (`share_snapshots`).
+- A value is dropped **after its last use**, not at the end of the function (`early_drops`). A block that
+  no longer needs a local drops it at its start; dropping an empty local does nothing.
+
+## Aliasing (DQ-33)
+
+`q = p` makes two names for one object, so the compiler never assumes that two references differ.
+It proves it where that pays: in innermost `range` loops over lists of numbers (`loops.rs`). In front
+of such a loop goes a guard that is evaluated once:
+
+```text
+ok = guard: 0 <= first index, last index < len(x), the same for y, and x != y
+branch ok ? fast : original
+```
+
+- Indices of the form `a*i + b` reach their extremes in the first and the last iteration, so two checks
+  cover the loop and the fast copy has none.
+- Two list objects never share a buffer, so comparing the two pointers proves that the buffers are
+  disjoint. In the fast copy the LLVM back end marks the accesses with `alias.scope` / `noalias`, and
+  the C back end passes the buffers to the loop as `restrict` parameters. Nothing else in the generated
+  code carries either.
+- If the guard fails, the original loop runs with its checks: errors keep their position and everything
+  before them happens as usual.
+
+`tools/alias_test.py` shows a loop that vectorizes only because of the proof: with the metadata LLVM
+makes vector additions, without it none. `tools/loop_fuzz.py` compares random loops, with lists that
+are the same object and indices that run out of range, with the prototype.
 
 ## Cycles (P3-M4)
 

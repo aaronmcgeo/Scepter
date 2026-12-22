@@ -1,6 +1,6 @@
 # Scepter progress
 
-Phase 3 is current. Phases 1 and 2 are finished; Phase 0 leftovers are carried forward (below).
+Phase 4 is current (release v0.3.0). Phases 1 to 3 are finished; Phase 0 leftovers are carried forward (below).
 
 # Phase 3 progress: Atom Economy, standard library, LLVM (v0.2)
 
@@ -8,9 +8,10 @@ Plan: PHASE3_PROMPT.md. Started 2026-12-22. Rules: CLAUDE.md "Working mode: auto
 
 ## Resume point
 
-**Now:** PHASE 3 IS FINISHED (v0.2.0, 2026-12-22). Open: publish devlog 004 (Aaron's go-ahead).
-**Last completed task:** P3-M9: docs, phase3-report (exit criteria, recommendations), CHANGELOG 0.2.0, devlog 004 draft, tag v0.2.0, GitHub release.
-**Next task:** Phase 4 (tensors, `grad`, Orb on CPU, Vulkan): see docs/phase3-report.md, "Recommendations for Phase 4".
+**Now:** Phase 4 is finished as v0.3.0. Aaron agreed to the commit on 2026-12-22 ("ok we shall commit phase 4 we can improve it in the next phase").
+**Next phase:** 4.5 (v0.4.0): the Vulkan back end, and the open speed work.
+**Open speed work:** the GPT training step takes 228 ms with 6 threads (target 200, PyTorch 216). With 8 threads it is slower and unsteady (274 ms, 233 to 334; PyTorch 211); the cause is not known. Profile: bench/RESULTS-phase4.md.
+**Design notes for the whole phase:** docs/phase4-design.md.
 
 ## Milestones
 
@@ -24,6 +25,20 @@ Plan: PHASE3_PROMPT.md. Started 2026-12-22. Rules: CLAUDE.md "Working mode: auto
 - [x] P3-M7 par for: thread pool, race checker (E0415, E0416), atomic RC during loops; tests/par/ (12 programs); speedup recorded. SIMD `vec` cut to Phase 4 (prompt's cut order)
 - [x] P3-M8 Performance: 6 new benchmarks + C references, both back ends, bench/RESULTS.md (geomean 1.41x C, target missed, analysed); LTO + inlining fixes
 - [x] P3-M9 Release v0.2.0: docs, report, CHANGELOG, devlog 004 draft (not published), tag v0.2.0, GitHub release
+
+### Phase 4 (tensors, grad, Orb on the CPU; release v0.3.0)
+
+- [x] P4-M0 Step 0: audit, repo moved to D:\\Aaron\\T3 Code\\Scepter, prompts private, scepter-vizier crate + --vizier-report, DQ-51 to DQ-60, spec v0.3
+- [x] P4-M1 Branding: tools/brand.py, assets/brand/, README header, docs/brand.md
+- [x] P4-M2 Shape types
+- [x] P4-M3 Tensor runtime and reference primitives
+- [x] P4-M4 Vizier tensor passes and CPU kernels
+- [x] P4-M5 `grad`
+- [x] P4-M6 Orb v0.1
+- [ ] P4-M7 Vulkan back end: **moved to Phase 4.5 (v0.4.0)**
+- [x] P4-M8 Demos (CPU)
+- [x] P4-M9 Benchmarks (published; the 200 ms target is missed)
+- [x] P4-M10 Docs, report, final checks, the commit question
 
 # Phase 2 progress: Stage 0 compiler (Rust, emits C)
 

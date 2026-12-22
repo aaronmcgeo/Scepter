@@ -2,6 +2,42 @@
 
 All notable changes to Scepter. Versions follow [Semantic Versioning](https://semver.org).
 
+## [0.3.0] - 2026-12-22
+
+Tensors, gradients and Orb, a library for neural networks, on the CPU.
+
+### Added
+
+- **Tensors** (docs/tensors.md): `Tensor[f32, B, 784]`, with shapes checked at compile time (E0417 to E0419)
+  and sizes written `?` checked at run time (E0511).
+- **`grad` and `value_and_grad`** (docs/grad.md): reverse-mode differentiation in the compiler, through
+  loops, branches, structs and lists (E0420, E0421).
+- **Orb** (docs/orb/): layers, losses, optimizers, data helpers and safetensors files.
+- **Vizier** (docs/vizier.md), the optimizer as a crate of its own, fuses tensor operations;
+  `--vizier-report` and `--no-fuse`.
+- Demos in `examples/ai/`: two small networks and a GPT.
+- `with orb.step():`, `from orb import nn`, `from std import math`.
+- SIMD vectors: `vec[f32, 8]` and friends, `vec_load`, `vec_store`, `vec_fill`, `.sum()` (DQ-37).
+- Bounds-check hoisting with aliasing proofs for loops over lists of numbers.
+- `python tasks.py orb-test`, `bench-phase4` and `check --quick`.
+- A logo (docs/brand.md).
+
+### Changed
+
+- Values are freed after their last use; functions that only read heap values do no counting.
+- Reading other items of a list that a `par for` writes is E0415 (`out[i] = out[i - 1]` was accepted).
+- Threads of the pool look for work briefly before they sleep.
+
+### Fixed
+
+- Memory: a value stored twice, or next to another moved value, at its last use could be freed too
+  early (`[a, b, a]`, `P(q.name, q.xs)`). Present in v0.2.0.
+- Memory: a struct could be freed between reading its last field and keeping that field's value.
+
+### Not in this release
+
+- GPUs: a Vulkan back end is planned for v0.4.0 (docs/gpu.md).
+
 ## [0.2.0] - 2026-12-22
 
 Atom Economy memory, modules, a standard library, an LLVM back end and `par for`.
