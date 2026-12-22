@@ -22,6 +22,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # lld links the LLVM back end's release builds with LTO (and makes LLVM the default back end).
+      - name: Install lld (Linux)
+        if: matrix.os == 'ubuntu-latest'
+        run: sudo apt-get update && sudo apt-get install -y lld
+
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"

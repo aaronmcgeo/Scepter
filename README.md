@@ -2,7 +2,7 @@
 
 A compiled language with Python syntax, built to run AI fast on small machines.
 
-**Status: v0.2.0.** `scepter` compiles Scepter to native programs through LLVM IR (with clang) or C.
+**Status: v0.2.0.** `scepter` compiles Scepter to native programs through LLVM IR (with clang and lld) or C.
 The language has functions, structs, enums with `match`, lists, dicts, sets, `Option` and `Result`,
 modules, a standard library (`std.math`, `std.string`, `std.fs` ...), and `par for` loops that run
 on every core with data races rejected at compile time. Memory is "Atom Economy": reference counting

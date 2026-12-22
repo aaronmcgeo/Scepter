@@ -279,13 +279,14 @@ fn run(opts: &Options) -> u8 {
         release: opts.release,
         unchecked: opts.unchecked,
     };
-    // LLVM is the default where the C compiler is clang (it compiles the IR).
+    // LLVM is the default where it is fast: the C compiler is clang (it compiles the IR) and lld is
+    // there for link-time optimization (without LTO the C helpers stay calls, slower than C).
     let backend = opts
         .backend
         .clone()
         .or_else(|| std::env::var("SCEPTER_BACKEND").ok())
         .unwrap_or_else(|| {
-            if compiler.kind == CcKind::Clang {
+            if compiler.kind == CcKind::Clang && build::have_lld() {
                 "llvm"
             } else {
                 "c"

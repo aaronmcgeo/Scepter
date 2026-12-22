@@ -20,7 +20,7 @@ Atom Economy memory, modules, a standard library, an LLVM back end and `par for`
   `std.time`, `std.random`, `std.env`; list methods (`pop`, `insert`, `remove`, `index`, `contains`,
   `sort`, `reverse`, `clear`, `extend`, `copy`); `dict[K, V]` and `set[T]` (DQ-45, E0507).
 - **LLVM back end**: textual LLVM IR compiled by clang (no LLVM libraries), with C helpers generated
-  from the C back end; the default when the C compiler is clang. `--backend c|llvm`, `emit-llvm`.
+  from the C back end; the default when the C compiler is clang and `ld.lld` is installed. `--backend c|llvm`, `emit-llvm`.
   Release builds use LTO and the native CPU's features.
 - **`par for`** (DQ-38): iterations of `range` loops run on a thread pool (`SCEPTER_THREADS`);
   reference counts are atomic while a loop runs. A compile-time race checker rejects bodies that

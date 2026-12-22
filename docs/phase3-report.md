@@ -69,6 +69,8 @@ and `par for`. Built in autonomous mode; every decision is in docs/decisions.md.
   `-pthread` for non-Windows targets and clang builds crashed (M7).
 - Thread-local storage crashes with the MinGW clang 16 set-up (a 3-line `_Thread_local` program
   segfaults), so the debug call-depth counter pauses during `par for` instead (M7).
+- Linux CI had no `ld.lld`, so its LLVM release builds had no LTO either and ran up to 2.9x slower
+  than the C back end; LLVM is now the default only where lld exists, and CI installs it (M9).
 - tools/atom_report.py counted almost nothing on the LLVM back end (the default since M6): its count
   changes are inline IR, which `-DSCT_COUNT_RC` cannot instrument. It counts on the C back end now
   (M8).
