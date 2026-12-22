@@ -66,6 +66,7 @@ fn programs() -> Vec<PathBuf> {
         "tests/modules",
         "tests/memory",
         "tests/stdlib",
+        "tests/par",
     ] {
         let mut files: Vec<_> = fs::read_dir(root().join(dir))
             .unwrap()

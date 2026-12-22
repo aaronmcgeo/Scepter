@@ -166,8 +166,14 @@ pub fn build(
         cmd.arg("-Wl,/STACK:67108864");
     } else {
         cmd.arg("-lm");
-        if target.contains("mingw") || (target.is_empty() && cfg!(windows)) {
+        // MinGW: gcc says `x86_64-w64-mingw32`, clang `x86_64-w64-windows-gnu`.
+        if target.contains("mingw")
+            || target.contains("windows")
+            || (target.is_empty() && cfg!(windows))
+        {
             cmd.arg("-Wl,--stack,67108864");
+        } else {
+            cmd.arg("-pthread"); // the `par for` thread pool (Windows uses Win32 threads)
         }
     }
     if verbose {

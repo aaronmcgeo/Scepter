@@ -35,6 +35,7 @@ from dataclasses import dataclass, field
 from . import ast
 from .diagnostics import CompileError, Diagnostic
 from .intrinsics import SIGNATURES as INTRINSICS
+from .race import Func, ParLoop, check_races
 from .source import Source, Span
 from .types import (
     BOOL,
@@ -151,6 +152,7 @@ class _Checker:
         self.scopes: list[dict[str, Type]] = [{}]
         self.loop_depth = 0
         self.ret: Type = NONE  # the declared return type of the function being checked
+        self.par_loops: list[ParLoop] = []  # every `par for`, for the race checker
 
     # ---- reporting errors ----
 
@@ -162,9 +164,22 @@ class _Checker:
         self.declare_names()
         self.resolve_signatures()
         self.check_bodies()
+        if not self.errors:
+            self.errors = check_races(self.race_funcs(), set(self.consts), self.par_loops)
         if self.errors:
             self.errors.sort(key=lambda d: d.span.start)
             raise CompileError(self.errors)
+
+    def race_funcs(self) -> dict[str, Func]:
+        """Every function and method (`Struct.method`) for the race checker (race.py)."""
+        out = {
+            name: Func([p.name for p in sig.node.params], sig.node.body)
+            for name, sig in self.funcs.items()
+        }
+        for sname, info in self.structs.items():
+            for mname, sig in info.methods.items():
+                out[f"{sname}.{mname}"] = Func([p.name for p in sig.node.params], sig.node.body)
+        return out
 
     # ================= pass 1: declare names =================
 
@@ -604,6 +619,8 @@ class _Checker:
                     it.span,
                     "a `for` loop needs a list, dict, set or `range(...)`",
                 )
+        if s.parallel:
+            self.par_loops.append(ParLoop(s, {n for scope in self.scopes for n in scope}))
         self.scopes.append({})
         self.declare_var(s.var, var_type, s.var_span)
         self.loop_depth += 1

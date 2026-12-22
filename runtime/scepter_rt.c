@@ -16,6 +16,7 @@
 #include <io.h>
 #include <windows.h>
 #else
+#include <pthread.h>
 #include <signal.h>
 #include <unistd.h>
 #endif
@@ -23,6 +24,19 @@
 /* ---- start-up ---- */
 
 int64_t sct_depth = 0;
+int sct_par_active = 0;
+
+/* One lock for the shared state of the runtime (the free lists, the leak list, the statistics,
+ * the cycle collector's roots, error output), taken only while a `par for` runs. */
+#ifdef _WIN32
+static SRWLOCK rt_lock_ = SRWLOCK_INIT;
+static void rt_lock(void) { AcquireSRWLockExclusive(&rt_lock_); }
+static void rt_unlock(void) { ReleaseSRWLockExclusive(&rt_lock_); }
+#else
+static pthread_mutex_t rt_lock_ = PTHREAD_MUTEX_INITIALIZER;
+static void rt_lock(void) { pthread_mutex_lock(&rt_lock_); }
+static void rt_unlock(void) { pthread_mutex_unlock(&rt_lock_); }
+#endif
 
 #ifdef SCT_RELEASE
 /* A release build does not count calls, so a runaway recursion ends in the operating system's stack
@@ -126,7 +140,9 @@ static int collect_pending;
 void sct_collect_cycles(void);
 
 void *sct_new(size_t size, const sct_type *type, const char *site) {
-    if (collect_pending) sct_collect_cycles(); /* a safe point: see SCT_ROOTS_LIMIT */
+    int par = sct_par_active;
+    if (collect_pending && !par) sct_collect_cycles(); /* a safe point: see SCT_ROOTS_LIMIT */
+    if (par) rt_lock(); /* shortcut: one lock for all threads; per-thread free lists if it shows up in profiles */
     sct_obj *o;
     size_t cls = (size + 15) / 16;
 #ifdef SCT_NO_POOL
@@ -161,6 +177,7 @@ void *sct_new(size_t size, const sct_type *type, const char *site) {
 #else
     (void)site;
 #endif
+    if (par) rt_unlock();
     return o;
 }
 
@@ -178,6 +195,8 @@ void sct_free_obj(sct_obj *o) {
 
 /* Give the memory of a dead object back (its children are already dropped). */
 static void release(sct_obj *o) {
+    int par = sct_par_active;
+    if (par) rt_lock();
 #ifndef SCT_RELEASE
     if (o->dbg_prev != NULL) o->dbg_prev->dbg_next = o->dbg_next;
     else live_objects = o->dbg_next;
@@ -192,6 +211,7 @@ static void release(sct_obj *o) {
     } else {
         free(o);
     }
+    if (par) rt_unlock();
 }
 
 /* ---- the cycle collector (see scepter_rt.h) ---- */
@@ -224,13 +244,17 @@ static void vec_push(objvec *s, sct_obj *o) {
 static objvec roots, work, work2, garbage;
 
 void sct_possible_root(sct_obj *o) {
-    if (o->flags & (SCT_FLAG_STACK | SCT_FLAG_GARBAGE)) return;
-    SET_COLOR(o, PURPLE);
-    if (!(o->flags & SCT_FLAG_BUFFERED)) {
-        o->flags |= SCT_FLAG_BUFFERED;
-        vec_push(&roots, o);
-        if (roots.n >= SCT_ROOTS_LIMIT) collect_pending = 1;
+    int par = sct_par_active;
+    if (par) rt_lock();
+    if (!(o->flags & (SCT_FLAG_STACK | SCT_FLAG_GARBAGE))) {
+        SET_COLOR(o, PURPLE);
+        if (!(o->flags & SCT_FLAG_BUFFERED)) {
+            o->flags |= SCT_FLAG_BUFFERED;
+            vec_push(&roots, o);
+            if (roots.n >= SCT_ROOTS_LIMIT) collect_pending = 1;
+        }
     }
+    if (par) rt_unlock();
 }
 
 /* The three walks use explicit stacks: a long linked list must not overflow the C stack. */
@@ -418,6 +442,7 @@ static void digits_of(char *out, size_t cap, sct_i128 v) {
 }
 
 void sct_panic(const char *code, const char *title, const sct_loc *loc, const char *label) {
+    if (sct_par_active) rt_lock(); /* one error report; the other threads wait here until exit */
     fflush(stdout);
     char number[16];
     snprintf(number, sizeof number, "%d", (int)loc->line);
@@ -1266,4 +1291,143 @@ double sct_i_str_to_f64(sct_str s) {
 void sct_key_error(sct_buf *label, const sct_loc *loc) {
     sct_buf_putc(label, '\0');
     sct_panic("E0507", "key not found", loc, label->data);
+}
+
+/* ---- the `par for` thread pool (P3-M7, DQ-38) ----
+ *
+ * Workers start on the first `par for` and live until the program ends. A loop is cut into chunks
+ * (about 8 per thread, so uneven iterations still balance); every thread, the caller included,
+ * takes the next chunk from a shared counter until none is left, and the caller returns when all
+ * of them are done. Win32 threads on Windows, pthreads elsewhere. */
+
+#define SCT_PAR_STACK ((size_t)64 << 20) /* like the main thread: debug builds allow 2,500 calls */
+
+static struct {
+    sct_par_body body;
+    void *const *env;
+    int64_t hi, chunk;
+    int64_t next;     /* the start of the next chunk (atomic) */
+    int busy;         /* workers still running the current loop */
+    uint64_t round;   /* bumped for every loop: wakes the workers */
+} job;
+static int pool_size = 0; /* threads in all, the caller included; 0 until the first loop */
+
+#ifdef _WIN32
+static CONDITION_VARIABLE pool_wake = CONDITION_VARIABLE_INIT, pool_done = CONDITION_VARIABLE_INIT;
+static SRWLOCK pool_lock_ = SRWLOCK_INIT;
+static void pool_lock(void) { AcquireSRWLockExclusive(&pool_lock_); }
+static void pool_unlock(void) { ReleaseSRWLockExclusive(&pool_lock_); }
+static void pool_wait(CONDITION_VARIABLE *c) { SleepConditionVariableSRW(c, &pool_lock_, INFINITE, 0); }
+static void pool_signal_all(CONDITION_VARIABLE *c) { WakeAllConditionVariable(c); }
+#else
+static pthread_cond_t pool_wake = PTHREAD_COND_INITIALIZER, pool_done = PTHREAD_COND_INITIALIZER;
+static pthread_mutex_t pool_lock_ = PTHREAD_MUTEX_INITIALIZER;
+static void pool_lock(void) { pthread_mutex_lock(&pool_lock_); }
+static void pool_unlock(void) { pthread_mutex_unlock(&pool_lock_); }
+static void pool_wait(pthread_cond_t *c) { pthread_cond_wait(c, &pool_lock_); }
+static void pool_signal_all(pthread_cond_t *c) { pthread_cond_broadcast(c); }
+#endif
+
+static void run_chunks(void) {
+    for (;;) {
+        int64_t lo = __atomic_fetch_add(&job.next, job.chunk, __ATOMIC_RELAXED);
+        if (lo >= job.hi) return;
+        int64_t hi = job.hi - lo > job.chunk ? lo + job.chunk : job.hi;
+        job.body(job.env, lo, hi);
+    }
+}
+
+static void worker_loop(void) {
+    uint64_t seen = 0;
+    for (;;) {
+        pool_lock();
+        while (job.round == seen) pool_wait(&pool_wake);
+        seen = job.round;
+        pool_unlock();
+        run_chunks();
+        pool_lock();
+        if (--job.busy == 0) pool_signal_all(&pool_done);
+        pool_unlock();
+    }
+}
+
+#ifdef _WIN32
+static DWORD WINAPI worker_main(LPVOID arg) {
+    (void)arg;
+    worker_loop();
+    return 0;
+}
+#else
+static void *worker_main(void *arg) {
+    (void)arg;
+    worker_loop();
+    return NULL;
+}
+#endif
+
+static int logical_cores(void) {
+#ifdef _WIN32
+    DWORD n = GetActiveProcessorCount(ALL_PROCESSOR_GROUPS);
+    return n > 0 ? (int)n : 1;
+#else
+    long n = sysconf(_SC_NPROCESSORS_ONLN);
+    return n > 0 ? (int)n : 1;
+#endif
+}
+
+static void start_pool(void) {
+    const char *env = getenv("SCEPTER_THREADS");
+    int n = env != NULL ? atoi(env) : 0;
+    if (n <= 0) n = logical_cores();
+    if (n > 256) n = 256;
+    pool_size = n;
+    for (int i = 1; i < n; i++) {
+#ifdef _WIN32
+        HANDLE h = CreateThread(NULL, SCT_PAR_STACK, worker_main, NULL,
+                                STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);
+        if (h == NULL) {
+            pool_size = i;
+            break;
+        }
+        CloseHandle(h);
+#else
+        pthread_t t;
+        pthread_attr_t attr;
+        pthread_attr_init(&attr);
+        pthread_attr_setstacksize(&attr, SCT_PAR_STACK);
+        pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+        int failed = pthread_create(&t, &attr, worker_main, NULL);
+        pthread_attr_destroy(&attr);
+        if (failed) {
+            pool_size = i;
+            break;
+        }
+#endif
+    }
+}
+
+void sct_par_for(sct_par_body body, void *const *env, int64_t lo, int64_t hi) {
+    if (hi <= lo) return;
+    if (pool_size == 0 && !sct_par_active) start_pool();
+    if (sct_par_active || pool_size <= 1 || hi - lo == 1) {
+        body(env, lo, hi); /* nested, one thread, or one iteration */
+        return;
+    }
+    int64_t chunk = (hi - lo) / ((int64_t)pool_size * 8);
+    job.body = body;
+    job.env = env;
+    job.hi = hi;
+    job.chunk = chunk > 0 ? chunk : 1;
+    job.next = lo;
+    sct_par_active = 1;
+    pool_lock();
+    job.busy = pool_size - 1;
+    job.round++;
+    pool_signal_all(&pool_wake);
+    pool_unlock();
+    run_chunks();
+    pool_lock();
+    while (job.busy > 0) pool_wait(&pool_done);
+    pool_unlock();
+    sct_par_active = 0;
 }

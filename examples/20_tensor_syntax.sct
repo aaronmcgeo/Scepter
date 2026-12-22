@@ -24,15 +24,15 @@ def main():
     y = 3.0 |> square |> double |> relu_stub     # relu_stub(double(square(3.0)))
     print(y)
     dsquare = grad(square)                       # same type as square; not run in v0
-    par for i in range(3):                       # sequential in v0
-        print("batch", i)
+    batches = [0, 0, 0]
+    par for i in range(3):                       # iterations run in parallel (DQ-38)
+        batches[i] = i * i                       # each writes only its own item
+    print("batch", batches)
     comptime:
         print("a comptime block runs like any block")
     print("model defined, tensors not executed")
 
 # expect: 18.0
-# expect: batch 0
-# expect: batch 1
-# expect: batch 2
+# expect: batch [0, 1, 4]
 # expect: a comptime block runs like any block
 # expect: model defined, tensors not executed

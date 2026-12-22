@@ -1366,12 +1366,15 @@ def main():
 
 prog(
     "comptime_par_for",
-    "comptime blocks and par for run like ordinary code",
+    "comptime blocks run like ordinary code; par for writes out[i] (tests/par/ has more)",
     r"""
 def main():
-    total = 0
+    parts = [0, 0, 0, 0]
     par for i in range(4):
-        total += i
+        parts[i] = i
+    total = 0
+    for p in parts:
+        total += p
     print(total)
     comptime:
         print("block")

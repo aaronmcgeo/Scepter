@@ -827,6 +827,22 @@ impl<'a> Gen<'a> {
             let _ = writeln!(out, "{};", self.signature(f));
         }
         out.push('\n');
+        // A `par for` body runs on the pool through a trampoline that takes its bounds and a
+        // pointer to each captured local of the caller (which waits until the loop is done).
+        for f in self.p.funcs.iter().filter(|f| f.par_body) {
+            let bound = self.ct(f.ty(f.params[0]));
+            let mut args = vec![format!("({bound})lo"), format!("({bound})hi")];
+            for (k, p) in f.params[2..].iter().enumerate() {
+                args.push(format!("*({} *)env[{k}]", self.ct(f.ty(*p))));
+            }
+            let _ = writeln!(
+                out,
+                "static SCT_UNUSED void sct_pt_{}(void *const *env, int64_t lo, int64_t hi) {{\n    (void)env;\n    {}({});\n}}\n",
+                c_ident(&f.name),
+                Self::func_name(f),
+                args.join(", ")
+            );
+        }
     }
 
     fn emit_main(&self, out: &mut String) {
@@ -1073,6 +1089,21 @@ impl<'a> Gen<'a> {
                 loc,
             } => {
                 let callee = &self.p.funcs[*func as usize];
+                if callee.par_body {
+                    let caps: Vec<String> =
+                        args[2..].iter().map(|a| format!("&{}", n(a))).collect();
+                    let env = if caps.is_empty() {
+                        "0".to_string()
+                    } else {
+                        caps.join(", ")
+                    };
+                    return vec![format!(
+                        "{{ void *sct_env[] = {{{env}}}; sct_par_for(sct_pt_{}, sct_env, (int64_t){}, (int64_t){}); }}",
+                        c_ident(&callee.name),
+                        n(&args[0]),
+                        n(&args[1])
+                    )];
+                }
                 let l = self.loc(*loc);
                 let a: Vec<String> = args.iter().map(&n).collect();
                 let call = format!("{}({})", Self::func_name(callee), a.join(", "));

@@ -1,0 +1,16 @@
+# Shows: a run-time error inside a par for body (only one iteration fails, so the report is the same).
+# Expected output comes from the Python prototype (the reference).
+
+def main():
+    xs = [1, 2, 3]
+    out: list[i64] = []
+    for i in range(1000):
+        out.append(0)
+    par for i in range(1000):
+        if i == 600:
+            out[i] = xs[i]
+        else:
+            out[i] = i
+    print(out[0])
+
+# expect runtime error[E0502]

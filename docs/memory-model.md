@@ -172,6 +172,35 @@ garbage rings (the collector runs while the program runs), a live cycle that mus
 collections, a graph with back edges, a cycle through an enum payload, garbage that points to a live
 object, a 100,000-node ring. `rc_fuzz.py` links `Nd` objects at random.
 
-## Threads (P3-M7, *planned*)
+## Threads: `par for` (P3-M7)
 
-Counts are non-atomic; objects reachable from a `par for` body use atomic counts (DQ-35).
+**Counts.** A count is a plain increment, except while a `par for` runs: then every thread, the main
+one included, changes counts with atomic instructions (`sct_par_active`, DQ-35 as built). The flag
+is written only by the main thread, before the workers wake and after they all finished, so reading
+it needs no synchronization. Outside `par for` the cost is one well-predicted branch per count
+change; inside, an atomic add or subtract.
+
+**Why this is safe.** The race checker (E0415) guarantees that iterations write only their own
+locals and their own `out[i]`; everything else they touch is read. Two threads may still add and
+drop references to the same shared object at the same time (reading `items[k]` from many
+iterations), which is exactly what the atomic counts cover. An object freed by a worker goes back
+through the allocator under a lock.
+
+**The runtime's shared state** (free lists, the debug leak list, statistics, the cycle collector's
+roots, the error report) is protected by one lock, taken only while a `par for` runs. The cycle
+collector never runs during a `par for` (collections wait for the next allocation after it); roots
+found by workers are queued under the lock. Shortcut: the single lock serializes allocation inside
+`par for` bodies; per-thread free lists are the upgrade if profiles show it.
+
+**Lowering.** The body becomes a function `__par<k>(lo, hi, captured...)` that runs iterations
+lo..hi; the loop becomes a call to it, so the RC passes and escape analysis see an ordinary call
+(the iterations are independent, so the parallel run equals the sequential one). The back ends turn
+that call into `sct_par_for(trampoline, env, lo, hi)`: env holds a pointer to each captured local of
+the caller, which waits until the loop is done. The pool (Win32 threads on Windows, pthreads
+elsewhere, 64 MB stacks) starts on the first `par for` with one thread per logical core
+(`SCEPTER_THREADS` overrides); the range is cut into about 8 chunks per thread, taken from a shared
+counter, so uneven iterations still balance.
+
+**Tests.** `tests/par/`: correctness programs (shared structs, strings, nested lists, dicts and
+sets, reference cycles made inside the body, edge cases, a run-time error) whose output must equal
+the prototype's sequential run on both back ends, and the race checker's rejection tests.

@@ -19,7 +19,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 EXE = ROOT / "target" / "debug" / ("scepter.exe" if os.name == "nt" else "scepter")
-DIRS = ["examples", "tests/conformance", "tests/modules", "tests/memory", "tests/stdlib"]
+DIRS = [
+    "examples",
+    "tests/conformance",
+    "tests/modules",
+    "tests/memory",
+    "tests/stdlib",
+    "tests/par",
+]
 STDIN_LINE = re.compile(r"#\s*stdin: ?(.*)")
 # Programs that expect an overflow or a stack overflow describe the debug build (release builds
 # wrap, and a runaway recursion may become an endless loop): skipped in release, like sct_test.py.

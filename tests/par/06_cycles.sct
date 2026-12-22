@@ -1,0 +1,26 @@
+# Shows: par for whose iterations make reference cycles; the cycle collector frees them afterwards.
+# Expected output comes from the Python prototype (the reference).
+
+struct Node:
+    value: i64
+    next: Option[Node]
+
+def ring(k: i64) -> i64:
+    a = Node(k, Nothing)
+    b = Node(k + 1, Some(a))
+    a.next = Some(b)
+    return a.value + b.value
+
+def main():
+    n = 20000
+    out: list[i64] = []
+    for i in range(n):
+        out.append(0)
+    par for i in range(n):
+        out[i] = ring(i)
+    total = 0
+    for v in out:
+        total += v
+    print(total, out[n - 1])
+
+# expect: 400000000 39999

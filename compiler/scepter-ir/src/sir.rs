@@ -288,6 +288,10 @@ pub struct Func {
     pub blocks: Vec<Block>,
     /// Where the function is defined (the error span of a stack overflow in `main`).
     pub span: Span,
+    /// The body of a `par for`, outlined (P3-M7): `fn(lo, hi, captured...)` runs the iterations
+    /// lo..hi. A call to it means "run lo..hi on the thread pool"; every analysis may read it as
+    /// the plain call, because the iterations are independent (the checker's E0415).
+    pub par_body: bool,
 }
 
 impl Func {
@@ -569,7 +573,8 @@ impl Program {
                 .collect();
             let _ = writeln!(
                 out,
-                "\nfn {}({}) -> {} {{",
+                "\n{}fn {}({}) -> {} {{",
+                if func.par_body { "par " } else { "" },
                 func.name,
                 params.join(", "),
                 func.ret

@@ -1,0 +1,24 @@
+# Shows: empty and one-iteration par for, an inner par for (run on the same thread), par for over a list.
+# Expected output comes from the Python prototype (the reference).
+
+def main():
+    out: list[i64] = [0, 0, 0, 0, 0]
+    par for i in range(0):
+        out[i] = 1
+    par for i in range(5, 3):
+        out[i] = 2
+    par for i in range(1):
+        out[i] = 7
+    grid: list[list[i64]] = [[0, 0], [0, 0], [0, 0]]
+    par for i in range(3):
+        row: list[i64] = [0, 0]
+        par for j in range(2):
+            row[j] = i * 10 + j
+        grid[i] = row
+    xs = [1, 2, 3]
+    par for x in xs:
+        y = x * 2
+        z = y + 1
+    print(out, grid)
+
+# expect: [7, 0, 0, 0, 0] [[0, 1], [10, 11], [20, 21]]

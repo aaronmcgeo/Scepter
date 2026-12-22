@@ -39,22 +39,16 @@ fn main() -> None {
     print(y#4)
     t6 = fn square
     dsquare#7 = t6
-    t8 = const 3
-    t9 = t8
+    t8 = const 0
+    t9 = const 0
     t10 = const 0
-    t11 = const 1
-    t12 = t10
-    jump b1
-  b1:
-    t13 = range_continues(t12, t9, t11)
-    branch t13 ? b2 : b3
-  b2:
-    i#14 = t12
+    t11 = list [t8, t9, t10]
+    batches#12 = t11
+    t13 = const 3
+    t14 = const 0
+    call __par0(t14, t13, batches#12)
     t15 = const 'batch'
-    print(t15, i#14)
-    t12 = range_advance(t12, t9, t11)
-    jump b1
-  b3:
+    print(t15, batches#12)
     t17 = const 'a comptime block runs like any block'
     print(t17)
     t19 = const 'model defined, tensors not executed'
@@ -65,4 +59,22 @@ fn main() -> None {
 fn Net::forward(self#0: Net, x#1: Tensor[f32, B, 784]) -> Tensor[f32, B, 10] {
   b0:
     trap E0506 "operator `@` is not implemented"
+}
+
+par fn __par0(t0: i64, t1: i64, batches#7: list[i64]) -> None {
+  b0:
+    t2 = const 1
+    t3 = t0
+    jump b1
+  b1:
+    t4 = range_continues(t3, t1, t2)
+    branch t4 ? b2 : b3
+  b2:
+    i#5 = t3
+    t6 = i#5 * i#5
+    batches#7[i#5] = t6
+    t3 = range_advance(t3, t1, t2)
+    jump b1
+  b3:
+    return
 }

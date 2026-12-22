@@ -160,39 +160,58 @@ expression: dump_tokens(&tokens)
 26:20   NAME       'square'
 26:26   RPAREN     ')'
 26:27   NEWLINE
-27:5    PAR        'par'
-27:9    FOR        'for'
-27:13   NAME       'i'
-27:15   IN         'in'
-27:18   NAME       'range'
-27:23   LPAREN     '('
-27:24   INT        '3'
-27:25   RPAREN     ')'
-27:26   COLON      ':'
-27:27   NEWLINE
-28:1    INDENT
-28:9    NAME       'print'
-28:14   LPAREN     '('
-28:15   STRING     '"batch"'
-28:22   COMMA      ','
-28:24   NAME       'i'
+27:5    NAME       'batches'
+27:13   ASSIGN     '='
+27:15   LBRACKET   '['
+27:16   INT        '0'
+27:17   COMMA      ','
+27:19   INT        '0'
+27:20   COMMA      ','
+27:22   INT        '0'
+27:23   RBRACKET   ']'
+27:24   NEWLINE
+28:5    PAR        'par'
+28:9    FOR        'for'
+28:13   NAME       'i'
+28:15   IN         'in'
+28:18   NAME       'range'
+28:23   LPAREN     '('
+28:24   INT        '3'
 28:25   RPAREN     ')'
-28:26   NEWLINE
-29:1    DEDENT
-29:5    COMPTIME   'comptime'
-29:13   COLON      ':'
-29:14   NEWLINE
-30:1    INDENT
-30:9    NAME       'print'
-30:14   LPAREN     '('
-30:15   STRING     '"a comptime block runs like any block"'
-30:53   RPAREN     ')'
-30:54   NEWLINE
-31:1    DEDENT
-31:5    NAME       'print'
-31:10   LPAREN     '('
-31:11   STRING     '"model defined, tensors not executed"'
-31:48   RPAREN     ')'
-31:49   NEWLINE
+28:26   COLON      ':'
+28:27   NEWLINE
+29:1    INDENT
+29:9    NAME       'batches'
+29:16   LBRACKET   '['
+29:17   NAME       'i'
+29:18   RBRACKET   ']'
+29:20   ASSIGN     '='
+29:22   NAME       'i'
+29:24   STAR       '*'
+29:26   NAME       'i'
+29:27   NEWLINE
+30:1    DEDENT
+30:5    NAME       'print'
+30:10   LPAREN     '('
+30:11   STRING     '"batch"'
+30:18   COMMA      ','
+30:20   NAME       'batches'
+30:27   RPAREN     ')'
+30:28   NEWLINE
+31:5    COMPTIME   'comptime'
+31:13   COLON      ':'
+31:14   NEWLINE
+32:1    INDENT
+32:9    NAME       'print'
+32:14   LPAREN     '('
+32:15   STRING     '"a comptime block runs like any block"'
+32:53   RPAREN     ')'
+32:54   NEWLINE
+33:1    DEDENT
+33:5    NAME       'print'
+33:10   LPAREN     '('
+33:11   STRING     '"model defined, tensors not executed"'
+33:48   RPAREN     ')'
+33:49   NEWLINE
 39:1    DEDENT
 39:1    EOF

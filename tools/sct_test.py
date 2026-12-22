@@ -38,6 +38,7 @@ DEFAULT_DIRS = [
     ROOT / "tests" / "modules",
     ROOT / "tests" / "memory",
     ROOT / "tests" / "stdlib",
+    ROOT / "tests" / "par",
 ]
 EXE = ROOT / "target" / "debug" / ("scepter.exe" if os.name == "nt" else "scepter")
 TIMEOUT_S = {"proto": 30, "native": 60}

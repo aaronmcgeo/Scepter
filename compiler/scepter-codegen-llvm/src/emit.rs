@@ -270,12 +270,34 @@ impl<'a> Emitter<'a> {
         self.line(format!("{z} = icmp eq ptr {ptr}, null"));
         self.line(format!("br i1 {z}, label %{done}, label %{go}"));
         self.start(&go);
+        let (atomic, plain) = self.par_branch();
+        self.start(&atomic);
+        let old = self.t();
+        self.line(format!(
+            "{old} = atomicrmw add ptr {ptr}, i32 1 monotonic, align 8"
+        ));
+        self.line(format!("br label %{done}"));
+        self.start(&plain);
         let (rc, n) = (self.t(), self.t());
         self.line(format!("{rc} = load i32, ptr {ptr}, align 8"));
         self.line(format!("{n} = add i32 {rc}, 1"));
         self.line(format!("store i32 {n}, ptr {ptr}, align 8"));
         self.line(format!("br label %{done}"));
         self.start(&done);
+    }
+
+    /// Branch on "a `par for` is running" (atomic counts); returns the (atomic, plain) labels.
+    fn par_branch(&mut self) -> (String, String) {
+        self.declare("@sct_par_active = external global i32");
+        let (pa, on) = (self.t(), self.t());
+        let (atomic, plain) = (self.new_label(), self.new_label());
+        self.line(format!("{pa} = load i32, ptr @sct_par_active, align 4"));
+        self.line(format!("{on} = icmp ne i32 {pa}, 0"));
+        self.line(format!(
+            "br i1 {on}, label %{atomic}, label %{plain}, !prof !0"
+        ));
+        self.consts_branch_weights();
+        (atomic, plain)
     }
 
     /// Give up a reference to the object at `ptr` (may be null): free it at zero, and for a
@@ -292,10 +314,26 @@ impl<'a> Emitter<'a> {
         self.line(format!("{z} = icmp eq ptr {ptr}, null"));
         self.line(format!("br i1 {z}, label %{done}, label %{go}"));
         self.start(&go);
-        let (rc, n, dead) = (self.t(), self.t(), self.t());
+        let (atomic, plain) = self.par_branch();
+        let join = self.new_label();
+        self.start(&atomic);
+        let (old, na) = (self.t(), self.t());
+        self.line(format!(
+            "{old} = atomicrmw sub ptr {ptr}, i32 1 acq_rel, align 8"
+        ));
+        self.line(format!("{na} = sub i32 {old}, 1"));
+        self.line(format!("br label %{join}"));
+        self.start(&plain);
+        let (rc, np) = (self.t(), self.t());
         self.line(format!("{rc} = load i32, ptr {ptr}, align 8"));
-        self.line(format!("{n} = sub i32 {rc}, 1"));
-        self.line(format!("store i32 {n}, ptr {ptr}, align 8"));
+        self.line(format!("{np} = sub i32 {rc}, 1"));
+        self.line(format!("store i32 {np}, ptr {ptr}, align 8"));
+        self.line(format!("br label %{join}"));
+        self.start(&join);
+        let (n, dead) = (self.t(), self.t());
+        self.line(format!(
+            "{n} = phi i32 [ {na}, %{atomic} ], [ {np}, %{plain} ]"
+        ));
         self.line(format!("{dead} = icmp eq i32 {n}, 0"));
         self.line(format!("br i1 {dead}, label %{free}, label %{live}"));
         self.start(&free);
@@ -419,6 +457,21 @@ impl<'a> Emitter<'a> {
         if scratch > 0 {
             self.line(format!("%retscratch = alloca [{scratch} x i8], align 8"));
         }
+        // The pointers to the captured locals of a `par for` (the largest one of this function).
+        let env = f
+            .blocks
+            .iter()
+            .flat_map(|b| &b.insts)
+            .filter_map(|i| match i {
+                Inst::Call { func, args, .. } if self.p.funcs[*func as usize].par_body => {
+                    Some(args.len() - 2)
+                }
+                _ => None,
+            })
+            .max();
+        if let Some(n) = env {
+            self.line(format!("%parenv = alloca [{} x ptr], align 8", n.max(1)));
+        }
         // Struct objects that escape analysis keeps on the stack, one per site.
         let mut site = 0;
         for b in &f.blocks {
@@ -464,6 +517,9 @@ impl<'a> Emitter<'a> {
             self.term(f, &block.term);
         }
         self.body.push_str("}\n\n");
+        if f.par_body {
+            self.par_trampoline(f);
+        }
     }
 
     fn main(&mut self) {
@@ -943,13 +999,18 @@ impl<'a> Emitter<'a> {
         loc: Span,
     ) {
         let callee = &self.p.funcs[func as usize];
+        if callee.par_body {
+            self.par_call(f, callee, args);
+            return;
+        }
         let (ret, _) = self.signature(callee);
         let name = Helpers::func_name(callee);
         if !self.o.release {
             // SCT_CALL_ENTER: E0504 past the depth limit.
             let (d, d1, deep) = (self.t(), self.t(), self.t());
+            let inc = self.depth_step();
             self.line(format!("{d} = load i64, ptr @sct_depth, align 8"));
-            self.line(format!("{d1} = add i64 {d}, 1"));
+            self.line(format!("{d1} = add i64 {d}, {inc}"));
             self.line(format!("store i64 {d1}, ptr @sct_depth, align 8"));
             self.line(format!("{deep} = icmp sgt i64 {d1}, 2500"));
             let l = self.loc(loc);
@@ -991,10 +1052,94 @@ impl<'a> Emitter<'a> {
         }
         if !self.o.release {
             let (d, d1) = (self.t(), self.t());
+            let inc = self.depth_step();
             self.line(format!("{d} = load i64, ptr @sct_depth, align 8"));
-            self.line(format!("{d1} = sub i64 {d}, 1"));
+            self.line(format!("{d1} = sub i64 {d}, {inc}"));
             self.line(format!("store i64 {d1}, ptr @sct_depth, align 8"));
         }
+    }
+
+    /// `1` while no `par for` runs, else `0` (SCT_CALL_ENTER: calls are not counted in one).
+    fn depth_step(&mut self) -> String {
+        self.declare("@sct_par_active = external global i32");
+        let (pa, idle, inc) = (self.t(), self.t(), self.t());
+        self.line(format!("{pa} = load i32, ptr @sct_par_active, align 4"));
+        self.line(format!("{idle} = icmp eq i32 {pa}, 0"));
+        self.line(format!("{inc} = zext i1 {idle} to i64"));
+        inc
+    }
+
+    /// A call of an outlined `par for` body: `sct_par_for(trampoline, env, lo, hi)`, where env
+    /// holds a pointer to the slot of each captured local (`%parenv`, made in the entry block).
+    fn par_call(&mut self, f: &Func, callee: &Func, args: &[LocalId]) {
+        self.declare("declare void @sct_par_for(ptr, ptr, i64, i64)");
+        for (k, a) in args[2..].iter().enumerate() {
+            let at = self.t();
+            self.line(format!(
+                "{at} = getelementptr inbounds ptr, ptr %parenv, i64 {k}"
+            ));
+            self.line(format!("store ptr {}, ptr {at}, align 8", slot(*a)));
+        }
+        let mut bounds = Vec::new();
+        for a in &args[..2] {
+            let v = self.load(f, *a);
+            let (bits, signed) = match kind(f.ty(*a)) {
+                Kind::Int(b, s) => (b, s),
+                _ => (64, true),
+            };
+            if bits == 64 {
+                bounds.push(v);
+            } else {
+                let w = self.t();
+                let op = if signed { "sext" } else { "zext" };
+                self.line(format!("{w} = {op} i{bits} {v} to i64"));
+                bounds.push(w);
+            }
+        }
+        let name = Helpers::func_name(callee);
+        self.line(format!(
+            "call void @sct_par_for(ptr @sct_pt_{name}, ptr %parenv, i64 {}, i64 {})",
+            bounds[0], bounds[1]
+        ));
+    }
+
+    /// The trampoline of a `par for` body: `(env, lo, hi)` to the body's own parameters.
+    fn par_trampoline(&mut self, f: &Func) {
+        let name = Helpers::func_name(f);
+        let _ = writeln!(
+            self.body,
+            "define internal void @sct_pt_{name}(ptr %env, i64 %lo, i64 %hi) {{"
+        );
+        self.start("entry");
+        let mut vals = Vec::new();
+        for b in ["%lo", "%hi"] {
+            let it = self.ty(f.ty(f.params[0]));
+            if it == "i64" {
+                vals.push(format!("i64 {b}"));
+            } else {
+                let v = self.t();
+                self.line(format!("{v} = trunc i64 {b} to {it}"));
+                vals.push(format!("{it} {v}"));
+            }
+        }
+        for (k, p) in f.params[2..].iter().enumerate() {
+            let pt = f.ty(*p).clone();
+            let (at, ptr) = (self.t(), self.t());
+            self.line(format!(
+                "{at} = getelementptr inbounds ptr, ptr %env, i64 {k}"
+            ));
+            self.line(format!("{ptr} = load ptr, ptr {at}, align 8"));
+            if by_memory(kind(&pt)) {
+                vals.push(format!("ptr {ptr}"));
+            } else {
+                let (lt, a, v) = (self.ty(&pt), self.align(&pt), self.t());
+                self.line(format!("{v} = load {lt}, ptr {ptr}, align {a}"));
+                vals.push(format!("{lt} {v}"));
+            }
+        }
+        self.line(format!("call void @{name}({})", vals.join(", ")));
+        self.line("ret void");
+        self.body.push_str("}\n\n");
     }
 
     /// Store `value` (a local) at `at`, then drop the reference the old value held (it may be the

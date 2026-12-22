@@ -205,12 +205,14 @@ def test_for_over_a_list_iterates_a_copy():
 
 def test_par_for_and_comptime_run_like_ordinary_code():
     body = """
+    out = [0, 0]
     par for i in range(2):
-        print(i)
+        out[i] = i * 10
+    print(out)
     comptime:
         print("block")
     """
-    assert run(body) == ["0", "1", "block"]
+    assert run(body) == ["[0, 10]", "block"]
 
 
 # ---- functions ----

@@ -7,6 +7,7 @@ expression: "c_for(&name, &text)"
 
 /* ---- types ---- */
 typedef struct sct_s_Net sct_s_Net;
+typedef struct sct_l_i64 sct_l_i64;
 
 struct sct_s_Net {
     sct_obj hdr;
@@ -16,10 +17,24 @@ struct sct_s_Net {
 
 /* ---- reference counting ---- */
 static SCT_UNUSED const sct_type sct_t_s_Net;
+static void sct_dc_l_i64(sct_obj *o);
+static SCT_UNUSED const sct_type sct_t_l_i64;
 
+#define SCT_DUP_l_i64(x) do {  } while (0)
+SCT_DEFINE_LIST(sct_l_i64, int64_t, sct_t_l_i64, SCT_DUP_l_i64)
+#define SCT_DROP_l_i64(x) do {  } while (0)
+SCT_DEFINE_LIST_METHODS(sct_l_i64, int64_t, SCT_DUP_l_i64, SCT_DROP_l_i64)
+SCT_DEFINE_LIST_EQ(sct_l_i64, int64_t, SCT_EQ_NUM)
+SCT_DEFINE_LIST_SORT(sct_l_i64, int64_t, SCT_LESS_NUM)
 
 
 static SCT_UNUSED const sct_type sct_t_s_Net = {"Net", NULL, NULL};
+
+static void sct_dc_l_i64(sct_obj *o) {
+    sct_l_i64 *l = (sct_l_i64 *)o;
+    free(l->data);
+}
+static SCT_UNUSED const sct_type sct_t_l_i64 = {"list[i64]", sct_dc_l_i64, NULL};
 
 /* ---- where run-time errors point ---- */
 static SCT_UNUSED const sct_loc L0 = {"examples/20_tensor_syntax.sct", 6, 12, 5, "    return x * x"};
@@ -28,6 +43,8 @@ static SCT_UNUSED const sct_loc L2 = {"examples/20_tensor_syntax.sct", 24, 9, 13
 static SCT_UNUSED const sct_loc L3 = {"examples/20_tensor_syntax.sct", 24, 9, 23, "    y = 3.0 |> square |> double |> relu_stub     # relu_stub(double(square(3.0)))"};
 static SCT_UNUSED const sct_loc L4 = {"examples/20_tensor_syntax.sct", 24, 9, 36, "    y = 3.0 |> square |> double |> relu_stub     # relu_stub(double(square(3.0)))"};
 static SCT_UNUSED const sct_loc L5 = {"examples/20_tensor_syntax.sct", 21, 16, 10, "        return x @ self.w + self.b"};
+static SCT_UNUSED const sct_loc L6 = {"examples/20_tensor_syntax.sct", 29, 22, 5, "        batches[i] = i * i                       # each writes only its own item"};
+static SCT_UNUSED const sct_loc L7 = {"examples/20_tensor_syntax.sct", 29, 17, 1, "        batches[i] = i * i                       # each writes only its own item"};
 
 /* ---- constants ---- */
 
@@ -37,8 +54,15 @@ static SCT_UNUSED double sct_f_double(double x_0);
 static SCT_UNUSED double sct_f_relu_stub(double x_0);
 static SCT_UNUSED void sct_f_main(void);
 static SCT_UNUSED sct_tensor sct_m_Net_forward(sct_s_Net * self_0, sct_tensor x_1);
+static SCT_UNUSED void sct_f___par0(int64_t t0, int64_t t1, sct_l_i64 * batches_7);
+
+static SCT_UNUSED void sct_pt___par0(void *const *env, int64_t lo, int64_t hi) {
+    (void)env;
+    sct_f___par0((int64_t)lo, (int64_t)hi, *(sct_l_i64 * *)env[0]);
+}
 
 /* ---- formatting values for print and str ---- */
+static SCT_UNUSED void sct_fmt_l_i64(sct_buf *b, sct_l_i64 * v, int top, int known);
 
 static SCT_UNUSED double sct_f_square(double x_0) {
     double t1 = 0.0;
@@ -84,10 +108,10 @@ static SCT_UNUSED void sct_f_main(void) {
     int64_t t8 = 0;
     int64_t t9 = 0;
     int64_t t10 = 0;
-    int64_t t11 = 0;
-    int64_t t12 = 0;
-    bool t13 = 0;
-    int64_t i_14 = 0;
+    sct_l_i64 * t11 = NULL;
+    sct_l_i64 * batches_12 = NULL;
+    int64_t t13 = 0;
+    int64_t t14 = 0;
     sct_str t15 = {0};
     sct_none t16 = 0;
     sct_str t17 = {0};
@@ -95,7 +119,7 @@ static SCT_UNUSED void sct_f_main(void) {
     sct_str t19 = {0};
     sct_none t20 = 0;
     (void)t0; (void)t1; (void)t2; (void)t3; (void)y_4; (void)t5; (void)t6; (void)dsquare_7;
-    (void)t8; (void)t9; (void)t10; (void)t11; (void)t12; (void)t13; (void)i_14; (void)t15;
+    (void)t8; (void)t9; (void)t10; (void)t11; (void)batches_12; (void)t13; (void)t14; (void)t15;
     (void)t16; (void)t17; (void)t18; (void)t19; (void)t20;
     t0 = (0x1.8p+1);
     SCT_CALL_ENTER(&L2);
@@ -112,27 +136,26 @@ static SCT_UNUSED void sct_f_main(void) {
     sct_print_end();
     t6 = (sct_fn)0;
     dsquare_7 = t6;
-    t8 = INT64_C(3);
-    t9 = t8;
+    t8 = INT64_C(0);
+    t9 = INT64_C(0);
     t10 = INT64_C(0);
-    t11 = INT64_C(1);
-    t12 = t10;
-    goto b1;
-b1:;
-    t13 = t12 < t9;
-    if (t13) goto b2;
-    goto b3;
-b2:;
-    i_14 = t12;
+    sct_drop((sct_obj *)(t11)); t11 = NULL;
+    t11 = sct_l_i64_new(3, __func__);
+    t11->data[0] = t8;
+    t11->data[1] = t9;
+    t11->data[2] = t10;
+    sct_dup((sct_obj *)(t11));
+    sct_drop((sct_obj *)(batches_12)); batches_12 = NULL;
+    batches_12 = t11;
+    t13 = INT64_C(3);
+    t14 = INT64_C(0);
+    { void *sct_env[] = {&batches_12}; sct_par_for(sct_pt___par0, sct_env, (int64_t)t14, (int64_t)t13); }
     sct_str_drop(t15); t15 = (sct_str){0};
     t15 = SCT_STR("batch", 5);
     sct_buf_str(&sct_print_buf, t15, 1);
     sct_buf_putc(&sct_print_buf, ' ');
-    sct_buf_i64(&sct_print_buf, (int64_t)i_14);
+    sct_fmt_l_i64(&sct_print_buf, batches_12, 1, 1);
     sct_print_end();
-    t12 = (int64_t)(t12 + 1);
-    goto b1;
-b3:;
     sct_str_drop(t17); t17 = (sct_str){0};
     t17 = SCT_STR("a comptime block runs like any block", 36);
     sct_buf_str(&sct_print_buf, t17, 1);
@@ -141,6 +164,8 @@ b3:;
     t19 = SCT_STR("model defined, tensors not executed", 35);
     sct_buf_str(&sct_print_buf, t19, 1);
     sct_print_end();
+    sct_drop((sct_obj *)(t11)); t11 = NULL;
+    sct_drop((sct_obj *)(batches_12)); batches_12 = NULL;
     sct_str_drop(t15); t15 = (sct_str){0};
     sct_str_drop(t17); t17 = (sct_str){0};
     sct_str_drop(t19); t19 = (sct_str){0};
@@ -155,6 +180,44 @@ static SCT_UNUSED sct_tensor sct_m_Net_forward(sct_s_Net * self_0, sct_tensor x_
     (void)self_0; (void)x_1; (void)t2; (void)t3; (void)t4; (void)t5;
     sct_dup((sct_obj *)(self_0));
     sct_panic("E0506", "operator `@` is not implemented", &L5, "");
+}
+
+static SCT_UNUSED void sct_f___par0(int64_t t0, int64_t t1, sct_l_i64 * batches_7) {
+    int64_t t2 = 0;
+    int64_t t3 = 0;
+    bool t4 = 0;
+    int64_t i_5 = 0;
+    int64_t t6 = 0;
+    (void)t0; (void)t1; (void)t2; (void)t3; (void)t4; (void)i_5; (void)t6; (void)batches_7;
+    sct_dup((sct_obj *)(batches_7));
+    t2 = INT64_C(1);
+    t3 = t0;
+    goto b1;
+b1:;
+    t4 = t3 < t1;
+    if (t4) goto b2;
+    goto b3;
+b2:;
+    i_5 = t3;
+    t6 = SCT_MUL(i64, int64_t, i_5, i_5, &L6, "i64");
+    SCT_CHECK_INDEX(i_5, batches_7->len, &L7);
+    batches_7->data[i_5] = t6;
+    t3 = (int64_t)(t3 + 1);
+    goto b1;
+b3:;
+    sct_drop((sct_obj *)(batches_7)); batches_7 = NULL;
+    return;
+}
+
+static SCT_UNUSED void sct_fmt_l_i64(sct_buf *b, sct_l_i64 * v, int top, int known) {
+    (void)top;
+    (void)known;
+    sct_buf_putc(b, '[');
+    for (int64_t i = 0; i < v->len; i++) {
+        if (i > 0) sct_buf_puts(b, ", ");
+        sct_buf_i64(b, (int64_t)v->data[i]);
+    }
+    sct_buf_putc(b, ']');
 }
 
 int main(int argc, char **argv) {

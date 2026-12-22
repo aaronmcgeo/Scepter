@@ -1,0 +1,14 @@
+# Shows: the race checker: assigning to an outer variable or to the loop variable is E0415.
+# Expected output comes from the Python prototype (the reference).
+
+def main():
+    total = 0
+    out: list[i64] = [0, 0, 0]
+    par for i in range(3):
+        total += i
+        out[i] = i
+        i = 2
+    print(total, out)
+
+# expect error[E0415]
+# expect error[E0415]

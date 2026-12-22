@@ -1,0 +1,33 @@
+# Shows: par for over rows: each iteration builds its own row (a new list) and stores it in out[i].
+# Expected output comes from the Python prototype (the reference).
+
+def make(n: i64, seed: i64) -> list[list[f64]]:
+    m: list[list[f64]] = []
+    for i in range(n):
+        row: list[f64] = []
+        for j in range(n):
+            row.append(f64((i * 7 + j * 3 + seed) % 11) - 5.0)
+        m.append(row)
+    return m
+
+def main():
+    n = 60
+    a = make(n, 1)
+    b = make(n, 2)
+    c: list[list[f64]] = []
+    for i in range(n):
+        c.append([])
+    par for i in range(n):
+        row: list[f64] = []
+        for j in range(n):
+            s = 0.0
+            for k in range(n):
+                s += a[i][k] * b[k][j]
+            row.append(s)
+        c[i] = row
+    trace = 0.0
+    for i in range(n):
+        trace += c[i][i]
+    print(trace, c[0][0], c[n - 1][n - 1], len(c), len(c[0]))
+
+# expect: 881.0 -186.0 305.0 60 60

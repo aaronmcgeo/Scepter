@@ -18,6 +18,16 @@ Written as Phase 3 goes; finished at P3-M9.
   docs/stdlib/, tests/stdlib/ (22 programs on both backends).
 - P3-M6: the LLVM back end (textual IR + C helpers, LTO in release), `--backend`, `emit-llvm`;
   byte-identical to the C back end on all 290 debug and release runs (tools/backend_diff.py).
+- P3-M7: `par for` on a thread pool (Win32 threads / pthreads, lazily started, one per logical
+  core, `SCEPTER_THREADS`), bodies outlined into functions, atomic reference counts while a loop
+  runs, and the race checker in both checkers (E0415, new E0416). tests/par/: 8 correctness and 4
+  rejection programs; backend_diff 314/314 identical. Speedup on `bench/par/mandel_par.sct`
+  (1200x1200, release, best of 5, i3-12th gen, 4 cores / 8 threads):
+
+  | back end | 1 thread | 2 | 4 | 8 |
+  | --- | --- | --- | --- | --- |
+  | C | 0.299 s | 1.78x | 2.85x | 4.29x |
+  | LLVM | 0.330 s | 2.08x | 3.56x | 4.90x |
 
 ## Bugs found by the Phase 3 tests
 
@@ -32,6 +42,11 @@ Written as Phase 3 goes; finished at P3-M9.
 - Float text was wrong in two places on MinGW: printf rounds exact halves away from zero, and the
   17th digit of `print` could be off (1962311374373454.2 printed as ...454.3, a Phase 2 bug). The
   runtime now converts exactly (differential tests, M5).
+- Clang on Windows reports its target as `x86_64-w64-windows-gnu`, which the driver did not
+  recognize as MinGW: clang builds never got the 64 MB stack (`-Wl,--stack`). Found when M7 added
+  `-pthread` for non-Windows targets and clang builds crashed (M7).
+- Thread-local storage crashes with the MinGW clang 16 set-up (a 3-line `_Thread_local` program
+  segfaults), so the debug call-depth counter pauses during `par for` instead (M7).
 - `s = f(s)` with an intrinsic or a list/dict method would have dropped the new value (the RC pass
   did not know those instructions could be redirected; found by review, M5).
 
@@ -49,4 +64,8 @@ Written as Phase 3 goes; finished at P3-M9.
 | LLVM aliasing metadata (`noalias`, TBAA) | DQ-33 allows it only where proven; there is no proof machinery yet | With the tensor work in Phase 4 (non-overlapping buffers) |
 | LLVM debug info (DWARF line tables) | Correctness first; `-g` covers the C helpers and the runtime | Add `!DILocation` from SIR spans |
 | LLVM back end on the Windows CI runner | Its clang targets MSVC; the back end is tested on Windows locally with MinGW clang and on Linux in CI | A MinGW clang on the runner |
+| SIMD `vec[f32, 8]` (DQ-37) | Second on the prompt's cut order; M8 and the release needed the time | Phase 4, with the tensor work |
+| Per-thread free lists for `par for` | One runtime lock serializes allocation inside `par for` bodies; the measured bodies allocate little | When a profile shows the lock |
+| `par for` over a list, with a step, over u64 | These run on one thread (correct, not parallel) | Chunk list indexes the same way as ranges |
+| E0504 inside `par for` bodies (debug) | Call depth is not counted there (no working thread-local storage on MinGW clang) | Per-thread depth passed in the trampoline |
 | Stack allocation for loop sites with copies | The slot is reused each iteration; copies would need per-iteration liveness | Only if a benchmark needs it |

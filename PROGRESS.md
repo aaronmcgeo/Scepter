@@ -8,9 +8,9 @@ Plan: PHASE3_PROMPT.md. Started 2026-12-22. Rules: CLAUDE.md "Working mode: auto
 
 ## Resume point
 
-**Now:** P3-M7 (SIMD `vec[f32, 8]` and `par for`: thread pool, race checker E0415) is next.
-**Last completed task:** P3-M6 LLVM back end (IR + C helpers, LTO), default with clang; backend_diff 290/290 identical; rc_fuzz 300+300 on LLVM.
-**Next task:** design RC runtime (header, allocator, leak tracker) and the dup/drop insertion pass in scepter-ir.
+**Now:** P3-M8 (benchmarks: nbody, spectral_norm, binary_trees, fannkuch, mandelbrot, word_freq, fib, matmul; C references; bench/RESULTS.md) is next.
+**Last completed task:** P3-M7 `par for` (outlined bodies, thread pool, atomic counts during a loop, race checker E0415/E0416); speedup 4.3x (C) / 4.9x (LLVM) on 8 logical cores; SIMD `vec` cut to Phase 4.
+**Next task:** write bench/ programs and C references for the M8 list, extend bench/run_bench.py to both back ends.
 
 ## Milestones
 
@@ -21,7 +21,7 @@ Plan: PHASE3_PROMPT.md. Started 2026-12-22. Rules: CLAUDE.md "Working mode: auto
 - [x] P3-M4 Cycles: 9 cycle programs leak-free on both backends; rc_fuzz 900 with random cycles; acyclic C unchanged
 - [x] P3-M5 Standard library: std.math/string/fmt/io/fs/time/random/env, list methods, dict/set; tests/stdlib 22 on both backends; map/filter/reduce and f-strings deferred
 - [x] P3-M6 LLVM backend: textual IR + generated C helpers, LTO in release, --backend/emit-llvm; C vs LLVM byte-identical on 290 runs; default with clang
-- [ ] P3-M7 SIMD and par for
+- [x] P3-M7 par for: thread pool, race checker (E0415, E0416), atomic RC during loops; tests/par/ (12 programs); speedup recorded. SIMD `vec` cut to Phase 4 (prompt's cut order)
 - [ ] P3-M8 Performance
 - [ ] P3-M9 Release v0.2.0
 

@@ -437,6 +437,8 @@ struct Checker<'m> {
     calls: HashMap<u32, CallKind>,
     attrs: HashMap<u32, AttrKind>,
     names: HashMap<u32, NameKind>,
+    /// Every `par for`, for the race checker (race.rs).
+    par_loops: Vec<crate::race::ParLoop<'m>>,
 }
 
 impl<'m> Checker<'m> {
@@ -455,6 +457,7 @@ impl<'m> Checker<'m> {
             calls: HashMap::new(),
             attrs: HashMap::new(),
             names: HashMap::new(),
+            par_loops: Vec::new(),
         }
     }
 
@@ -477,6 +480,9 @@ impl<'m> Checker<'m> {
         self.declare_names();
         self.resolve_signatures();
         self.check_bodies();
+        if self.errors.is_empty() {
+            self.errors = self.check_races();
+        }
         if !self.errors.is_empty() {
             self.errors.sort_by_key(|d| d.span.start); // stable: ties keep their order
             return Err(CompileError {
@@ -484,6 +490,32 @@ impl<'m> Checker<'m> {
             });
         }
         Ok(self.finish())
+    }
+
+    /// E0415 and E0416 (race.rs), on a program that type-checked.
+    fn check_races(&mut self) -> Vec<Diagnostic> {
+        use crate::race::Func;
+        let params = |node: &'m FuncDef| node.params.iter().map(|p| p.name.clone()).collect();
+        let mut funcs: HashMap<String, Func<'m>> = HashMap::new();
+        for sig in self.funcs.values() {
+            let f = Func {
+                params: params(sig.node),
+                body: &sig.node.body,
+            };
+            funcs.insert(sig.node.name.clone(), f);
+        }
+        for info in self.structs.values() {
+            for (m, sig) in &info.methods.entries {
+                let f = Func {
+                    params: params(sig.node),
+                    body: &sig.node.body,
+                };
+                funcs.insert(format!("{}.{m}", info.name), f);
+            }
+        }
+        let consts: HashSet<String> = self.consts.keys().into_iter().collect();
+        let loops = std::mem::take(&mut self.par_loops);
+        crate::race::check_races(&funcs, &consts, &self.types, &loops)
     }
 
     fn finish(self) -> Checked {
@@ -1137,8 +1169,12 @@ impl<'m> Checker<'m> {
                 var_span,
                 iterable,
                 body,
-                ..
+                parallel,
             } => {
+                if *parallel {
+                    let outer = self.scopes.iter().flat_map(|s| s.keys().cloned()).collect();
+                    self.par_loops.push(crate::race::ParLoop { stmt: s, outer });
+                }
                 self.check_for(var, *var_span, iterable, body);
             }
             StmtKind::Match { subject, cases } => self.check_match(subject, cases),

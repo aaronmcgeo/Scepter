@@ -96,7 +96,7 @@ static inline void sct_init_stack(sct_obj *o, const sct_type *type) {
     o->flags = SCT_FLAG_STACK;
     o->cls = 0;
     o->type = type;
-    sct_stat_stack++;
+    sct_stat_stack++; /* shortcut: not atomic, so a `par for` may lose counts (a statistic only) */
 }
 
 /* Build with -DSCT_COUNT_RC to count every count change (docs/atom-economy-report.md). */
@@ -107,17 +107,38 @@ extern uint64_t sct_stat_rc_ops;
 #define SCT_COUNT_RC_OP() ((void)0)
 #endif
 
+/* ---- `par for` (P3-M7, DQ-35, DQ-38) ----
+ *
+ * Counts are plain increments, except while a `par for` runs: then every thread (the main one
+ * included) changes them with atomic instructions, because any object reachable from the loop's
+ * captured values may be shared. `sct_par_active` is written only by the main thread, before the
+ * workers start and after they all finished, so reading it needs no synchronization. */
+extern int sct_par_active;
+#define SCT_PAR() SCT_UNLIKELY(sct_par_active)
+
+/* Run `body(env, lo, hi)` on chunks of [lo, hi) on the thread pool (one thread per logical core,
+ * SCEPTER_THREADS overrides; started on first use) and return when every chunk is done. A `par for`
+ * inside a running one runs on the calling thread. */
+typedef void (*sct_par_body)(void *const *env, int64_t lo, int64_t hi);
+void sct_par_for(sct_par_body body, void *const *env, int64_t lo, int64_t hi);
+
 static inline void sct_dup(sct_obj *o) {
     if (o != NULL) {
         SCT_COUNT_RC_OP();
-        o->rc++;
+        if (SCT_PAR()) __atomic_fetch_add(&o->rc, 1u, __ATOMIC_RELAXED);
+        else o->rc++;
     }
+}
+
+/* The count after one reference is given up. */
+static inline uint32_t sct_rc_dec(sct_obj *o) {
+    return SCT_PAR() ? __atomic_sub_fetch(&o->rc, 1u, __ATOMIC_ACQ_REL) : --o->rc;
 }
 
 static inline void sct_drop(sct_obj *o) {
     if (o != NULL) {
         SCT_COUNT_RC_OP();
-        if (--o->rc == 0) sct_free_obj(o);
+        if (sct_rc_dec(o) == 0) sct_free_obj(o);
     }
 }
 
@@ -140,7 +161,7 @@ extern uint64_t sct_stat_cycles_freed, sct_stat_collections;
 static inline void sct_drop_cyc(sct_obj *o) {
     if (o != NULL) {
         SCT_COUNT_RC_OP();
-        if (--o->rc == 0) sct_free_obj(o);
+        if (sct_rc_dec(o) == 0) sct_free_obj(o);
         else sct_possible_root(o);
     }
 }
@@ -201,6 +222,9 @@ SCT_NORETURN SCT_COLD void sct_internal(const char *what);
 
 /* The call depth (debug builds): a call that would make it deeper than the limit is E0504. Release
  * builds do not count calls; a runaway recursion there ends in the operating system's stack limit. */
+/* Calls are not counted while a `par for` runs: the counter is not per thread (thread-local storage
+ * crashes with some MinGW clang set-ups), so a runaway recursion in a `par for` body hits the stack
+ * limit instead of E0504. */
 extern int64_t sct_depth;
 #define SCT_MAX_DEPTH 2500
 #ifdef SCT_RELEASE
@@ -209,9 +233,9 @@ extern int64_t sct_depth;
 #else
 #define SCT_CALL_ENTER(loc)                                                               \
     do {                                                                                  \
-        if (SCT_UNLIKELY(++sct_depth > SCT_MAX_DEPTH)) sct_stack_overflow(loc);           \
+        if (SCT_UNLIKELY((sct_depth += !sct_par_active) > SCT_MAX_DEPTH)) sct_stack_overflow(loc); \
     } while (0)
-#define SCT_CALL_EXIT() (--sct_depth)
+#define SCT_CALL_EXIT() (sct_depth -= !sct_par_active)
 #endif
 
 /* Control reached a place the compiler proved impossible: a bug, so say so in debug builds. */

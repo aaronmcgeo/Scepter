@@ -553,8 +553,30 @@ collector. This changes no program's output. See docs/memory-model.md.
 ### `par for` (DQ-38)
 
 `par for i in range(n):` runs iterations in parallel. Inside the body a program may assign only to
-variables declared in the body and to `out[i]` where `i` is the loop variable; any other write to an
-outer variable, field or list is E0415 "possible data race".
+variables declared in the body and to `out[i]`, where `out` is a list declared outside and `i` is the
+loop variable; any other write to an outer variable, field or list is E0415 "possible data race".
+The check is conservative:
+
+- a value computed from an outer variable (`row = grid[i]`) counts as shared: writing its items or
+  fields, or calling a changing method (`append`, `add` ...) on it, is E0415;
+- calling a function or method that changes one of its parameters (directly or through other calls)
+  with shared data is E0415;
+- `print`, reading stdin and file access are E0415 (their order would depend on the scheduling);
+- the loop variable cannot be assigned;
+- `return`, and `break` of the `par for` itself, are E0416 "not allowed in a `par for` body".
+
+```python
+out: list[f64] = []
+for i in range(n):
+    out.append(0.0)
+par for i in range(n):
+    row = grid[i]          # reading shared data is fine
+    out[i] = sum_of(row)   # each iteration writes its own item
+```
+
+The iterations of `range(n)` or `range(a, b)` run on a thread pool (one thread per logical core;
+`SCEPTER_THREADS` overrides). A `par for` over a list, with a step, over `u64`, or inside another
+`par for` runs on one thread. The result is the same as running the iterations in order.
 
 ### Standard library and list methods (DQ-41 to DQ-44)
 
@@ -680,7 +702,8 @@ file (after the 20th it stops).
 | E0412 | pattern does not fit | A `case` pattern does not match the matched value's type. |
 | E0413 | cannot assign | Assignment to a constant or to something that is not assignable. |
 | E0414 | missing field | A struct is constructed without a value for a field that has no default. |
-| E0415 | possible data race | A `par for` body writes to something shared between iterations. |
+| E0415 | possible data race | A `par for` body writes to something shared between iterations, or does input/output. |
+| E0416 | not allowed in a `par for` body | `return`, or `break` of the `par for` itself. |
 | E0501 | division by zero | `/`, `//` or `%` with a zero divisor. |
 | E0502 | index out of range | A list index is negative or too large. |
 | E0503 | integer overflow | A result does not fit its integer type. |

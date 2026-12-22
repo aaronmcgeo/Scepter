@@ -1,0 +1,30 @@
+# Shows: par for reading a shared dict and set; each iteration builds a dict of its own.
+# Expected output comes from the Python prototype (the reference).
+
+def main():
+    ages: dict[str, i64] = dict()
+    ages["ann"] = 31
+    ages["bob"] = 42
+    ages["cy"] = 27
+    names = ["ann", "bob", "cy", "dee"]
+    known: set[str] = set()
+    known.add("bob")
+    known.add("dee")
+    n = 8000
+    out: list[i64] = []
+    for i in range(n):
+        out.append(0)
+    par for i in range(n):
+        name = names[i % 4]
+        own: dict[i64, i64] = dict()
+        own[i] = i * 2
+        v = ages.get_or(name, 0) + own[i]
+        if known.contains(name):
+            v += 1000
+        out[i] = v
+    total = 0
+    for v in out:
+        total += v
+    print(total, out[0], out[1], out[3], len(ages), len(known))
+
+# expect: 68192000 31 1044 1006 3 2

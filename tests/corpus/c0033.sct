@@ -1,7 +1,9 @@
 
 
 def main():
+    out = [0, 0]
     par for i in range(2):
-        print(i)
+        out[i] = i * 10
+    print(out)
     comptime:
         print("block")

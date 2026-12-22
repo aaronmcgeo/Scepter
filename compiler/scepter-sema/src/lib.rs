@@ -6,6 +6,7 @@
 
 pub mod checker;
 pub mod intrinsics;
+pub mod race;
 pub mod suggest;
 pub mod types;
 

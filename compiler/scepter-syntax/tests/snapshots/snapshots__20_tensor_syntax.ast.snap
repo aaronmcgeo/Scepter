@@ -255,6 +255,23 @@ Module
                   value:
                     Name
                       id: 'square'
+        Assign
+          target:
+            Name
+              id: 'batches'
+          annotation: None
+          value:
+            ListLit
+              items:
+                IntLit
+                  value: 0
+                  suffix: ''
+                IntLit
+                  value: 0
+                  suffix: ''
+                IntLit
+                  value: 0
+                  suffix: ''
         For
           var: 'i'
           iterable:
@@ -270,24 +287,43 @@ Module
                       value: 3
                       suffix: ''
           body:
-            ExprStmt
-              expr:
-                Call
-                  func:
+            Assign
+              target:
+                Index
+                  obj:
                     Name
-                      id: 'print'
-                  args:
-                    Arg
-                      name: None
-                      value:
-                        StrLit
-                          value: 'batch'
-                    Arg
-                      name: None
-                      value:
-                        Name
-                          id: 'i'
+                      id: 'batches'
+                  index:
+                    Name
+                      id: 'i'
+              annotation: None
+              value:
+                Binary
+                  op: '*'
+                  left:
+                    Name
+                      id: 'i'
+                  right:
+                    Name
+                      id: 'i'
           parallel: True
+        ExprStmt
+          expr:
+            Call
+              func:
+                Name
+                  id: 'print'
+              args:
+                Arg
+                  name: None
+                  value:
+                    StrLit
+                      value: 'batch'
+                Arg
+                  name: None
+                  value:
+                    Name
+                      id: 'batches'
         Comptime
           body:
             ExprStmt

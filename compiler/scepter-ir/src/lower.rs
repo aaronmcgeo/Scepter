@@ -40,6 +40,8 @@ struct Shared<'a> {
     func_ids: HashMap<String, FuncId>,
     global_ids: HashMap<String, u32>,
     struct_asts: HashMap<String, &'a StructDef>,
+    /// Outlined `par for` bodies, numbered after the functions of `func_ids`.
+    par_bodies: std::cell::RefCell<Vec<Func>>,
 }
 
 struct Lowering<'a> {
@@ -94,6 +96,7 @@ impl<'a> Lowering<'a> {
                 func_ids,
                 global_ids,
                 struct_asts,
+                par_bodies: std::cell::RefCell::new(Vec::new()),
             },
         }
     }
@@ -184,6 +187,7 @@ impl<'a> Lowering<'a> {
             }
         }
         let mut funcs: Vec<Func> = funcs.into_iter().flatten().collect();
+        funcs.append(&mut self.shared.par_bodies.borrow_mut());
 
         // The start-up function: computes every constant that is not a plain literal.
         let needs_init = globals.iter().any(|g| g.literal.is_none());
@@ -240,6 +244,8 @@ struct LoopTargets {
     continue_to: BlockId,
 }
 
+type Scopes = Vec<HashMap<String, LocalId>>;
+
 struct FnLower<'a> {
     sh: &'a Shared<'a>,
     locals: Vec<Local>,
@@ -247,6 +253,10 @@ struct FnLower<'a> {
     cur: BlockId,
     scopes: Vec<HashMap<String, LocalId>>,
     loops: Vec<LoopTargets>,
+    /// In an outlined `par for` body: the enclosing function's scopes and local types. A name found
+    /// there becomes a parameter of the body (a capture), recorded as (outer local, parameter).
+    outer: Option<(Scopes, Vec<Type>)>,
+    captures: Vec<(LocalId, LocalId)>,
 }
 
 impl<'a> FnLower<'a> {
@@ -258,6 +268,8 @@ impl<'a> FnLower<'a> {
             cur: 0,
             scopes: vec![HashMap::new()],
             loops: Vec::new(),
+            outer: None,
+            captures: Vec::new(),
         }
     }
 
@@ -325,6 +337,7 @@ impl<'a> FnLower<'a> {
             params,
             ret,
             locals: self.locals,
+            par_body: self.outer.is_some(),
             blocks: self
                 .blocks
                 .into_iter()
@@ -362,8 +375,23 @@ impl<'a> FnLower<'a> {
         id
     }
 
-    fn lookup(&self, name: &str) -> Option<LocalId> {
-        self.scopes.iter().rev().find_map(|s| s.get(name).copied())
+    fn lookup(&mut self, name: &str) -> Option<LocalId> {
+        if let Some(id) = self.scopes.iter().rev().find_map(|s| s.get(name).copied()) {
+            return Some(id);
+        }
+        // In a `par for` body, a variable of the enclosing function becomes a parameter.
+        let (scopes, types) = self.outer.as_ref()?;
+        let outer_id = scopes.iter().rev().find_map(|s| s.get(name).copied())?;
+        let ty = types[outer_id as usize].clone();
+        self.locals.push(Local {
+            name: name.to_string(),
+            ty,
+            is_temp: false,
+        });
+        let id = (self.locals.len() - 1) as LocalId;
+        self.scopes[0].insert(name.to_string(), id);
+        self.captures.push((outer_id, id));
+        Some(id)
     }
 
     fn new_block(&mut self) -> BlockId {
@@ -473,8 +501,13 @@ impl<'a> FnLower<'a> {
                 var,
                 iterable,
                 body,
+                parallel,
                 ..
-            } => self.for_stmt(var, iterable, body),
+            } => {
+                if !(*parallel && self.par_for(var, iterable, body)) {
+                    self.for_stmt(var, iterable, body);
+                }
+            }
             StmtKind::Match { subject, cases } => self.match_stmt(s, subject, cases),
             StmtKind::Comptime(body) => self.block(body),
         }
@@ -706,6 +739,19 @@ impl<'a> FnLower<'a> {
             });
             self.cur = go;
         }
+        self.range_loop(var, ty, start, stop, step, body);
+    }
+
+    /// `for var in range(start, stop, step): body` with the bounds already in locals.
+    fn range_loop(
+        &mut self,
+        var: &'a str,
+        ty: Type,
+        start: LocalId,
+        stop: LocalId,
+        step: LocalId,
+        body: &'a [Stmt],
+    ) {
         let cur = self.temp(ty.clone());
         self.emit(Inst::Copy {
             dst: cur,
@@ -743,6 +789,61 @@ impl<'a> FnLower<'a> {
             step,
         });
         self.jump_to(header, exit);
+    }
+
+    /// `par for var in range(...)`: the body becomes a function `__par<k>(lo, hi, captured...)`
+    /// that runs iterations lo..hi, and the loop a call to it, which the back ends run on the
+    /// thread pool. Returns false (lower it as a plain loop) for a `par for` inside another one
+    /// (the runtime would run it on the same thread anyway), over a list, with a step, or over
+    /// u64 (the pool counts in i64).
+    fn par_for(&mut self, var: &'a str, iterable: &'a Expr, body: &'a [Stmt]) -> bool {
+        let ExprKind::Call { args, .. } = &iterable.kind else {
+            return false;
+        };
+        let ty = self.ty(&args[0].value);
+        let fits_i64 = ty.prim().is_some_and(|p| {
+            p.is_int() && p.name() != "u64" && p.name() != "i128" && p.name() != "u128"
+        });
+        if self.outer.is_some()
+            || self.sh.checked.calls.get(&iterable.id) != Some(&CallKind::Range)
+            || args.len() > 2
+            || !fits_i64
+        {
+            return false;
+        }
+        let raw: Vec<LocalId> = args.iter().map(|a| self.expr(&a.value)).collect();
+        let (start, stop) = if raw.len() == 1 {
+            (self.konst(ty.clone(), Const::Int(0)), raw[0])
+        } else {
+            (raw[0], raw[1])
+        };
+        let mut c = FnLower::new(self.sh);
+        let types = self.locals.iter().map(|l| l.ty.clone()).collect();
+        c.outer = Some((self.scopes.clone(), types));
+        let lo = c.temp(ty.clone());
+        let hi = c.temp(ty.clone());
+        let one = c.konst(ty.clone(), Const::Int(1));
+        c.range_loop(var, ty, lo, hi, one, body);
+        let none = Type::Prim(scepter_sema::Prim::None);
+        c.finish_function(&none);
+        let mut params = vec![lo, hi];
+        let mut call_args = vec![start, stop];
+        for (outer_id, param) in &c.captures {
+            params.push(*param);
+            call_args.push(*outer_id);
+        }
+        let mut bodies = self.sh.par_bodies.borrow_mut();
+        let name = format!("__par{}", bodies.len());
+        bodies.push(c.into_func(&name, params, none, iterable.span));
+        let id = (self.sh.func_ids.len() + bodies.len() - 1) as FuncId;
+        drop(bodies);
+        self.emit(Inst::Call {
+            dst: None,
+            func: id,
+            args: call_args,
+            loc: iterable.span,
+        });
+        true
     }
 
     fn for_list(&mut self, var: &'a str, iterable: &'a Expr, body: &'a [Stmt]) {
