@@ -45,6 +45,9 @@ def setup(_: list[str]) -> None:
         run(*base, "-m", "venv", str(VENV))
     run(str(VENV_PY), "-m", "pip", "install", "--upgrade", "pip")
     run(str(VENV_PY), "-m", "pip", "install", "-r", str(ROOT / "requirements-dev.txt"))
+    # PyTorch is the reference for tensors, gradients and Orb; the CPU build is enough.
+    index = "https://download.pytorch.org/whl/cpu"
+    run(str(VENV_PY), "-m", "pip", "install", "torch", "--index-url", index)
 
 
 def test(_: list[str]) -> None:
@@ -72,10 +75,29 @@ def proto_test(_: list[str]) -> None:
     run(py(), "-m", "pytest", "prototype/tests")
 
 
+def orb_test(args: list[str]) -> None:
+    """Tensors, `grad` and Orb against PyTorch, on both back ends, with and without fusion.
+    --quick: only the default build."""
+    modes = [[]] if "--quick" in args else [[], ["--release"], ["--no-fuse"], ["--backend", "c"]]
+    run("cargo", "build", "-p", "scepter-driver")
+    for mode in modes:
+        for script in ("ops.py", "nn.py"):
+            run(py(), str(ROOT / "tests" / "orb_vs_torch" / script), *mode)
+
+
 def check(args: list[str]) -> None:
+    """Everything that must pass before a commit. --quick: skip the slow comparisons (the prototype
+    and both back ends on every program, and all but one mode against PyTorch)."""
     fmt_check(args)
     lint(args)
     test(args)
+    if "--quick" in args:
+        run("cargo", "build", "-p", "scepter-driver")
+        run(py(), str(ROOT / "tools" / "sct_test.py"), "--backend", "native")
+        orb_test(args)
+        print("check --quick: all passed")
+        return
+    orb_test(args)
     proto_test(args)
     examples([])  # all 20 examples pass since the type checker (M5)
     conformance([])  # the Rust compiler against the prototype (Phase 2)
@@ -86,6 +108,7 @@ COMPILER_CRATES = [
     "scepter-syntax",
     "scepter-sema",
     "scepter-ir",
+    "scepter-vizier",
     "scepter-codegen-c",
     "scepter-driver",
 ]
@@ -134,10 +157,16 @@ def memory(args: list[str]) -> None:
     100 programs by default; --full runs 300 (as CI does)."""
     count = "300" if "--full" in args else "100"
     run(py(), str(ROOT / "tools" / "rc_fuzz.py"), "--count", count)
+    run(py(), str(ROOT / "tools" / "loop_fuzz.py"), "--count", count)
+    run(py(), str(ROOT / "tools" / "alias_test.py"))
 
 
 def bench(args: list[str]) -> None:
     run(py(), str(ROOT / "bench" / "run_bench.py"), *args)
+
+
+def bench_phase4(args: list[str]) -> None:
+    run(py(), str(ROOT / "bench" / "phase4" / "run.py"), *args)
 
 
 def lox(args: list[str]) -> None:
@@ -172,8 +201,9 @@ TASKS: dict[str, tuple[Callable[[list[str]], None], str]] = {
     "proto-test": (proto_test, "pytest on prototype/tests"),
     "check": (
         check,
-        "fmt-check, lint, test, proto-test, examples, conformance (run before every commit)",
+        "everything, before every commit (--quick: without the slow comparisons)",
     ),
+    "orb-test": (orb_test, "tensors, grad and Orb against PyTorch (--quick: one mode)"),
     "compiler-test": (compiler_test, "cargo test on the compiler crates only"),
     "conformance": (
         conformance,
@@ -181,6 +211,7 @@ TASKS: dict[str, tuple[Callable[[list[str]], None], str]] = {
     ),
     "memory": (memory, "RC fuzzing: random programs must be leak-free and match the prototype"),
     "bench": (bench, "build and time the benchmarks (bench/run_bench.py); writes bench/RESULTS.md"),
+    "bench-phase4": (bench_phase4, "Orb against PyTorch; writes bench/RESULTS-phase4.md"),
     "lox": (lox, "run the Lox suite, e.g. lox --upto 8 (also --only NN, -v)"),
     "examples": (examples, "run examples/*.sct against their # expect lines (--only NN, -v)"),
     "sct": (sct, 'run one Scepter file, e.g. sct "examples/01_hello.sct"'),

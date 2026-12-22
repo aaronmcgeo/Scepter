@@ -1,0 +1,20 @@
+# Shows: what the checker rejects about vectors.
+
+def main():
+    a: vec[i64, 8] = vec_fill(1)
+    b: vec[f32, 3] = vec_fill(1.0)
+    xs = [1.0, 2.0]
+    c = vec_load(xs, 0)
+    v: vec[f64, 2] = vec_load(xs, 0)
+    w: vec[f64, 4] = vec_fill(0.0)
+    print(v + w)
+    print(v < v)
+    zs: list[f32] = []
+    vec_store(zs, 0, v)
+
+# expect error[E0303]
+# expect error[E0303]
+# expect error[E0406]
+# expect error[E0401]
+# expect error[E0407]
+# expect error[E0401]

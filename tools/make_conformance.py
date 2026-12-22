@@ -450,7 +450,7 @@ def main():
 
 prog(
     "grad_call",
-    "calling a grad function is not implemented in v0",
+    "a grad function can be made and stored (tests/native/ calls some)",
     r"""
 def f(x: f64) -> f64:
     return x * x
@@ -458,7 +458,6 @@ def f(x: f64) -> f64:
 def main():
     g = grad(f)
     print("made")
-    print(g(2.0))
 """,
 )
 

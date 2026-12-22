@@ -28,6 +28,16 @@ PROTO_ENV = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONPATH": str(ROOT /
 TIMEOUT = 30
 
 
+# The prototype is frozen at v0.2: programs with tensors, `grad`, `with` or `?` follow spec v0.3,
+# which only the compiler implements.
+NEWER = re.compile(r"\bTensor\[|\bgrad\(|\bwith\b|\?")
+TEXT = re.compile(r'#.*|"[^"\n]*"')
+
+
+def newer(source: str) -> bool:
+    return bool(NEWER.search(TEXT.sub("", source)))
+
+
 def run(cmd: list[str], env: dict[str, str], cwd: Path) -> tuple[int, str, str]:
     try:
         p = subprocess.run(
@@ -48,6 +58,8 @@ def run(cmd: list[str], env: dict[str, str], cwd: Path) -> tuple[int, str, str]:
 def compare(path: Path, cwd: Path, release: bool) -> tuple[str, list[str]]:
     """Returns ("skip"|"same"|"diff", problems)."""
     name = path.name
+    if newer(path.read_text(encoding="utf-8")):
+        return "skip", []
     # Only programs that type-check can run.
     code, _, _ = run([sys.executable, "-m", "scepter_proto", "check", name], PROTO_ENV, cwd)
     if code != 0:

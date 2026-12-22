@@ -16,6 +16,7 @@ import contextlib
 import io
 import os
 import random
+import re
 import subprocess
 import sys
 import tempfile
@@ -33,6 +34,16 @@ from scepter_proto.parser import parse  # noqa: E402
 from scepter_proto.source import Source  # noqa: E402
 
 EXE = ROOT / "target" / "debug" / ("scepter.exe" if os.name == "nt" else "scepter")
+
+
+# The prototype is frozen at v0.2: programs with tensors, `grad`, `with` or `?` follow spec v0.3,
+# which only the compiler implements.
+NEWER = re.compile(r"\bTensor\[|\bgrad\(|\bwith\b|\?")
+TEXT = re.compile(r'#.*|"[^"\n]*"')
+
+
+def newer(source: str) -> bool:
+    return bool(NEWER.search(TEXT.sub("", source)))
 
 
 def proto(name: str, text: str, mode: str) -> tuple[int, str, str]:
@@ -74,6 +85,8 @@ def native(path: Path, mode: str, name: str) -> tuple[int, str, str]:
 
 def compare(name: str, text: str, tmp: Path) -> list[str]:
     """Return the list of disagreements for one program (empty: they agree)."""
+    if newer(text):
+        return []
     # Python's text mode turns \r\n and \r into \n; the Rust driver does the same.
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     (tmp / name).write_bytes(text.encode("utf-8"))

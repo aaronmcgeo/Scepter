@@ -1,0 +1,48 @@
+# Shows: SIMD vectors (DQ-37): load, store, fill, arithmetic with vectors and numbers, sum, lanes.
+# Compiler only: the prototype is frozen at v0.2. Expected values worked out by hand.
+
+struct Pair:
+    a: vec[f64, 2]
+    n: i64
+
+def dot(x: list[f32], y: list[f32]) -> f32:
+    acc: vec[f32, 8] = vec_fill(0.0)
+    i = 0
+    while i + 8 <= len(x):
+        vx: vec[f32, 8] = vec_load(x, i)
+        vy: vec[f32, 8] = vec_load(y, i)
+        acc += vx * vy
+        i += 8
+    s = acc.sum()
+    while i < len(x):
+        s += x[i] * y[i]
+        i += 1
+    return s
+
+def scale(v: vec[f64, 4], k: f64) -> vec[f64, 4]:
+    return (v * k + 1.0) / 2.0 - v
+
+def main():
+    x: list[f32] = []
+    y: list[f32] = []
+    for i in range(19):
+        x.append(f32(i))
+        y.append(f32(2))
+    print(dot(x, y))
+    d = [1.0, 2.0, 3.0, 4.0, 5.0]
+    v: vec[f64, 4] = vec_load(d, 1)
+    print(v, v[0], v[3], v.sum())
+    print(scale(v, 3.0), 1.0 - v)
+    vec_store(d, 0, scale(v, 3.0))
+    print(d)
+    p = Pair(vec_load(d, 3), 7)
+    q = [p.a, p.a * 2.0]
+    print(p.a, q[1], len(q))
+    w: vec[f64, 2] = vec_load(d, 4)
+
+# expect: 342.0
+# expect: vec[2.0, 3.0, 4.0, 5.0] 2.0 5.0 14.0
+# expect: vec[1.5, 2.0, 2.5, 3.0] vec[-1.0, -2.0, -3.0, -4.0]
+# expect: [1.5, 2.0, 2.5, 3.0, 5.0]
+# expect: vec[3.0, 5.0] vec[6.0, 10.0] 2
+# expect runtime error[E0502]

@@ -1,0 +1,19 @@
+# Shows: tensors, broadcasting, views, value semantics, and a gradient through a loop.
+
+import orb
+
+def energy(x: Tensor[f32, N], w: Tensor[f32, N, N]) -> Tensor[f32]:
+    for i in range(2):
+        x = (w @ x).maximum(0.0)
+    return (x * x).sum()
+
+def main():
+    a = orb.tensor([[1.0, 2.0], [3.0, 4.0]])
+    print(a + orb.tensor([10.0, 20.0]))  # expect: Tensor([[11.0, 22.0], [13.0, 24.0]], f32)
+    print(a @ a, a.sum(0))  # expect: Tensor([[7.0, 10.0], [15.0, 22.0]], f32) Tensor([4.0, 6.0], f32)
+    b = a
+    b[0] = 0.0
+    print(a[0], b[0])  # expect: Tensor([1.0, 2.0], f32) Tensor([0.0, 0.0], f32)
+    x = orb.tensor([1.0, 2.0])
+    # 2 * (A A)^T (A A) x
+    print(grad(energy)(x, a))  # expect: Tensor([2148.0, 3136.0], f32)

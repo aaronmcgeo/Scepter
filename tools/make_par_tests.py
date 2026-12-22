@@ -338,9 +338,10 @@ def length(xs: list[i64]) -> i64:
 
 def main():
     out: list[i64] = [0, 0]
+    xs: list[i64] = [1]
     c = Counter(0)
     par for i in range(2):
-        out[i] = length(out) + c.get()
+        out[i] = length(xs) + len(out) + c.get()
         fill(out)
         fill_twice(out)
         c.bump()
@@ -368,6 +369,65 @@ def first_even(xs: list[i64]) -> i64:
 
 def main():
     print(first_even([1, 2]))
+""",
+)
+
+
+prog(
+    "race_reads",
+    "the race checker: reading other items of a list the loop writes is E0415",
+    r"""
+def total(xs: list[i64]) -> i64:
+    s = 0
+    for x in xs:
+        s += x
+    return s
+
+def main():
+    out: list[i64] = [1, 2, 3, 4]
+    other: list[i64] = [5, 6, 7, 8]
+    par for i in range(1, 4):
+        out[i] = out[i - 1] + 1
+        out[i] += total(out)
+        for x in out:
+            y = x
+        alias = out
+        out[i] = out[i] * 2 + len(out) + other[i - 1] + total(other)
+    print(out)
+""",
+)
+
+prog(
+    "same_list_twice",
+    "two names for one list: the loop writes one and reads the other, so it runs in order",
+    r"""
+def prefix(a: list[i64], b: list[i64]):
+    par for i in range(1, len(a)):
+        b[i] = a[i - 1] + a[i]
+
+def rows(g: list[list[i64]], h: list[list[i64]]):
+    par for i in range(1, len(g)):
+        h[i] = [g[i - 1][0] + 1, i]
+
+def main():
+    n = 5000
+    a: list[i64] = []
+    b: list[i64] = []
+    g: list[list[i64]] = []
+    h: list[list[i64]] = []
+    for i in range(n):
+        a.append(i)
+        b.append(0)
+        g.append([i, 0])
+        h.append([])
+    prefix(a, b)
+    print(b[1], b[4999])
+    prefix(a, a)
+    print(a[1], a[2], a[4999])
+    rows(g, h)
+    print(h[1], h[4999])
+    rows(g, g)
+    print(g[1], g[4999])
 """,
 )
 

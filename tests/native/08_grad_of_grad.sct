@@ -1,0 +1,22 @@
+# Shows: the gradient of a function that uses a gradient. Expected values from PyTorch.
+
+import orb
+
+def f(x: f64) -> f64:
+    return x * x * x
+
+def df(x: f64) -> f64:
+    return grad(f)(x)
+
+def g(x: Tensor[f64, N]) -> Tensor[f64]:
+    return (x.tanh() * x).sum()
+
+def h(x: Tensor[f64, N]) -> Tensor[f64]:
+    d = grad(g)(x)
+    return (d * d).sum()
+
+def main():
+    print(grad(df)(2.0))  # expect: 12.0
+    x = orb.tensor([0.3, -1.1]).to_f64()
+    want = orb.tensor([1.89031282, -0.20520182]).to_f64()
+    print(((grad(h)(x) - want).abs().max() < 0.000001).item())  # expect: 1.0

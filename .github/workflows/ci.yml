@@ -65,6 +65,10 @@ jobs:
       - name: Conformance (Rust compiler vs prototype)
         run: python tasks.py conformance
 
+      - name: Tensors, grad and Orb against PyTorch
+        run: |
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python tasks.py orb-test
       - name: RC fuzzing (300 programs, leak-free and identical to the prototype)
         run: python tasks.py memory --full
 
@@ -74,6 +78,12 @@ jobs:
       - name: Back-end differential test (C vs LLVM, Linux)
         if: matrix.os == 'ubuntu-latest'
         run: python tools/backend_diff.py
+      - name: Loop fuzzing and the aliasing proof (Linux)
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          python tools/loop_fuzz.py --count 200 --backend c
+          python tools/loop_fuzz.py --count 200 --seed 1000 --backend llvm
+          python tools/alias_test.py
       - name: RC fuzzing on the LLVM back end (Linux)
         if: matrix.os == 'ubuntu-latest'
         run: python tools/rc_fuzz.py --count 300
@@ -132,3 +142,10 @@ jobs:
         run: python tools/rc_fuzz.py --count 300
         env:
           SCEPTER_BACKEND: c
+      # setarch -R: ThreadSanitizer needs the address layout without randomization on new kernels.
+      - name: par for programs under ThreadSanitizer
+        run: setarch -R python tools/sct_test.py --backend native --dir tests/par
+        env:
+          SCEPTER_BACKEND: c
+          SCEPTER_THREADS: 4
+          SCEPTER_CFLAGS: -fsanitize=thread -g

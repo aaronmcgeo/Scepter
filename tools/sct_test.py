@@ -40,6 +40,8 @@ DEFAULT_DIRS = [
     ROOT / "tests" / "stdlib",
     ROOT / "tests" / "par",
 ]
+# Features newer than the prototype (frozen at v0.2): only the compiler runs these programs.
+NATIVE_DIR = ROOT / "tests" / "native"
 EXE = ROOT / "target" / "debug" / ("scepter.exe" if os.name == "nt" else "scepter")
 TIMEOUT_S = {"proto": 30, "native": 60}
 
@@ -175,7 +177,10 @@ def run_test(path: Path, backend: str, release: bool) -> Result:
     exp = parse_expectations(path.read_text(encoding="utf-8"))
     if release and backend != "proto" and DEBUG_ONLY_ERRORS & set(exp.runtime_errors):
         return Result([], skipped="debug builds only")
-    backends = ["proto", "native"] if backend == "both" else [backend]
+    native_only = path.parent == NATIVE_DIR
+    backends = ["proto", "native"] if backend == "both" and not native_only else [backend]
+    if native_only:
+        backends = ["native"]
     result = Result([])
     for b in backends:
         run = run_backend(b, path, release)
@@ -236,7 +241,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.backend != "proto" and not EXE.exists():
         print(f"error: build the compiler first (missing {EXE})", file=sys.stderr)
         return 2
-    dirs = [d if d.is_absolute() else ROOT / d for d in args.dir] if args.dir else DEFAULT_DIRS
+    dirs = [d if d.is_absolute() else ROOT / d for d in args.dir or []]
+    if not dirs:
+        dirs = [*DEFAULT_DIRS, *([NATIVE_DIR] if args.backend != "proto" else [])]
     tests = find_tests(dirs, args.only, args.through)
     if not tests:
         print("No programs selected.")

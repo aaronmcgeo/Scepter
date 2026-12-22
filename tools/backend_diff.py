@@ -26,6 +26,7 @@ DIRS = [
     "tests/memory",
     "tests/stdlib",
     "tests/par",
+    "tests/native",
 ]
 STDIN_LINE = re.compile(r"#\s*stdin: ?(.*)")
 # Programs that expect an overflow or a stack overflow describe the debug build (release builds

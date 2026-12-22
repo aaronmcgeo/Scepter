@@ -1,0 +1,111 @@
+# The Scepter half of nn.py: reads models and inputs that PyTorch wrote, computes results, gradients and
+# training steps, and writes them back.
+
+import orb
+from orb import data, nn, optim
+from std import env
+
+model Block:
+    ln_1: nn.LayerNorm
+    attn: nn.CausalSelfAttention
+    ln_2: nn.RMSNorm
+    up: nn.Linear
+    down: nn.Linear
+
+    def forward(self, x: Tensor[f32, B, T, C]) -> Tensor[f32, B, T, C]:
+        x = x + self.attn.forward(self.ln_1.forward(x))
+        return x + self.down.forward(orb.gelu(self.up.forward(self.ln_2.forward(x))))
+
+model Gpt:
+    wte: nn.Embedding
+    wpe: nn.Embedding
+    blocks: list[Block]
+    ln_f: nn.LayerNorm
+    head: nn.Linear
+
+    def forward(self, ids: Tensor[i64, B, T]) -> Tensor[f32, B, T, ?]:
+        x = self.wte.forward(ids) + self.wpe.forward(orb.arange(T).to(ids.device_of()))
+        for b in self.blocks:
+            x = b.forward(x)
+        return self.head.forward(self.ln_f.forward(x))
+
+def loss(m: Gpt, ids: Tensor[i64, B, T], target: Tensor[i64, N]) -> Tensor[f32]:
+    logits = m.forward(ids)
+    return orb.cross_entropy(logits.reshape(N, -1), target)
+
+def make(seed: i64) -> Gpt:
+    blocks: list[Block] = []
+    for i in range(2):
+        blocks.append(
+            Block(
+                nn.layer_norm(12),
+                nn.causal_self_attention(12, 3, seed),
+                nn.rms_norm(12),
+                nn.linear(12, 24, seed),
+                nn.linear(24, 12, seed),
+            )
+        )
+    return Gpt(
+        nn.embedding(11, 12, seed), nn.embedding(8, 12, seed), blocks, nn.layer_norm(12),
+        nn.linear_no_bias(12, 11, seed),
+    )
+
+def named(prefix: str, names: list[str]) -> list[str]:
+    out: list[str] = []
+    for n in names:
+        out.append(prefix + n)
+    return out
+
+def mse(m: nn.Linear, x: Tensor[f32, B, N], y: Tensor[f32, B, M]) -> Tensor[f32]:
+    return orb.mse_loss(m.forward(x), y)
+
+def main():
+    dir = env.args()[0]
+    device = orb.device(env.args()[1])
+    m = make(1)
+    orb.load(m, dir + "/gpt.safetensors")
+    orb.set_parameters(m, on(device, orb.parameters(m)))
+    inputs = orb.load_tensors(dir + "/inputs.safetensors", ["ids", "target", "x", "y"])
+    ids = inputs[0].to_i64().to(device)
+    target = inputs[1].to_i64().to(device)
+    names = orb.parameter_names(m)
+    out: list[Tensor[f32, *S]] = [m.forward(ids)]
+    labels = ["logits"]
+
+    # One gradient, then training steps with AdamW and clipping.
+    opt = optim.AdamW(0.01, clip=0.5, weight_decay=0.1, eps=0.0001)
+    for step in range(4):
+        with orb.step():
+            opt.lr = optim.cosine_lr(step, 2, 6, 0.01, 0.001)
+            r = value_and_grad(loss)(m, ids, target)
+            labels.append("loss" + str(step))
+            out.append(r.value)
+            if step == 0:
+                labels.extend(named("grad.", names))
+                out.extend(orb.parameters(r.grad))
+            orb.update(m, r.grad, opt)
+    labels.extend(named("adamw.", names))
+    out.extend(orb.parameters(m))
+
+    line = nn.linear(5, 3, 1)
+    orb.load(line, dir + "/linear.safetensors")
+    sgd = optim.SGD(0.1, momentum=0.9, weight_decay=0.01)
+    for step in range(5):
+        orb.update(line, grad(mse)(line, inputs[2], inputs[3]), sgd)
+    labels.extend(named("sgd.", orb.parameter_names(line)))
+    out.extend(orb.parameters(line))
+
+    # Dropout keeps the mean and drops the right part.
+    d = orb.dropout(orb.ones(100, 1000), 0.3, 7)
+    labels.append("dropout")
+    out.append(orb.stack([d.mean(), (d == 0.0).mean()], 0))
+    orb.save_tensors(dir + "/out.safetensors", labels, on(orb.device("cpu"), out))
+    order = data.shuffled(10, 3)
+    c = data.chars("hello world")
+    print(c.size(), c.decode(c.encode("hold")), order.sum().item(), data.batch(order, 1, 6).size(0))
+
+def on(device: i64, xs: list[Tensor[f32, *S]]) -> list[Tensor[f32, *S]]:
+    out: list[Tensor[f32, *S]] = []
+    for x in xs:
+        out.append(x.to(device))
+    return out

@@ -1,2 +1,8 @@
 pytest==9.2.0
 ruff==0.17.8
+# Tests and benchmarks of tensors and Orb (torch: CPU build, see tasks.py setup).
+numpy
+safetensors
+# Brand assets (tools/brand.py).
+fonttools
+pillow

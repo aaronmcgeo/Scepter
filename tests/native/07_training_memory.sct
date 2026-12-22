@@ -1,0 +1,33 @@
+# Shows: 1,000 training steps use no more memory than the first ones, and nothing leaks (a debug build
+# stops with exit code 71 if anything does).
+
+import orb
+from orb import nn, optim
+
+model Net:
+    a: nn.Linear
+    norm: nn.LayerNorm
+    b: nn.Linear
+
+    def forward(self, x: Tensor[f32, B, N]) -> Tensor[f32, B, ?]:
+        return self.b.forward(orb.gelu(self.norm.forward(self.a.forward(x))))
+
+def loss(net: Net, x: Tensor[f32, B, N], y: Tensor[i64, B]) -> Tensor[f32]:
+    return orb.cross_entropy(net.forward(x), y)
+
+def main():
+    net = Net(nn.linear(4, 32, 1), nn.layer_norm(32), nn.linear(32, 2, 3))
+    opt = optim.AdamW(0.003, clip=1.0)
+    early = 0
+    last = 1.0
+    for step in range(1000):
+        with orb.step():
+            x = orb.randn(step, 64, 4)
+            y = (x.select(1, 0) * x.select(1, 1) > 0.0).to_i64()
+            r = value_and_grad(loss)(net, x, y)
+            orb.update(net, r.grad, opt)
+            last = f64(r.value.item())
+        if step == 9:
+            early = orb.memory(1)
+    print("peak grew:", orb.memory(1) > early)  # expect: peak grew: False
+    print("learned:", last < 0.3)  # expect: learned: True

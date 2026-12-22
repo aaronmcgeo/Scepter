@@ -24,9 +24,10 @@ def length(xs: list[i64]) -> i64:
 
 def main():
     out: list[i64] = [0, 0]
+    xs: list[i64] = [1]
     c = Counter(0)
     par for i in range(2):
-        out[i] = length(out) + c.get()
+        out[i] = length(xs) + len(out) + c.get()
         fill(out)
         fill_twice(out)
         c.bump()
@@ -35,6 +36,8 @@ def main():
         mine = Counter(i)
         mine.bump()
 
+# expect error[E0415]
+# expect error[E0415]
 # expect error[E0415]
 # expect error[E0415]
 # expect error[E0415]
