@@ -72,18 +72,13 @@ fn f(t#0: T) -> i64 {
   b1:
     s#2 = t#0.variant0.0
     t3 = len(s#2)
-    forget s#2
     return t3
   b2:
     a#4 = t#0.variant1.0
-    dup a#4
     b#5 = t#0.variant1.1
-    dup b#5
     t6 = call f(a#4)
     t7 = call f(b#5)
     t8 = t6 + t7
-    drop a#4
-    drop b#5
     return t8
   b3:
     trap E0405 "no case matched"

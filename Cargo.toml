@@ -6,13 +6,14 @@ members = [
     "compiler/scepter-syntax",
     "compiler/scepter-sema",
     "compiler/scepter-ir",
+    "compiler/scepter-vizier",
     "compiler/scepter-codegen-c",
     "compiler/scepter-codegen-llvm",
     "compiler/scepter-driver",
 ]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 license = "Apache-2.0"
 publish = false

@@ -86,9 +86,7 @@ fn f(ps#0: list[P]) -> i64 {
     i#9 = t7
     t10 = ps#0[i#9]
     t11 = t10.field1
-    forget t10
     t12 = len(t11)
-    forget t11
     n#2 = n#2 + t12
     t7 = range_advance(t7, t4, t6)
     jump b1

@@ -1,8 +1,8 @@
 ---
-source: compiler/scepter-ir/tests/snapshots.rs
+source: compiler/scepter-vizier/tests/snapshots.rs
 expression: "program(&name, &text).dump()"
 ---
-struct Net { w: Tensor[f32, 784, 10], b: Tensor[f32, 10] }
+struct Net { w: Tensor[f32, *?], b: Tensor[f32, *?] }
 
 fn square(x#0: f64) -> f64 {
   b0:
@@ -56,9 +56,15 @@ fn main() -> None {
     return
 }
 
-fn Net::forward(self#0: Net, x#1: Tensor[f32, B, 784]) -> Tensor[f32, B, 10] {
+fn Net::forward(self#0: Net, x#1: Tensor[f32, B, 784]) -> Tensor[f32, *?] {
   b0:
-    trap E0506 "operator `@` is not implemented"
+    tensor check(x#1) [-1, -1, 784]
+    t2 = tensor size(x#1) [0]
+    t3 = self#0.field0
+    t4 = tensor matmul(x#1, t3)
+    t5 = self#0.field1
+    t6 = tensor add(t4, t5)
+    return t6
 }
 
 par fn __par0(t0: i64, t1: i64, batches#7: list[i64]) -> None {

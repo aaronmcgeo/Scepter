@@ -24,6 +24,5 @@ fn f(p#0: P) -> P {
 fn f(p#0: P) -> P {
   b0:
     dup p#0
-    t1 = move p#0
-    return t1
+    return p#0
 }

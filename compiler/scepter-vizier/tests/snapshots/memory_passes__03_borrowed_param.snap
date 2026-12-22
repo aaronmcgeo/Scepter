@@ -40,10 +40,8 @@ fn f(p#0: P) -> i64 {
   b0:
     t1 = p#0.field1
     t2 = len(t1)
-    forget t1
     t3 = p#0.field0
     t4 = len(t3)
-    forget t3
     t5 = t2 + t4
     return t5
 }

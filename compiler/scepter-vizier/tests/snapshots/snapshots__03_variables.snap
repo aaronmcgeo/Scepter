@@ -33,7 +33,7 @@ fn main() -> None {
     count#1 = inner#18
     jump b2
   b2:
-    t19 = global LIMIT
+    t19 = const 10
     print(count#1, t19)
     t21 = const 200
     small#22 = t21

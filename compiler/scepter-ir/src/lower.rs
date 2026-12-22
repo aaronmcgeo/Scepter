@@ -23,10 +23,14 @@ use scepter_syntax::ast::{
 };
 use scepter_syntax::source::Span;
 
+use crate::heap::erase;
 use crate::sir::{
-    Block, BlockId, Builtin, Const, EnumDef, Func, FuncId, Global, Inst, Local, LocalId, Program,
-    StructDef as SirStruct, Term,
+    Block, BlockId, Buffer, Builtin, Const, EnumDef, Func, FuncId, Global, Inst, Local, LocalId,
+    Program, StructDef as SirStruct, Term,
 };
+
+mod models;
+mod tensors;
 
 /// Lower a checked module to SIR.
 pub fn lower(module: &Module, checked: &Checked) -> Program {
@@ -40,8 +44,10 @@ struct Shared<'a> {
     func_ids: HashMap<String, FuncId>,
     global_ids: HashMap<String, u32>,
     struct_asts: HashMap<String, &'a StructDef>,
-    /// Outlined `par for` bodies, numbered after the functions of `func_ids`.
-    par_bodies: std::cell::RefCell<Vec<Func>>,
+    /// Outlined `par for` bodies and gradient functions, numbered after the functions of `func_ids`.
+    extra: std::cell::RefCell<Vec<Func>>,
+    /// The functions that walk models (`models.rs`).
+    walks: std::cell::RefCell<HashMap<(models::Walk, Type), FuncId>>,
 }
 
 struct Lowering<'a> {
@@ -96,7 +102,8 @@ impl<'a> Lowering<'a> {
                 func_ids,
                 global_ids,
                 struct_asts,
-                par_bodies: std::cell::RefCell::new(Vec::new()),
+                extra: std::cell::RefCell::new(Vec::new()),
+                walks: std::cell::RefCell::default(),
             },
         }
     }
@@ -110,13 +117,27 @@ impl<'a> Lowering<'a> {
                 name: s.name.clone(),
                 fields: s.fields.clone(),
             })
+            .chain(checked.records.iter().map(|(name, fields)| SirStruct {
+                name: name.clone(),
+                fields: fields.clone(),
+            }))
+            .map(|mut s| {
+                for (_, t) in &mut s.fields {
+                    *t = erase(t);
+                }
+                s
+            })
             .collect();
         let enums = checked
             .enums
             .iter()
             .map(|e| EnumDef {
                 name: e.name.clone(),
-                variants: e.variants.clone(),
+                variants: e
+                    .variants
+                    .iter()
+                    .map(|(n, p)| (n.clone(), p.iter().map(erase).collect()))
+                    .collect(),
             })
             .collect();
 
@@ -136,7 +157,7 @@ impl<'a> Lowering<'a> {
             .iter()
             .map(|c| Global {
                 name: c.name.clone(),
-                ty: checked.const_type(&c.name).cloned().unwrap_or(Type::Error),
+                ty: erase(checked.const_type(&c.name).unwrap_or(&Type::Error)),
                 literal: literal_const(&c.value, checked),
             })
             .collect();
@@ -187,7 +208,7 @@ impl<'a> Lowering<'a> {
             }
         }
         let mut funcs: Vec<Func> = funcs.into_iter().flatten().collect();
-        funcs.append(&mut self.shared.par_bodies.borrow_mut());
+        funcs.append(&mut self.shared.extra.borrow_mut());
 
         // The start-up function: computes every constant that is not a plain literal.
         let needs_init = globals.iter().any(|g| g.literal.is_none());
@@ -206,6 +227,7 @@ impl<'a> Lowering<'a> {
             funcs,
             init,
             main,
+            kernels: vec![],
         }
     }
 }
@@ -293,12 +315,20 @@ impl<'a> FnLower<'a> {
                 &src_params[1..]
             };
         }
+        let mut at = Vec::new();
         for (p, ty) in src_params.iter().zip(param_types) {
-            params.push(fl.var(&p.name, ty.clone()));
+            let ty = if matches!(ty, Type::Tensor { .. }) {
+                ty.clone()
+            } else {
+                erase(ty)
+            };
+            params.push(fl.var(&p.name, ty));
+            at.push((params[params.len() - 1], p.span));
         }
+        fl.enter(&at);
         fl.stmts(&node.body);
         fl.finish_function(ret);
-        fl.into_func(name, params, ret.clone(), node.span)
+        fl.into_func(name, params, erase(ret), node.span)
     }
 
     fn lower_init(sh: &'a Shared<'a>, consts: &[&'a scepter_syntax::ast::ConstDef]) -> Func {
@@ -338,6 +368,8 @@ impl<'a> FnLower<'a> {
             ret,
             locals: self.locals,
             par_body: self.outer.is_some(),
+            fast_loops: Vec::new(),
+            grad_of: None,
             blocks: self
                 .blocks
                 .into_iter()
@@ -382,7 +414,7 @@ impl<'a> FnLower<'a> {
         // In a `par for` body, a variable of the enclosing function becomes a parameter.
         let (scopes, types) = self.outer.as_ref()?;
         let outer_id = scopes.iter().rev().find_map(|s| s.get(name).copied())?;
-        let ty = types[outer_id as usize].clone();
+        let ty = erase(&types[outer_id as usize]);
         self.locals.push(Local {
             name: name.to_string(),
             ty,
@@ -433,8 +465,12 @@ impl<'a> FnLower<'a> {
         }
     }
 
+    /// The type of `e`. A tensor keeps its shape; tensors inside other types do not.
     fn ty(&self, e: &Expr) -> Type {
-        self.sh.checked.ty(e).clone()
+        match self.sh.checked.ty(e) {
+            t @ Type::Tensor { .. } => t.clone(),
+            t => erase(t),
+        }
     }
 
     fn local_ty(&self, id: LocalId) -> Type {
@@ -510,6 +546,7 @@ impl<'a> FnLower<'a> {
             }
             StmtKind::Match { subject, cases } => self.match_stmt(s, subject, cases),
             StmtKind::Comptime(body) => self.block(body),
+            StmtKind::With { body, .. } => self.with_step(s.span, body),
         }
     }
 
@@ -520,13 +557,20 @@ impl<'a> FnLower<'a> {
                 let ty = self.ty(target);
                 let var = match self.lookup(name) {
                     Some(id) => id,
-                    None => self.var(name, ty),
+                    None => {
+                        // The shape of a variable can change when it is assigned again.
+                        self.var(name, erase(&ty))
+                    }
                 };
                 self.emit(Inst::Copy { dst: var, src: v });
             }
             ExprKind::Index { obj, index } => {
                 let list = self.expr(obj);
                 let i = self.expr(index);
+                if self.is_tensor(list) {
+                    self.set_item(list, i, v, index.span);
+                    return;
+                }
                 if matches!(self.local_ty(list), Type::Dict(..)) {
                     self.emit(Inst::MapSet {
                         map: list,
@@ -555,13 +599,66 @@ impl<'a> FnLower<'a> {
         }
     }
 
-    fn field_index(&self, obj: &Expr, name: &str) -> usize {
-        if let Type::Struct(sname) = self.sh.checked.ty(obj)
-            && let Some(info) = self.sh.checked.struct_info(sname)
-        {
-            return info.fields.iter().position(|(n, _)| n == name).unwrap_or(0);
+    /// `x[i] = v` for a tensor: the new tensor goes back to where `x` was read from.
+    fn set_item(&mut self, x: LocalId, i: LocalId, v: LocalId, loc: Span) {
+        let ty = erase(&self.local_ty(x));
+        let v = match self.is_tensor(v) {
+            true => v,
+            false => self.tensor_op("scalar", ty.clone(), vec![v], vec![], loc),
+        };
+        let update = |dst| Inst::TensorUpdate {
+            dst,
+            op: "set",
+            args: vec![i, v],
+            axis: 0,
+            loc,
+        };
+        if !self.locals[x as usize].is_temp {
+            self.emit(update(x));
+            return;
         }
-        0
+        // A temporary is written once: by the read that `x` came from.
+        let read = self
+            .blocks
+            .iter()
+            .flat_map(|(insts, _)| insts)
+            .find(|i| crate::validate::def(i) == Some(x))
+            .cloned();
+        let value = self.temp(ty);
+        self.emit(Inst::Copy { dst: value, src: x });
+        self.emit(update(value));
+        match read {
+            Some(Inst::GetField { obj, field, .. }) => {
+                self.emit(Inst::SetField { obj, field, value });
+            }
+            Some(Inst::ListGet {
+                list, index, loc, ..
+            }) => self.emit(Inst::ListSet {
+                list,
+                index,
+                value,
+                loc,
+            }),
+            Some(Inst::MapGet { map, key, .. }) => self.emit(Inst::MapSet { map, key, value }),
+            Some(Inst::Tensor {
+                op: "select", args, ..
+            }) => self.set_item(args[0], args[1], value, loc),
+            _ => {} // the result of a call: nobody can see the change
+        }
+    }
+
+    fn field_index(&self, obj: &Expr, name: &str) -> usize {
+        let Type::Struct(sname) = self.sh.checked.ty(obj) else {
+            return 0;
+        };
+        let record = self.sh.checked.records.iter().find(|(n, _)| n == sname);
+        let fields = match self.sh.checked.struct_info(sname) {
+            Some(info) => Some(&info.fields),
+            None => record.map(|(_, fields)| fields),
+        };
+        fields
+            .and_then(|f| f.iter().position(|(n, _)| n == name))
+            .unwrap_or(0)
     }
 
     fn aug_assign(&mut self, span: Span, op: BinOp, target: &'a Expr, value: &'a Expr) {
@@ -570,6 +667,11 @@ impl<'a> FnLower<'a> {
         match &target.kind {
             ExprKind::Name(_) => {
                 let cur = self.expr(target);
+                if self.is_tensor(cur) {
+                    let src = self.tensor_binary(op, cur, v, erase(&ty), span);
+                    self.emit(Inst::Copy { dst: cur, src });
+                    return;
+                }
                 self.emit(Inst::Binary {
                     dst: cur,
                     op,
@@ -577,6 +679,13 @@ impl<'a> FnLower<'a> {
                     rhs: v,
                     loc: span,
                 });
+            }
+            ExprKind::Index { obj, index } if matches!(self.ty(obj), Type::Tensor { .. }) => {
+                let x = self.expr(obj);
+                let i = self.expr(index);
+                let cur = self.tensor_op("select", ty.clone(), vec![x, i], vec![0], index.span);
+                let r = self.tensor_binary(op, cur, v, ty, span);
+                self.set_item(x, i, r, index.span);
             }
             ExprKind::Index { obj, index } if matches!(self.ty(obj), Type::Dict(..)) => {
                 let map = self.expr(obj);
@@ -588,14 +697,7 @@ impl<'a> FnLower<'a> {
                     key,
                     loc: index.span,
                 });
-                let r = self.temp(ty);
-                self.emit(Inst::Binary {
-                    dst: r,
-                    op,
-                    lhs: cur,
-                    rhs: v,
-                    loc: span,
-                });
+                let r = self.combine(op, cur, v, ty, span);
                 self.emit(Inst::MapSet { map, key, value: r });
             }
             ExprKind::Index { obj, index } => {
@@ -608,14 +710,7 @@ impl<'a> FnLower<'a> {
                     index: i,
                     loc: index.span,
                 });
-                let r = self.temp(ty);
-                self.emit(Inst::Binary {
-                    dst: r,
-                    op,
-                    lhs: cur,
-                    rhs: v,
-                    loc: span,
-                });
+                let r = self.combine(op, cur, v, ty, span);
                 self.emit(Inst::ListSet {
                     list,
                     index: i,
@@ -632,14 +727,7 @@ impl<'a> FnLower<'a> {
                     obj: o,
                     field,
                 });
-                let r = self.temp(ty);
-                self.emit(Inst::Binary {
-                    dst: r,
-                    op,
-                    lhs: cur,
-                    rhs: v,
-                    loc: span,
-                });
+                let r = self.combine(op, cur, v, ty, span);
                 self.emit(Inst::SetField {
                     obj: o,
                     field,
@@ -648,6 +736,22 @@ impl<'a> FnLower<'a> {
             }
             _ => {}
         }
+    }
+
+    /// `cur op v` for an augmented assignment to an item or a field.
+    fn combine(&mut self, op: BinOp, cur: LocalId, v: LocalId, ty: Type, loc: Span) -> LocalId {
+        if matches!(ty, Type::Tensor { .. }) {
+            return self.tensor_binary(op, cur, v, ty, loc);
+        }
+        let dst = self.temp(ty);
+        self.emit(Inst::Binary {
+            dst,
+            op,
+            lhs: cur,
+            rhs: v,
+            loc,
+        });
+        dst
     }
 
     fn if_stmt(&mut self, cond: &'a Expr, body: &'a [Stmt], orelse: &'a [Stmt]) {
@@ -823,7 +927,7 @@ impl<'a> FnLower<'a> {
         let lo = c.temp(ty.clone());
         let hi = c.temp(ty.clone());
         let one = c.konst(ty.clone(), Const::Int(1));
-        c.range_loop(var, ty, lo, hi, one, body);
+        c.range_loop(var, ty.clone(), lo, hi, one, body);
         let none = Type::Prim(scepter_sema::Prim::None);
         c.finish_function(&none);
         let mut params = vec![lo, hi];
@@ -832,7 +936,56 @@ impl<'a> FnLower<'a> {
             params.push(*param);
             call_args.push(*outer_id);
         }
-        let mut bodies = self.sh.par_bodies.borrow_mut();
+        // The checker knows names, not objects: when a list the body writes and another captured list
+        // of its type are the same object, the loop runs on this thread, in order.
+        let written: Vec<LocalId> = c
+            .blocks
+            .iter()
+            .flat_map(|(insts, _)| insts)
+            .filter_map(|i| match i {
+                Inst::ListSet { list, .. } => Some(*list),
+                _ => None,
+            })
+            .collect();
+        let buffer = |list: LocalId| Buffer {
+            list,
+            row: None,
+            elem: Type::Error, // not needed to compare the objects
+            written: false,
+        };
+        let mut distinct = Vec::new();
+        for (k, (a, pa)) in c.captures.iter().enumerate() {
+            for (b, pb) in &c.captures[k + 1..] {
+                if (written.contains(pa) || written.contains(pb))
+                    && self.locals[*a as usize].ty == self.locals[*b as usize].ty
+                {
+                    distinct.push((buffer(*a), buffer(*b)));
+                }
+            }
+        }
+        let after = if distinct.is_empty() {
+            None
+        } else {
+            let zero = self.konst(Self::i64_ty(), Const::Int(0));
+            let one = self.konst(Self::i64_ty(), Const::Int(1));
+            let ok = self.temp(Self::bool_ty());
+            self.emit(Inst::LoopGuard {
+                dst: ok,
+                cur: zero,
+                stop: one,
+                accesses: vec![],
+                distinct,
+            });
+            let (pool, plain, after) = (self.new_block(), self.new_block(), self.new_block());
+            self.branch(ok, pool, plain);
+            self.cur = plain;
+            let one = self.konst(ty.clone(), Const::Int(1));
+            self.range_loop(var, ty, start, stop, one, body);
+            self.jump_to(after, pool);
+            self.cur = pool;
+            Some(after)
+        };
+        let mut bodies = self.sh.extra.borrow_mut();
         let name = format!("__par{}", bodies.len());
         bodies.push(c.into_func(&name, params, none, iterable.span));
         let id = (self.sh.func_ids.len() + bodies.len() - 1) as FuncId;
@@ -843,6 +996,9 @@ impl<'a> FnLower<'a> {
             args: call_args,
             loc: iterable.span,
         });
+        if let Some(after) = after {
+            self.jump_to(after, after);
+        }
         true
     }
 
@@ -902,11 +1058,12 @@ impl<'a> FnLower<'a> {
         self.branch(go, body_b, exit);
         self.cur = body_b;
         self.scopes.push(HashMap::new());
-        let v = self.var(var, elem_ty);
+        let v = self.var(var, erase(&elem_ty));
         self.emit(Inst::ListGetUnchecked {
             dst: v,
             list: snap,
             index: i,
+            buffer: None,
         });
         self.loops.push(LoopTargets {
             break_to: exit,
@@ -1098,6 +1255,14 @@ impl<'a> FnLower<'a> {
     // ---- expressions ----
 
     fn expr(&mut self, e: &'a Expr) -> LocalId {
+        let v = self.value(e);
+        if let Some(dims) = self.sh.checked.shape_checks.get(&e.id) {
+            self.check_shape(v, dims, e.span);
+        }
+        v
+    }
+
+    fn value(&mut self, e: &'a Expr) -> LocalId {
         match &e.kind {
             ExprKind::Int { value, .. } => {
                 let ty = self.ty(e);
@@ -1141,6 +1306,13 @@ impl<'a> FnLower<'a> {
             ExprKind::Index { obj, index } => {
                 let list = self.expr(obj);
                 let i = self.expr(index);
+                if self.is_tensor(list) {
+                    let ty = self.ty(e);
+                    return self.tensor_op("select", ty, vec![list, i], vec![0], index.span);
+                }
+                if matches!(self.local_ty(list), Type::Vec(..)) {
+                    return self.vec_op("item", self.ty(e), vec![list, i], index.span);
+                }
                 let dst = self.temp(self.ty(e));
                 self.emit(Inst::ListGet {
                     dst,
@@ -1195,6 +1367,9 @@ impl<'a> FnLower<'a> {
             }
         }
         let src = self.expr(operand);
+        if self.is_tensor(src) {
+            return self.tensor_op("neg", ty, vec![src], vec![], e.span);
+        }
         let dst = self.temp(ty);
         self.emit(Inst::Unary {
             dst,
@@ -1227,19 +1402,9 @@ impl<'a> FnLower<'a> {
         }
         let l = self.expr(left);
         let r = self.expr(right);
-        if matches!(self.local_ty(l), Type::Tensor { .. })
-            || matches!(self.local_ty(r), Type::Tensor { .. })
-        {
-            // Tensors are syntax-only in v0: using one is a run-time error, like the prototype.
-            return self.trap_value(
-                ty,
-                Term::Trap {
-                    code: "E0506",
-                    title: format!("operator `{}` is not implemented", op.symbol()),
-                    label: String::new(),
-                    loc: e.span,
-                },
-            );
+        let (l, r) = (self.lanes(l, &ty), self.lanes(r, &ty));
+        if self.is_tensor(l) || self.is_tensor(r) {
+            return self.tensor_binary(op, l, r, ty, e.span);
         }
         let dst = self.temp(ty);
         self.emit(Inst::Binary {
@@ -1252,11 +1417,22 @@ impl<'a> FnLower<'a> {
         dst
     }
 
-    /// End the current block with a trap and give back an (unreachable) value of type `ty`, so the
-    /// expression can still be lowered.
-    fn trap_value(&mut self, ty: Type, trap: Term) -> LocalId {
+    /// `x` as an operand of an operation on vectors of type `ty`: a number fills every lane.
+    fn lanes(&mut self, x: LocalId, ty: &Type) -> LocalId {
+        if !matches!(ty, Type::Vec(..)) || self.local_ty(x) == *ty {
+            return x;
+        }
+        self.vec_op("fill", ty.clone(), vec![x], Span::default())
+    }
+
+    fn vec_op(&mut self, op: &'static str, ty: Type, args: Vec<LocalId>, loc: Span) -> LocalId {
         let dst = self.temp(ty);
-        self.terminate(trap);
+        self.emit(Inst::Vec {
+            dst: Some(dst),
+            op,
+            args,
+            loc,
+        });
         dst
     }
 
@@ -1382,6 +1558,9 @@ impl<'a> FnLower<'a> {
                     return self.temp(ty);
                 };
                 let map = self.expr(obj);
+                if matches!(self.local_ty(map), Type::Vec(..)) {
+                    return self.vec_op("sum", ty, vec![map], e.span);
+                }
                 let vals: Vec<LocalId> = args.iter().map(|a| self.expr(&a.value)).collect();
                 let dst = self.temp(ty);
                 self.emit(Inst::MapMethod {
@@ -1423,22 +1602,23 @@ impl<'a> FnLower<'a> {
                 });
                 dst
             }
-            Some(CallKind::Value) => {
-                // Calling a function value (the result of `grad`) is not implemented in v0.
-                for a in args {
-                    self.expr(&a.value);
-                }
-                self.trap_value(
-                    ty,
-                    Term::Trap {
-                        code: "E0506",
-                        title: "`grad` is not implemented in v0".to_string(),
-                        label: String::new(),
-                        loc: e.span,
-                    },
-                )
+            Some(CallKind::Tensor {
+                op,
+                args: which,
+                ints,
+                method,
+            }) => self.tensor_call(e, func, args, (op, which, ints, method)),
+            Some(CallKind::Model { op, step }) => self.model_call(e, op, &step, args),
+            Some(CallKind::Grad { func, wrt, record }) => {
+                self.grad_call(e, args, &func, wrt, record)
             }
-            Some(CallKind::Range) | None => self.temp(ty),
+            None if matches!(ty, Type::Grad { .. }) => {
+                // `g = grad(f)`: only its type matters, a call of `g` names the function.
+                let dst = self.temp(ty);
+                self.emit(Inst::FuncValue { dst, func: 0 });
+                dst
+            }
+            Some(CallKind::Range | CallKind::Value) | None => self.temp(ty),
         }
     }
 
@@ -1493,6 +1673,17 @@ impl<'a> FnLower<'a> {
         let vals: Vec<LocalId> = args.iter().map(|a| self.expr(&a.value)).collect();
         let simple = |which| (which, vals.clone());
         let (which, vals) = match name {
+            "vec_load" => return self.vec_op("load", ty, vals, e.span),
+            "vec_fill" => return self.vec_op("fill", ty, vals, e.span),
+            "vec_store" => {
+                self.emit(Inst::Vec {
+                    dst: None,
+                    op: "store",
+                    args: vals,
+                    loc: e.span,
+                });
+                return self.konst(ty, Const::None);
+            }
             "print" => simple(Builtin::Print),
             "str" => simple(Builtin::Str),
             "len" => simple(Builtin::Len),
@@ -1509,10 +1700,6 @@ impl<'a> FnLower<'a> {
                     payload: vals,
                 });
                 return dst;
-            }
-            "grad" => {
-                // `grad(f)` has the type of `f`; calling the result is not implemented in v0.
-                return vals[0];
             }
             _ => {
                 // i8(x) ... f64(x), int(x), float(x)

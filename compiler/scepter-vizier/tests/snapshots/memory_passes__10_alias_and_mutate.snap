@@ -1,5 +1,5 @@
 ---
-source: compiler/scepter-ir/tests/memory_passes.rs
+source: compiler/scepter-vizier/tests/memory_passes.rs
 expression: shown
 ---
 def f(p: P) -> P:
@@ -70,13 +70,13 @@ fn f(p#0: P) -> P {
     t5 = q#1.field0
     dup t5
     t6 = q#1.field1
+    dup t6
     t7 = new P(t5, t6)
-    forget t6
     forget t5
     forget t6
+    drop q#1
     r#8 = t7
     forget t7
     t9 = move r#8
-    drop q#1
     return t9
 }

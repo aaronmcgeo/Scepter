@@ -1,0 +1,18 @@
+[package]
+name = "scepter-vizier"
+description = "Vizier: the optimizer of the Scepter compiler"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+scepter-syntax = { path = "../scepter-syntax" }
+scepter-sema = { path = "../scepter-sema" }
+scepter-ir = { path = "../scepter-ir" }
+
+[dev-dependencies]
+insta = "1"

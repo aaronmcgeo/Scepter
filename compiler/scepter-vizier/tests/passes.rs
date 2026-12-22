@@ -1,10 +1,11 @@
 //! Tests for the lowering's shape, the passes and the validator.
 
-use scepter_ir::{Const, Inst, Program, Term, lower, optimize, validate};
+use scepter_ir::{Const, Inst, Program, Term, lower, validate};
 use scepter_sema::check;
 use scepter_syntax::lexer::lex;
 use scepter_syntax::parser::parse;
 use scepter_syntax::source::Source;
+use scepter_vizier::optimize;
 
 fn lowered(text: &str) -> Program {
     let module = parse(lex(&Source::new("t.sct", text)).unwrap()).unwrap();
@@ -194,7 +195,7 @@ fn loops_pass_the_validator_after_every_pass() {
 
 fn with_rc(text: &str) -> Program {
     let mut p = optimized(text);
-    scepter_ir::insert_rc(&mut p);
+    scepter_vizier::insert_rc(&mut p);
     validate(&p).unwrap_or_else(|e| panic!("{e:#?}"));
     p
 }

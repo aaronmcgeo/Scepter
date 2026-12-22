@@ -6,11 +6,12 @@
 use std::fs;
 use std::path::PathBuf;
 
-use scepter_ir::{lower, optimize, validate};
+use scepter_ir::{lower, validate};
 use scepter_sema::check;
 use scepter_syntax::lexer::lex;
 use scepter_syntax::parser::parse;
 use scepter_syntax::source::Source;
+use scepter_vizier::optimize;
 
 fn examples() -> Vec<(String, String)> {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples");

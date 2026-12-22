@@ -18,51 +18,16 @@
 //! A `drop` empties the local, so dropping again (at the next overwrite or at `return`) is a no-op.
 //! Run-time errors end the program without dropping anything.
 
-use std::collections::HashSet;
-
 use scepter_sema::{Prim, Type};
 
-use crate::sir::{Builtin, Func, Inst, Local, LocalId, Program, Term};
-use crate::validate::{def, uses};
-
-/// Does a value of `ty` hold (or contain) a counted heap reference?
-pub fn needs_rc(ty: &Type, program: &Program) -> bool {
-    let mut visiting = HashSet::new();
-    needs(ty, program, &mut visiting)
-}
-
-fn needs(ty: &Type, program: &Program, visiting: &mut HashSet<String>) -> bool {
-    match ty {
-        Type::Prim(Prim::Str) | Type::List(_) | Type::Dict(..) | Type::Set(_) | Type::Struct(_) => {
-            true
-        }
-        Type::Option(e) => needs(e, program, visiting),
-        Type::Result(a, b) => needs(a, program, visiting) || needs(b, program, visiting),
-        Type::Enum(name) => {
-            // An enum that contains itself is stored through a box, which is a heap object.
-            if !visiting.insert(name.clone()) {
-                return true;
-            }
-            let found = program
-                .enums
-                .iter()
-                .find(|e| &e.name == name)
-                .is_some_and(|e| {
-                    e.variants
-                        .iter()
-                        .flat_map(|(_, p)| p)
-                        .any(|p| needs(p, program, visiting))
-                });
-            visiting.remove(name);
-            found
-        }
-        _ => false,
-    }
-}
+use scepter_ir::needs_rc;
+use scepter_ir::validate::{def, uses};
+use scepter_ir::{Builtin, Func, Inst, Local, LocalId, Program, Term};
 
 /// Insert `dup`, `drop` and `move` in every function of the program (layer 1 only).
 pub fn insert_rc(program: &mut Program) {
-    insert_rc_with(program, false);
+    let none = vec![false; program.funcs.len()];
+    insert_rc_with(program, false, &none);
 }
 
 /// The heap parameters that the function never assigns: with `borrow`, they are not `dup`'d on entry
@@ -81,12 +46,25 @@ pub fn borrowed_params(f: &Func, program: &Program) -> Vec<LocalId> {
         .collect()
 }
 
-/// `insert_rc`, optionally with borrowed parameters (layer 2, see `rc_opt`).
-pub fn insert_rc_with(program: &mut Program, borrow: bool) {
+/// `insert_rc`, optionally with borrowed parameters and no counting in the `quiet` functions (layer
+/// 2, see `rc_opt`).
+pub fn insert_rc_with(program: &mut Program, borrow: bool, quiet: &[bool]) {
     let funcs = std::mem::take(&mut program.funcs);
     let rets: Vec<Type> = funcs.iter().map(|f| f.ret.clone()).collect();
     let mut out = Vec::with_capacity(funcs.len());
-    for mut f in funcs {
+    for (fi, mut f) in funcs.into_iter().enumerate() {
+        if quiet[fi] {
+            // Only a returned value needs a reference: it goes to the caller.
+            if needs_rc(&f.ret, program) {
+                for b in &mut f.blocks {
+                    if let Term::Return(Some(v)) = b.term {
+                        b.insts.push(Inst::Dup { src: v });
+                    }
+                }
+            }
+            out.push(f);
+            continue;
+        }
         let borrowed = if borrow {
             borrowed_params(&f, program)
         } else {
@@ -155,8 +133,11 @@ fn set_def(inst: &mut Inst, new: LocalId) {
         | Inst::NewMap { dst }
         | Inst::MapGet { dst, .. }
         | Inst::MapMethod { dst, .. }
+        | Inst::Kernel { dst, .. }
         | Inst::Move { dst, .. } => *dst = new,
-        Inst::Builtin { dst, .. } | Inst::Call { dst, .. } => *dst = Some(new),
+        Inst::Builtin { dst, .. } | Inst::Call { dst, .. } | Inst::Tensor { dst, .. } => {
+            *dst = Some(new)
+        }
         _ => {}
     }
 }
@@ -186,7 +167,7 @@ fn rc_func(f: &mut Func, program: &Program, rets: &[Type], borrowed: &[LocalId])
         }
         for mut inst in old {
             // `s = append s, x` gives up the old `s` and makes a new owned value: no count changes.
-            if matches!(inst, Inst::StrAppend { .. }) {
+            if matches!(inst, Inst::StrAppend { .. } | Inst::TensorUpdate { .. }) {
                 out.push(inst);
                 continue;
             }

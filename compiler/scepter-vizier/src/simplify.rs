@@ -1,6 +1,7 @@
 //! Simple SIR passes. Each one is small and keeps the program's behaviour exactly; the validator
 //! runs after every pass (`optimize`).
 //!
+//! 0. `inline_literals`: constants of the module that are plain numbers become those numbers;
 //! 1. `fold_constants`: arithmetic and comparisons on constants, and branches on constants;
 //! 2. `thread_and_merge`: jumps to empty blocks are redirected; a block that is the only successor
 //!    of a block that jumps to it is merged into it;
@@ -13,11 +14,12 @@ use std::collections::HashMap;
 use scepter_sema::Type;
 use scepter_syntax::ast::BinOp;
 
-use crate::sir::{Block, Const, Func, Inst, LocalId, Program, Term};
-use crate::validate::{def, successors, term_uses, uses, validate};
+use scepter_ir::validate::{def, successors, term_uses, uses, validate};
+use scepter_ir::{Block, Const, Func, Inst, LocalId, Program, Term};
 
 /// Run every pass, validating the program after each one.
 pub fn optimize(program: &mut Program) -> Result<(), Vec<String>> {
+    inline_literals(program);
     type Pass = fn(&mut Func);
     let passes: [(&str, Pass); 5] = [
         ("fold_constants", fold_constants),
@@ -36,6 +38,33 @@ pub fn optimize(program: &mut Program) -> Result<(), Vec<String>> {
         })?;
     }
     Ok(())
+}
+
+/// Merge and thread the blocks of one function, and remove those nothing reaches.
+pub(crate) fn clean_blocks(f: &mut Func) {
+    remove_dead_blocks(f);
+    thread_and_merge(f);
+    remove_dead_blocks(f);
+}
+
+/// A module constant that is a plain number or bool is used as that value.
+fn inline_literals(program: &mut Program) {
+    let globals = &program.globals;
+    for inst in program
+        .funcs
+        .iter_mut()
+        .flat_map(|f| f.blocks.iter_mut().flat_map(|b| &mut b.insts))
+    {
+        if let Inst::LoadGlobal { dst, id } = inst
+            && let Some(value @ (Const::Int(_) | Const::Float(_) | Const::Bool(_))) =
+                &globals[*id as usize].literal
+        {
+            *inst = Inst::Const {
+                dst: *dst,
+                value: value.clone(),
+            };
+        }
+    }
 }
 
 // ---- constant folding ----
@@ -319,5 +348,30 @@ fn remove_unused(f: &mut Func) {
         if !changed {
             break;
         }
+    }
+}
+
+/// Jump to `to` instead of `from`.
+pub(crate) fn redirect(term: &mut Term, from: u32, to: u32) {
+    let go = |b: &mut u32| {
+        if *b == from {
+            *b = to;
+        }
+    };
+    match term {
+        Term::Jump(b) => go(b),
+        Term::Branch {
+            then_block,
+            else_block,
+            ..
+        } => {
+            go(then_block);
+            go(else_block);
+        }
+        Term::Switch { cases, default, .. } => {
+            cases.iter_mut().for_each(|(_, b)| go(b));
+            go(default);
+        }
+        _ => {}
     }
 }

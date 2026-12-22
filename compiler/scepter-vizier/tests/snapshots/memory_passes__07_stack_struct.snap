@@ -67,6 +67,5 @@ fn f(s#0: str) -> i64 {
     t8 = len(t7)
     forget t7
     drop p#4
-    drop t5
     return t8
 }

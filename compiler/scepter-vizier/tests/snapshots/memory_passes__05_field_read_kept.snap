@@ -35,9 +35,7 @@ fn f(p#0: P) -> str {
 fn f(p#0: P) -> str {
   b0:
     t1 = p#0.field0
-    dup t1
     s#2 = t1
-    forget t1
-    t3 = move s#2
-    return t3
+    dup s#2
+    return s#2
 }

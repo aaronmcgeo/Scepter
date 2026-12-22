@@ -14,7 +14,7 @@
 
 use std::fmt::{self, Write as _};
 
-use scepter_sema::Type;
+use scepter_sema::{Prim, Type};
 use scepter_syntax::ast::{BinOp, UnOp};
 use scepter_syntax::source::Span;
 
@@ -140,6 +140,46 @@ pub enum Inst {
         map: LocalId,
         args: Vec<LocalId>,
     },
+    /// SIMD vectors (DQ-37): load(list, index), store(list, index, v), fill(x), sum(v),
+    /// item(v, index). Arithmetic on two vectors is `Binary`.
+    Vec {
+        dst: Option<LocalId>,
+        op: &'static str,
+        args: Vec<LocalId>,
+        loc: Span,
+    },
+    /// A tensor primitive (docs/tensors.md): `op` is its name, `ints` what is fixed at compile time
+    /// (axes, flags). The result is a new value; its operands are only looked at.
+    Tensor {
+        dst: Option<LocalId>,
+        op: &'static str,
+        args: Vec<LocalId>,
+        ints: Vec<i64>,
+        loc: Span,
+    },
+    /// `dst = op(dst, args...)` giving up the old `dst`, whose buffer is written in place when nobody
+    /// else holds it. `set`: `dst[args[0]] = args[1]`; `accumulate`: `dst + args[0]`, where an empty
+    /// `dst` counts as zero; `add_slice`, `add_item`: `args[0]` added where a slice or item of a tensor
+    /// like `args[1]` was taken, from position `args[2]` of dimension `axis`.
+    TensorUpdate {
+        dst: LocalId,
+        op: &'static str,
+        args: Vec<LocalId>,
+        axis: i64,
+        loc: Span,
+    },
+    /// A fused elementwise computation (`Program::kernels`), with a reduction of its result if
+    /// `reduce` is set. `scalars` are numbers, `args` tensors. Bit k of `reuse`: `args[k]` is dead
+    /// afterwards, so its buffer may become the result's.
+    Kernel {
+        dst: LocalId,
+        kernel: u32,
+        args: Vec<LocalId>,
+        scalars: Vec<LocalId>,
+        reduce: Option<Reduce>,
+        reuse: u32,
+        loc: Span,
+    },
     /// A standard-library intrinsic (`__sin`, `__file_read` ...): a call into the C runtime with
     /// primitive and `str` arguments only. The result (if any) is a new value.
     Intrinsic {
@@ -184,11 +224,29 @@ pub enum Inst {
     ListAppend { list: LocalId, value: LocalId },
     /// `dst = a copy of list` (a `for` loop walks over a snapshot, like the prototype).
     ListCopy { dst: LocalId, list: LocalId },
-    /// `dst = list[index]` for a loop index that is known to be in range.
+    /// `dst = list[index]` for an index that is known to be in range. `buffer`: the number of the
+    /// buffer in a fast loop (`Func::fast_loops`).
     ListGetUnchecked {
         dst: LocalId,
         list: LocalId,
         index: LocalId,
+        buffer: Option<u32>,
+    },
+    /// `list[index] = value` for a number, known to be in range (a fast loop, `loops.rs`).
+    ListSetUnchecked {
+        list: LocalId,
+        index: LocalId,
+        value: LocalId,
+        buffer: u32,
+    },
+    /// `dst =` every access is in range for the whole loop `cur..stop`, and the buffers of each pair
+    /// belong to different lists (`loops.rs`).
+    LoopGuard {
+        dst: LocalId,
+        cur: LocalId,
+        stop: LocalId,
+        accesses: Vec<Access>,
+        distinct: Vec<(Buffer, Buffer)>,
     },
     /// `dst = Variant(payload...)` of the enum type of `dst`.
     NewEnum {
@@ -236,6 +294,129 @@ pub enum Inst {
     /// `dst = dst + rhs` on strings, giving up the old `dst`: appends in place when `dst` is the
     /// only reference to its buffer (P3-M3).
     StrAppend { dst: LocalId, rhs: LocalId },
+}
+
+/// The reduction at the end of a kernel, over one dimension or (None) all of them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Reduce {
+    pub op: &'static str,
+    pub keep: bool,
+    pub axis: Option<i64>,
+}
+
+/// One step of a kernel, on the results of earlier steps.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum KOp {
+    /// Item i of a tensor argument.
+    Input(usize),
+    /// A number argument.
+    Scalar(usize),
+    Const(f64),
+    Unary(&'static str, usize),
+    Binary(&'static str, usize, usize),
+    /// `if a != 0 { b } else { c }`
+    Select(usize, usize, usize),
+    Cast(usize),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Kernel {
+    pub inputs: Vec<Prim>,
+    pub scalars: usize,
+    /// The last node is the result.
+    pub nodes: Vec<(KOp, Prim)>,
+}
+
+impl Kernel {
+    pub fn out(&self) -> Prim {
+        self.nodes.last().map_or(Prim::F32, |n| n.1)
+    }
+
+    /// The number of operations (not inputs or constants).
+    pub fn ops(&self) -> usize {
+        let is_op = |o: &KOp| !matches!(o, KOp::Input(_) | KOp::Scalar(_) | KOp::Const(_));
+        self.nodes.iter().filter(|(o, _)| is_op(o)).count()
+    }
+
+    /// `(a + b).exp()`, for reports.
+    pub fn text(&self) -> String {
+        let mut t: Vec<String> = Vec::new();
+        for (op, ty) in &self.nodes {
+            t.push(match op {
+                KOp::Input(i) => format!("{}", (b'a' + (*i as u8) % 26) as char),
+                KOp::Scalar(i) => format!("s{i}"),
+                KOp::Const(v) => format!("{v}"),
+                KOp::Unary(f, x) => format!("{f}({})", t[*x]),
+                KOp::Binary(f, x, y) => format!("{f}({}, {})", t[*x], t[*y]),
+                KOp::Select(c, x, y) => format!("where({}, {}, {})", t[*c], t[*x], t[*y]),
+                KOp::Cast(x) => format!("{}({})", ty.name(), t[*x]),
+            });
+        }
+        t.pop().unwrap_or_default()
+    }
+}
+
+/// An index that is affine in the variable of a loop (`loops.rs`). `Local`s keep their value during
+/// the loop.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Ix {
+    Var,
+    Local(LocalId),
+    Const(i64),
+    Add(Box<Ix>, Box<Ix>),
+    Sub(Box<Ix>, Box<Ix>),
+    Mul(Box<Ix>, Box<Ix>),
+}
+
+impl Ix {
+    pub fn has_var(&self) -> bool {
+        match self {
+            Ix::Var => true,
+            Ix::Local(_) | Ix::Const(_) => false,
+            Ix::Add(a, b) | Ix::Sub(a, b) | Ix::Mul(a, b) => a.has_var() || b.has_var(),
+        }
+    }
+
+    pub fn is_leaf(&self) -> bool {
+        matches!(self, Ix::Var | Ix::Local(_) | Ix::Const(_))
+    }
+
+    pub fn locals(&self) -> Vec<LocalId> {
+        match self {
+            Ix::Local(l) => vec![*l],
+            Ix::Var | Ix::Const(_) => vec![],
+            Ix::Add(a, b) | Ix::Sub(a, b) | Ix::Mul(a, b) => [a.locals(), b.locals()].concat(),
+        }
+    }
+}
+
+/// `list[index]`, or `list[row][index]`, in a loop.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Access {
+    pub list: LocalId,
+    pub row: Option<Ix>,
+    pub index: Ix,
+}
+
+/// The item buffer of `list` (or of `list[row]`), which stays the same during the loop.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Buffer {
+    pub list: LocalId,
+    pub row: Option<Ix>,
+    pub elem: Type,
+    pub written: bool,
+}
+
+/// The copy of a loop that runs without bounds checks after its `LoopGuard`. No written buffer
+/// overlaps another buffer of the loop, or anything that is not a buffer: that is the proof behind
+/// every `restrict` and `noalias` the back ends write.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FastLoop {
+    /// The header first.
+    pub blocks: Vec<BlockId>,
+    /// `buffers[k]` has number `first_buffer + k`.
+    pub first_buffer: u32,
+    pub buffers: Vec<Buffer>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -292,6 +473,19 @@ pub struct Func {
     /// lo..hi. A call to it means "run lo..hi on the thread pool"; every analysis may read it as
     /// the plain call, because the iterations are independent (the checker's E0415).
     pub par_body: bool,
+    pub fast_loops: Vec<FastLoop>,
+    /// `grad(f)(...)`: this function has no body yet; Vizier writes it from the body of `f`.
+    pub grad_of: Option<GradOf>,
+}
+
+/// A request for a derivative (docs/grad.md).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GradOf {
+    pub func: FuncId,
+    /// The parameters to differentiate for.
+    pub wrt: Vec<usize>,
+    /// Return a record with the value and the gradients, not one gradient.
+    pub record: bool,
 }
 
 impl Func {
@@ -331,6 +525,7 @@ pub struct Program {
     /// The function that stores the non-literal constants (runs first), if there are any.
     pub init: Option<FuncId>,
     pub main: FuncId,
+    pub kernels: Vec<Kernel>,
 }
 
 // ---- the text form (`--dump-sir`) ----
@@ -384,6 +579,42 @@ impl Program {
             } => {
                 format!("{}{}({})", dst_opt(dst), which.name(), list(f, args))
             }
+            Inst::Vec { dst, op, args, .. } => {
+                format!("{}vec {op}({})", dst_opt(dst), list(f, args))
+            }
+            Inst::Tensor {
+                dst,
+                op,
+                args,
+                ints,
+                ..
+            } => {
+                let ints: Vec<String> = ints.iter().map(ToString::to_string).collect();
+                let ints = match ints.is_empty() {
+                    true => String::new(),
+                    false => format!(" [{}]", ints.join(", ")),
+                };
+                format!("{}tensor {op}({}){ints}", dst_opt(dst), list(f, args))
+            }
+            Inst::TensorUpdate { dst, op, args, .. } => {
+                format!("{} = tensor {op} in place({})", n(dst), list(f, args))
+            }
+            Inst::Kernel {
+                dst,
+                kernel,
+                args,
+                scalars,
+                reduce,
+                ..
+            } => {
+                let k = &self.kernels[*kernel as usize];
+                let r = reduce.map_or(String::new(), |r| match r.axis {
+                    Some(a) => format!(" then {}({a})", r.op),
+                    None => format!(" then {}()", r.op),
+                });
+                let args = [args.clone(), scalars.clone()].concat();
+                format!("{} = kernel [{}]({}){r}", n(dst), k.text(), list(f, &args))
+            }
             Inst::Call {
                 dst, func, args, ..
             } => format!(
@@ -418,7 +649,23 @@ impl Program {
             }
             Inst::ListAppend { list, value } => format!("{}.append({})", n(list), n(value)),
             Inst::ListCopy { dst, list } => format!("{} = copy {}", n(dst), n(list)),
-            Inst::ListGetUnchecked { dst, list, index } => {
+            Inst::ListSetUnchecked {
+                list, index, value, ..
+            } => format!("{}[{}] = {} (in range)", n(list), n(index), n(value)),
+            Inst::LoopGuard {
+                dst,
+                accesses,
+                distinct,
+                ..
+            } => format!(
+                "{} = guard: {} accesses in range, {} buffer pairs distinct",
+                n(dst),
+                accesses.len(),
+                distinct.len()
+            ),
+            Inst::ListGetUnchecked {
+                dst, list, index, ..
+            } => {
                 format!("{} = {}[{}] (in range)", n(dst), n(list), n(index))
             }
             Inst::NewEnum {

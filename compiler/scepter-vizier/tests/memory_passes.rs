@@ -4,11 +4,12 @@
 //!
 //! To accept intended changes: `INSTA_UPDATE=always cargo test -p scepter-ir`, then review the diff.
 
-use scepter_ir::{Program, atom_economy, insert_rc, lower, optimize, validate};
+use scepter_ir::{Program, lower, validate};
 use scepter_sema::check;
 use scepter_syntax::lexer::lex;
 use scepter_syntax::parser::parse;
 use scepter_syntax::source::Source;
+use scepter_vizier::{atom_economy, insert_rc, optimize};
 
 const PRELUDE: &str = "struct P:
     name: str

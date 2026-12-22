@@ -50,6 +50,5 @@ fn f() -> str {
     t2 = const 'b'
     s#1 = append s#1, t2
     t4 = move s#1
-    drop t2
     return t4
 }

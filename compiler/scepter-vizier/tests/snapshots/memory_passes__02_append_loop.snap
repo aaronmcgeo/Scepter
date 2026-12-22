@@ -81,13 +81,12 @@ fn f(n#0: i64) -> str {
     branch t7 ? b2 : b3
   b2:
     i#8 = t6
-    drop t9
     t9 = str(i#8)
     s#2 = append s#2, t9
+    drop t9
     t6 = range_advance(t6, t3, t5)
     jump b1
   b3:
     t10 = move s#2
-    drop t9
     return t10
 }

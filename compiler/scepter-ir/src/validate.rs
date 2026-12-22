@@ -8,6 +8,7 @@
 use scepter_sema::{Prim, Type};
 use scepter_syntax::ast::{BinOp, UnOp};
 
+use crate::heap::same_type;
 use crate::sir::{Builtin, Const, Func, Inst, LocalId, Program, Term};
 
 /// Check a whole program. Returns every problem found, each saying which function and block.
@@ -57,10 +58,16 @@ pub fn uses(inst: &Inst) -> Vec<LocalId> {
         | Inst::Forget { src }
         | Inst::Move { src, .. } => vec![*src],
         Inst::StrAppend { dst, rhs } => vec![*dst, *rhs],
-        Inst::Binary { lhs, rhs, .. } => vec![*lhs, *rhs],
-        Inst::Builtin { args, .. } | Inst::Call { args, .. } | Inst::Intrinsic { args, .. } => {
-            args.clone()
+        Inst::TensorUpdate { dst, args, .. } => {
+            std::iter::once(*dst).chain(args.iter().copied()).collect()
         }
+        Inst::Kernel { args, scalars, .. } => [args.clone(), scalars.clone()].concat(),
+        Inst::Binary { lhs, rhs, .. } => vec![*lhs, *rhs],
+        Inst::Builtin { args, .. }
+        | Inst::Call { args, .. }
+        | Inst::Vec { args, .. }
+        | Inst::Tensor { args, .. }
+        | Inst::Intrinsic { args, .. } => args.clone(),
         Inst::NewStruct { fields, .. } => fields.clone(),
         Inst::NewList { elems, .. } => elems.clone(),
         Inst::NewEnum { payload, .. } => payload.clone(),
@@ -71,7 +78,29 @@ pub fn uses(inst: &Inst) -> Vec<LocalId> {
         }
         Inst::ListSet {
             list, index, value, ..
+        }
+        | Inst::ListSetUnchecked {
+            list, index, value, ..
         } => vec![*list, *index, *value],
+        Inst::LoopGuard {
+            cur,
+            stop,
+            accesses,
+            distinct,
+            ..
+        } => {
+            let mut v = vec![*cur, *stop];
+            for a in accesses {
+                v.push(a.list);
+                v.extend(a.row.iter().flat_map(|r| r.locals()));
+                v.extend(a.index.locals());
+            }
+            for b in distinct.iter().flat_map(|(a, b)| [a, b]) {
+                v.push(b.list);
+                v.extend(b.row.iter().flat_map(|r| r.locals()));
+            }
+            v
+        }
         Inst::ListAppend { list, value } => vec![*list, *value],
         Inst::ListCopy { list, .. } => vec![*list],
         Inst::ListMethod { list, args, .. } => {
@@ -102,6 +131,7 @@ pub fn def(inst: &Inst) -> Option<LocalId> {
         | Inst::ListGet { dst, .. }
         | Inst::ListCopy { dst, .. }
         | Inst::ListGetUnchecked { dst, .. }
+        | Inst::LoopGuard { dst, .. }
         | Inst::NewEnum { dst, .. }
         | Inst::EnumTag { dst, .. }
         | Inst::EnumPayload { dst, .. }
@@ -111,14 +141,20 @@ pub fn def(inst: &Inst) -> Option<LocalId> {
         | Inst::RangeAdvance { dst, .. }
         | Inst::Move { dst, .. }
         | Inst::StrAppend { dst, .. }
+        | Inst::TensorUpdate { dst, .. }
+        | Inst::Kernel { dst, .. }
         | Inst::Intrinsic { dst, .. }
         | Inst::ListMethod { dst, .. }
         | Inst::NewMap { dst }
         | Inst::MapGet { dst, .. }
         | Inst::MapMethod { dst, .. } => Some(*dst),
-        Inst::Builtin { dst, .. } | Inst::Call { dst, .. } => *dst,
+        Inst::Builtin { dst, .. }
+        | Inst::Call { dst, .. }
+        | Inst::Vec { dst, .. }
+        | Inst::Tensor { dst, .. } => *dst,
         Inst::SetField { .. }
         | Inst::ListSet { .. }
+        | Inst::ListSetUnchecked { .. }
         | Inst::ListAppend { .. }
         | Inst::StoreGlobal { .. }
         | Inst::Dup { .. }
@@ -195,7 +231,9 @@ impl FuncValidator<'_> {
             }
             self.check_term(bi, &block.term);
         }
-        if self.problems.is_empty() {
+        // In a gradient, the way back only reads what the way forward assigned, on the same path:
+        // more than this check can see. (Locals start empty.)
+        if self.problems.is_empty() && f.grad_of.is_none() {
             self.check_definite_assignment();
         }
     }
@@ -218,7 +256,7 @@ impl FuncValidator<'_> {
             }
             Term::Return(v) => match v {
                 Some(v) => {
-                    if self.ty(*v) != &self.func.ret {
+                    if !same_type(self.ty(*v), &self.func.ret) {
                         let msg = format!("returns a {}, expected {}", self.ty(*v), self.func.ret);
                         self.fail(bi, msg);
                     }
@@ -236,7 +274,7 @@ impl FuncValidator<'_> {
 
     fn check_inst(&mut self, bi: usize, inst: &Inst) {
         let same = |v: &mut Self, a: LocalId, b: LocalId, what: &str| {
-            if v.ty(a) != v.ty(b) {
+            if !same_type(v.ty(a), v.ty(b)) {
                 let msg = format!("{what}: {} vs {}", v.ty(a), v.ty(b));
                 v.fail(bi, msg);
             }
@@ -286,6 +324,25 @@ impl FuncValidator<'_> {
                     self.fail(bi, "conversion of something that is not a number");
                 }
             }
+            Inst::Vec { op, args, .. } => {
+                let vec = |l: &LocalId| matches!(self.ty(*l), Type::Vec(..));
+                let ok = match *op {
+                    "load" => matches!(self.ty(args[0]), Type::List(_)),
+                    "store" => matches!(self.ty(args[0]), Type::List(_)) && vec(&args[2]),
+                    "fill" => self.ty(args[0]).is_float(),
+                    _ => vec(&args[0]),
+                };
+                if !ok {
+                    self.fail(bi, format!("vec {op} on the wrong types"));
+                }
+            }
+            Inst::LoopGuard { cur, stop, .. } => {
+                for l in [cur, stop] {
+                    if *self.ty(*l) != Type::Prim(Prim::I64) {
+                        self.fail(bi, "a loop guard on something that is not an i64");
+                    }
+                }
+            }
             Inst::Call {
                 dst, func, args, ..
             } => {
@@ -304,7 +361,7 @@ impl FuncValidator<'_> {
                     return;
                 }
                 for (p, a) in callee.params.iter().zip(args) {
-                    if callee.ty(*p) != self.ty(*a) {
+                    if !same_type(callee.ty(*p), self.ty(*a)) {
                         let msg = format!(
                             "argument of type {} where {} expects {}",
                             self.ty(*a),
@@ -315,7 +372,7 @@ impl FuncValidator<'_> {
                     }
                 }
                 if let Some(d) = dst
-                    && *self.ty(*d) != callee.ret
+                    && !same_type(self.ty(*d), &callee.ret)
                 {
                     let msg = format!(
                         "{} returns {}, stored as {}",
@@ -360,7 +417,7 @@ impl FuncValidator<'_> {
                     return;
                 }
                 for ((_, t), f) in def.fields.iter().zip(fields) {
-                    if t != self.ty(*f) {
+                    if !same_type(t, self.ty(*f)) {
                         let msg = format!("field of type {t} given a {}", self.ty(*f));
                         self.fail(bi, msg);
                     }
@@ -372,7 +429,7 @@ impl FuncValidator<'_> {
                     return;
                 };
                 for e in elems {
-                    if self.ty(*e) != &*elem {
+                    if !same_type(self.ty(*e), &elem) {
                         let msg = format!("list of {elem} given a {}", self.ty(*e));
                         self.fail(bi, msg);
                     }
@@ -381,9 +438,11 @@ impl FuncValidator<'_> {
             Inst::ListGet {
                 dst, list, index, ..
             }
-            | Inst::ListGetUnchecked { dst, list, index } => {
+            | Inst::ListGetUnchecked {
+                dst, list, index, ..
+            } => {
                 match self.ty(*list) {
-                    Type::List(elem) if **elem == *self.ty(*dst) => {}
+                    Type::List(elem) if same_type(elem, self.ty(*dst)) => {}
                     other => {
                         let msg = format!("indexing a {other} into a {}", self.ty(*dst));
                         self.fail(bi, msg);
@@ -393,15 +452,15 @@ impl FuncValidator<'_> {
                     self.fail(bi, "list index is not an integer");
                 }
             }
-            Inst::ListSet { list, value, .. } | Inst::ListAppend { list, value } => {
-                match self.ty(*list) {
-                    Type::List(elem) if **elem == *self.ty(*value) => {}
-                    other => {
-                        let msg = format!("storing a {} into a {other}", self.ty(*value));
-                        self.fail(bi, msg);
-                    }
+            Inst::ListSet { list, value, .. }
+            | Inst::ListSetUnchecked { list, value, .. }
+            | Inst::ListAppend { list, value } => match self.ty(*list) {
+                Type::List(elem) if same_type(elem, self.ty(*value)) => {}
+                other => {
+                    let msg = format!("storing a {} into a {other}", self.ty(*value));
+                    self.fail(bi, msg);
                 }
-            }
+            },
             Inst::ListCopy { dst, list } => same(self, *dst, *list, "list copy"),
             Inst::NewEnum {
                 dst,
@@ -421,7 +480,7 @@ impl FuncValidator<'_> {
                             return;
                         }
                         for (pt, p) in ptypes.iter().zip(payload) {
-                            if pt != self.ty(*p) {
+                            if !same_type(pt, self.ty(*p)) {
                                 let msg = format!("payload of type {pt} given a {}", self.ty(*p));
                                 self.fail(bi, msg);
                             }
@@ -441,21 +500,21 @@ impl FuncValidator<'_> {
                     .and_then(|v| v.get(*variant).cloned())
                     .and_then(|(_, p)| p.get(*index).cloned());
                 match found {
-                    Some(pt) if pt == *self.ty(*dst) => {}
+                    Some(pt) if same_type(&pt, self.ty(*dst)) => {}
                     _ => self.fail(bi, format!("bad payload read of variant {variant} of {t}")),
                 }
             }
             Inst::GetField { dst, obj, field } => match self.field_type(*obj, *field) {
-                Some(t) if t == *self.ty(*dst) => {}
+                Some(t) if same_type(&t, self.ty(*dst)) => {}
                 _ => self.fail(bi, "bad field read"),
             },
             Inst::SetField { obj, field, value } => match self.field_type(*obj, *field) {
-                Some(t) if t == *self.ty(*value) => {}
+                Some(t) if same_type(&t, self.ty(*value)) => {}
                 _ => self.fail(bi, "bad field write"),
             },
             Inst::LoadGlobal { dst, id } | Inst::StoreGlobal { id, src: dst } => {
                 match self.program.globals.get(*id as usize) {
-                    Some(g) if g.ty == *self.ty(*dst) => {}
+                    Some(g) if same_type(&g.ty, self.ty(*dst)) => {}
                     _ => self.fail(bi, "bad global access"),
                 }
             }
@@ -500,11 +559,11 @@ impl FuncValidator<'_> {
                 }
             }
             Inst::MapGet { dst, map, key, .. } => match self.ty(*map) {
-                Type::Dict(k, v) if **k == *self.ty(*key) && **v == *self.ty(*dst) => {}
+                Type::Dict(k, v) if **k == *self.ty(*key) && same_type(v, self.ty(*dst)) => {}
                 _ => self.fail(bi, "a map read with the wrong types"),
             },
             Inst::MapSet { map, key, value } => match self.ty(*map) {
-                Type::Dict(k, v) if **k == *self.ty(*key) && **v == *self.ty(*value) => {}
+                Type::Dict(k, v) if **k == *self.ty(*key) && same_type(v, self.ty(*value)) => {}
                 _ => self.fail(bi, "a map store with the wrong types"),
             },
             Inst::MapMethod { map, .. } => {
@@ -530,6 +589,58 @@ impl FuncValidator<'_> {
                         }
                     }
                     None => self.fail(bi, format!("unknown intrinsic {name}")),
+                }
+            }
+            Inst::Kernel {
+                dst,
+                kernel,
+                args,
+                scalars,
+                reduce,
+                ..
+            } => {
+                let is = |l: &LocalId, p: Prim| matches!(self.ty(*l), Type::Tensor { dtype, .. } if *dtype == p);
+                let ok = self.program.kernels.get(*kernel as usize).is_some_and(|k| {
+                    k.inputs.len() == args.len()
+                        && k.scalars == scalars.len()
+                        && args.iter().zip(&k.inputs).all(|(a, p)| is(a, *p))
+                        && scalars.iter().all(|s| self.ty(*s).is_numeric())
+                        && is(dst, k.out())
+                });
+                if !ok || reduce.is_some_and(|r| !matches!(r.op, "sum" | "mean" | "max" | "min")) {
+                    self.fail(bi, "a kernel with the wrong arguments");
+                }
+            }
+            Inst::TensorUpdate { dst, op, args, .. } => {
+                let value = if *op == "set" { args[1] } else { args[0] };
+                same(self, *dst, value, "tensor update");
+                if !matches!(*op, "set" | "accumulate" | "add_slice" | "add_item") {
+                    self.fail(bi, format!("unknown tensor update {op}"));
+                }
+            }
+            Inst::Tensor { op, args, .. } => {
+                let of = |k: usize| args.get(k).map(|a| self.ty(*a));
+                let tensor = |k: usize| matches!(of(k), Some(Type::Tensor { .. }));
+                let ok = match *op {
+                    "add" | "sub" | "mul" | "div" | "pow" | "maximum" | "minimum" | "lt" | "le"
+                    | "gt" | "ge" | "eq" | "ne" | "matmul" => {
+                        tensor(0)
+                            && tensor(1)
+                            && of(0).zip(of(1)).is_some_and(|(a, b)| same_type(a, b))
+                    }
+                    "where" => tensor(0) && tensor(1) && tensor(2),
+                    "zeros" | "ones" | "full" | "rand" | "randn" | "arange" | "scalar" => {
+                        !tensor(0)
+                    }
+                    "none" | "step_begin" | "step_end" | "memory" => args.is_empty(),
+                    "tensor" | "concat" | "stack" | "device" => args.len() == 1,
+                    "save_tensors" => args.len() == 3,
+                    "load_tensors" => args.len() == 2,
+                    "concat_back" => args.len() == 2,
+                    _ => tensor(0),
+                };
+                if !ok {
+                    self.fail(bi, format!("tensor {op} on the wrong types"));
                 }
             }
             Inst::FuncValue { .. } | Inst::Dup { .. } | Inst::Drop { .. } | Inst::Forget { .. } => {
