@@ -1,0 +1,59 @@
+# Benchmark: word frequencies. Generates 400,000 words of made-up text (a fixed pseudo-random
+# sequence), writes it to a file, reads it back, splits it into words, counts them in a dict and
+# prints the five most frequent. Strings, maps, file I/O and the standard library.
+# Compared with bench/word_freq.c, the same program written by hand in C (its own hash table).
+
+import std.fs
+from std.string import split_whitespace
+
+WORDS: i64 = 400000
+PATH: str = "word_freq_input.txt"
+SYLLABLES: list[str] = ["ka", "lo", "mi", "ne", "su", "ta", "ri", "po", "de", "fu"]
+
+def word(k: i64) -> str:
+    w = SYLLABLES[k % 10]
+    k = k // 10
+    while k > 0:
+        w += SYLLABLES[k % 10]
+        k = k // 10
+    return w
+
+def main():
+    state = 42
+    text = ""
+    for i in range(WORDS):
+        state = (state * 1103515245 + 12345) % 2147483648
+        s = state // 16
+        index = (s % 1000) * ((s // 1000) % 1000) // 100
+        text += word(index)
+        text += "\n" if i % 12 == 11 else " "
+    match std.fs.write_text(PATH, text):
+        case Err(e):
+            print("cannot write:", e)
+            return
+        case _:
+            pass
+    back = ""
+    match std.fs.read_text(PATH):
+        case Ok(t):
+            back = t
+        case Err(e):
+            print("cannot read:", e)
+            return
+    words = split_whitespace(back)
+    counts: dict[str, i64] = dict()
+    for w in words:
+        counts[w] = counts.get_or(w, 0) + 1
+    print(len(words), len(counts))
+    chosen: set[str] = set()
+    for r in range(5):
+        best = ""
+        best_count = -1
+        for w in counts:
+            c = counts[w]
+            if not chosen.contains(w) and (c > best_count or (c == best_count and w < best)):
+                best = w
+                best_count = c
+        chosen.add(best)
+        print(r + 1, best, best_count)
+    std.fs.remove(PATH)

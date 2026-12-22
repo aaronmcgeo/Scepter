@@ -1,13 +1,14 @@
 """Benchmark Scepter against hand-written C with hyperfine, and write bench/RESULTS.md.
 
-For each benchmark (fib, matmul) it builds
+For each benchmark (BENCHMARKS below) it builds
   * the C reference (bench/*.c) with the same C compiler and the flags `-O3 -march=native
     -ffp-contract=off` (the last one is also what Scepter uses, so floats come out identical);
-  * the Scepter program with `scepter build --release` (integer overflow wraps; bounds and division
-    checks stay on, see docs/decisions.md);
-  * the Scepter program with `--release --unchecked` (also no bounds and division checks);
-  * the Scepter program in the default debug mode (for scale; not a fair comparison with C).
-It checks that every build prints the same result, then times them all with hyperfine.
+  * the Scepter program with `scepter build --release` on the LLVM back end and on the C back end
+    (integer overflow wraps; bounds and division checks stay on, see docs/decisions.md);
+  * the Scepter program with `--release --unchecked` on LLVM (also no bounds and division checks);
+  * with --debug, the Scepter program in the default debug mode (for scale only).
+It checks that every build prints the same result, then times them all with hyperfine, and
+reports each program's time against C and the geometric mean of those ratios.
 
 Everything below the line `<!-- analysis -->` in bench/RESULTS.md is written by hand and is kept
 when the numbers are regenerated.
@@ -19,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import platform
 import shutil
@@ -31,11 +33,10 @@ ROOT = Path(__file__).resolve().parent.parent
 BENCH = ROOT / "bench"
 BUILD = BENCH / "build"
 EXE_SUFFIX = ".exe" if os.name == "nt" else ""
-SCEPTER = (
-    ROOT
-    / "target"
-    / ("release" if (ROOT / "target" / "release").exists() else "debug")
-    / ("scepter" + EXE_SUFFIX)
+# The newer of the two builds of the compiler (a stale release build must not be measured).
+SCEPTER = max(
+    (ROOT / "target" / mode / ("scepter" + EXE_SUFFIX) for mode in ("debug", "release")),
+    key=lambda p: p.stat().st_mtime if p.exists() else 0.0,
 )
 MARKER = "<!-- analysis -->"
 # Extra hand-written C variants: label -> (source file, extra compiler flags).
@@ -46,6 +47,13 @@ EXTRA_C = {
     }
 }
 BENCHMARKS = {
+    "nbody": "5 bodies, 1,000,000 steps: float math, structs, loops",
+    "spectral_norm": "n = 1000, 10 power iterations: nested loops, calls",
+    "binary_trees": "trees of depth 4 to 16 built and walked: allocation, RC, reuse",
+    "fannkuch": "n = 10, every permutation: lists, integer ops",
+    "mandelbrot": "1000 x 1000 points, at most 100 iterations: float math",
+    "word_freq": "400,000 words written to a file, read back, split, counted in a dict: strings, "
+    "maps, file I/O",
     "fib": "`fib(35)`: about 30 million recursive calls",
     "matmul": "256 x 256 `f64` matrix multiply, 10 repetitions; "
     "flat `list[f64]` in Scepter, a flat array in C",
@@ -160,8 +168,12 @@ def build_all(include_debug: bool) -> dict[str, dict[str, Path]]:
             )
             variants[label] = exe
         for label, flags in [
-            ("Scepter --release", ["--release"]),
-            ("Scepter --release --unchecked", ["--release", "--unchecked"]),
+            ("Scepter LLVM --release", ["--release", "--backend", "llvm"]),
+            ("Scepter C --release", ["--release", "--backend", "c"]),
+            (
+                "Scepter LLVM --release --unchecked",
+                ["--release", "--unchecked", "--backend", "llvm"],
+            ),
             *([("Scepter debug", [])] if include_debug else []),
         ]:
             exe = BUILD / f"{name}_{label.replace(' ', '_').replace('-', '')}{EXE_SUFFIX}"
@@ -175,24 +187,25 @@ def build_all(include_debug: bool) -> dict[str, dict[str, Path]]:
     return built
 
 
-def numbers(text: str) -> list[float]:
-    out = []
-    for token in text.split():
-        try:
-            out.append(float(token))
-        except ValueError:
-            pass
-    return out
+def same_token(a: str, b: str) -> bool:
+    """Numbers compare by value (C prints 17 digits, Scepter the shortest exact form)."""
+    try:
+        x, y = float(a), float(b)
+    except ValueError:
+        return a == b
+    return abs(x - y) <= 1e-12 * max(1.0, abs(y))
 
 
 def check_results(built: dict[str, dict[str, Path]]) -> None:
     """Every variant of a benchmark must print the same result."""
     for name, variants in built.items():
-        results = {label: numbers(run([str(exe)]).stdout) for label, exe in variants.items()}
+        results = {
+            label: run([str(exe)], cwd=ROOT).stdout.split() for label, exe in variants.items()
+        }
         reference = results["C (hand-written)"]
         for label, got in results.items():
             same = len(got) == len(reference) and all(
-                abs(a - b) <= 1e-12 * max(1.0, abs(b)) for a, b in zip(got, reference, strict=True)
+                same_token(a, b) for a, b in zip(got, reference, strict=True)
             )
             if not same:
                 sys.exit(
@@ -212,7 +225,7 @@ def time_all(
             for label, exe in variants.items():
                 cmd += ["-n", label, f'"{exe}"']  # quoted: the repository path has a space
             print(f"timing {name} ...", flush=True)
-            run(cmd)
+            run(cmd, cwd=ROOT)
             data = json.loads(export.read_text())
             # hyperfine lists the results in the order of the commands (the labels' order)
             results = [
@@ -246,12 +259,14 @@ def report(timings: dict, info: dict[str, str], runs: int, warmup: int) -> str:
     lines += [
         "",
         "C reference flags: `-std=c11 -O3 -march=native -ffp-contract=off`.",
-        "Scepter `--release` uses `-O3 -march=native -fwrapv -ffp-contract=off` on the",
-        "generated C:",
+        "Scepter `--release` compiles the generated LLVM IR (or C) with clang at",
+        "`-O3 -march=native",
+        "-fwrapv -ffp-contract=off`, with link-time optimization on the LLVM back end:",
         "integer arithmetic wraps, bounds and division checks stay on.",
         "`--unchecked` also removes those. See docs/decisions.md.",
         "",
     ]
+    lines += summary(timings)
     for name, desc in BENCHMARKS.items():
         rows = timings[name]
         base = rows["C (hand-written)"]["median"]
@@ -272,11 +287,43 @@ def report(timings: dict, info: dict[str, str], runs: int, warmup: int) -> str:
     return "\n".join(lines)
 
 
+def summary(timings: dict) -> list[str]:
+    """Each Scepter build's median time over C's, per benchmark, and the geometric mean."""
+    labels = [
+        label
+        for label in next(iter(timings.values()))
+        if label.startswith("Scepter") and label != "Scepter debug"
+    ]
+    lines = [
+        "## Summary: time relative to C (1.00 = as fast as C, lower is faster)",
+        "",
+        "| Benchmark | " + " | ".join(labels) + " |",
+        "| --- |" + " ---: |" * len(labels),
+    ]
+    logs = {label: 0.0 for label in labels}
+    for name, rows in timings.items():
+        base = rows["C (hand-written)"]["median"]
+        cells = []
+        for label in labels:
+            ratio = rows[label]["median"] / base
+            logs[label] += math.log(ratio)
+            cells.append(f"{ratio:.2f}")
+        lines.append(f"| {name} | " + " | ".join(cells) + " |")
+    n = len(timings)
+    lines.append(
+        "| **geometric mean** | "
+        + " | ".join(f"**{math.exp(logs[label] / n):.2f}**" for label in labels)
+        + " |"
+    )
+    lines.append("")
+    return lines
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--runs", type=int, default=60)
-    ap.add_argument("--warmup", type=int, default=3)
-    ap.add_argument("--no-debug", action="store_true", help="skip the debug-mode Scepter variant")
+    ap.add_argument("--runs", type=int, default=15)
+    ap.add_argument("--warmup", type=int, default=2)
+    ap.add_argument("--debug", action="store_true", help="also time the debug-mode Scepter build")
     ap.add_argument("--out", type=Path, default=BENCH / "RESULTS.md")
     args = ap.parse_args()
 
@@ -285,7 +332,7 @@ def main() -> int:
     if not shutil.which("hyperfine"):
         sys.exit("error: hyperfine is not installed (winget install sharkdp.hyperfine)")
     info = machine()
-    built = build_all(include_debug=not args.no_debug)
+    built = build_all(include_debug=args.debug)
     check_results(built)
     timings = time_all(built, args.runs, args.warmup)
     text = report(timings, info, args.runs, args.warmup)

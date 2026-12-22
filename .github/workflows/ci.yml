@@ -89,7 +89,7 @@ jobs:
         run: |
           sudo apt-get install -y hyperfine
           cargo build -p scepter-driver --release
-          python bench/run_bench.py --runs 10 --no-debug --out bench/RESULTS-ci.md
+          python bench/run_bench.py --runs 10 --out bench/RESULTS-ci.md
           cat bench/RESULTS-ci.md
 
       # Enable once pylox passes chapter 8, then raise --upto as you go.

@@ -1,0 +1,44 @@
+# Benchmark: the spectral norm of an infinite matrix A (n = 1000, 10 power iterations): nested
+# loops and function calls. A[i][j] = 1 / ((i + j) * (i + j + 1) / 2 + i + 1).
+# Compared with bench/spectral_norm.c, the same program written by hand in C.
+
+N: i64 = 1000
+
+def a(i: i64, j: i64) -> f64:
+    return 1.0 / f64((i + j) * (i + j + 1) // 2 + i + 1)
+
+def times(v: list[f64], out: list[f64]):
+    for i in range(N):
+        s = 0.0
+        for j in range(N):
+            s += a(i, j) * v[j]
+        out[i] = s
+
+def times_transposed(v: list[f64], out: list[f64]):
+    for i in range(N):
+        s = 0.0
+        for j in range(N):
+            s += a(j, i) * v[j]
+        out[i] = s
+
+def times_ata(v: list[f64], out: list[f64], tmp: list[f64]):
+    times(v, tmp)
+    times_transposed(tmp, out)
+
+def main():
+    u: list[f64] = []
+    v: list[f64] = []
+    tmp: list[f64] = []
+    for i in range(N):
+        u.append(1.0)
+        v.append(0.0)
+        tmp.append(0.0)
+    for k in range(10):
+        times_ata(u, v, tmp)
+        times_ata(v, u, tmp)
+    vbv = 0.0
+    vv = 0.0
+    for i in range(N):
+        vbv += u[i] * v[i]
+        vv += v[i] * v[i]
+    print(sqrt(vbv / vv))

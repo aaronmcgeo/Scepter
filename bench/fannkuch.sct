@@ -1,0 +1,56 @@
+# Benchmark: fannkuch (n = 10): every permutation of 0..n-1, counting how many prefix reversals
+# ("pancake flips") it takes until 0 is in front. Lists, permutations, integer ops.
+# Compared with bench/fannkuch.c, the same program written by hand in C.
+
+N: i64 = 10
+
+def main():
+    perm1: list[i64] = []
+    perm: list[i64] = []
+    count: list[i64] = []
+    for i in range(N):
+        perm1.append(i)
+        perm.append(0)
+        count.append(0)
+    max_flips = 0
+    checksum = 0
+    sign = 1
+    r = N
+    done = False
+    while not done:
+        while r != 1:
+            count[r - 1] = r
+            r -= 1
+        for i in range(N):
+            perm[i] = perm1[i]
+        flips = 0
+        k = perm[0]
+        while k != 0:
+            lo = 0
+            hi = k
+            while lo < hi:
+                t = perm[lo]
+                perm[lo] = perm[hi]
+                perm[hi] = t
+                lo += 1
+                hi -= 1
+            flips += 1
+            k = perm[0]
+        if flips > max_flips:
+            max_flips = flips
+        checksum += sign * flips
+        sign = -sign
+        # the next permutation: rotate the first r + 1 items until a counter is left
+        while True:
+            if r == N:
+                done = True
+                break
+            p0 = perm1[0]
+            for i in range(r):
+                perm1[i] = perm1[i + 1]
+            perm1[r] = p0
+            count[r] -= 1
+            if count[r] > 0:
+                break
+            r += 1
+    print(checksum, max_flips)

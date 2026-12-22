@@ -1,7 +1,7 @@
 # Benchmarks
 
 Scepter against hand-written C, timed with [hyperfine](https://github.com/sharkdp/hyperfine)
-(60 runs after 3 warm-up runs). Regenerate with `python tasks.py bench`.
+(15 runs after 2 warm-up runs). Regenerate with `python tasks.py bench`.
 All numbers below were measured; the analysis at the end was written from them.
 
 ## Machine
@@ -13,44 +13,166 @@ All numbers below were measured; the analysis at the end was written from them.
 - C compiler (both sides): (built by Brecht Sanders) clang version 16.0.6
 - Rust: rustc 1.100.1 (20ddd0171 2026-11-25)
 - Timing tool: hyperfine 2.0.0
-- Scepter commit: de95890 plus the in-place list growth, committed as 70dca0d
+- Scepter commit: 308c112
 
-C reference flags: `-std=c11 -O3 -march=native -ffp-contract=off`. Scepter `--release` uses
-`-O3 -march=native -fwrapv -ffp-contract=off` on the generated C: integer arithmetic wraps, bounds
-and division checks stay on. `--unchecked` also removes those. See docs/decisions.md.
+C reference flags: `-std=c11 -O3 -march=native -ffp-contract=off`.
+Scepter `--release` compiles the generated LLVM IR (or C) with clang at
+`-O3 -march=native
+-fwrapv -ffp-contract=off`, with link-time optimization on the LLVM back end:
+integer arithmetic wraps, bounds and division checks stay on.
+`--unchecked` also removes those. See docs/decisions.md.
+
+## Summary: time relative to C (1.00 = as fast as C, lower is faster)
+
+| Benchmark | Scepter LLVM --release | Scepter C --release | Scepter LLVM --release --unchecked |
+| --- | ---: | ---: | ---: |
+| nbody | 2.07 | 2.26 | 2.18 |
+| spectral_norm | 1.25 | 1.48 | 2.14 |
+| binary_trees | 1.12 | 1.37 | 1.10 |
+| fannkuch | 1.23 | 1.05 | 1.17 |
+| mandelbrot | 0.95 | 0.99 | 0.97 |
+| word_freq | 2.90 | 2.95 | 2.91 |
+| fib | 1.13 | 1.31 | 1.16 |
+| matmul | 1.45 | 1.36 | 1.19 |
+| matmul2d | 1.36 | 1.12 | 0.93 |
+| **geometric mean** | **1.41** | **1.45** | **1.41** |
+
+## nbody: 5 bodies, 1,000,000 steps: float math, structs, loops
+
+| Program | Median | Mean | Min | Std dev | Versus C (median) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| C (hand-written) | 57.4 ms | 57.9 ms | 51.3 ms | 4.8 ms | reference |
+| Scepter LLVM --release | 118.6 ms | 121.6 ms | 107.7 ms | 12.2 ms | +106.6% |
+| Scepter C --release | 129.9 ms | 131.5 ms | 117.8 ms | 8.4 ms | +126.3% |
+| Scepter LLVM --release --unchecked | 125.0 ms | 124.3 ms | 105.7 ms | 9.7 ms | +117.8% |
+
+## spectral_norm: n = 1000, 10 power iterations: nested loops, calls
+
+| Program | Median | Mean | Min | Std dev | Versus C (median) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| C (hand-written) | 49.9 ms | 53.2 ms | 46.4 ms | 7.3 ms | reference |
+| Scepter LLVM --release | 62.1 ms | 63.8 ms | 58.0 ms | 5.0 ms | +24.5% |
+| Scepter C --release | 73.9 ms | 83.8 ms | 58.1 ms | 23.9 ms | +48.1% |
+| Scepter LLVM --release --unchecked | 106.8 ms | 107.2 ms | 80.6 ms | 18.9 ms | +114.1% |
+
+## binary_trees: trees of depth 4 to 16 built and walked: allocation, RC, reuse
+
+| Program | Median | Mean | Min | Std dev | Versus C (median) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| C (hand-written) | 547.4 ms | 559.7 ms | 522.1 ms | 32.7 ms | reference |
+| Scepter LLVM --release | 613.6 ms | 651.1 ms | 579.5 ms | 109.0 ms | +12.1% |
+| Scepter C --release | 748.9 ms | 746.5 ms | 679.9 ms | 43.5 ms | +36.8% |
+| Scepter LLVM --release --unchecked | 604.6 ms | 605.4 ms | 571.2 ms | 27.2 ms | +10.5% |
+
+## fannkuch: n = 10, every permutation: lists, integer ops
+
+| Program | Median | Mean | Min | Std dev | Versus C (median) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| C (hand-written) | 188.3 ms | 189.6 ms | 175.4 ms | 9.4 ms | reference |
+| Scepter LLVM --release | 232.1 ms | 236.9 ms | 225.6 ms | 15.0 ms | +23.3% |
+| Scepter C --release | 197.5 ms | 198.0 ms | 181.4 ms | 13.9 ms | +4.9% |
+| Scepter LLVM --release --unchecked | 219.4 ms | 219.5 ms | 205.0 ms | 8.9 ms | +16.5% |
+
+## mandelbrot: 1000 x 1000 points, at most 100 iterations: float math
+
+| Program | Median | Mean | Min | Std dev | Versus C (median) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| C (hand-written) | 96.3 ms | 96.3 ms | 91.8 ms | 2.7 ms | reference |
+| Scepter LLVM --release | 91.3 ms | 92.1 ms | 87.2 ms | 3.6 ms | -5.2% |
+| Scepter C --release | 94.9 ms | 95.7 ms | 90.7 ms | 4.0 ms | -1.4% |
+| Scepter LLVM --release --unchecked | 92.9 ms | 94.0 ms | 88.5 ms | 5.2 ms | -3.5% |
+
+## word_freq: 400,000 words written to a file, read back, split, counted in a dict: strings, maps, file I/O
+
+| Program | Median | Mean | Min | Std dev | Versus C (median) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| C (hand-written) | 30.2 ms | 32.0 ms | 27.6 ms | 5.3 ms | reference |
+| Scepter LLVM --release | 87.7 ms | 91.5 ms | 76.5 ms | 16.5 ms | +190.0% |
+| Scepter C --release | 89.1 ms | 92.0 ms | 86.5 ms | 6.8 ms | +194.6% |
+| Scepter LLVM --release --unchecked | 87.9 ms | 95.7 ms | 83.4 ms | 12.8 ms | +190.8% |
 
 ## fib: `fib(35)`: about 30 million recursive calls
 
 | Program | Median | Mean | Min | Std dev | Versus C (median) |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| C (hand-written) | 53.0 ms | 54.2 ms | 41.4 ms | 5.8 ms | reference |
-| Scepter --release | 55.7 ms | 58.8 ms | 46.8 ms | 9.0 ms | +5.1% |
-| Scepter --release --unchecked | 55.0 ms | 55.0 ms | 41.2 ms | 5.9 ms | +3.8% |
-| Scepter debug | 314.8 ms | 327.7 ms | 251.6 ms | 39.0 ms | +493.6% |
+| C (hand-written) | 32.4 ms | 34.3 ms | 29.5 ms | 5.0 ms | reference |
+| Scepter LLVM --release | 36.4 ms | 37.7 ms | 33.9 ms | 3.3 ms | +12.7% |
+| Scepter C --release | 42.5 ms | 44.7 ms | 35.4 ms | 8.3 ms | +31.3% |
+| Scepter LLVM --release --unchecked | 37.6 ms | 44.1 ms | 34.2 ms | 11.6 ms | +16.1% |
 
 ## matmul: 256 x 256 `f64` matrix multiply, 10 repetitions; flat `list[f64]` in Scepter, a flat array in C
 
 | Program | Median | Mean | Min | Std dev | Versus C (median) |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| C (hand-written) | 289.9 ms | 432.0 ms | 236.9 ms | 788.7 ms | reference |
-| Scepter --release | 350.2 ms | 367.1 ms | 300.1 ms | 70.1 ms | +20.8% |
-| Scepter --release --unchecked | 299.9 ms | 313.2 ms | 267.2 ms | 61.2 ms | +3.4% |
-| Scepter debug | 2926.8 ms | 3143.2 ms | 2641.0 ms | 488.5 ms | +909.5% |
+| C (hand-written) | 106.3 ms | 107.2 ms | 100.1 ms | 5.3 ms | reference |
+| Scepter LLVM --release | 154.0 ms | 156.8 ms | 148.6 ms | 8.9 ms | +44.9% |
+| Scepter C --release | 144.7 ms | 148.1 ms | 125.5 ms | 20.4 ms | +36.1% |
+| Scepter LLVM --release --unchecked | 127.0 ms | 129.3 ms | 113.3 ms | 12.5 ms | +19.4% |
 
 ## matmul2d: the same multiply with `list[list[f64]]` in Scepter and a 2D array in C
 
 | Program | Median | Mean | Min | Std dev | Versus C (median) |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| C (hand-written) | 248.1 ms | 251.3 ms | 196.0 ms | 34.1 ms | reference |
-| C (lists layout, no checks) | 231.0 ms | 236.2 ms | 193.7 ms | 28.9 ms | -6.9% |
-| C (lists layout, bounds checks) | 272.4 ms | 279.9 ms | 216.7 ms | 42.6 ms | +9.8% |
-| Scepter --release | 337.1 ms | 344.7 ms | 270.9 ms | 38.3 ms | +35.9% |
-| Scepter --release --unchecked | 283.1 ms | 308.1 ms | 217.7 ms | 66.5 ms | +14.1% |
-| Scepter debug | 1717.5 ms | 1868.3 ms | 1558.9 ms | 312.1 ms | +592.3% |
+| C (hand-written) | 127.4 ms | 127.2 ms | 114.5 ms | 12.0 ms | reference |
+| C (lists layout, no checks) | 109.6 ms | 111.9 ms | 101.6 ms | 6.7 ms | -14.0% |
+| C (lists layout, bounds checks) | 131.8 ms | 136.3 ms | 120.9 ms | 17.1 ms | +3.5% |
+| Scepter LLVM --release | 173.7 ms | 171.9 ms | 145.7 ms | 17.6 ms | +36.3% |
+| Scepter C --release | 143.1 ms | 148.0 ms | 128.0 ms | 17.4 ms | +12.4% |
+| Scepter LLVM --release --unchecked | 118.6 ms | 115.5 ms | 103.1 ms | 8.3 ms | -6.9% |
 
 <!-- analysis -->
 
-## CI (Linux) numbers
+## Phase 3 analysis (v0.2)
+
+Target (PHASE3_PROMPT.md): geometric mean within 10% of the C references, no benchmark worse than
+1.5x. **Not met:** the geometric mean is 1.41x on the LLVM back end and 1.45x on the C back end;
+nbody (2.1x) and word_freq (2.9x) are over 1.5x, and fannkuch, matmul and matmul2d are between 1.2x
+and 1.5x. spectral_norm, binary_trees, mandelbrot and fib are within about 25%, mandelbrot at parity.
+
+Noise: this laptop's i3-1215U mixes fast and slow cores (2 P + 4 E, 8 threads) and Windows moves
+processes between them, so one run of the suite to the next moves single ratios by 10 to 30% (the
+standard deviations are in the tables above; spectral_norm `--unchecked` measured 1.17x in one run
+and 2.14x in the next). Read ratios under about 1.2x as "about equal". A run on a quiet Linux
+machine (CI) is the next step for precise numbers.
+
+**Found and fixed during M8** (both made the LLVM back end look 2 to 5 times slower than it is):
+
+1. *No LTO on Windows.* The driver looked for `ld.lld` with `Command::new("ld.lld")`, and on Windows
+   Rust adds `.exe` only to a name without an extension, so the check always failed: release builds
+   of the LLVM back end were linked without link-time optimization, every C helper (a float
+   conversion, an integer division) stayed a real call. Fixed (`ld.lld.exe` on Windows).
+2. *Helpers not inlined even with LTO.* The helpers are compiled with `-march=native` and carry its
+   CPU attributes; the IR functions carried none, and LLVM never inlines a function into one with
+   fewer CPU features. The driver now asks clang for the native `target-cpu`/`target-features` once
+   and gives them to every IR function in release builds (which also lets the IR's own loops use
+   AVX2). spectral_norm went from 5.8x to about 1.1x, nbody from 2.6x to 2.1x.
+3. *An unfair benchmark (mine).* word_freq first built its syllable table as a new list on every
+   call; the C version uses a static array. It is a module constant now, like in C.
+
+**Why the remaining gaps** (measured with per-phase timers and the generated code):
+
+- **nbody (2.1x):** the bodies are a `list[Body]` of heap objects: every `bodies[j]` is a bounds
+  check, a pointer load, and a reference count up and down for the loop variable (51 count changes
+  per step even after Atom Economy, docs/atom-economy-report.md, each with the `par for` flag test),
+  and the stores through `b.vx` may alias the list, so values are reloaded. The C reference is a fixed array of 5 structs that the compiler unrolls completely
+  and keeps in registers. Next: structs stored inline in lists (value layout), borrowing a loop
+  variable read from a list across iterations, bounds-check hoisting.
+- **word_freq (2.9x):** building the text appends syllable by syllable through the generic string
+  append; counting does two hash lookups per word (`get_or`, then the store) and hashes every key
+  twice; `split_whitespace` is Scepter code calling one intrinsic per byte. Next: a single-lookup
+  update (`m[k] += 1`), `split_whitespace` as an intrinsic, caching string hashes.
+- **matmul, matmul2d (1.3x to 1.45x):** bounds checks in the inner loop; `--unchecked` brings both to
+  0.9x to 1.2x. Next: hoist the checks out of `for k in range(n)` loops when `n <= len(xs)` is known
+  before the loop (LLVM can version the loop once the IR says the length is loop-invariant).
+- **fannkuch (1.2x LLVM, 1.05x C):** bounds checks on every `perm[...]` access and the LLVM back end's
+  allocas-and-branches IR; the C back end is at parity.
+- **binary_trees (1.1x to 1.4x):** allocation is a free-list pop (faster than malloc); the cost is
+  the `Option[Node]` box per child and the count updates. Atom Economy keeps it close to C.
+
+
+## Phase 2 (v0.1) notes, kept for history
+
+### CI (Linux) numbers
 
 Measured by the GitHub Actions job of commit 70dca0d (AMD EPYC 7763, 4 cores, Ubuntu, clang 21.1,
 hyperfine 1.19, 10 runs; the CI log has the full table). This machine is quiet: standard deviations are
@@ -69,7 +191,7 @@ again and again; separately allocated rows are not aligned like that. On this ma
 slower than the plain C reference. (Faster than C mostly means "laid out or scheduled differently by
 the same C compiler", not a better algorithm.)
 
-## Analysis (laptop)
+### Analysis (laptop, v0.1)
 
 Target (PHASE2_PROMPT.md): within 10% of the hand-written C reference.
 

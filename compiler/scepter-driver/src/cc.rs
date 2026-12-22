@@ -39,6 +39,44 @@ impl CCompiler {
             .unwrap_or_default()
     }
 
+    /// The `"target-cpu"` and `"target-features"` attributes this compiler gives a function at
+    /// `-O3 -march=native` (asked by compiling an empty function to LLVM IR), or None.
+    pub fn native_attrs(&self) -> Option<String> {
+        use std::io::Write;
+        let mut cmd = self.command();
+        cmd.args([
+            "-O3",
+            "-march=native",
+            "-x",
+            "c",
+            "-",
+            "-S",
+            "-emit-llvm",
+            "-o",
+            "-",
+        ]);
+        cmd.stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null());
+        let mut child = cmd.spawn().ok()?;
+        child.stdin.take()?.write_all(b"void f(void) {}\n").ok()?;
+        let out = child.wait_with_output().ok()?;
+        let text = String::from_utf8_lossy(&out.stdout);
+        let line = text.lines().find(|l| l.starts_with("attributes #0"))?;
+        // `"key"="value"`: from the opening quote of the key to the closing quote of the value.
+        let pick = |key: &str| {
+            let start = line.find(&format!("\"{key}\"=\""))?;
+            let value = start + key.len() + 4;
+            let end = value + line[value..].find('"')?;
+            Some(line[start..=end].to_string())
+        };
+        Some(format!(
+            "{} {}",
+            pick("target-cpu")?,
+            pick("target-features")?
+        ))
+    }
+
     /// The command to start, with any fixed leading arguments (`zig cc`).
     pub fn command(&self) -> Command {
         let mut cmd = Command::new(&self.path);

@@ -267,7 +267,7 @@ fn run(opts: &Options) -> u8 {
         Err(msg) => {
             if opts.command == "emit-llvm" {
                 // Printing the IR needs no compiler (the module just has no target triple).
-                let ir = llvm_output(&program, &smap, opts, None);
+                let ir = llvm_output(&program, &smap, opts, None, None);
                 print!("{}", ir.ir);
                 return EXIT_OK;
             }
@@ -300,8 +300,14 @@ fn run(opts: &Options) -> u8 {
         return EXIT_INTERNAL;
     }
     let target = compiler.target();
+    // Release builds use -march=native (not with zig cc): give the IR the helpers' CPU attributes.
+    let fn_attrs = if opts.release && compiler.kind == CcKind::Clang {
+        compiler.native_attrs()
+    } else {
+        None
+    };
     let llvm = (backend == "llvm" || opts.command == "emit-llvm")
-        .then(|| llvm_output(&program, &smap, opts, Some(target.clone())));
+        .then(|| llvm_output(&program, &smap, opts, Some(target.clone()), fn_attrs));
     if opts.command == "emit-llvm" {
         print!("{}", llvm.as_ref().map_or("", |o| o.ir.as_str()));
         return EXIT_OK;
@@ -343,12 +349,14 @@ fn llvm_output(
     smap: &SourceMap,
     opts: &Options,
     triple: Option<String>,
+    fn_attrs: Option<String>,
 ) -> scepter_codegen_llvm::Output {
     let lo = scepter_codegen_llvm::Options {
         version: VERSION.to_string(),
         release: opts.release,
         unchecked: opts.unchecked,
         triple: triple.filter(|t| !t.is_empty()),
+        fn_attrs,
     };
     scepter_codegen_llvm::generate(program, smap, &lo)
 }

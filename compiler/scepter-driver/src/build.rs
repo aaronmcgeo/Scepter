@@ -75,10 +75,15 @@ pub struct Built {
 
 /// Is `ld.lld` there, so that clang can link with link-time optimization?
 pub fn have_lld() -> bool {
-    Command::new("ld.lld")
-        .arg("--version")
-        .output()
-        .is_ok_and(|o| o.status.success())
+    // On Windows, Command adds `.exe` only to a name without an extension, and `ld.lld` has one.
+    Command::new(if cfg!(windows) {
+        "ld.lld.exe"
+    } else {
+        "ld.lld"
+    })
+    .arg("--version")
+    .output()
+    .is_ok_and(|o| o.status.success())
 }
 
 /// Compile the generated sources (with the runtime) to an executable and return its path.

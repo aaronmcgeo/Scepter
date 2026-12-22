@@ -1,0 +1,27 @@
+# Benchmark: the Mandelbrot set on a 1000 x 1000 grid, at most 100 iterations per point: float
+# math. Prints how many points stay bounded and the sum of the escape counts.
+# Compared with bench/mandelbrot.c, the same program written by hand in C. (SIMD `vec` moved to
+# Phase 4, so this is the scalar version.)
+
+SIZE: i64 = 1000
+LIMIT: i64 = 100
+
+def main():
+    inside = 0
+    total = 0
+    for y in range(SIZE):
+        ci = 2.0 * f64(y) / f64(SIZE) - 1.0
+        for x in range(SIZE):
+            cr = 2.5 * f64(x) / f64(SIZE) - 2.0
+            zr = 0.0
+            zi = 0.0
+            n = 0
+            while n < LIMIT and zr * zr + zi * zi <= 4.0:
+                t = zr * zr - zi * zi + cr
+                zi = 2.0 * zr * zi + ci
+                zr = t
+                n += 1
+            if n == LIMIT:
+                inside += 1
+            total += n
+    print(inside, total)

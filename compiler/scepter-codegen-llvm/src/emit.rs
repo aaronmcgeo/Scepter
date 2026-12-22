@@ -20,6 +20,10 @@ pub struct Options {
     pub unchecked: bool,
     /// The target triple clang reports (`clang -dumpmachine`), written into the module.
     pub triple: Option<String>,
+    /// `"target-cpu"="..." "target-features"="..."` of the C helpers (release builds use
+    /// `-march=native`), given to every IR function: LLVM inlines a helper only into a function
+    /// with at least its CPU features, and the IR's own code gets them too.
+    pub fn_attrs: Option<String>,
 }
 
 pub struct Output {
@@ -73,6 +77,13 @@ pub fn generate(program: &Program, source: &SourceMap, opts: &Options) -> Output
     ir.push('\n');
     ir.push_str(&funcs);
     ir.push_str(&main);
+    if let Some(a) = &opts.fn_attrs {
+        let _ = writeln!(
+            ir,
+            "
+attributes #0 = {{ {a} }}"
+        );
+    }
     Output {
         ir,
         helpers: e.h.finish(),
@@ -105,6 +116,11 @@ fn by_memory(k: Kind) -> bool {
 
 impl<'a> Emitter<'a> {
     // ---- small tools ----
+
+    /// ` #0` when the functions carry the helpers' CPU attributes.
+    fn attrs(&self) -> &'static str {
+        if self.o.fn_attrs.is_some() { " #0" } else { "" }
+    }
 
     fn t(&mut self) -> String {
         self.tmp += 1;
@@ -433,7 +449,12 @@ impl<'a> Emitter<'a> {
         self.tmp = 0;
         let (ret, params) = self.signature(f);
         let name = Helpers::func_name(f);
-        let _ = writeln!(self.body, "define {ret} @{name}({}) {{", params.join(", "));
+        let attrs = self.attrs();
+        let _ = writeln!(
+            self.body,
+            "define {ret} @{name}({}){attrs} {{",
+            params.join(", ")
+        );
         self.start("entry");
         // One slot per local, zeroed (as in C, so a drop of a never-assigned local is a no-op).
         for (i, l) in f.locals.iter().enumerate() {
@@ -527,8 +548,11 @@ impl<'a> Emitter<'a> {
         self.declare("declare void @sct_rt_exit()");
         self.declare("declare void @sct_h_drop_globals()");
         self.declare("@sct_depth = external global i64");
-        self.body
-            .push_str("define i32 @main(i32 %argc, ptr %argv) {\nentry:\n");
+        let attrs = self.attrs();
+        let _ = write!(
+            self.body,
+            "define i32 @main(i32 %argc, ptr %argv){attrs} {{\nentry:\n"
+        );
         self.line("call void @sct_rt_init(i32 %argc, ptr %argv)");
         self.line("store i64 1, ptr @sct_depth, align 8"); // `main` is the first call
         if let Some(init) = self.p.init {
@@ -1108,7 +1132,8 @@ impl<'a> Emitter<'a> {
         let name = Helpers::func_name(f);
         let _ = writeln!(
             self.body,
-            "define internal void @sct_pt_{name}(ptr %env, i64 %lo, i64 %hi) {{"
+            "define internal void @sct_pt_{name}(ptr %env, i64 %lo, i64 %hi){} {{",
+            self.attrs()
         );
         self.start("entry");
         let mut vals = Vec::new();

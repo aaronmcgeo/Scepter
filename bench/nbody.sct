@@ -1,0 +1,69 @@
+# Benchmark: an n-body simulation (5 bodies, 1,000,000 steps): float math, structs, loops.
+# Compared with bench/nbody.c, the same program written by hand in C. The starting positions and
+# masses are made up (a toy system), computed from small formulas so both sides agree exactly.
+
+STEPS: i64 = 1000000
+DT: f64 = 0.001
+
+struct Body:
+    x: f64
+    y: f64
+    z: f64
+    vx: f64
+    vy: f64
+    vz: f64
+    mass: f64
+
+def make_bodies() -> list[Body]:
+    bodies: list[Body] = [Body(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 40.0)]
+    for k in range(1, 5):
+        r = f64(k) * 1.5
+        v = sqrt(40.0 / r)
+        side = 1.0 if k % 2 == 0 else -1.0
+        bodies.append(Body(r, 0.1 * f64(k), 0.0, 0.0, side * v, 0.01 * f64(k), 0.001 * f64(k)))
+    return bodies
+
+def energy(bodies: list[Body]) -> f64:
+    e = 0.0
+    n = len(bodies)
+    for i in range(n):
+        b = bodies[i]
+        e += 0.5 * b.mass * (b.vx * b.vx + b.vy * b.vy + b.vz * b.vz)
+        for j in range(i + 1, n):
+            c = bodies[j]
+            dx = b.x - c.x
+            dy = b.y - c.y
+            dz = b.z - c.z
+            e -= b.mass * c.mass / sqrt(dx * dx + dy * dy + dz * dz)
+    return e
+
+def advance(bodies: list[Body]):
+    n = len(bodies)
+    for i in range(n):
+        b = bodies[i]
+        for j in range(i + 1, n):
+            c = bodies[j]
+            dx = b.x - c.x
+            dy = b.y - c.y
+            dz = b.z - c.z
+            d2 = dx * dx + dy * dy + dz * dz
+            mag = DT / (d2 * sqrt(d2))
+            bm = b.mass * mag
+            cm = c.mass * mag
+            b.vx -= dx * cm
+            b.vy -= dy * cm
+            b.vz -= dz * cm
+            c.vx += dx * bm
+            c.vy += dy * bm
+            c.vz += dz * bm
+    for b in bodies:
+        b.x += DT * b.vx
+        b.y += DT * b.vy
+        b.z += DT * b.vz
+
+def main():
+    bodies = make_bodies()
+    print(energy(bodies))
+    for s in range(STEPS):
+        advance(bodies)
+    print(energy(bodies))
