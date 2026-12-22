@@ -5,7 +5,9 @@ Scepter is a compiled, statically typed language with Python syntax, built to ru
 C, C++, Rust and PyTorch on small machines ("train small, run big"). Solo project by Aaron.
 Apache 2.0. Public from day one. Roadmap: ROADMAP.md. Decisions: docs/decisions.md.
 
-**Current phase: Phase 3 is finished (v0.2.0, 2026-12-22; docs/phase3-report.md). Next: Phase 4 (tensors, grad, Orb on CPU, Vulkan).**
+**Current phase: Phase 4 (tensors, `grad`, Orb on the CPU; release v0.3.0), started 2026-12-22; resume point: PROGRESS.md.
+The Vulkan back end is Phase 4.5 (v0.4.0).**
+Phase 3 is finished (v0.2.0, 2026-12-22; docs/phase3-report.md, docs/audit-phases-1-3.md).
 Phase 2 is finished (v0.1.0, 2026-12-21; docs/phase2-report.md).
 Phase 1 is finished (2026-12-21).
 Phase 1 was the Python prototype (prototype/): spec v0 frozen, 30 design questions decided, 20 examples.
@@ -63,8 +65,8 @@ This mode OVERRIDES the golden rule above and the checkpoint rules in the phase 
 7. Finish every remaining setup step: scaffolding, CLAUDE.md, skills, reviewer agent, tests,
    tasks.py, CI.
 8. Run `python tasks.py check` until fully green. Fix whatever fails.
-9. Git: commit in logical chunks with Conventional Commit messages, then push to origin main.
-   Never force-push, never delete anything already on GitHub. If a push fails, stop and report why.
+9. Git: commit only after Aaron says so (Phase 4, rule 3), in logical chunks with Conventional Commit
+   messages. Never force-push, never delete anything already on GitHub. If a push fails, stop and report why.
    (Creating repos, opening PRs and publishing devlogs still need Aaron's go-ahead.)
 10. End each autonomous task with ONE summary: what was built, the decisions made, test results
     and CI status, what Aaron should do next.
@@ -82,36 +84,37 @@ On since 2026-12-21, at Aaron's instruction ("START PHASE 1 NOW"). Follow these 
    docs/syntax-spec-v0.md.
 4. Order per milestone: decide its batch, update the spec, write the tests, write the examples,
    implement, run `python tasks.py check` and `python tasks.py examples` until green, tick PROGRESS.md.
-5. Git: after each milestone commit with Conventional Commits and push to origin main. Never
-   force-push. If a push fails, report why and keep working locally.
+5. Git: see the commit rule under Phase 4, rule 3.
 6. PROGRESS.md must always show exactly where work stopped, so "continue Phase 1 from PROGRESS.md"
    resumes cleanly (usage limits and session ends can happen at any time).
 7. After each milestone post a 3-line status (done / decisions made / next) and continue.
 8. Keep these rules here until Aaron says "back to normal mode".
 
-## Working mode: autonomous (Phase 3)
-On since 2026-12-22, at Aaron's instruction ("Read PHASE3_PROMPT.md ... autonomous mode"). Replaces the
-Phase 2 section. Follow until he says "back to normal mode".
-1. No questions, no checkpoints, no quizzes, no waiting. When a choice is needed, choose the sound
-   engineering default, log it in docs/decisions.md (reason plus "autonomous default"), continue.
-2. Claude writes all the code: compiler, runtime, standard library, tests, tools, docs and CI.
-3. Work in milestone order (PHASE3_PROMPT.md section 6). Each milestone ends green:
-   `python tasks.py check` passes, plus the milestone's own tests.
-4. After each milestone: commit (Conventional Commits), push to origin main, tick PROGRESS.md, post a
-   3-line status (done / decisions / next), continue immediately.
-5. Git safety: never force-push, never rewrite pushed history, never delete anything on GitHub. If a
-   push fails, report the reason in one line and keep working locally.
-6. Resumable: PROGRESS.md always states the current milestone, the last completed task and the next
-   task. On "continue Phase 3 from PROGRESS.md", read it and resume exactly there.
-7. Installing software: only user-scope `winget install` of tools in PHASE3_PROMPT.md section 3. If an
-   installer needs admin, do not force it: log it in docs/phase3-report.md, use the fallback, go on.
+## Working mode: autonomous (Phase 4)
+On since 2026-12-22, at Aaron's instruction. Replaces the Phase 3 section. Follow until he says "back to
+normal mode".
+1. No questions, no checkpoints, no quizzes, no waiting, except the two stops in rule 3. When a choice is
+   needed, choose the sound engineering default, log it in docs/decisions.md (reason plus "autonomous
+   default"), continue.
+2. Claude writes all the code: compiler, Vizier, runtime, Orb, GPU back end, tests, tools, docs, CI and
+   brand assets.
+3. **Commit rule. STANDING RULE FOR ALL FUTURE PHASES.** During a phase, no `git commit`, `git push`,
+   `git tag` or `gh release`: work in the working tree only. When everything is done, ask exactly once
+   "Shall we commit Phase N?" with the summary. Commit, push, tag and release only after Aaron replies
+   "okay, commit" (or a clear equivalent). If he asks for changes, make them and ask again. The only
+   other stop is the safety stop of the repo move.
+4. Resumable: PROGRESS.md always states the milestone, the last completed task, the next task and the
+   uncommitted work. On "continue Phase 4 from PROGRESS.md", read it and resume exactly there.
+5. Git safety: never force-push, never rewrite pushed history, never delete anything on GitHub, never
+   run `git reset --hard`, `git clean -fdx` or `git checkout -- .` on Aaron's work.
+6. Private prompts: every prompt file lives in `.private/prompts/` (gitignored). Never commit, push, quote
+   or summarise them in public files, commits, docs or devlogs.
+7. Installing software: user-scope only (`winget` user scope, `cargo install`, `pip` inside `.venv`). If
+   something needs admin, log it in docs/phase4-report.md, use the fallback, continue.
 8. Honesty: never fake test results, never skip or weaken a failing test, never claim unmeasured
-   numbers. Anything not done goes under "Not done" in docs/phase3-report.md with the reason.
-9. Environment: native Windows, PowerShell, quote every path (the path has a space). CI is Linux +
-   Windows; Linux CI also runs the sanitizers.
-10. Do NOT: change the language without a decision entry plus spec, tests and compiler; link against
-    LLVM libraries (textual IR + clang only); use a tracing GC; start Phase 4 work (ideas go in
-    docs/ideas.md); publish devlogs, create repos or open PRs.
+   numbers. Anything not done goes under "Not done" in docs/phase4-report.md with the reason.
+9. Environment: native Windows, i3 12th gen (AVX2, FMA, AVX-VNNI, no AVX-512), 8 GB RAM, Intel integrated
+   GPU (Vulkan through the Intel driver). PowerShell. Always quote paths. CI covers Linux and Windows.
 
 ## Environment
 - Native Windows development. Repo: D:\Aaron\T3 Code\Scepter
