@@ -794,23 +794,28 @@ fn early_drops(f: &mut Func, heap: &[bool], borrowed: &[LocalId]) {
             // (Strings and tensors are not containers: dropping one never ends a borrow.)
             let contains = !matches!(f.ty(*x), Type::Prim(Prim::Str) | Type::Tensor { .. });
             // Nor between a read and the `dup` that makes its value independent of the container.
-            let mut at = last + 1;
-            while matches!(insts.get(at), Some(Inst::Dup { .. })) {
-                at += 1;
-            }
             let borrowed = |src: LocalId, at: usize| {
                 let read = insts[..at].iter().rfind(|d| def(d) == Some(src));
                 contains && read.is_some_and(is_read)
             };
-            while let Some(end) = insts[at..]
-                .iter()
-                .position(|i| matches!(i, Inst::Forget { src } if src == x || borrowed(*src, at)))
-            {
-                if insts[at + end] == (Inst::Forget { src: *x }) {
-                    at = usize::MAX; // handed over
-                    break;
+            let mut at = last + 1;
+            loop {
+                while matches!(insts.get(at), Some(Inst::Dup { .. })) {
+                    at += 1;
                 }
-                at += end + 1;
+                let next = insts.get(at..).and_then(|rest| {
+                    rest.iter().position(
+                        |i| matches!(i, Inst::Forget { src } if src == x || borrowed(*src, at)),
+                    )
+                });
+                match next {
+                    Some(end) if insts[at + end] == (Inst::Forget { src: *x }) => {
+                        at = usize::MAX; // handed over
+                        break;
+                    }
+                    Some(end) => at += end + 1,
+                    None => break,
+                }
             }
             if at != usize::MAX {
                 drops.push((at, *x));

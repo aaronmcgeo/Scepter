@@ -44,7 +44,8 @@ the CPU; release v0.3.0. On 2026-12-22 Aaron moved the Vulkan back end to Phase 
   too early: `[a, b, a]`, `P(q.name, q.xs)`. In v0.2.0. One of its snapshots showed the wrong code and had
   been accepted. Tests: `tests/memory/23`, `25`.
 - A struct could be freed between reading its last field and taking a reference to that field. Test:
-  `tests/memory/24`.
+  `tests/memory/24`. The first fix missed one order of instructions; the sanitizers in CI found it after the
+  push. Test: `tests/memory/26`.
 
 ## Not done
 

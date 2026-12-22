@@ -32,7 +32,8 @@ Tensors, gradients and Orb, a library for neural networks, on the CPU.
 
 - Memory: a value stored twice, or next to another moved value, at its last use could be freed too
   early (`[a, b, a]`, `P(q.name, q.xs)`). Present in v0.2.0.
-- Memory: a struct could be freed between reading its last field and keeping that field's value.
+- Memory: a struct or list could be freed between reading a value out of it for the last time and keeping
+  that value.
 
 ### Not in this release
 

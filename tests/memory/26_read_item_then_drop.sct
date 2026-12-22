@@ -1,0 +1,16 @@
+# Regression (v0.3.0): the last use of a list is reading an item out of it, and a value inside that item
+# is still needed. The list may only be freed once that value has a reference of its own.
+
+struct Tags:
+    names: list[str]
+    n: i64
+
+def make(count: i64) -> list[Tags]:
+    out: list[Tags] = []
+    for i in range(count):
+        out.append(Tags([str(i) + "a", str(i) + "b"], i))
+    return out
+
+def main():
+    items = make(3)
+    print(len(items), items[2].names[1])  # expect: 3 2b
