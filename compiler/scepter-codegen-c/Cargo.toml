@@ -16,3 +16,4 @@ scepter-ir = { path = "../scepter-ir" }
 
 [dev-dependencies]
 insta = "1"
+scepter-vizier = { path = "../scepter-vizier" }

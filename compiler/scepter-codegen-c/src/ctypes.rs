@@ -14,7 +14,7 @@
 
 use std::collections::HashSet;
 
-use scepter_ir::Program;
+use scepter_ir::{Program, erase};
 use scepter_sema::{Prim, Type};
 
 /// A variant: its name and the types of its payload.
@@ -64,6 +64,7 @@ impl<'a> Types<'a> {
 
     /// Add `ty` and the types inside it.
     fn add(&mut self, ty: &Type) {
+        let ty = &erase(ty);
         if self.all.contains(ty) {
             return;
         }
@@ -149,8 +150,9 @@ impl<'a> Types<'a> {
             Type::Result(a, b) => format!("r_{}_{}", Self::mangle(a), Self::mangle(b)),
             Type::Struct(n) => format!("s_{}", c_ident(n)),
             Type::Enum(n) => format!("e_{}", c_ident(n)),
-            Type::Tensor { .. } => "tensor".to_string(),
-            Type::Func { .. } => "fn".to_string(),
+            Type::Vec(t, n) => format!("v_{}_{n}", t.name()),
+            Type::Tensor { dtype, .. } => format!("tensor_{}", dtype.name()),
+            Type::Func { .. } | Type::Grad { .. } => "fn".to_string(),
             Type::Error => "error".to_string(),
         }
     }
@@ -176,11 +178,11 @@ impl<'a> Types<'a> {
             .to_string(),
             Type::List(_) | Type::Dict(..) | Type::Set(_) => format!("sct_{} *", Self::mangle(ty)),
             Type::Struct(_) => format!("sct_{} *", Self::mangle(ty)),
-            Type::Enum(_) | Type::Option(_) | Type::Result(..) => {
+            Type::Vec(..) | Type::Enum(_) | Type::Option(_) | Type::Result(..) => {
                 format!("sct_{}", Self::mangle(ty))
             }
             Type::Tensor { .. } => "sct_tensor".to_string(),
-            Type::Func { .. } => "sct_fn".to_string(),
+            Type::Func { .. } | Type::Grad { .. } => "sct_fn".to_string(),
             Type::Error => "sct_none".to_string(),
         }
     }
@@ -193,14 +195,19 @@ impl<'a> Types<'a> {
     /// The zero value used to initialise a local of this type.
     pub fn zero(&self, ty: &Type) -> &'static str {
         match ty {
-            Type::Prim(Prim::Str) | Type::Enum(_) | Type::Option(_) | Type::Result(..) => "{0}",
+            Type::Prim(Prim::Str)
+            | Type::Vec(..)
+            | Type::Enum(_)
+            | Type::Option(_)
+            | Type::Result(..) => "{0}",
             Type::Prim(Prim::F32 | Prim::F64) => "0.0",
             Type::List(_)
             | Type::Dict(..)
             | Type::Set(_)
             | Type::Struct(_)
             | Type::Tensor { .. }
-            | Type::Func { .. } => "NULL",
+            | Type::Func { .. }
+            | Type::Grad { .. } => "NULL",
             _ => "0",
         }
     }

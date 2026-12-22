@@ -4,7 +4,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::fmt::Write as _;
 
 use scepter_codegen_c::Helpers;
-use scepter_ir::{Builtin, Const, Func, Inst, LocalId, Program, Term};
+use scepter_ir::{Access, Buffer, Builtin, Const, Func, Inst, Ix, LocalId, Program, Term};
 use scepter_sema::Type;
 use scepter_syntax::ast::{BinOp, UnOp};
 use scepter_syntax::modules::SourceMap;
@@ -48,6 +48,11 @@ pub fn generate(program: &Program, source: &SourceMap, opts: &Options) -> Output
         body: String::new(),
         tmp: 0,
         label: 0,
+        meta: String::new(),
+        next_meta: 1,
+        buffer: None,
+        buffer_meta: HashMap::new(),
+        header_meta: String::new(),
     };
     let mut funcs = String::new();
     for f in &program.funcs {
@@ -77,6 +82,8 @@ pub fn generate(program: &Program, source: &SourceMap, opts: &Options) -> Output
     ir.push('\n');
     ir.push_str(&funcs);
     ir.push_str(&main);
+    ir.push('\n');
+    ir.push_str(&e.meta);
     if let Some(a) = &opts.fn_attrs {
         let _ = writeln!(
             ir,
@@ -102,6 +109,15 @@ struct Emitter<'a> {
     body: String,
     tmp: usize,
     label: usize,
+    /// Alias metadata (`alias.scope`, `noalias`) of the fast loops.
+    meta: String,
+    next_meta: usize,
+    /// The buffer the item access being emitted belongs to.
+    buffer: Option<u32>,
+    /// Per buffer of the function: the metadata of an access to it.
+    buffer_meta: HashMap<u32, String>,
+    /// In a fast loop: the metadata of loads from list objects and lists of heap values.
+    header_meta: String,
 }
 
 /// A local's stack slot.
@@ -420,6 +436,50 @@ impl<'a> Emitter<'a> {
         }
     }
 
+    /// Alias scopes for a fast loop: its guard proved (`scepter_ir::loops`) that a written buffer
+    /// overlaps no other buffer, and buffers never overlap list objects. Fills `buffer_meta` and
+    /// returns the metadata for loads from list objects.
+    fn scopes(&mut self, l: &scepter_ir::FastLoop) -> String {
+        let mut node = |text: String| {
+            let id = self.next_meta;
+            self.next_meta += 1;
+            let _ = writeln!(
+                self.meta,
+                "!{id} = {}",
+                text.replace("SELF", &id.to_string())
+            );
+            id
+        };
+        let domain = node("distinct !{!SELF}".to_string());
+        let header = node(format!("distinct !{{!SELF, !{domain}}}"));
+        let header_list = node(format!("!{{!{header}}}"));
+        let own: Vec<usize> = l
+            .buffers
+            .iter()
+            .map(|_| node(format!("distinct !{{!SELF, !{domain}}}")))
+            .collect();
+        for (k, b) in l.buffers.iter().enumerate() {
+            let mut others: Vec<String> = l
+                .buffers
+                .iter()
+                .enumerate()
+                .filter(|(j, o)| *j != k && (b.written || o.written))
+                .map(|(j, _)| format!("!{}", own[j]))
+                .collect();
+            if b.written {
+                others.push(format!("!{header}"));
+            }
+            let scope = node(format!("!{{!{}}}", own[k]));
+            let mut text = format!(", !alias.scope !{scope}");
+            if !others.is_empty() {
+                let list = node(format!("!{{{}}}", others.join(", ")));
+                text.push_str(&format!(", !noalias !{list}"));
+            }
+            self.buffer_meta.insert(l.first_buffer + k as u32, text);
+        }
+        format!(", !alias.scope !{header_list}")
+    }
+
     // ---- functions ----
 
     fn signature(&mut self, f: &Func) -> (String, Vec<String>) {
@@ -528,10 +588,16 @@ impl<'a> Emitter<'a> {
             }
         }
         let consts = single_def_consts(f);
+        let headers: Vec<String> = f.fast_loops.iter().map(|l| self.scopes(l)).collect();
         self.line("br label %b0");
         let mut stack_site = 0;
         for (bi, block) in f.blocks.iter().enumerate() {
             self.start(&format!("b{bi}"));
+            self.header_meta = f
+                .fast_loops
+                .iter()
+                .position(|l| l.blocks.contains(&(bi as u32)))
+                .map_or(String::new(), |k| headers[k].clone());
             for inst in &block.insts {
                 self.inst(f, inst, &consts, &mut stack_site);
             }
@@ -702,7 +768,8 @@ impl<'a> Emitter<'a> {
                 let obj = if *on_stack {
                     let o = format!("%obj{}", *stack_site);
                     *stack_site += 1;
-                    // sct_init_stack: one reference, the stack flag, no size class.
+                    // sct_init_stack: one reference, the stack flag, no size class (and not counted
+                    // in the statistics, which docs/atom-economy-report.md takes from the C back end).
                     self.line(format!("store i32 1, ptr {o}, align 8"));
                     let fl = self.at(&o, 4);
                     self.line(format!("store i16 1, ptr {fl}, align 4"));
@@ -710,11 +777,6 @@ impl<'a> Emitter<'a> {
                     self.line(format!("store i16 0, ptr {cl}, align 2"));
                     let tp = self.at(&o, 8);
                     self.line(format!("store ptr {desc}, ptr {tp}, align 8"));
-                    self.declare("@sct_stat_stack = external global i64");
-                    let (c, c1) = (self.t(), self.t());
-                    self.line(format!("{c} = load i64, ptr @sct_stat_stack, align 8"));
-                    self.line(format!("{c1} = add i64 {c}, 1"));
-                    self.line(format!("store i64 {c1}, ptr @sct_stat_stack, align 8"));
                     o
                 } else {
                     self.declare("declare ptr @sct_new(i64, ptr, ptr)");
@@ -758,8 +820,25 @@ impl<'a> Emitter<'a> {
                 index,
                 loc,
             } => self.list_item(f, Some(*dst), *list, *index, Some(*loc), None),
-            Inst::ListGetUnchecked { dst, list, index } => {
+            Inst::ListGetUnchecked {
+                dst,
+                list,
+                index,
+                buffer,
+            } => {
+                self.buffer = *buffer;
                 self.list_item(f, Some(*dst), *list, *index, None, None);
+                self.buffer = None;
+            }
+            Inst::ListSetUnchecked {
+                list,
+                index,
+                value,
+                buffer,
+            } => {
+                self.buffer = Some(*buffer);
+                self.list_item(f, None, *list, *index, None, Some(*value));
+                self.buffer = None;
             }
             Inst::ListSet {
                 list,
@@ -774,6 +853,13 @@ impl<'a> Emitter<'a> {
                     self.list_item(f, None, *list, *index, Some(*loc), Some(*value));
                 }
             }
+            Inst::LoopGuard {
+                dst,
+                cur,
+                stop,
+                accesses,
+                distinct,
+            } => self.loop_guard(f, *dst, *cur, *stop, accesses, distinct),
             Inst::EnumTag { dst, src } => {
                 let v = self.t();
                 self.line(format!("{v} = load i32, ptr {}, align 4", slot(*src)));
@@ -1032,15 +1118,17 @@ impl<'a> Emitter<'a> {
         if !self.o.release {
             // SCT_CALL_ENTER: E0504 past the depth limit.
             let (d, d1, deep) = (self.t(), self.t(), self.t());
-            let inc = self.depth_step();
+            let done = self.unless_par();
             self.line(format!("{d} = load i64, ptr @sct_depth, align 8"));
-            self.line(format!("{d1} = add i64 {d}, {inc}"));
+            self.line(format!("{d1} = add i64 {d}, 1"));
             self.line(format!("store i64 {d1}, ptr @sct_depth, align 8"));
             self.line(format!("{deep} = icmp sgt i64 {d1}, 2500"));
             let l = self.loc(loc);
             self.declare("@sct_depth = external global i64");
             self.declare("declare void @sct_stack_overflow(ptr) noreturn");
             self.check(&deep, &format!("call void @sct_stack_overflow(ptr {l})"));
+            self.line(format!("br label %{done}"));
+            self.start(&done);
         }
         let mut vals = Vec::new();
         let ret_mem = !callee.ret.is_none() && by_memory(kind(&callee.ret));
@@ -1076,21 +1164,26 @@ impl<'a> Emitter<'a> {
         }
         if !self.o.release {
             let (d, d1) = (self.t(), self.t());
-            let inc = self.depth_step();
+            let done = self.unless_par();
             self.line(format!("{d} = load i64, ptr @sct_depth, align 8"));
-            self.line(format!("{d1} = sub i64 {d}, {inc}"));
+            self.line(format!("{d1} = sub i64 {d}, 1"));
             self.line(format!("store i64 {d1}, ptr @sct_depth, align 8"));
+            self.line(format!("br label %{done}"));
+            self.start(&done);
         }
     }
 
-    /// `1` while no `par for` runs, else `0` (SCT_CALL_ENTER: calls are not counted in one).
-    fn depth_step(&mut self) -> String {
+    /// Start a block that runs only while no `par for` does (calls are not counted in one); returns
+    /// the label to continue at.
+    fn unless_par(&mut self) -> String {
         self.declare("@sct_par_active = external global i32");
-        let (pa, idle, inc) = (self.t(), self.t(), self.t());
+        let (pa, idle) = (self.t(), self.t());
+        let (count, done) = (self.new_label(), self.new_label());
         self.line(format!("{pa} = load i32, ptr @sct_par_active, align 4"));
         self.line(format!("{idle} = icmp eq i32 {pa}, 0"));
-        self.line(format!("{inc} = zext i1 {idle} to i64"));
-        inc
+        self.line(format!("br i1 {idle}, label %{count}, label %{done}"));
+        self.start(&count);
+        done
     }
 
     /// A call of an outlined `par for` body: `sct_par_for(trampoline, env, lo, hi)`, where env
@@ -1241,16 +1334,135 @@ impl<'a> Emitter<'a> {
         }
         let data_at = self.at(&l, layout::list_data(release));
         let (data, item) = (self.t(), self.t());
-        self.line(format!("{data} = load ptr, ptr {data_at}, align 8"));
+        let meta = self.header_meta.clone();
+        self.line(format!("{data} = load ptr, ptr {data_at}, align 8{meta}"));
         let size = self.size(&ety);
         self.line(format!(
             "{item} = getelementptr inbounds [{size} x i8], ptr {data}, i64 {i}"
         ));
+        if let Some(b) = self.buffer {
+            let meta = self.buffer_meta.get(&b).cloned().unwrap_or_default();
+            let (lt, a) = (self.ty(&ety), self.align(&ety));
+            if let Some(d) = dst {
+                let v = self.t();
+                self.line(format!("{v} = load {lt}, ptr {item}, align {a}{meta}"));
+                self.store(f, d, &v);
+            } else if let Some(v) = value {
+                let v = self.load(f, v);
+                self.line(format!("store {lt} {v}, ptr {item}, align {a}{meta}"));
+            }
+            return;
+        }
         match (dst, value) {
             (Some(d), _) => self.copy_mem(&slot(d), &item, &ety),
             (None, Some(v)) => self.store_dropping_old(&item, v, &ety, f),
             _ => {}
         }
+    }
+
+    /// `dst` = every access of the loop is in range in its first and its last iteration, and the
+    /// lists of each pair differ. In 128 bits, so nothing overflows.
+    fn loop_guard(
+        &mut self,
+        f: &Func,
+        dst: LocalId,
+        cur: LocalId,
+        stop: LocalId,
+        accesses: &[Access],
+        distinct: &[(Buffer, Buffer)],
+    ) {
+        let (fail, done) = (self.new_label(), self.new_label());
+        let lo = self.wide(f, cur);
+        let end = self.wide(f, stop);
+        let hi = self.t();
+        self.line(format!("{hi} = sub i128 {end}, 1"));
+        let some = self.t();
+        self.line(format!("{some} = icmp sle i128 {lo}, {hi}"));
+        self.need(&some, &fail);
+        for a in accesses {
+            let list = self.row_of(f, a.list, a.row.as_ref(), Some(&fail));
+            for at in [&lo, &hi].iter().take(1 + usize::from(a.index.has_var())) {
+                let i = self.ix(f, &a.index, at);
+                self.within(f, a.list, &list, &i, &fail);
+            }
+        }
+        for (a, b) in distinct {
+            let x = self.row_of(f, a.list, a.row.as_ref(), None);
+            let y = self.row_of(f, b.list, b.row.as_ref(), None);
+            let ne = self.t();
+            self.line(format!("{ne} = icmp ne ptr {x}, {y}"));
+            self.need(&ne, &fail);
+        }
+        self.store(f, dst, "1");
+        self.line(format!("br label %{done}"));
+        self.start(&fail);
+        self.store(f, dst, "0");
+        self.line(format!("br label %{done}"));
+        self.start(&done);
+    }
+
+    /// Continue when `cond` holds, else go to `fail`.
+    fn need(&mut self, cond: &str, fail: &str) {
+        let ok = self.new_label();
+        self.line(format!("br i1 {cond}, label %{ok}, label %{fail}"));
+        self.start(&ok);
+    }
+
+    fn wide(&mut self, f: &Func, l: LocalId) -> String {
+        let v = self.load(f, l);
+        let w = self.t();
+        self.line(format!("{w} = sext i64 {v} to i128"));
+        w
+    }
+
+    /// An affine index as an i128 value, with `var` for the loop variable.
+    fn ix(&mut self, f: &Func, e: &Ix, var: &str) -> String {
+        let (op, a, b) = match e {
+            Ix::Var => return var.to_string(),
+            Ix::Const(v) => return v.to_string(),
+            Ix::Local(l) => return self.wide(f, *l),
+            Ix::Add(a, b) => ("add", a, b),
+            Ix::Sub(a, b) => ("sub", a, b),
+            Ix::Mul(a, b) => ("mul", a, b),
+        };
+        let (a, b) = (self.ix(f, a, var), self.ix(f, b, var));
+        let r = self.t();
+        self.line(format!("{r} = {op} i128 {a}, {b}"));
+        r
+    }
+
+    /// Go to `fail` unless `i` is a position of the list object at `obj` (of the type of `list`, or
+    /// of its rows: every list has the same layout).
+    fn within(&mut self, f: &Func, list: LocalId, obj: &str, i: &str, fail: &str) {
+        let release = self.o.release;
+        let tag = Helpers::struct_tag(f.ty(list));
+        self.h.assert_offset(&tag, "len", layout::list_len(release));
+        let at = self.at(obj, layout::list_len(release));
+        let (len, n, ok) = (self.t(), self.t(), self.t());
+        self.line(format!("{len} = load i64, ptr {at}, align 8"));
+        self.line(format!("{n} = zext i64 {len} to i128"));
+        // Unsigned: a negative index is a huge one.
+        self.line(format!("{ok} = icmp ult i128 {i}, {n}"));
+        self.need(&ok, fail);
+    }
+
+    /// The list object of `list`, or of its item number `row` (checked when `fail` is given).
+    fn row_of(&mut self, f: &Func, list: LocalId, row: Option<&Ix>, fail: Option<&str>) -> String {
+        let l = self.load(f, list);
+        let Some(row) = row else { return l };
+        let r = self.ix(f, row, "0");
+        if let Some(fail) = fail {
+            self.within(f, list, &l, &r, fail);
+        }
+        let data_at = self.at(&l, layout::list_data(self.o.release));
+        let (data, i, item, v) = (self.t(), self.t(), self.t(), self.t());
+        self.line(format!("{data} = load ptr, ptr {data_at}, align 8"));
+        self.line(format!("{i} = trunc i128 {r} to i64"));
+        self.line(format!(
+            "{item} = getelementptr inbounds ptr, ptr {data}, i64 {i}"
+        ));
+        self.line(format!("{v} = load ptr, ptr {item}, align 8"));
+        v
     }
 
     // ---- terminators ----

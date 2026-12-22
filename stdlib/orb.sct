@@ -1,0 +1,66 @@
+# Orb: tensors for neural networks. The primitives (orb.exp, orb.zeros, x.sum(), x @ y ...) are built
+# into the compiler; this module is everything else, written in Scepter (docs/orb/api.md).
+
+# ---- activations ----
+
+def relu(x: Tensor[f32, *S]) -> Tensor[f32, *S]:
+    return x.maximum(0.0)
+
+def sigmoid(x: Tensor[f32, *S]) -> Tensor[f32, *S]:
+    return 1.0 / (1.0 + (-x).exp())
+
+# The exact GELU, x * P(Z <= x) for a normal Z (PyTorch's default).
+def gelu(x: Tensor[f32, *S]) -> Tensor[f32, *S]:
+    return x * 0.5 * (1.0 + (x * 0.7071067811865476).erf())
+
+def silu(x: Tensor[f32, *S]) -> Tensor[f32, *S]:
+    return x * sigmoid(x)
+
+# Over the last dimension. Taking the largest item away first keeps exp() from overflowing; it does not
+# change the result, so no gradient flows through it.
+def softmax(x: Tensor[f32, *S, N]) -> Tensor[f32, *S, N]:
+    e = (x - x.detach().max(-1, keepdim=True)).exp()
+    return e / e.sum(-1, keepdim=True)
+
+def log_softmax(x: Tensor[f32, *S, N]) -> Tensor[f32, *S, N]:
+    s = x - x.detach().max(-1, keepdim=True)
+    return s - s.exp().sum(-1, keepdim=True).log()
+
+# 1 where the row number is not below the column number: what each position may look at.
+def tril(n: i64) -> Tensor[i64, ?, ?]:
+    i = orb.arange(n)
+    return i.unsqueeze(1) >= i
+
+# ---- layers without parameters ----
+
+# Zero for a random part `p` of the items; the others grow by 1 / (1 - p). A different seed for every call.
+def dropout(x: Tensor[f32, *S], p: f64, seed: i64) -> Tensor[f32, *S]:
+    if p <= 0.0:
+        return x
+    keep = x.detach().rand_like(seed) >= p
+    return x * keep / (1.0 - p)
+
+# Every query looks at the keys and takes the values of those it matches. `causal`: a position only sees
+# itself and what comes before it.
+def attention(
+    q: Tensor[f32, B, H, T, D], k: Tensor[f32, B, H, T, D], v: Tensor[f32, B, H, T, D], causal: bool
+) -> Tensor[f32, B, H, T, D]:
+    scores = q @ k.transpose(-2, -1) / sqrt(f64(D))
+    if causal:
+        scores = orb.where(tril(T).to(orb.device_of(q)), scores, -1.0e30)
+    return softmax(scores) @ v
+
+# ---- losses ----
+
+def mse_loss(x: Tensor[f32, *S], target: Tensor[f32, *S]) -> Tensor[f32]:
+    d = x - target
+    return (d * d).mean()
+
+# `target` holds the number of the right class for each row of `logits`.
+def cross_entropy(logits: Tensor[f32, N, C], target: Tensor[i64, N]) -> Tensor[f32]:
+    return -log_softmax(logits).gather(1, target.unsqueeze(1)).mean()
+
+# The part of the rows where the largest logit is the right class.
+def accuracy(logits: Tensor[f32, N, C], target: Tensor[i64, N]) -> f64:
+    hits = logits.argmax(1) == target
+    return f64(hits.to_f32().mean().item())

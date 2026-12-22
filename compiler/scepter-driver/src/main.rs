@@ -25,7 +25,7 @@ use scepter_syntax::ast::walk_exprs;
 use scepter_syntax::diagnostics::{Diagnostic, render_all};
 use scepter_syntax::dump::{dump_ast, dump_tokens};
 use scepter_syntax::lexer::lex;
-use scepter_syntax::modules::{SourceMap, load_program, shown_name};
+use scepter_syntax::modules::{SourceMap, is_library, load_program, shown_name};
 use scepter_syntax::parser::parse;
 use scepter_syntax::source::Source;
 
@@ -54,6 +54,8 @@ options:
   --keep-c           `build`: also write the generated C next to the executable
   --debug-lines      put #line directives in the C, so errors point into the .sct file
   --no-rc-opt        reference counting without the Atom Economy optimizations (for comparison)
+  --no-fuse          run every tensor operation on its own, with the reference code
+  --vizier-report    print what Vizier, the optimizer, did to each function
   --backend <c|llvm> the code generator (default: llvm when the C compiler is clang, else c;
                      also SCEPTER_BACKEND)
   --verbose, -v      say what is being done
@@ -73,6 +75,8 @@ struct Options {
     keep_c: bool,
     debug_lines: bool,
     no_rc_opt: bool,
+    no_fuse: bool,
+    vizier_report: bool,
     backend: Option<String>,
     verbose: bool,
     cc: Option<String>,
@@ -99,6 +103,8 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
             "--keep-c" => opts.keep_c = true,
             "--debug-lines" => opts.debug_lines = true,
             "--no-rc-opt" => opts.no_rc_opt = true,
+            "--no-fuse" => opts.no_fuse = true,
+            "--vizier-report" => opts.vizier_report = true,
             "--verbose" | "-v" => opts.verbose = true,
             "--backend" => {
                 i += 1;
@@ -231,21 +237,28 @@ fn run(opts: &Options) -> u8 {
         });
         return EXIT_OK;
     }
-    if opts.command == "check" && !opts.dump_sir {
+    if opts.command == "check" && !opts.dump_sir && !opts.vizier_report {
         println!("ok");
         return EXIT_OK;
     }
 
     let mut program = scepter_ir::lower(&module, &checked);
-    if let Err(problems) = scepter_ir::validate(&program) {
-        return internal_error("the SIR is invalid right after lowering", &problems);
-    }
-    if let Err(problems) = scepter_ir::optimize(&mut program) {
-        return internal_error("the SIR is invalid after a pass", &problems);
-    }
-    scepter_ir::atom_economy(&mut program, !opts.no_rc_opt);
-    if let Err(problems) = scepter_ir::validate(&program) {
-        return internal_error("the SIR is invalid after reference counting", &problems);
+    let vizier = scepter_vizier::Options {
+        memory: !opts.no_rc_opt,
+        fuse: !opts.no_fuse,
+    };
+    let report = match scepter_vizier::run(&mut program, &vizier) {
+        Ok(r) => r,
+        Err(scepter_vizier::Error::NoDerivative(d)) => return compile_errors(&d, &smap),
+        Err(scepter_vizier::Error::Internal(problems)) => {
+            return internal_error("the optimizer (Vizier) failed", &problems);
+        }
+    };
+    if opts.vizier_report {
+        eprint!("{report}");
+        if opts.command == "check" && !opts.dump_sir {
+            return EXIT_OK;
+        }
     }
     if opts.dump_sir {
         print!("{}", program.dump());
@@ -259,6 +272,13 @@ fn run(opts: &Options) -> u8 {
     let c_source = generate(&program, &smap, &c_options);
     if opts.command == "emit-c" {
         print!("{c_source}");
+        if let Some(k) = scepter_codegen_c::kernels(&program) {
+            print!(
+                "
+/* ==== kernels.c ==== */
+{k}"
+            );
+        }
         return EXIT_OK;
     }
 
@@ -323,7 +343,18 @@ fn run(opts: &Options) -> u8 {
     // Release builds of the LLVM back end link with LTO when lld is there, so the C helpers are
     // inlined into the IR's functions.
     let lto = llvm.is_some() && opts.release && !target.contains("msvc") && build::have_lld();
-    let built = match build(&sources, &compiler, &mode, VERSION, opts.verbose, lto) {
+    let tensors = scepter_codegen_c::uses_tensors(&program).then(|| build::Tensors {
+        kernels: scepter_codegen_c::kernels(&program),
+    });
+    let built = match build(
+        &sources,
+        &compiler,
+        &mode,
+        VERSION,
+        opts.verbose,
+        lto,
+        tensors.as_ref(),
+    ) {
         Ok(b) => b,
         Err(msg) => {
             eprintln!("error: {msg}");
@@ -418,7 +449,7 @@ fn compile_errors(diagnostics: &[Diagnostic], smap: &SourceMap) -> u8 {
 /// else next to the main file.
 fn read_module(path: &[String], main_name: &str) -> Result<(String, String), String> {
     let shown = shown_name(path, main_name);
-    if path.first().is_some_and(|p| p == "std") {
+    if is_library(path) {
         return stdlib::find(&shown)
             .map(|text| (shown.clone(), text.to_string()))
             .ok_or(shown);

@@ -38,7 +38,7 @@ pub fn kind(ty: &Type) -> Kind {
             Prim::Bool | Prim::None => Kind::Byte,
             Prim::Str => Kind::Str,
         },
-        Type::Enum(_) | Type::Option(_) | Type::Result(..) => Kind::Agg,
+        Type::Vec(..) | Type::Enum(_) | Type::Option(_) | Type::Result(..) => Kind::Agg,
         _ => Kind::Ptr,
     }
 }
@@ -49,6 +49,10 @@ fn align_up(x: u64, a: u64) -> u64 {
 
 /// Size and alignment of a value of `ty` (C's sizeof and _Alignof).
 pub fn size_align(ty: &Type, h: &Helpers) -> (u64, u64) {
+    if let Type::Vec(p, n) = ty {
+        let (s, a) = size_align(&Type::Prim(*p), h);
+        return (s * u64::from(*n), a);
+    }
     match kind(ty) {
         Kind::Int(bits, _) => (u64::from(bits) / 8, u64::from(bits) / 8),
         Kind::F32 => (4, 4),

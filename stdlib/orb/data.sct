@@ -1,0 +1,60 @@
+# orb.data: getting examples into batches (docs/orb/api.md).
+
+import orb
+from std import random
+
+# The numbers 0 .. n - 1 in a random order.
+def shuffled(n: i64, seed: i64) -> Tensor[i64, ?]:
+    order: list[i64] = []
+    for i in range(n):
+        order.append(i)
+    random.rng(seed).shuffle(order)
+    return orb.tensor(order)
+
+# Batch number `k` of examples taken in the order `order`: their numbers, for x.take(...).
+def batch(order: Tensor[i64, N], k: i64, size: i64) -> Tensor[i64, ?]:
+    return order.slice(0, k * size, min((k + 1) * size, N))
+
+# The different bytes of a text, numbered in order: enough for English text.
+struct Chars:
+    number: list[i64]  # of each byte, -1 for bytes that do not occur
+    text: list[str]    # of each number
+
+    def size(self) -> i64:
+        return len(self.text)
+
+    def encode(self, s: str) -> Tensor[i64, ?]:
+        out: list[i64] = []
+        for i in range(__str_byte_len(s)):
+            out.append(self.number[__str_byte(s, i)])
+        return orb.tensor(out)
+
+    def decode(self, ids: Tensor[i64, N]) -> str:
+        s = ""
+        for i in ids.tolist():
+            s += self.text[i]
+        return s
+
+def chars(text: str) -> Chars:
+    where: list[i64] = []
+    for i in range(256):
+        where.append(-1)
+    for i in range(__str_byte_len(text)):
+        b = __str_byte(text, i)
+        if where[b] < 0:
+            where[b] = i
+    out = Chars([], [])
+    for b in range(256):
+        if where[b] < 0:
+            out.number.append(-1)
+        else:
+            out.number.append(len(out.text))
+            out.text.append(__str_slice(text, where[b], where[b] + 1))
+    return out
+
+# `count` random windows of `length` tokens, one per row.
+def windows(tokens: Tensor[i64, N], rng: random.Rng, count: i64, length: i64) -> Tensor[i64, ?, ?]:
+    starts: list[i64] = []
+    for i in range(count):
+        starts.append(rng.below(N - length + 1))
+    return tokens.take(orb.tensor(starts).unsqueeze(1) + orb.arange(length))

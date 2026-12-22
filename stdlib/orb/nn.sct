@@ -1,0 +1,82 @@
+# orb.nn: layers with parameters, with the names and shapes that PyTorch uses, so that weights can be
+# exchanged through safetensors files (docs/orb/api.md). Make a layer with the function in lower case.
+
+import orb
+
+model Linear:
+    weight: Tensor[f32, M, N]  # as in PyTorch: one row per output
+    bias: Tensor[f32, M]       # without items when the layer has no bias
+
+    def forward(self, x: Tensor[f32, *S, N]) -> Tensor[f32, *S, ?]:
+        y = x @ self.weight.transpose(0, 1)
+        if self.bias.numel() > 0:
+            y = y + self.bias
+        return y
+
+# Uniform in [-b, b) with b = 1 / sqrt(inputs), like PyTorch.
+def _uniform(seed: i64, rows: i64, columns: i64, inputs: i64) -> Tensor[f32, ?, ?]:
+    return (orb.rand(seed, rows, columns) * 2.0 - 1.0) / sqrt(f64(inputs))
+
+def linear(inputs: i64, outputs: i64, seed: i64) -> Linear:
+    bias = _uniform(seed + 1, 1, outputs, inputs).squeeze(0)
+    return Linear(_uniform(seed, outputs, inputs, inputs), bias)
+
+def linear_no_bias(inputs: i64, outputs: i64, seed: i64) -> Linear:
+    return Linear(_uniform(seed, outputs, inputs, inputs), orb.zeros(0))
+
+model Embedding:
+    weight: Tensor[f32, N, D]
+
+    def forward(self, ids: Tensor[i64, *S]) -> Tensor[f32, *S, ?]:
+        return self.weight.take(ids)
+
+def embedding(count: i64, size: i64, seed: i64) -> Embedding:
+    return Embedding(orb.randn(seed, count, size))
+
+model LayerNorm:
+    weight: Tensor[f32, D]
+    bias: Tensor[f32, D]
+    eps: f64 = 0.00001
+
+    def forward(self, x: Tensor[f32, *S, D]) -> Tensor[f32, *S, D]:
+        d = x - x.mean(-1, keepdim=True)
+        scale = ((d * d).mean(-1, keepdim=True) + self.eps).rsqrt()
+        return d * scale * self.weight + self.bias
+
+def layer_norm(size: i64) -> LayerNorm:
+    return LayerNorm(orb.ones(size), orb.zeros(size))
+
+model RMSNorm:
+    weight: Tensor[f32, D]
+    eps: f64 = 0.00001
+
+    def forward(self, x: Tensor[f32, *S, D]) -> Tensor[f32, *S, D]:
+        scale = ((x * x).mean(-1, keepdim=True) + self.eps).rsqrt()
+        return x * scale * self.weight
+
+def rms_norm(size: i64) -> RMSNorm:
+    return RMSNorm(orb.ones(size))
+
+model Dropout:
+    p: f64
+
+    def forward(self, x: Tensor[f32, *S], seed: i64) -> Tensor[f32, *S]:
+        return orb.dropout(x, self.p, seed)
+
+# Several attention heads that only look back, as in GPT-2 (and with its names).
+model CausalSelfAttention:
+    c_attn: Linear
+    c_proj: Linear
+    heads: i64
+
+    def forward(self, x: Tensor[f32, B, T, C]) -> Tensor[f32, B, T, C]:
+        d = C // self.heads
+        qkv = self.c_attn.forward(x)
+        q = qkv.slice(-1, 0, C).reshape(B, T, self.heads, d).transpose(1, 2)
+        k = qkv.slice(-1, C, 2 * C).reshape(B, T, self.heads, d).transpose(1, 2)
+        v = qkv.slice(-1, 2 * C, 3 * C).reshape(B, T, self.heads, d).transpose(1, 2)
+        y = orb.attention(q, k, v, True)
+        return self.c_proj.forward(y.transpose(1, 2).reshape(B, T, C))
+
+def causal_self_attention(size: i64, heads: i64, seed: i64) -> CausalSelfAttention:
+    return CausalSelfAttention(linear(size, 3 * size, seed), linear(size, size, seed + 2), heads)

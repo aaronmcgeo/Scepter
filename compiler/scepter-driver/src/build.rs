@@ -8,7 +8,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use scepter_codegen_c::{RUNTIME_C, RUNTIME_H};
+use scepter_codegen_c::{RUNTIME_C, RUNTIME_H, TENSOR_FILES};
 
 use crate::cc::{CCompiler, CcKind};
 
@@ -86,6 +86,12 @@ pub fn have_lld() -> bool {
     .is_ok_and(|o| o.status.success())
 }
 
+/// What a program with tensors is linked with.
+pub struct Tensors {
+    /// `kernels.c`: the program's fused kernels.
+    pub kernels: Option<String>,
+}
+
 /// Compile the generated sources (with the runtime) to an executable and return its path.
 /// `sources` are (file name, text): `prog.c` for the C back end, `prog.ll` and `helpers.c` for
 /// the LLVM back end. `lto`: link-time optimization (clang with lld), so the helpers are inlined.
@@ -96,6 +102,7 @@ pub fn build(
     version: &str,
     verbose: bool,
     lto: bool,
+    tensors: Option<&Tensors>,
 ) -> Result<Built, String> {
     if cc.kind == CcKind::Msvc {
         return Err(
@@ -117,6 +124,10 @@ pub fn build(
     for (name, text) in sources {
         parts.push(name.as_bytes());
         parts.push(text.as_bytes());
+    }
+    if let Some(t) = tensors {
+        parts.push(t.kernels.as_deref().unwrap_or("").as_bytes());
+        parts.extend(TENSOR_FILES.iter().map(|(_, text)| text.as_bytes()));
     }
     parts.extend([
         RUNTIME_H.as_bytes(),
@@ -140,28 +151,65 @@ pub fn build(
         });
     }
     fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
-    let runtime = [("scepter_rt.h", RUNTIME_H), ("scepter_rt.c", RUNTIME_C)];
-    for (name, text) in sources.iter().chain(runtime.iter()) {
-        fs::write(dir.join(name), text).map_err(|e| format!("cannot write {name}: {e}"))?;
-    }
-
-    let mut cmd = cc.command();
-    cmd.args([
+    let common = [
         "-std=c11",
         "-Wall",
         "-Wextra",
         "-Werror",
         "-ffp-contract=off",
-    ]);
-    // A user function that calls itself forever is a valid program (it ends in E0504 at run time);
-    // the C compiler's warning about it is about the user's code, not about the generated code.
-    cmd.arg("-Wno-infinite-recursion");
-    cmd.args(&flags);
+        // A user function that calls itself forever is a valid program (it ends in E0504 at run
+        // time); the C compiler's warning about it is about the user's code.
+        "-Wno-infinite-recursion",
+    ];
+    let args: Vec<&str> = common
+        .into_iter()
+        .chain(flags.iter().map(String::as_str))
+        .collect();
+    let rt = ("scepter_rt.h", RUNTIME_H);
+    let mut objects = vec![object(
+        cc,
+        &cc_id,
+        ("scepter_rt.c", RUNTIME_C),
+        &[rt],
+        &args,
+        verbose,
+    )?];
+    let mut headers = vec![rt];
+    if let Some(t) = tensors {
+        headers.extend(TENSOR_FILES.iter().filter(|f| f.0.ends_with(".h")));
+        // The tensor runtime and the kernels are always optimized: a debug build checks the program,
+        // not the arithmetic loops.
+        let mut fast = args.clone();
+        fast.extend([
+            "-O3",
+            "-g0",
+            "-ffp-contract=fast",
+            "-fno-math-errno",
+            "-fno-trapping-math",
+            "-fwrapv",
+        ]);
+        if cc.kind != CcKind::ZigCc {
+            fast.push("-march=native");
+        }
+        if cfg!(windows) && cc.kind == CcKind::Gcc {
+            fast.push("-Wa,-muse-unaligned-vector-move");
+        }
+        let code = TENSOR_FILES.iter().filter(|f| f.0.ends_with(".c")).copied();
+        for file in code.chain(t.kernels.as_deref().map(|k| ("kernels.c", k))) {
+            objects.push(object(cc, &cc_id, file, &headers, &fast, verbose)?);
+        }
+    }
+    for (name, text) in sources.iter().chain(&headers) {
+        fs::write(dir.join(name), text).map_err(|e| format!("cannot write {name}: {e}"))?;
+    }
+
+    let mut cmd = cc.command();
+    cmd.args(&args);
     cmd.arg("-I").arg(&dir);
     for (name, _) in sources {
         cmd.arg(dir.join(name));
     }
-    cmd.arg(dir.join("scepter_rt.c"));
+    cmd.args(&objects);
     cmd.arg("-o").arg(&exe);
     // Link flags depend on what the C compiler targets, not on the system the compiler runs on.
     let target = cc.target();
@@ -201,6 +249,55 @@ pub fn build(
         dir,
         cached: false,
     })
+}
+
+/// A C file compiled with these flags. The runtime is the same for every program, so its objects are
+/// built once and kept next to the programs.
+fn object(
+    cc: &CCompiler,
+    cc_id: &str,
+    (name, text): (&str, &str),
+    headers: &[(&str, &str)],
+    args: &[&str],
+    verbose: bool,
+) -> Result<PathBuf, String> {
+    let flags = args.join(" ");
+    let mut parts = vec![text.as_bytes(), cc_id.as_bytes(), flags.as_bytes()];
+    parts.extend(headers.iter().map(|(_, h)| h.as_bytes()));
+    let hash = fnv1a(&parts);
+    let dir = Path::new(".scepter-build").join(format!("rt-{hash:016x}"));
+    let file = format!("{}.o", name.trim_end_matches(".c"));
+    let object = dir.join(&file);
+    if object.is_file() {
+        return Ok(object);
+    }
+    // Several compilers may get here at once: each writes files of its own, and the rename is the
+    // moment the object exists.
+    let own = dir.join(std::process::id().to_string());
+    fs::create_dir_all(&own).map_err(|e| format!("cannot create {}: {e}", own.display()))?;
+    for (name, text) in headers.iter().chain([&(name, text)]) {
+        fs::write(own.join(name), text).map_err(|e| format!("cannot write {name}: {e}"))?;
+    }
+    let mut cmd = cc.command();
+    cmd.args(args).arg("-c").arg(own.join(name));
+    cmd.arg("-o").arg(own.join(&file));
+    if verbose {
+        eprintln!("scepter: {cmd:?}");
+    }
+    let output = run_quiet(&mut cmd)?;
+    if !output.status.success() {
+        return Err(format!(
+            "the C compiler rejected {name} (a compiler bug). Output:
+{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        ));
+    }
+    if fs::rename(own.join(&file), &object).is_err() && !object.is_file() {
+        return Err(format!("cannot write {}", object.display()));
+    }
+    let _ = fs::remove_dir_all(&own);
+    Ok(object)
 }
 
 fn run_quiet(cmd: &mut Command) -> Result<std::process::Output, String> {

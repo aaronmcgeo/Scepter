@@ -96,7 +96,7 @@ b1:;
     count_1 = inner_18;
     goto b2;
 b2:;
-    t19 = sct_g_LIMIT;
+    t19 = INT64_C(10);
     sct_buf_i64(&sct_print_buf, (int64_t)count_1);
     sct_buf_putc(&sct_print_buf, ' ');
     sct_buf_i64(&sct_print_buf, (int64_t)t19);

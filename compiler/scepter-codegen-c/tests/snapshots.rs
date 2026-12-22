@@ -7,12 +7,13 @@ use std::fs;
 use std::path::PathBuf;
 
 use scepter_codegen_c::{Options, generate};
-use scepter_ir::{insert_rc, lower, optimize, validate};
+use scepter_ir::{lower, validate};
 use scepter_sema::check;
 use scepter_syntax::lexer::lex;
 use scepter_syntax::modules::SourceMap;
 use scepter_syntax::parser::parse;
 use scepter_syntax::source::Source;
+use scepter_vizier::{insert_rc, optimize};
 
 fn c_for(name: &str, text: &str) -> String {
     let source = Source::new(&format!("examples/{name}.sct"), text);

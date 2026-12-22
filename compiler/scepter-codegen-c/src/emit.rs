@@ -13,7 +13,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
 
-use scepter_ir::{Builtin, Const, Func, FuncId, Inst, LocalId, Program, Term};
+use scepter_ir::{Buffer, Builtin, Const, Func, FuncId, Inst, Ix, LocalId, Program, Term};
 use scepter_sema::{Prim, Type};
 use scepter_syntax::ast::{BinOp, UnOp};
 use scepter_syntax::modules::SourceMap;
@@ -37,8 +37,8 @@ pub fn generate(program: &Program, source: &SourceMap, opts: &Options) -> String
     g.run()
 }
 
-struct Gen<'a> {
-    p: &'a Program,
+pub(crate) struct Gen<'a> {
+    pub(crate) p: &'a Program,
     src: &'a SourceMap,
     opts: &'a Options,
     types: Types<'a>,
@@ -87,7 +87,7 @@ impl<'a> Gen<'a> {
         }
     }
 
-    fn local_name(f: &Func, id: LocalId) -> String {
+    pub(crate) fn local_name(f: &Func, id: LocalId) -> String {
         let l = &f.locals[id as usize];
         if l.name.is_empty() {
             format!("t{id}")
@@ -96,7 +96,7 @@ impl<'a> Gen<'a> {
         }
     }
 
-    fn ct(&self, ty: &Type) -> String {
+    pub(crate) fn ct(&self, ty: &Type) -> String {
         self.types.c_type(ty)
     }
 
@@ -105,7 +105,7 @@ impl<'a> Gen<'a> {
     }
 
     /// `&L<n>`: a reference to the location record for `span`, created on first use.
-    fn loc(&mut self, span: Span) -> String {
+    pub(crate) fn loc(&mut self, span: Span) -> String {
         let key = (span.line, span.col, span.start, span.end);
         let n = *self.loc_index.entry(key).or_insert_with(|| {
             self.locs.push(span);
@@ -132,7 +132,7 @@ impl<'a> Gen<'a> {
             self.opts.version,
             self.src.main().name
         );
-        out.push_str("#include \"scepter_rt.h\"\n\n");
+        out.push_str(self.include());
         self.emit_types(&mut out);
         self.emit_locs(&mut out);
         self.emit_globals(&mut out);
@@ -144,7 +144,16 @@ impl<'a> Gen<'a> {
         out
     }
 
+    fn include(&self) -> &'static str {
+        if crate::uses_tensors(self.p) {
+            "#include \"sct_tensor.h\"\n\n"
+        } else {
+            "#include \"scepter_rt.h\"\n\n"
+        }
+    }
+
     fn emit_types(&self, out: &mut String) {
+        self.declare_kernels(out);
         let all = &self.types.all;
         let boxes = self.box_types();
         out.push_str("/* ---- types ---- */\n");
@@ -161,6 +170,16 @@ impl<'a> Gen<'a> {
         for b in &boxes {
             let tag = box_tag(b);
             let _ = writeln!(out, "typedef struct {tag} {tag};");
+        }
+        for t in all {
+            if let Type::Vec(p, n) = t {
+                let _ = writeln!(
+                    out,
+                    "SCT_DEFINE_VEC({}, {}, {n})",
+                    self.ct(t),
+                    self.ct(&Type::Prim(*p))
+                );
+            }
         }
         out.push('\n');
         for e in self.types.enums_in_order() {
@@ -696,9 +715,11 @@ impl<'a> Gen<'a> {
     fn dup_code(&self, ty: &Type, e: &str) -> Option<String> {
         match ty {
             Type::Prim(Prim::Str) => Some(format!("sct_str_dup({e});")),
-            Type::List(_) | Type::Struct(_) | Type::Dict(..) | Type::Set(_) => {
-                Some(format!("sct_dup((sct_obj *)({e}));"))
-            }
+            Type::List(_)
+            | Type::Struct(_)
+            | Type::Dict(..)
+            | Type::Set(_)
+            | Type::Tensor { .. } => Some(format!("sct_dup((sct_obj *)({e}));")),
             _ if Types::is_enum_like(ty) && self.heap(ty) => {
                 Some(format!("sct_dup_{}({e});", Types::mangle(ty)))
             }
@@ -716,9 +737,11 @@ impl<'a> Gen<'a> {
             {
                 Some(format!("sct_drop_cyc((sct_obj *)({e}));"))
             }
-            Type::List(_) | Type::Struct(_) | Type::Dict(..) | Type::Set(_) => {
-                Some(format!("sct_drop((sct_obj *)({e}));"))
-            }
+            Type::List(_)
+            | Type::Struct(_)
+            | Type::Dict(..)
+            | Type::Set(_)
+            | Type::Tensor { .. } => Some(format!("sct_drop((sct_obj *)({e}));")),
             _ if Types::is_enum_like(ty) && self.heap(ty) => {
                 Some(format!("sct_drop_{}({e});", Types::mangle(ty)))
             }
@@ -895,6 +918,7 @@ impl<'a> Gen<'a> {
     // ---- functions ----
 
     fn emit_func(&mut self, out: &mut String, f: &Func, _id: FuncId) {
+        let start = out.len();
         if self.opts.debug_lines && f.span.line > 0 {
             let _ = writeln!(
                 out,
@@ -959,7 +983,21 @@ impl<'a> Gen<'a> {
         }
 
         let single_consts = single_def_consts(f);
+        let mut kernels = String::new();
         for (bi, block) in f.blocks.iter().enumerate() {
+            if let Some(k) = f
+                .fast_loops
+                .iter()
+                .position(|l| l.blocks.contains(&(bi as u32)))
+            {
+                if f.fast_loops[k].blocks[0] == bi as u32 {
+                    let _ = writeln!(out, "b{bi}:;");
+                    let (kernel, call) = self.fast_loop(f, k, &single_consts);
+                    kernels.push_str(&kernel);
+                    out.push_str(&call);
+                }
+                continue;
+            }
             if targets[bi] {
                 let _ = writeln!(out, "b{bi}:;");
             }
@@ -973,6 +1011,110 @@ impl<'a> Gen<'a> {
             }
         }
         out.push_str("}\n\n");
+        out.insert_str(start, &kernels);
+    }
+
+    /// A fast loop (`scepter_ir::loops`) as a function of its own: only a parameter can carry a
+    /// `restrict` that C compilers use, and the loop's guard proved that the buffers are disjoint.
+    /// Returns the function, and the call with the jumps to where the loop leaves to.
+    fn fast_loop(
+        &mut self,
+        f: &Func,
+        k: usize,
+        consts: &HashMap<LocalId, Const>,
+    ) -> (String, String) {
+        let l = &f.fast_loops[k];
+        let mut used: Vec<LocalId> = Vec::new();
+        let mut assigned: Vec<LocalId> = Vec::new();
+        let mut exits: Vec<u32> = Vec::new();
+        for b in &l.blocks {
+            let block = &f.blocks[*b as usize];
+            for i in &block.insts {
+                assigned.extend(scepter_ir::validate::def(i));
+                used.extend(scepter_ir::validate::uses(i));
+                if let Inst::Forget { src } = i {
+                    assigned.push(*src);
+                }
+            }
+            used.extend(scepter_ir::validate::term_uses(&block.term));
+            exits.extend(
+                scepter_ir::validate::successors(&block.term)
+                    .iter()
+                    .filter(|s| !l.blocks.contains(s)),
+            );
+        }
+        used.extend(&assigned);
+        for v in [&mut used, &mut assigned] {
+            v.sort_unstable();
+            v.dedup();
+        }
+        exits.sort_unstable();
+        exits.dedup();
+        let name = format!("{}_loop{k}", Self::func_name(f));
+        let (mut params, mut args) = (Vec::new(), Vec::new());
+        let (mut before, mut after) = (String::new(), String::new());
+        for v in &used {
+            let (ct, n) = (self.ct(f.ty(*v)), Self::local_name(f, *v));
+            if assigned.contains(v) {
+                params.push(format!("{ct} *p_{n}"));
+                args.push(format!("&{n}"));
+                let _ = writeln!(before, "    {ct} {n} = *p_{n};");
+                let _ = writeln!(after, "    *p_{n} = {n};");
+            } else {
+                params.push(format!("{ct} {n}"));
+                args.push(n.clone());
+            }
+            let _ = writeln!(before, "    (void){n};");
+        }
+        for (i, b) in l.buffers.iter().enumerate() {
+            let constant = if b.written { "" } else { "const " };
+            params.push(format!(
+                "{constant}{} *restrict sct_buf{}",
+                self.ct(&b.elem),
+                l.first_buffer as usize + i
+            ));
+            let list = Self::local_name(f, b.list);
+            args.push(match &b.row {
+                None => format!("{list}->data"),
+                Some(r) => {
+                    let r = ix_expr(r, "0", &|v| Self::local_name(f, *v));
+                    format!("{list}->data[{r}]->data")
+                }
+            });
+        }
+        let mut kernel = format!(
+            "/* the loop at b{} without bounds checks; its guard proved the buffers disjoint */\nstatic inline int {name}({}) {{\n{before}    int sct_exit = 0;\n    goto b{};\n",
+            l.blocks[0],
+            params.join(", "),
+            l.blocks[0]
+        );
+        for b in &l.blocks {
+            let _ = writeln!(kernel, "b{b}:;");
+            for i in &f.blocks[*b as usize].insts {
+                for line in self.emit_inst(f, i, consts) {
+                    let _ = writeln!(kernel, "    {line}");
+                }
+            }
+            for line in self.emit_term(f, &f.blocks[*b as usize].term) {
+                let _ = writeln!(kernel, "    {line}");
+            }
+        }
+        let mut call = format!("    switch ({name}({})) {{\n", args.join(", "));
+        for (i, e) in exits.iter().enumerate() {
+            let _ = writeln!(
+                kernel,
+                "b{e}: SCT_UNUSED;\n    sct_exit = {i};\n    goto done;"
+            );
+            let case = if i + 1 == exits.len() {
+                "default".to_string()
+            } else {
+                format!("case {i}")
+            };
+            let _ = writeln!(call, "    {case}: goto b{e};");
+        }
+        call.push_str("    }\n");
+        let _ = writeln!(kernel, "done:\n{after}    return sct_exit;\n}}\n");
+        (kernel, call)
     }
 
     fn emit_term(&mut self, f: &Func, term: &Term) -> Vec<String> {
@@ -1082,6 +1224,52 @@ impl<'a> Gen<'a> {
                 args,
                 loc,
             } => self.builtin(f, *dst, *which, args, *loc),
+            Inst::Tensor { .. } => self.tensor_op(f, inst),
+            Inst::TensorUpdate { .. } => self.tensor_update(f, inst),
+            Inst::Kernel { .. } => self.kernel_call(f, inst),
+            Inst::Vec { dst, op, args, loc } => {
+                let l = self.loc(*loc);
+                let d = dst.as_ref().map(&n).unwrap_or_default();
+                let a = |k: usize| n(&args[k]);
+                let lanes = |l: &LocalId| match f.ty(*l) {
+                    Type::Vec(_, n) => *n,
+                    _ => 0,
+                };
+                match (*op, dst) {
+                    ("load", Some(v)) => vec![
+                        format!(
+                            "SCT_CHECK_SPAN({}, {}, {}->len, {l});",
+                            a(1),
+                            lanes(v),
+                            a(0)
+                        ),
+                        format!("memcpy(&{d}, {}->data + {}, sizeof {d});", a(0), a(1)),
+                    ],
+                    ("store", _) => vec![
+                        format!(
+                            "SCT_CHECK_SPAN({}, {}, {}->len, {l});",
+                            a(1),
+                            lanes(&args[2]),
+                            a(0)
+                        ),
+                        format!(
+                            "memcpy({}->data + {}, &{}, sizeof {});",
+                            a(0),
+                            a(1),
+                            a(2),
+                            a(2)
+                        ),
+                    ],
+                    ("fill", Some(v)) => {
+                        vec![format!("{d} = {}_fill({});", self.ct(f.ty(*v)), a(0))]
+                    }
+                    ("sum", _) => vec![format!("{d} = {}_sum({});", self.ct(f.ty(args[0])), a(0))],
+                    _ => vec![
+                        format!("SCT_CHECK_INDEX({}, {}, {l});", a(1), lanes(&args[0])),
+                        format!("{d} = {}.v[{}];", a(0), a(1)),
+                    ],
+                }
+            }
             Inst::Call {
                 dst,
                 func,
@@ -1227,8 +1415,71 @@ impl<'a> Gen<'a> {
                 let tag = Types::struct_tag(&ty(list));
                 vec![format!("{} = {tag}_copy({}, __func__);", n(dst), n(list))]
             }
-            Inst::ListGetUnchecked { dst, list, index } => {
-                vec![format!("{} = {}->data[{}];", n(dst), n(list), n(index))]
+            Inst::ListGetUnchecked {
+                dst,
+                list,
+                index,
+                buffer,
+            } => vec![match buffer {
+                Some(b) if !self.ext => format!("{} = sct_buf{b}[{}];", n(dst), n(index)),
+                _ => format!("{} = {}->data[{}];", n(dst), n(list), n(index)),
+            }],
+            Inst::ListSetUnchecked {
+                list,
+                index,
+                value,
+                buffer,
+            } => vec![if self.ext {
+                format!("{}->data[{}] = {};", n(list), n(index), n(value))
+            } else {
+                format!("sct_buf{buffer}[{}] = {};", n(index), n(value))
+            }],
+            Inst::LoopGuard {
+                dst,
+                cur,
+                stop,
+                accesses,
+                distinct,
+            } => {
+                let wide = |l: &LocalId| format!("(sct_i128){}", n(l));
+                let within = |e: String, l: &str| format!("SCT_WITHIN({e}, {l}->len)");
+                let mut tests = Vec::new();
+                for a in accesses {
+                    let mut list = n(&a.list);
+                    if let Some(r) = &a.row {
+                        let r = ix_expr(r, "0", &wide);
+                        tests.push(within(r.clone(), &list));
+                        list = format!("{list}->data[(int64_t)({r})]");
+                    }
+                    tests.push(within(ix_expr(&a.index, "sct_lo", &wide), &list));
+                    if a.index.has_var() {
+                        tests.push(within(ix_expr(&a.index, "sct_hi", &wide), &list));
+                    }
+                }
+                for (a, b) in distinct {
+                    let object = |b: &Buffer| match &b.row {
+                        None => n(&b.list),
+                        Some(r) => format!(
+                            "{}->data[(int64_t)({})]",
+                            n(&b.list),
+                            ix_expr(r, "0", &wide)
+                        ),
+                    };
+                    tests.push(format!("{} != {}", object(a), object(b)));
+                }
+                // An empty loop runs either copy; the slow one needs no proof.
+                vec![
+                    format!(
+                        "{{ sct_i128 sct_lo = {}, sct_hi = (sct_i128){} - 1; (void)sct_lo;",
+                        n(cur),
+                        n(stop)
+                    ),
+                    format!(
+                        "  {} = sct_lo <= sct_hi && {}; }}",
+                        n(dst),
+                        tests.join(" && ")
+                    ),
+                ]
             }
             Inst::NewEnum {
                 dst,
@@ -1470,6 +1721,15 @@ impl<'a> Gen<'a> {
         let (a, b) = (Self::local_name(f, lhs), Self::local_name(f, rhs));
         let t = f.ty(lhs).clone();
         let cmp = |sym: &str| format!("{a} {sym} {b}");
+        if matches!(t, Type::Vec(..)) {
+            let name = match op {
+                BinOp::Add => "add",
+                BinOp::Sub => "sub",
+                BinOp::Mul => "mul",
+                _ => "div",
+            };
+            return format!("{}_{name}({a}, {b})", self.ct(&t));
+        }
         if t == Type::Prim(Prim::Str) {
             return match op {
                 BinOp::Add => format!("sct_str_concat({a}, {b})"),
@@ -1695,7 +1955,8 @@ impl<'a> Gen<'a> {
                 Prim::Str => format!("sct_buf_str({buf}, {val}, {top});"),
                 Prim::None => format!("sct_buf_puts({buf}, \"None\"); (void){val};"),
             },
-            Type::Tensor { .. } | Type::Func { .. } | Type::Error => {
+            Type::Tensor { .. } => format!("sct_t_format({buf}, {val});"),
+            Type::Func { .. } | Type::Grad { .. } | Type::Error => {
                 format!("sct_buf_puts({buf}, \"<function>\"); (void){val};")
             }
             _ => {
@@ -1771,6 +2032,13 @@ impl<'a> Gen<'a> {
                 let _ = writeln!(s, "        {item}");
                 s.push_str("    }\n    sct_buf_putc(b, ']');\n");
             }
+            Type::Vec(p, n) => {
+                let item = self.fmt_stmt(&Type::Prim(*p), "b", "v.v[i]", "0", "known");
+                let _ = writeln!(
+                    s,
+                    "    sct_buf_puts(b, \"vec[\");\n    for (int i = 0; i < {n}; i++) {{\n        if (i > 0) sct_buf_puts(b, \", \");\n        {item}\n    }}\n    sct_buf_putc(b, ']');"
+                );
+            }
             Type::Struct(name) => {
                 let fields = self
                     .p
@@ -1844,6 +2112,28 @@ impl<'a> Gen<'a> {
 }
 
 /// The C struct tag of the box that holds one value of `ty` (for recursive enums).
+/// An affine index as a C expression in 128 bits, with `var` for the loop variable.
+fn ix_expr(e: &Ix, var: &str, local: &dyn Fn(&LocalId) -> String) -> String {
+    let two = |a: &Ix, op: &str, b: &Ix| {
+        format!(
+            "({} {op} {})",
+            ix_expr(a, var, local),
+            ix_expr(b, var, local)
+        )
+    };
+    match e {
+        Ix::Var => var.to_string(),
+        Ix::Local(l) => local(l),
+        Ix::Const(v) => format!(
+            "(sct_i128){}",
+            c_int(i128::from(*v), &Type::Prim(Prim::I64))
+        ),
+        Ix::Add(a, b) => two(a, "+", b),
+        Ix::Sub(a, b) => two(a, "-", b),
+        Ix::Mul(a, b) => two(a, "*", b),
+    }
+}
+
 fn box_tag(ty: &Type) -> String {
     format!("sct_box_{}", Types::mangle(ty))
 }
@@ -2059,7 +2349,7 @@ impl<'a> Helpers<'a> {
             self.g.opts.version,
             self.g.src.main().name
         );
-        out.push_str("#include \"scepter_rt.h\"\n\n");
+        out.push_str(self.g.include());
         self.g.emit_types(&mut out);
         self.g.emit_locs(&mut out);
         self.g.emit_globals(&mut out);

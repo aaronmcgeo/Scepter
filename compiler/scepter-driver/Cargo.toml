@@ -13,6 +13,7 @@ workspace = true
 scepter-syntax = { path = "../scepter-syntax" }
 scepter-sema = { path = "../scepter-sema" }
 scepter-ir = { path = "../scepter-ir" }
+scepter-vizier = { path = "../scepter-vizier" }
 scepter-codegen-c = { path = "../scepter-codegen-c" }
 scepter-codegen-llvm = { path = "../scepter-codegen-llvm" }
 

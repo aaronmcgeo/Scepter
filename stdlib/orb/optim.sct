@@ -1,0 +1,92 @@
+# orb.optim: optimizers. Each has a method `step` that takes the parameters of a model and their
+# gradients and returns the new parameters; `orb.update(model, gradients, optimizer)` calls it
+# (docs/orb/api.md).
+
+import orb
+from std import math
+
+# Stochastic gradient descent, as torch.optim.SGD.
+struct SGD:
+    lr: f64
+    momentum: f64 = 0.0
+    weight_decay: f64 = 0.0
+    velocity: list[Tensor[f32, *S]] = []
+
+    def step(
+        self, params: list[Tensor[f32, *S]], grads: list[Tensor[f32, *S]]
+    ) -> list[Tensor[f32, *S]]:
+        out: list[Tensor[f32, *S]] = []
+        first = len(self.velocity) == 0
+        for i in range(len(params)):
+            p = params[i]
+            g = grads[i]
+            if self.weight_decay != 0.0:
+                g = g + p * self.weight_decay
+            if self.momentum != 0.0:
+                if first:
+                    self.velocity.append(g)
+                else:
+                    g = self.velocity[i] * self.momentum + g
+                    self.velocity[i] = g
+            out.append(p - g * self.lr)
+        return out
+
+# Adam with decoupled weight decay, as torch.optim.AdamW.
+struct AdamW:
+    lr: f64
+    beta1: f64 = 0.9
+    beta2: f64 = 0.999
+    eps: f64 = 0.00000001
+    weight_decay: f64 = 0.01
+    clip: f64 = 0.0  # above 0: the largest norm of all gradients together
+    steps: i64 = 0
+    mean: list[Tensor[f32, *S]] = []
+    square: list[Tensor[f32, *S]] = []
+
+    def step(
+        self, params: list[Tensor[f32, *S]], grads: list[Tensor[f32, *S]]
+    ) -> list[Tensor[f32, *S]]:
+        out: list[Tensor[f32, *S]] = []
+        self.steps += 1
+        if self.steps == 1:
+            for p in params:
+                self.mean.append(p.zeros_like())
+                self.square.append(p.zeros_like())
+        shrink = 1.0
+        if self.clip > 0.0:
+            shrink = min(1.0, self.clip / (global_norm(grads) + 0.000001))
+        a = 1.0 - math.pow(self.beta1, f64(self.steps))
+        b = sqrt(1.0 - math.pow(self.beta2, f64(self.steps)))
+        for i in range(len(params)):
+            g = grads[i] * shrink
+            m = self.mean[i] * self.beta1 + g * (1.0 - self.beta1)
+            v = self.square[i] * self.beta2 + g * g * (1.0 - self.beta2)
+            self.mean[i] = m
+            self.square[i] = v
+            p = params[i] * (1.0 - self.lr * self.weight_decay)
+            out.append(p - m * (self.lr / a) / (v.sqrt() / b + self.eps))
+        return out
+
+# The length of all gradients together, seen as one long vector.
+def global_norm(grads: list[Tensor[f32, *S]]) -> f64:
+    total = 0.0
+    for g in grads:
+        total += f64((g * g).sum().item())
+    return sqrt(total)
+
+# The gradients, made shorter when their global norm is above `most` (torch.nn.utils.clip_grad_norm_).
+def clip_grad_norm(grads: list[Tensor[f32, *S]], most: f64) -> list[Tensor[f32, *S]]:
+    k = min(1.0, most / (global_norm(grads) + 0.000001))
+    out: list[Tensor[f32, *S]] = []
+    for g in grads:
+        out.append(g * k)
+    return out
+
+# A learning rate that climbs for `warmup` steps, then follows half a cosine from `top` to `low`.
+def cosine_lr(step: i64, warmup: i64, steps: i64, top: f64, low: f64) -> f64:
+    if step < warmup:
+        return top * f64(step + 1) / f64(warmup)
+    if step >= steps:
+        return low
+    part = f64(step - warmup) / f64(steps - warmup)
+    return low + 0.5 * (top - low) * (1.0 + math.cos(math.PI * part))
