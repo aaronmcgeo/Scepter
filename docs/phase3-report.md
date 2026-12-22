@@ -16,6 +16,8 @@ Written as Phase 3 goes; finished at P3-M9.
 - P3-M5: standard library: std.math, std.string, std.fmt, std.io, std.fs, std.time, std.random,
   std.env (Scepter on a small table of intrinsics), list methods, `dict` and `set`;
   docs/stdlib/, tests/stdlib/ (22 programs on both backends).
+- P3-M6: the LLVM back end (textual IR + C helpers, LTO in release), `--backend`, `emit-llvm`;
+  byte-identical to the C back end on all 290 debug and release runs (tools/backend_diff.py).
 
 ## Bugs found by the Phase 3 tests
 
@@ -44,4 +46,7 @@ Written as Phase 3 goes; finished at P3-M9.
 | `map`, `filter`, `reduce` on lists | They need function values and generics | Phase 4, with generics |
 | f-strings | DQ-04 kept them out of v0; v0.2 has `std.fmt` | A later language milestone |
 | `{...}` literals for dict and set | Construction is `dict()` / `set()` plus assignments | Small parser change when wanted |
+| LLVM aliasing metadata (`noalias`, TBAA) | DQ-33 allows it only where proven; there is no proof machinery yet | With the tensor work in Phase 4 (non-overlapping buffers) |
+| LLVM debug info (DWARF line tables) | Correctness first; `-g` covers the C helpers and the runtime | Add `!DILocation` from SIR spans |
+| LLVM back end on the Windows CI runner | Its clang targets MSVC; the back end is tested on Windows locally with MinGW clang and on Linux in CI | A MinGW clang on the runner |
 | Stack allocation for loop sites with copies | The slot is reused each iteration; copies would need per-iteration liveness | Only if a benchmark needs it |

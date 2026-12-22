@@ -104,7 +104,8 @@ def conformance(args: list[str]) -> None:
        and exit code;
     3. the same programs compiled with --release (debug-only error cases skipped);
     4. every runnable program of the prototype's own tests (tests/corpus) on both backends;
-    5. RC fuzzing (see `memory`).
+    5. RC fuzzing (see `memory`);
+    6. with clang: the C and the LLVM back end each on every program.
     Pass --full to also fuzz running programs (several minutes)."""
     run("cargo", "build", "-p", "scepter-driver")
     run(py(), str(ROOT / "tools" / "frontend_diff.py"), "--fuzz", "150")
@@ -113,6 +114,17 @@ def conformance(args: list[str]) -> None:
     fuzz = ["--fuzz", "300"] if "--full" in args else []
     run(py(), str(ROOT / "tools" / "run_diff.py"), *fuzz)
     memory(args)
+    # 6. the LLVM back end (needs clang): the same programs again with it, and with --full the
+    #    byte-for-byte comparison of the two back ends (tools/backend_diff.py, also run by CI).
+    if shutil.which("clang"):
+        for backend in ("c", "llvm"):
+            os.environ["SCEPTER_BACKEND"] = backend
+            run(py(), str(ROOT / "tools" / "sct_test.py"), "--backend", "native")
+        os.environ.pop("SCEPTER_BACKEND", None)
+        if "--full" in args:
+            run(py(), str(ROOT / "tools" / "backend_diff.py"))
+    else:
+        print("conformance: no clang, so the LLVM back end is not tested here")
 
 
 def memory(args: list[str]) -> None:

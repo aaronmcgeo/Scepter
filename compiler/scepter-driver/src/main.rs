@@ -5,6 +5,7 @@
 //! scepter build  "<file.sct>" [-o out] [--release] [--cc <compiler>] [--keep-c]
 //! scepter check  "<file.sct>"          [--dump-tokens | --dump-ast | --dump-types | --dump-sir]
 //! scepter emit-c "<file.sct>"
+//! scepter emit-llvm "<file.sct>"
 //! scepter --version
 //! ```
 //!
@@ -29,6 +30,7 @@ use scepter_syntax::parser::parse;
 use scepter_syntax::source::Source;
 
 use build::{Mode, build, exe_suffix};
+use cc::CcKind;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -41,7 +43,7 @@ const EXIT_INTERNAL: u8 = 101;
 const STACK_BYTES: usize = 256 * 1024 * 1024;
 
 const USAGE: &str =
-    "usage: scepter <run|build|check|emit-c> \"<file.sct>\" [options] [-- program arguments]
+    "usage: scepter <run|build|check|emit-c|emit-llvm> \"<file.sct>\" [options] [-- program arguments]
        scepter --version
 
 options:
@@ -52,6 +54,8 @@ options:
   --keep-c           `build`: also write the generated C next to the executable
   --debug-lines      put #line directives in the C, so errors point into the .sct file
   --no-rc-opt        reference counting without the Atom Economy optimizations (for comparison)
+  --backend <c|llvm> the code generator (default: llvm when the C compiler is clang, else c;
+                     also SCEPTER_BACKEND)
   --verbose, -v      say what is being done
   --dump-tokens --dump-ast --dump-types --dump-sir   (with `check`) print a compiler stage";
 
@@ -69,6 +73,7 @@ struct Options {
     keep_c: bool,
     debug_lines: bool,
     no_rc_opt: bool,
+    backend: Option<String>,
     verbose: bool,
     cc: Option<String>,
     output: Option<String>,
@@ -95,6 +100,16 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
             "--debug-lines" => opts.debug_lines = true,
             "--no-rc-opt" => opts.no_rc_opt = true,
             "--verbose" | "-v" => opts.verbose = true,
+            "--backend" => {
+                i += 1;
+                let value = args
+                    .get(i)
+                    .ok_or_else(|| "`--backend` needs a value (c or llvm)".to_string())?;
+                if value != "c" && value != "llvm" {
+                    return Err(format!("unknown backend `{value}` (use c or llvm)"));
+                }
+                opts.backend = Some(value.clone());
+            }
             "--cc" | "-o" => {
                 i += 1;
                 let value = args
@@ -161,7 +176,10 @@ fn main() -> ExitCode {
 }
 
 fn run(opts: &Options) -> u8 {
-    if !matches!(opts.command.as_str(), "run" | "build" | "check" | "emit-c") {
+    if !matches!(
+        opts.command.as_str(),
+        "run" | "build" | "check" | "emit-c" | "emit-llvm"
+    ) {
         eprintln!("error: unknown command `{}`\n{USAGE}", opts.command);
         return EXIT_USAGE;
     }
@@ -247,6 +265,12 @@ fn run(opts: &Options) -> u8 {
     let compiler = match cc::detect(opts.cc.as_deref()) {
         Ok(c) => c,
         Err(msg) => {
+            if opts.command == "emit-llvm" {
+                // Printing the IR needs no compiler (the module just has no target triple).
+                let ir = llvm_output(&program, &smap, opts, None);
+                print!("{}", ir.ir);
+                return EXIT_OK;
+            }
             eprintln!("error: {msg}");
             return EXIT_INTERNAL;
         }
@@ -255,7 +279,44 @@ fn run(opts: &Options) -> u8 {
         release: opts.release,
         unchecked: opts.unchecked,
     };
-    let built = match build(&c_source, &compiler, &mode, VERSION, opts.verbose) {
+    // LLVM is the default where the C compiler is clang (it compiles the IR).
+    let backend = opts
+        .backend
+        .clone()
+        .or_else(|| std::env::var("SCEPTER_BACKEND").ok())
+        .unwrap_or_else(|| {
+            if compiler.kind == CcKind::Clang {
+                "llvm"
+            } else {
+                "c"
+            }
+            .to_string()
+        });
+    if (backend == "llvm" || opts.command == "emit-llvm") && compiler.kind != CcKind::Clang {
+        eprintln!(
+            "error: the LLVM back end needs clang as the C compiler (found {})",
+            compiler.describe()
+        );
+        return EXIT_INTERNAL;
+    }
+    let target = compiler.target();
+    let llvm = (backend == "llvm" || opts.command == "emit-llvm")
+        .then(|| llvm_output(&program, &smap, opts, Some(target.clone())));
+    if opts.command == "emit-llvm" {
+        print!("{}", llvm.as_ref().map_or("", |o| o.ir.as_str()));
+        return EXIT_OK;
+    }
+    let sources: Vec<(&str, &str)> = match &llvm {
+        Some(o) => vec![
+            ("prog.ll", o.ir.as_str()),
+            ("helpers.c", o.helpers.as_str()),
+        ],
+        None => vec![("prog.c", c_source.as_str())],
+    };
+    // Release builds of the LLVM back end link with LTO when lld is there, so the C helpers are
+    // inlined into the IR's functions.
+    let lto = llvm.is_some() && opts.release && !target.contains("msvc") && build::have_lld();
+    let built = match build(&sources, &compiler, &mode, VERSION, opts.verbose, lto) {
         Ok(b) => b,
         Err(msg) => {
             eprintln!("error: {msg}");
@@ -277,6 +338,21 @@ fn run(opts: &Options) -> u8 {
 }
 
 /// `scepter build`: put the executable where the user asked, and the C beside it if asked.
+fn llvm_output(
+    program: &scepter_ir::Program,
+    smap: &SourceMap,
+    opts: &Options,
+    triple: Option<String>,
+) -> scepter_codegen_llvm::Output {
+    let lo = scepter_codegen_llvm::Options {
+        version: VERSION.to_string(),
+        release: opts.release,
+        unchecked: opts.unchecked,
+        triple: triple.filter(|t| !t.is_empty()),
+    };
+    scepter_codegen_llvm::generate(program, smap, &lo)
+}
+
 fn finish_build(opts: &Options, built: &build::Built, c_source: &str) -> u8 {
     let out: PathBuf = match &opts.output {
         Some(o) => PathBuf::from(o),

@@ -51,6 +51,9 @@ struct Gen<'a> {
     stack_site: usize,
     /// Heap objects (by `heap_objects` name) that can be part of a reference cycle (P3-M4).
     tracked: HashSet<String>,
+    /// The helper file of the LLVM back end: type descriptors, locations and constants are
+    /// visible symbols (not `static`), so the IR can refer to them.
+    ext: bool,
 }
 
 impl<'a> Gen<'a> {
@@ -66,10 +69,16 @@ impl<'a> Gen<'a> {
             fmt_order: Vec::new(),
             stack_site: 0,
             tracked: HashSet::new(),
+            ext: false,
         }
     }
 
     // ---- names ----
+
+    /// `static SCT_UNUSED ` for a self-contained C file; nothing in the LLVM helper file.
+    fn vis(&self) -> &'static str {
+        if self.ext { "" } else { "static SCT_UNUSED " }
+    }
 
     fn func_name(f: &Func) -> String {
         match f.name.split_once("::") {
@@ -188,7 +197,11 @@ impl<'a> Gen<'a> {
             if !body.trim().is_empty() {
                 let _ = writeln!(out, "static void sct_dc_{m}(sct_obj *o);");
             }
-            let _ = writeln!(out, "static SCT_UNUSED const sct_type sct_t_{m};");
+            if self.ext {
+                let _ = writeln!(out, "extern const sct_type sct_t_{m};");
+            } else {
+                let _ = writeln!(out, "static SCT_UNUSED const sct_type sct_t_{m};");
+            }
         }
         for t in all {
             if Types::is_enum_like(t) && self.heap(t) {
@@ -302,7 +315,8 @@ impl<'a> Gen<'a> {
             };
             let _ = writeln!(
                 out,
-                "static SCT_UNUSED const sct_type sct_t_{m} = {{{}, {dc}, {ec}}};\n",
+                "{}const sct_type sct_t_{m} = {{{}, {dc}, {ec}}};\n",
+                self.vis(),
                 c_string(self.type_name(m).as_bytes())
             );
         }
@@ -759,7 +773,8 @@ impl<'a> Gen<'a> {
             let width = span.end.saturating_sub(span.start).min(room).max(1);
             let _ = writeln!(
                 out,
-                "static SCT_UNUSED const sct_loc L{i} = {{{}, {}, {}, {width}, {}}};",
+                "{}const sct_loc L{i} = {{{}, {}, {}, {width}, {}}};",
+                self.vis(),
                 c_string(file.name.as_bytes()),
                 span.line,
                 span.col,
@@ -777,10 +792,10 @@ impl<'a> Gen<'a> {
             match &g.literal {
                 Some(c) => {
                     let lit = self.const_expr(c, &g.ty);
-                    let _ = writeln!(out, "static SCT_UNUSED const {ct} {name} = {lit};");
+                    let _ = writeln!(out, "{}const {ct} {name} = {lit};", self.vis());
                 }
                 None => {
-                    let _ = writeln!(out, "static SCT_UNUSED {ct} {name};");
+                    let _ = writeln!(out, "{}{ct} {name};", self.vis());
                 }
             }
         }
@@ -1843,4 +1858,208 @@ fn single_def_consts(f: &Func) -> HashMap<LocalId, Const> {
         }
     }
     consts
+}
+
+// ---- the helper file of the LLVM back end (P3-M6) ----
+
+/// The C half of an LLVM build. The IR does control flow, scalar arithmetic, calls, fields, list
+/// items and reference counts itself; everything else (printing, strings, enums, list and dict
+/// methods, conversions, intrinsics ...) runs here, in C functions made from the C back end's own
+/// code for that instruction, so both back ends share one definition of what each instruction
+/// does. A helper takes a pointer to each local it reads or writes; no value crosses the boundary
+/// by value, so the IR never has to follow the C calling convention for structs.
+pub struct Helpers<'a> {
+    g: Gen<'a>,
+    bodies: String,
+    by_text: HashMap<String, String>,
+    asserts: Vec<String>,
+    enum_wrappers: Vec<Type>,
+}
+
+impl<'a> Helpers<'a> {
+    pub fn new(program: &'a Program, source: &'a SourceMap, opts: &'a Options) -> Self {
+        let mut g = Gen::new(program, source, opts);
+        g.tracked = g.cycle_capable();
+        g.ext = true;
+        Helpers {
+            g,
+            bodies: String::new(),
+            by_text: HashMap::new(),
+            asserts: Vec::new(),
+            enum_wrappers: Vec::new(),
+        }
+    }
+
+    /// The locals a helper for `inst` receives, in parameter order (reads, then the result).
+    pub fn helper_locals(inst: &Inst) -> Vec<LocalId> {
+        let mut v: Vec<LocalId> = Vec::new();
+        for l in scepter_ir::validate::uses(inst)
+            .into_iter()
+            .chain(scepter_ir::validate::def(inst))
+        {
+            if !v.contains(&l) {
+                v.push(l);
+            }
+        }
+        v
+    }
+
+    /// The name of a C function `void name(T0 *, T1 *, ...)` that runs `inst` (of function `f`) on
+    /// the locals of `helper_locals(inst)`. Identical helpers are shared.
+    pub fn inst(&mut self, f: &Func, inst: &Inst) -> String {
+        let locals = Self::helper_locals(inst);
+        let lines = self.g.emit_inst(f, inst, &HashMap::new());
+        let site = c_string(Gen::func_name(f).as_bytes());
+        let mut params = Vec::new();
+        let mut body = String::new();
+        for (i, l) in locals.iter().enumerate() {
+            let ct = self.g.ct(f.ty(*l));
+            let name = Gen::local_name(f, *l);
+            params.push(format!("{ct} *p{i}"));
+            let _ = writeln!(body, "    {ct} {name} = *p{i};\n    (void){name};");
+        }
+        for line in &lines {
+            let _ = writeln!(body, "    {}", line.replace("__func__", &site));
+        }
+        if let Some(d) = scepter_ir::validate::def(inst) {
+            let i = locals.iter().position(|l| *l == d).unwrap_or(0);
+            let _ = writeln!(body, "    *p{i} = {};", Gen::local_name(f, d));
+        }
+        let params = if params.is_empty() {
+            "void".to_string()
+        } else {
+            params.join(", ")
+        };
+        let key = format!("({params}) {{\n{body}}}");
+        if let Some(name) = self.by_text.get(&key) {
+            return name.clone();
+        }
+        let name = format!("sct_h{}", self.by_text.len());
+        let _ = writeln!(self.bodies, "void {name}{key}\n");
+        self.by_text.insert(key, name.clone());
+        name
+    }
+
+    /// The location record for `span`: the IR refers to it as `@L<n>`.
+    pub fn loc(&mut self, span: Span) -> String {
+        self.g.loc(span).trim_start_matches('&').to_string()
+    }
+
+    /// Wrappers `sct_hdup_<m>(T *)` and `sct_hdrop_<m>(T *)` for an enum-like heap type.
+    pub fn enum_rc(&mut self, ty: &Type) -> (String, String) {
+        if !self.enum_wrappers.contains(ty) {
+            self.enum_wrappers.push(ty.clone());
+        }
+        let m = Types::mangle(ty);
+        (format!("sct_hdup_{m}"), format!("sct_hdrop_{m}"))
+    }
+
+    /// Is a drop of a value of `ty` a possible root of a garbage cycle (`sct_drop_cyc`)?
+    pub fn tracked(&self, ty: &Type) -> bool {
+        self.g.tracked.contains(&Types::mangle(ty))
+    }
+
+    /// The payload types of each variant of an enum-like type, and which are boxed (pointers).
+    pub fn variants(&self, ty: &Type) -> Vec<Vec<(Type, bool)>> {
+        self.g
+            .types
+            .variants(ty)
+            .unwrap_or_default()
+            .iter()
+            .enumerate()
+            .map(|(vi, (_, payload))| {
+                payload
+                    .iter()
+                    .enumerate()
+                    .map(|(pi, p)| (p.clone(), self.g.types.is_boxed(ty, vi, pi)))
+                    .collect()
+            })
+            .collect()
+    }
+
+    pub fn c_type(&self, ty: &Type) -> String {
+        self.g.ct(ty)
+    }
+
+    pub fn struct_tag(ty: &Type) -> String {
+        Types::struct_tag(ty)
+    }
+
+    pub fn mangle(ty: &Type) -> String {
+        Types::mangle(ty)
+    }
+
+    pub fn func_name(f: &Func) -> String {
+        Gen::func_name(f)
+    }
+
+    /// The C name of field `index` of struct type `ty`.
+    pub fn field_name(&self, ty: &Type, index: usize) -> String {
+        format!("f_{}", self.g.field_name(ty, index))
+    }
+
+    /// Make the C compiler check a size and alignment the IR relies on.
+    pub fn assert_layout(&mut self, c_type: &str, size: u64, align: u64) {
+        let a = format!(
+            "_Static_assert(sizeof({c_type}) == {size} && _Alignof({c_type}) == {align}, \"layout of {c_type}\");"
+        );
+        if !self.asserts.contains(&a) {
+            self.asserts.push(a);
+        }
+    }
+
+    /// Make the C compiler check the offset of a member the IR reads or writes.
+    pub fn assert_offset(&mut self, tag: &str, member: &str, offset: u64) {
+        let a = format!(
+            "_Static_assert(offsetof({tag}, {member}) == {offset}, \"offset of {tag}.{member}\");"
+        );
+        if !self.asserts.contains(&a) {
+            self.asserts.push(a);
+        }
+    }
+
+    /// The whole helper file.
+    pub fn finish(mut self) -> String {
+        let formatters = self.g.emit_formatters();
+        let mut out = String::new();
+        let _ = writeln!(
+            out,
+            "/* Generated by scepter {} from {}: the C half of an LLVM build. Do not edit. */",
+            self.g.opts.version,
+            self.g.src.main().name
+        );
+        out.push_str("#include \"scepter_rt.h\"\n\n");
+        self.g.emit_types(&mut out);
+        self.g.emit_locs(&mut out);
+        self.g.emit_globals(&mut out);
+        out.push_str(&formatters.0);
+        out.push_str("/* ---- helpers called by the IR ---- */\n");
+        out.push_str(&self.bodies);
+        out.push_str(&formatters.1);
+        for t in &self.enum_wrappers {
+            let (m, ct) = (Types::mangle(t), self.g.ct(t));
+            let _ = writeln!(
+                out,
+                "void sct_hdup_{m}({ct} *v) {{ sct_dup_{m}(*v); }}\nvoid sct_hdrop_{m}({ct} *v) {{ sct_drop_{m}(*v); }}"
+            );
+        }
+        // Errors the IR raises itself.
+        out.push_str(
+            "void sct_h_index_error(const sct_loc *l, int64_t i, int64_t len, int uns) {\n    sct_index_error(l, uns ? (sct_i128)(uint64_t)i : (sct_i128)i, len);\n}\n",
+        );
+        // The constants hold references too: given back before the leak check.
+        out.push_str("void sct_h_drop_globals(void) {\n");
+        for (i, g) in self.g.p.globals.iter().enumerate() {
+            if g.literal.is_none()
+                && let Some(d) = self.g.drop_code(&g.ty, &self.g.global_name(i as u32))
+            {
+                let _ = writeln!(out, "    {d}");
+            }
+        }
+        out.push_str("}\n\n/* ---- the layout the IR relies on ---- */\n");
+        for a in &self.asserts {
+            let _ = writeln!(out, "{a}");
+        }
+        out
+    }
 }

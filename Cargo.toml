@@ -7,6 +7,7 @@ members = [
     "compiler/scepter-sema",
     "compiler/scepter-ir",
     "compiler/scepter-codegen-c",
+    "compiler/scepter-codegen-llvm",
     "compiler/scepter-driver",
 ]
 

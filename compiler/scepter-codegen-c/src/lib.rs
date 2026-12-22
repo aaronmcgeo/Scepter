@@ -7,7 +7,7 @@
 mod ctypes;
 mod emit;
 
-pub use emit::{Options, generate};
+pub use emit::{Helpers, Options, generate};
 
 /// The runtime header, included by every generated program.
 pub const RUNTIME_H: &str = include_str!("../../../runtime/scepter_rt.h");

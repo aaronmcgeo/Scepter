@@ -73,13 +73,24 @@ pub struct Built {
     pub cached: bool,
 }
 
-/// Compile `c_source` to an executable and return its path.
+/// Is `ld.lld` there, so that clang can link with link-time optimization?
+pub fn have_lld() -> bool {
+    Command::new("ld.lld")
+        .arg("--version")
+        .output()
+        .is_ok_and(|o| o.status.success())
+}
+
+/// Compile the generated sources (with the runtime) to an executable and return its path.
+/// `sources` are (file name, text): `prog.c` for the C back end, `prog.ll` and `helpers.c` for
+/// the LLVM back end. `lto`: link-time optimization (clang with lld), so the helpers are inlined.
 pub fn build(
-    c_source: &str,
+    sources: &[(&str, &str)],
     cc: &CCompiler,
     mode: &Mode,
     version: &str,
     verbose: bool,
+    lto: bool,
 ) -> Result<Built, String> {
     if cc.kind == CcKind::Msvc {
         return Err(
@@ -93,15 +104,24 @@ pub fn build(
     if let Ok(extra) = std::env::var("SCEPTER_CFLAGS") {
         flags.extend(extra.split_whitespace().map(String::from));
     }
+    if lto {
+        flags.extend(["-flto", "-fuse-ld=lld"].map(String::from));
+    }
     let cc_id = cc.describe();
-    let hash = fnv1a(&[
-        c_source.as_bytes(),
+    let mut parts: Vec<&[u8]> = Vec::new();
+    for (name, text) in sources {
+        parts.push(name.as_bytes());
+        parts.push(text.as_bytes());
+    }
+    parts.extend([
         RUNTIME_H.as_bytes(),
         RUNTIME_C.as_bytes(),
         version.as_bytes(),
         cc_id.as_bytes(),
-        flags.join(" ").as_bytes(),
     ]);
+    let flag_text = flags.join(" ");
+    parts.push(flag_text.as_bytes());
+    let hash = fnv1a(&parts);
     let dir = Path::new(".scepter-build").join(format!("{hash:016x}"));
     let exe = dir.join(format!("prog{}", exe_suffix()));
     if exe.is_file() {
@@ -115,11 +135,8 @@ pub fn build(
         });
     }
     fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
-    for (name, text) in [
-        ("prog.c", c_source),
-        ("scepter_rt.h", RUNTIME_H),
-        ("scepter_rt.c", RUNTIME_C),
-    ] {
+    let runtime = [("scepter_rt.h", RUNTIME_H), ("scepter_rt.c", RUNTIME_C)];
+    for (name, text) in sources.iter().chain(runtime.iter()) {
         fs::write(dir.join(name), text).map_err(|e| format!("cannot write {name}: {e}"))?;
     }
 
@@ -136,7 +153,10 @@ pub fn build(
     cmd.arg("-Wno-infinite-recursion");
     cmd.args(&flags);
     cmd.arg("-I").arg(&dir);
-    cmd.arg(dir.join("prog.c")).arg(dir.join("scepter_rt.c"));
+    for (name, _) in sources {
+        cmd.arg(dir.join(name));
+    }
+    cmd.arg(dir.join("scepter_rt.c"));
     cmd.arg("-o").arg(&exe);
     // Link flags depend on what the C compiler targets, not on the system the compiler runs on.
     let target = cc.target();
@@ -158,10 +178,11 @@ pub fn build(
     if !output.status.success() {
         let _ = fs::remove_file(&exe);
         return Err(format!(
-            "the C compiler rejected the generated code (a compiler bug). Output:\n{}{}\nThe C file is {}",
+            "the C compiler rejected the generated code (a compiler bug). Output:\n{}{}\nThe generated file is {}",
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr),
-            dir.join("prog.c").display()
+            dir.join(sources.first().map_or("prog.c", |s| s.0))
+                .display()
         ));
     }
     Ok(Built {

@@ -122,10 +122,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "scepter-codegen-llvm"
+version = "0.1.0"
+dependencies = [
+ "scepter-codegen-c",
+ "scepter-ir",
+ "scepter-sema",
+ "scepter-syntax",
+]
+
+[[package]]
 name = "scepter-driver"
 version = "0.1.0"
 dependencies = [
  "scepter-codegen-c",
+ "scepter-codegen-llvm",
  "scepter-ir",
  "scepter-sema",
  "scepter-syntax",

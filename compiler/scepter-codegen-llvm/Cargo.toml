@@ -1,0 +1,16 @@
+[package]
+name = "scepter-codegen-llvm"
+description = "Scepter compiler back end: SIR to textual LLVM IR (compiled by clang; no LLVM libraries)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+scepter-syntax = { path = "../scepter-syntax" }
+scepter-sema = { path = "../scepter-sema" }
+scepter-ir = { path = "../scepter-ir" }
+scepter-codegen-c = { path = "../scepter-codegen-c" }

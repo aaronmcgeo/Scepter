@@ -1,7 +1,8 @@
-# Compiler architecture (Stage 0, v0.1)
+# Compiler architecture (Stage 0, v0.2)
 
-`scepter` is a Rust program that reads one `.sct` file, checks it, lowers it to an intermediate
-form (SIR), writes C11, and calls a C compiler. The Python prototype in `prototype/` is the reference:
+`scepter` is a Rust program that reads a `.sct` file and the modules it imports, checks them, lowers
+them to an intermediate form (SIR), adds reference counting, writes LLVM IR (or C11), and calls
+clang (or another C compiler). The Python prototype in `prototype/` is the reference:
 for every program both must print the same bytes and exit with the same code.
 
 ## Pipeline
@@ -10,17 +11,21 @@ for every program both must print the same bytes and exit with the same code.
 source text
   -> lex          scepter-syntax/lexer.rs     tokens with INDENT/DEDENT          E01xx
   -> parse        scepter-syntax/parser.rs    AST (every node has a Span)        E02xx
+  -> load         scepter-syntax/modules.rs   imports merged, names qualified    E0306-E0308
   -> check        scepter-sema/checker.rs     types + resolution tables          E03xx, E04xx
   -> lower        scepter-ir/lower.rs         SIR: basic blocks on typed locals
   -> validate     scepter-ir/validate.rs      (after lowering and after every pass)
   -> passes       scepter-ir/passes.rs        fold, dead blocks, merge, unused
-  -> emit C       scepter-codegen-c/emit.rs   one C11 file + runtime/scepter_rt.{h,c}
-  -> cc           scepter-driver/build.rs     clang / gcc / zig cc, cached by content hash
+  -> memory       scepter-ir/rc.rs, rc_opt.rs reference counting + Atom Economy layer 2
+  -> emit         scepter-codegen-llvm        prog.ll + helpers.c   (--backend llvm, default with clang)
+                  scepter-codegen-c           prog.c                (--backend c)
+  -> cc           scepter-driver/build.rs     clang (LTO in release) / gcc / zig cc, cached by hash
   -> run                                      run-time errors E05xx, exit code 70
 ```
 
-Debug dumps: `scepter check F --dump-tokens | --dump-ast | --dump-types | --dump-sir`, and
-`scepter emit-c F`.
+Debug dumps: `scepter check F --dump-tokens | --dump-ast | --dump-types | --dump-sir`,
+`scepter emit-c F` and `scepter emit-llvm F`. The standard library (`stdlib/std/`) is built into the
+driver (`scepter-driver/src/stdlib.rs`).
 
 ## The crates
 
@@ -29,7 +34,8 @@ Debug dumps: `scepter check F --dump-tokens | --dump-ast | --dump-types | --dump
 | `scepter-syntax` | `Source` and `Span` (character offsets), `Diagnostic` and its renderer, tokens, the indentation-aware lexer, the Pratt/recursive-descent parser, the AST, and dumps that match the prototype's byte for byte |
 | `scepter-sema` | `Type`, the three-pass checker (declare, resolve, check) with bidirectional inference, match exhaustiveness, "did you mean" (a port of Python's `difflib`), and the `Checked` tables: the type of every expression and how each call, name and attribute resolved |
 | `scepter-ir` | SIR data types and text form, the lowering, the validator (ids, types, definite assignment), the passes |
-| `scepter-codegen-c` | C types and layouts, the C emitter, the embedded runtime |
+| `scepter-codegen-c` | C types and layouts, the C emitter, the embedded runtime, and `Helpers` (the C half of an LLVM build) |
+| `scepter-codegen-llvm` | SIR to textual LLVM IR, the layout of values in memory |
 | `scepter-driver` | the `scepter` command, C compiler detection, the build cache, running the program |
 
 ## SIR
@@ -72,20 +78,44 @@ Build modes are only `-D` flags on the same C file: debug (default), `--release`
 
 ## Memory
 
-v0.1 uses an **arena**: every struct, list buffer and string is bump-allocated and nothing is freed
-until the program exits. It is simple and fast, and fine for short programs and benchmarks, but a long
-loop that allocates grows memory without bound. **This is temporary. Phase 3 replaces it with Atom
-Economy** (inferred lifetimes, stack allocation, reuse in place, reference counting, per-step arenas).
-Lists that grow while they are the newest allocation are extended in place.
+v0.2 has precise reference counting with the Atom Economy optimizations and a cycle collector; see
+docs/memory-model.md. Every heap object starts with `sct_obj` (count, flags, size class, type
+descriptor); `insert_rc` adds `dup`/`drop`/`move` to SIR and `atom_economy` removes most of them.
+
+## The LLVM back end (P3-M6)
+
+An LLVM build is two files compiled together with the runtime by one clang:
+
+- `prog.ll` (`scepter-codegen-llvm`): all control flow, calls, scalar arithmetic (with the debug
+  build's overflow checks through `llvm.*.with.overflow`), comparisons, float division checks,
+  struct fields, list items with bounds checks, `range` loops, call-depth counting and reference
+  counts. Every SIR local is an `alloca` with the exact C size and alignment; LLVM's mem2reg/SROA
+  turn the scalar ones back into registers.
+- `helpers.c` (`scepter_codegen_c::Helpers`): the type declarations, location records and constants,
+  and one C function per remaining instruction (printing, strings, enum values, list and dict
+  methods, conversions, `**`, `//` and `%`, intrinsics), generated by the C back end's own code for
+  that instruction, so the two back ends share one definition of each instruction. Helpers take
+  pointers to locals only: no struct crosses the boundary by value, so the IR never has to follow the
+  C calling convention for aggregates. The file `_Static_assert`s every size and offset the IR uses.
+
+Release builds link with `-flto -fuse-ld=lld` when `ld.lld` is there, so the helpers are inlined
+into the IR's functions. The module carries the target triple that `clang -dumpmachine` reports.
+`tools/backend_diff.py` requires byte-identical output from both back ends on every program, in
+debug and release. Not done: aliasing metadata (`noalias` only where proven, DQ-33: nothing is
+proven yet) and debug info (`-g` covers the helpers only).
 
 ## Testing
 
 - Unit and snapshot tests in every crate (tokens, AST, SIR, generated C; insta).
 - `tools/frontend_diff.py`: tokens, AST and checker output against the prototype on all programs and
   hundreds of mutated ones.
-- `tools/sct_test.py --backend both`: 95 programs (examples and `tests/conformance/`) on both backends,
+- `tools/sct_test.py --backend both`: all programs (examples and `tests/conformance/`) on both backends,
   same stdout, stderr and exit code; also `--release`.
 - `tools/run_diff.py`: every runnable program of the prototype's tests (`tests/corpus/`), plus fuzzing.
+- `tools/rc_fuzz.py`: random programs that share and mutate lists, structs, dicts and cycles;
+  leak-free and identical to the prototype (debug, release, both back ends, under the sanitizers).
+- `tools/backend_diff.py`: C back end vs LLVM back end, byte for byte.
+- `tests/memory/`, `tests/stdlib/`, `tests/modules/`: run like the conformance programs.
 - Robustness: seeded byte flips must never crash the front end; nesting is limited (E0210); the
   compiler runs on a 256 MB stack thread.
 
