@@ -116,8 +116,12 @@ pub fn build(
     if let Ok(extra) = std::env::var("SCEPTER_CFLAGS") {
         flags.extend(extra.split_whitespace().map(String::from));
     }
+    // `-flto` changes what the objects contain, so it belongs to both steps; choosing the linker is
+    // only about the last one, and clang rejects it as unused when it just compiles (-Werror).
+    let mut link_flags: Vec<String> = Vec::new();
     if lto {
-        flags.extend(["-flto", "-fuse-ld=lld"].map(String::from));
+        flags.push("-flto".to_string());
+        link_flags.push("-fuse-ld=lld".to_string());
     }
     let cc_id = cc.describe();
     let mut parts: Vec<&[u8]> = Vec::new();
@@ -135,7 +139,7 @@ pub fn build(
         version.as_bytes(),
         cc_id.as_bytes(),
     ]);
-    let flag_text = flags.join(" ");
+    let flag_text = [flags.join(" "), link_flags.join(" ")].join(" ");
     parts.push(flag_text.as_bytes());
     let hash = fnv1a(&parts);
     let dir = Path::new(".scepter-build").join(format!("{hash:016x}"));
@@ -160,6 +164,10 @@ pub fn build(
         // A user function that calls itself forever is a valid program (it ends in E0504 at run
         // time); the C compiler's warning about it is about the user's code.
         "-Wno-infinite-recursion",
+        // `vec[f32, 8]` is passed and returned as a 32-byte vector, which a compiler without AVX
+        // warns about: the calling convention for it differs between compiler versions. Every part
+        // of a program is compiled here, with these same flags, so they always agree.
+        "-Wno-psabi",
     ];
     let args: Vec<&str> = common
         .into_iter()
@@ -205,6 +213,7 @@ pub fn build(
 
     let mut cmd = cc.command();
     cmd.args(&args);
+    cmd.args(&link_flags);
     cmd.arg("-I").arg(&dir);
     for (name, _) in sources {
         cmd.arg(dir.join(name));

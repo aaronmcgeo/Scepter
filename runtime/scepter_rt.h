@@ -508,15 +508,18 @@ static inline uint64_t sct_hash_u64(uint64_t x) { /* splitmix64's finalizer */
     x *= 0x94d049bb133111ebULL;
     return x ^ (x >> 31);
 }
+/* The positions count up in size_t: a compiler that inlines this for a string of known length can
+ * then see that every read stays inside it (with int64_t, GCC reports a negative range instead). */
 static inline uint64_t sct_hash_str(sct_str s) { /* eight bytes at a time, then mixed */
+    const size_t n = (size_t)s.len;
     uint64_t h = 0xcbf29ce484222325ULL ^ (uint64_t)s.len, w;
-    int64_t i = 0;
-    for (; i + 8 <= s.len; i += 8) {
+    size_t i = 0;
+    for (; i + 8 <= n; i += 8) {
         memcpy(&w, s.ptr + i, 8);
         h = (h ^ w) * 0x9e3779b97f4a7c15ULL;
         h ^= h >> 32;
     }
-    for (w = 0; i < s.len; i++) w = w << 8 | (unsigned char)s.ptr[i];
+    for (w = 0; i < n; i++) w = w << 8 | (unsigned char)s.ptr[i];
     return sct_hash_u64(h ^ w);
 }
 #define SCT_HASH_INT(k) sct_hash_u64((uint64_t)(k))
