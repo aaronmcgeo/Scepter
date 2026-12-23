@@ -58,7 +58,7 @@ before; "against itself" shows how much of that can be noise. 60 timings a row, 
 ## `torch.compile` (Linux CI, not the laptop)
 
 CI job `pytorch`, run 51379886604 of 2026-12-23 at da80666: a GitHub runner with 4 logical cores, 4 threads, PyTorch
-2.16.0+cpu, 3 rounds of 10 timings each. A shared server, one run: a first impression, not to be mixed with the numbers of
+2.16.0+cpu, 3 rounds of 10 timings each. A shared server: a first impression, not to be mixed with the numbers of
 the laptop. PyTorch's attention is `F.scaled_dot_product_attention(..., is_causal=True)` in both columns.
 
 | | Scepter, ms | PyTorch, ms | Ratio | torch.compile, ms | Ratio |
@@ -70,6 +70,18 @@ the laptop. PyTorch's attention is `F.scaled_dot_product_attention(..., is_causa
 | mlp_infer | 0.80 (0.77 to 0.81) | 0.97 (0.96 to 0.98) | 0.82 | - | - |
 | gpt_train | 111.46 (110.03 to 113.77) | 172.74 (167.99 to 190.68) | 0.65 | 162.31 (154.41 to 176.52) | 0.69 |
 | gpt_infer | 35.24 (34.88 to 35.84) | 46.46 (45.85 to 49.29) | 0.76 | 46.79 (45.59 to 47.53) | 0.75 |
+
+A second run on the same day (51388306424 at ae76f3c) got a slower machine; the ratios stayed about the same:
+
+| | Scepter, ms | PyTorch, ms | Ratio | torch.compile, ms | Ratio |
+| --- | --- | --- | --- | --- | --- |
+| matmul_256 | 0.20 (0.20 to 0.22) | 0.26 (0.25 to 0.27) | 0.80 | - | - |
+| matmul_512 | 1.52 (1.50 to 1.54) | 1.94 (1.92 to 2.02) | 0.78 | - | - |
+| matmul_1024 | 11.73 (11.68 to 11.81) | 15.07 (14.98 to 15.79) | 0.78 | - | - |
+| mlp_train | 3.32 (3.24 to 3.40) | 6.25 (6.18 to 6.33) | 0.53 | - | - |
+| mlp_infer | 1.17 (1.15 to 1.18) | 1.50 (1.49 to 1.53) | 0.78 | - | - |
+| gpt_train | 165.05 (164.02 to 168.26) | 244.31 (241.23 to 256.37) | 0.68 | 244.62 (235.12 to 256.51) | 0.67 |
+| gpt_infer | 53.32 (53.15 to 54.52) | 69.77 (69.32 to 73.03) | 0.76 | 70.69 (70.30 to 75.86) | 0.75 |
 
 ## Against C
 
