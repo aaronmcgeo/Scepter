@@ -1,0 +1,57 @@
+# The VS Code extension for five systems, each built and tested on a machine of its own kind. The packages are
+# artifacts of the run. Nothing is published: that is done by hand (docs/editors.md).
+name: Extension packages
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - editors/vscode/**
+      - compiler/scepter-lsp/**
+      - .github/workflows/extension.yml
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: win32-x64, os: windows-latest }
+          - { system: linux-x64, os: ubuntu-latest }
+          - { system: linux-arm64, os: ubuntu-24.04-arm }
+          - { system: darwin-x64, os: macos-15-intel }
+          - { system: darwin-arm64, os: macos-latest }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: editors/vscode
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: editors/vscode/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: npm ci
+      - name: Build the language server
+        run: npm run server
+      - name: Package
+        run: npx vsce package --target ${{ matrix.system }}
+      # Installed into a clean VS Code: once as it is, once without its server.
+      - name: Test the package (Linux)
+        if: runner.os == 'Linux'
+        run: npm run bundle && xvfb-run -a npm run test:package -- bare
+      - name: Test the package
+        if: runner.os != 'Linux'
+        run: npm run bundle && npm run test:package -- bare
+      - uses: actions/upload-artifact@v6
+        with:
+          name: scepter-lang-${{ matrix.system }}
+          path: editors/vscode/scepter-lang-${{ matrix.system }}-*.vsix
+          if-no-files-found: error

@@ -2,7 +2,7 @@
   "name": "scepter-lang",
   "displayName": "Scepter",
   "description": "Scepter language support: syntax highlighting, snippets, and a language server for live errors, tensor shapes on hover, go to definition and formatting.",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "publisher": "aaronmcgeo",
   "license": "Apache-2.0",
   "private": true,
@@ -399,6 +399,7 @@
     "test:package": "node test/package.mjs",
     "test": "npm run check && npm run test:grammar && npm run test:unit && npm run test:editor",
     "licenses": "cargo about generate -c licenses/about.toml -m ../../compiler/scepter-lsp/Cargo.toml --locked --fail licenses/about.hbs -o licenses/rust.md",
+    "server": "node server.mjs",
     "package": "vsce package"
   },
   "devDependencies": {

@@ -12,4 +12,5 @@
 !snippets/*.json
 !syntaxes/*.json
 !walkthrough/*.md
-!server/win32-x64/scepter-lsp.exe
+!server/*/scepter-lsp
+!server/*/scepter-lsp.exe

@@ -1,7 +1,7 @@
 # Two programs
 
 - **`scepter`**, the compiler
-- **`scepter-lsp`**, which tells the editor what the compiler knows. On Windows x64 it is included.
+- **`scepter-lsp`**, which tells the editor what the compiler knows. It is included on Windows, Linux and macOS.
 
 With [Rust](https://rustup.rs) and a C compiler installed:
 

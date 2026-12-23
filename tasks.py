@@ -228,18 +228,13 @@ def ext_test(_: list[str]) -> None:
 
 
 def vsix(args: list[str]) -> None:
-    """Package the extension: editors/vscode/scepter-lang-<system>-<version>.vsix. On
-    Windows x64 with the language server in it. --test: install it into a clean VS Code and run the
-    tests there."""
+    """Package the extension, with the language server for this system:
+    editors/vscode/scepter-lang-<system>-<version>.vsix. --test: install it into a clean VS Code and
+    run the tests there."""
     system = {"win32": "win32", "darwin": "darwin"}.get(sys.platform, "linux")
     arm = platform.machine().lower() in ("arm64", "aarch64")
-    target = f"{system}-{'arm64' if arm else 'x64'}"
-    if target == "win32-x64":
-        run("cargo", "build", "--release", "-p", "scepter-lsp")
-        folder = ROOT / "editors" / "vscode" / "server" / target
-        folder.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(ROOT / "target" / "release" / "scepter-lsp.exe", folder)
-    npm("run", "package", "--", "--target", target)
+    npm("run", "server")
+    npm("run", "package", "--", "--target", f"{system}-{'arm64' if arm else 'x64'}")
     if "--test" in args:
         run("cargo", "build", "-p", "scepter-driver", "-p", "scepter-lsp")
         npm("run", "bundle")

@@ -33,11 +33,14 @@ To build it yourself, on any system (source: [editors/vscode](../editors/vscode)
 
 ```sh
 python tasks.py vsix
-code --install-extension editors/vscode/scepter-lang-win32-x64-0.4.0.vsix   # the name contains your system
+code --install-extension editors/vscode/scepter-lang-win32-x64-0.4.1.vsix   # the name contains your system
 ```
 
-This needs Node.js 22 or newer. On Windows x64 the package contains the language server; elsewhere
-install `scepter-lsp` as above. In this repository the extension prefers the server in `target/release` or `target/debug`.
+This needs Rust and Node.js 22 or newer. The package contains the language server for the system it was made
+on. The workflow *Extension packages* on GitHub makes and tests the packages for Windows x64, Linux (x64, arm64)
+and macOS (Intel, Apple silicon); they are attached to its runs.
+
+In this repository the extension prefers the server in `target/release` or `target/debug`.
 
 Settings, commands and tasks: [editors/vscode/README.md](../editors/vscode/README.md).
 

@@ -4,6 +4,8 @@ Newest first. Add rows with `/decision`.
 
 | Date | Decision | Reason |
 | --- | --- | --- |
+| 2026-12-24 | The packages of the extension for five systems are each built and tested in CI on a machine of that kind (`extension.yml`); the workflow publishes nothing | A server that was only cross-compiled would never have been started before a user does; Aaron uploads by hand |
+| 2026-12-24 | The language server for Linux is linked statically with musl | It then runs whatever version of the C library a distribution has; autonomous default |
 | 2026-12-23 | The VS Code package for Windows x64 contains the language server (`server/<system>/`); packages are made per system. This replaces the decision of the same day to leave it out | Errors and hover should work right after installing from the Marketplace (Aaron). The compiler stays separate: it needs a C compiler anyway |
 | 2026-12-23 | Order in which the extension looks for the server: setting, build in the open folder, its own, `PATH` | Whoever works on Scepter gets the build they just made; everybody else the version that fits the extension |
 | 2026-12-23 | `bench-compare` builds the last release from its tag and races it, with the release a second time as the control; a row fails above 1.05 beyond what the control shows | Numbers of another day differ by more than 5% without any change in the code |

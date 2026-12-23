@@ -8,7 +8,7 @@ built to run AI fast on small machines. This extension makes VS Code understand 
 | For | You need |
 | --- | --- |
 | Colours, snippets, folding | nothing else |
-| Errors while you type, hover, completion, go to definition, rename, formatting | **Windows x64:** nothing else, it works out of the box. Other systems are coming; until then, install the language server yourself |
+| Errors while you type, hover, completion, go to definition, rename, formatting | nothing else on Windows (x64), Linux (x64, arm64) and macOS (Intel, Apple silicon): the language server is included. On other systems, install it yourself |
 | Running, checking and building programs, and looking at the generated code | the Scepter compiler, `scepter`, and to run or build also a C compiler: clang, gcc or `zig cc` |
 
 None of the editor features need the compiler. It is not part of this package:

@@ -185,11 +185,6 @@ jobs:
         run: |
           python tasks.py ext-test
           python tasks.py vsix --test
-      - uses: actions/upload-artifact@v6
-        if: matrix.os == 'ubuntu-latest'
-        with:
-          name: scepter-vsix
-          path: editors/vscode/*.vsix
 
   # Compiled programs under AddressSanitizer, LeakSanitizer and UndefinedBehaviorSanitizer (Linux,
   # clang). SCT_NO_POOL turns off the free lists so every object goes back to malloc/free, where

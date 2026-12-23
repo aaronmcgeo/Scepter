@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.1
+
+- Packages for Linux (x64, arm64) and macOS (Intel, Apple silicon), each with its own language server.
+
 ## 0.4.0
 
 The first version, together with Scepter 0.4.0.
