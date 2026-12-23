@@ -12,7 +12,7 @@ Plan: .private/prompts/PHASE4_5_PROMPT.md. Started 2026-12-22. Rules: CLAUDE.md 
 
 **Now:** Phase 4.5 is finished and released as **v0.4.0** (2026-12-24), with CI green on Linux and Windows. Phase 5 has not started.
 All work is on `main`; the branch `phase-4.5` is deleted. The extension is called `scepter-lang`, because the name `scepter` is
-taken on the Marketplace; Aaron uploads it by hand.
+taken on the Marketplace. Aaron published 0.4.0 there on 2026-12-23, for Windows x64.
 **Open:** packages of the extension for Linux and macOS; KNOWN_ISSUES.md; "Not done" in docs/phase4_5-report.md.
 **M9 in detail:** bench/compare.py (`bench-compare`), bench/history.md, docs/demos.md, docs/study/phase4_5-M9.md. Before
 it, for Aaron: `grad` of `grad` through `LayerNorm` is back; `matmul2d` measured again (laptop 1.41, Linux CI 0.47).

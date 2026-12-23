@@ -18,7 +18,8 @@ The language has functions, structs, enums with `match`, lists, dicts, sets, mod
 and `par for` loops with data races rejected at compile time. It has **tensors** whose shapes are checked at
 compile time, **`grad`** in the compiler, and **Orb**, a library for neural networks. New in v0.4: a small GPT
 trains faster than with PyTorch on a laptop's CPU ([bench/history.md](bench/history.md)), **GPUs** through Vulkan
-([docs/gpu.md](docs/gpu.md)), a formatter, and a language server with an **extension for VS Code**
+([docs/gpu.md](docs/gpu.md)), a formatter, and a language server with an
+[**extension for VS Code**](https://marketplace.visualstudio.com/items?itemName=aaronmcgeo.scepter-lang)
 ([docs/editors.md](docs/editors.md)).
 
 ```python

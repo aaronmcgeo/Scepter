@@ -20,15 +20,24 @@ Both go to cargo's `bin` folder, which is on the `PATH` after a normal Rust inst
 
 ## VS Code
 
-The extension is in [editors/vscode](../editors/vscode). It is not on the Marketplace yet; build and install it:
+The extension is on the [Marketplace](https://marketplace.visualstudio.com/items?itemName=aaronmcgeo.scepter-lang):
+
+```sh
+code --install-extension aaronmcgeo.scepter-lang
+```
+
+It is there for Windows x64, with the language server in it: errors, hover and completion work without anything else.
+Running programs needs the compiler (above). Other systems have no package on the Marketplace yet.
+
+To build it yourself, on any system (source: [editors/vscode](../editors/vscode)):
 
 ```sh
 python tasks.py vsix
 code --install-extension editors/vscode/scepter-lang-win32-x64-0.4.0.vsix   # the name contains your system
 ```
 
-This needs Node.js 22 or newer. The package contains the language server for the system it was made on. In this
-repository the extension prefers the server in `target/release` or `target/debug`.
+This needs Node.js 22 or newer. On Windows x64 the package contains the language server; elsewhere
+install `scepter-lsp` as above. In this repository the extension prefers the server in `target/release` or `target/debug`.
 
 Settings, commands and tasks: [editors/vscode/README.md](../editors/vscode/README.md).
 

@@ -111,7 +111,7 @@ which only rules out a failure rate above about 15%.
 | Threads pinned to the fast cores | measured: waiting for slow cores costs at most 9% |
 | `torch.compile` on the laptop | on Windows it needs Microsoft's compiler, which needs an administrator and room on C:. The CI job `pytorch` measures it on Linux: Scepter needs 0.67 to 0.69 of its time for a training step of the GPT and 0.75 for inference |
 | A debugger configuration in VS Code | first in the cut list; docs/editors.md describes the manual way |
-| Publishing the extension | needs Aaron's accounts and a separate go-ahead |
+| Packages of the extension for Linux and macOS | need a build of the language server on each system. For Windows x64 Aaron has [published](https://marketplace.visualstudio.com/items?itemName=aaronmcgeo.scepter-lang) it |
 | `grad` of a `grad` through products and attention | as in v0.3.0 |
 
 ## For Phase 5
