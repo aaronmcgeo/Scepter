@@ -62,7 +62,7 @@ async function task(id: string): Promise<{ code: number | undefined; name: strin
 
 describe('Scepter', () => {
     before(async () => {
-        const extension = vscode.extensions.getExtension<Api>('aaronmcgeo.scepter');
+        const extension = vscode.extensions.getExtension<Api>('aaronmcgeo.scepter-lang');
         assert.ok(extension);
         await open('main.sct');
         api = await extension.activate();
@@ -80,7 +80,7 @@ describe('Scepter', () => {
     });
 
     it('registers every command it promises', async () => {
-        const manifest = vscode.extensions.getExtension('aaronmcgeo.scepter')!.packageJSON;
+        const manifest = vscode.extensions.getExtension('aaronmcgeo.scepter-lang')!.packageJSON;
         const known = await vscode.commands.getCommands(true);
         for (const { command: id } of manifest.contributes.commands) {
             assert.ok(known.includes(id), id);

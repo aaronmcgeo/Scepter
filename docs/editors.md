@@ -24,7 +24,7 @@ The extension is in [editors/vscode](../editors/vscode). It is not on the Market
 
 ```sh
 python tasks.py vsix
-code --install-extension editors/vscode/scepter-win32-x64-0.4.0.vsix   # the name contains your system
+code --install-extension editors/vscode/scepter-lang-win32-x64-0.4.0.vsix   # the name contains your system
 ```
 
 This needs Node.js 22 or newer. The package contains the language server for the system it was made on. In this

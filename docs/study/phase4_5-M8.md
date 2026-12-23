@@ -40,7 +40,7 @@ The extension understands nothing about Scepter. It has two halves:
 
 ## Three things to try
 
-1. `python tasks.py vsix`, then `code --install-extension editors/vscode/scepter-0.4.0.vsix`. Open this
+1. `python tasks.py vsix`, then `code --install-extension editors/vscode/scepter-lang-win32-x64-0.4.0.vsix`. Open this
    repository and hover over things in `examples/ai/tiny_gpt.sct`.
 2. Add a snippet for `value_and_grad` to `snippets/scepter.json` and package it again.
 3. In the grammar, give `par for` a scope of its own (`keyword.control.parallel`) for both words, and adapt

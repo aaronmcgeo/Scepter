@@ -22,7 +22,7 @@ async function until(what: string, look: () => boolean): Promise<void> {
 describe(`The package, language server ${included ? 'included' : 'missing'}`, () => {
     let api: Api;
     let editor: vscode.TextEditor;
-    const extension = vscode.extensions.getExtension<Api>('aaronmcgeo.scepter')!;
+    const extension = vscode.extensions.getExtension<Api>('aaronmcgeo.scepter-lang')!;
 
     before(async () => {
         editor = await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(main));

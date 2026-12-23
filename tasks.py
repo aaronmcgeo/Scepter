@@ -228,7 +228,7 @@ def ext_test(_: list[str]) -> None:
 
 
 def vsix(args: list[str]) -> None:
-    """Package the extension for this system: editors/vscode/scepter-<system>-<version>.vsix. On
+    """Package the extension: editors/vscode/scepter-lang-<system>-<version>.vsix. On
     Windows x64 with the language server in it. --test: install it into a clean VS Code and run the
     tests there."""
     system = {"win32": "win32", "darwin": "darwin"}.get(sys.platform, "linux")

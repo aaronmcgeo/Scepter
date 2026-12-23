@@ -6,7 +6,7 @@ import * as fs from 'node:fs';
 
 const { version } = JSON.parse(fs.readFileSync('package.json', 'utf8'));
 const target = `${process.platform}-${process.arch}`;
-const vsix = `scepter-${target}-${version}.vsix`;
+const vsix = `scepter-lang-${target}-${version}.vsix`;
 const own = fs.existsSync(`server/${target}`);
 for (const mode of [[], ...(own ? [['included']] : []), ['missing']]) {
     const args = ['out/test/start.js', vsix, ...mode];
