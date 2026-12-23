@@ -2,7 +2,7 @@
 
 All notable changes to Scepter. Versions follow [Semantic Versioning](https://semver.org).
 
-## [0.4.0] - unreleased
+## [0.4.0] - 2026-12-24
 
 A faster Orb, GPUs through Vulkan, a formatter, a language server and an extension for VS Code.
 
@@ -13,7 +13,8 @@ A faster Orb, GPUs through Vulkan, a formatter, a language server and an extensi
 - **`scepter fmt`**: one style for `.sct` files, with `--check`.
 - **`scepter lsp`** (docs/lsp.md): errors while typing, hover with tensor shapes, completion, rename, quick fixes and
   more, for every editor that speaks the Language Server Protocol.
-- **An extension for VS Code** (editors/vscode/); settings for Neovim and Helix in docs/editors.md.
+- **An extension for VS Code**, `aaronmcgeo.scepter-lang` (editors/vscode/), for Windows x64 with the language server in it;
+  settings for Neovim and Helix in docs/editors.md.
 - `nn.CausalSelfAttention.extend` and `nn.attention_cache`: writing text costs one position per token.
 - SIMD vectors: `vec[i32, 8]`, `vec[i64, 4]`, `fma`, comparisons and `select`, `& | ^`, `.max()`, `.min()` (DQ-66).
 - `##` comments above a definition are its documentation, shown by editors.
@@ -27,7 +28,6 @@ A faster Orb, GPUs through Vulkan, a formatter, a language server and an extensi
 - `reshape` shows the same memory whenever that is possible, instead of copying.
 - `orb.set_parameters` leaves every tensor on its device, so that it can move a model to the GPU.
 - `with orb.step():` and gradient clipping wait for a GPU once, not once per tensor.
-- The build cache notices changes of the runtime.
 
 ### Fixed
 
@@ -39,6 +39,7 @@ A faster Orb, GPUs through Vulkan, a formatter, a language server and an extensi
 - The fused operations are for the CPU only, GELU excepted. On laptops with an integrated GPU the CPU is usually faster.
 - GPUs with memory of their own work, but slowly, and have not been tried.
 - `grad` of a `grad` does not go through attention and matrix products (as before).
+- More in KNOWN_ISSUES.md.
 
 ## [0.3.0] - 2026-12-22
 

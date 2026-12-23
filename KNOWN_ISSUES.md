@@ -1,6 +1,6 @@
 # Known issues
 
-State of `main` on 2026-12-23: work in progress toward v0.4.0. The latest release is v0.3.0.
+Known in v0.4.0 (2026-12-24).
 
 ## LayerNorm: the gradient for `x` with gcc, for rows of one number
 
@@ -16,9 +16,6 @@ State of `main` on 2026-12-23: work in progress toward v0.4.0. The latest releas
 
 ## Benchmarks
 
-- The full suite has not been rerun after the final changes of Phase 4.5, and not against the state after P45-M2. The numbers
-  in `bench/history.md` and `bench/RESULTS-phase4_5.md` are from 2026-12-23. Since then the extension, tests and documents
-  have changed, but not the compiler, the runtime or the library.
 - With 8 threads, products of 256 x 256 and 512 x 512 are not reliably faster than PyTorch's.
 - `torch.compile` is measured only in Linux CI, in two runs (`bench/RESULTS-phase4_5.md`): the laptop lacks the compiler it
   needs.
@@ -27,7 +24,8 @@ State of `main` on 2026-12-23: work in progress toward v0.4.0. The latest releas
 
 - "runs, checks and builds the file" (VS Code gave no exit code) and "fixes a misspelled name" (VS Code cancelled the
   request). Both failed inside the full `check`, right after the GPU and PyTorch tests.
-- **State:** the causes are not known and nothing is fixed. On its own the suite then passed 20 times out of 20.
+- **State:** the causes are not known and nothing is fixed. On its own the suite then passed 20 times out of 20, and it has not
+  failed in CI for these reasons.
 
 ## Debug builds with MinGW gcc 13.2 on Windows
 

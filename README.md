@@ -13,7 +13,7 @@
   <a href="https://github.com/aaronmcgeo/Scepter/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/aaronmcgeo/Scepter?color=9B111E"></a>
 </p>
 
-**Status: v0.4.0 in development; the latest release is v0.3.0** ([known issues](KNOWN_ISSUES.md)). `scepter` compiles Scepter to native programs through LLVM IR (with clang and lld) or C.
+**Status: v0.4.0** ([known issues](KNOWN_ISSUES.md)). `scepter` compiles Scepter to native programs through LLVM IR (with clang and lld) or C.
 The language has functions, structs, enums with `match`, lists, dicts, sets, modules, a standard library
 and `par for` loops with data races rejected at compile time. It has **tensors** whose shapes are checked at
 compile time, **`grad`** in the compiler, and **Orb**, a library for neural networks. New in v0.4: a small GPT

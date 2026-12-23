@@ -5,8 +5,8 @@ Scepter is a compiled, statically typed language with Python syntax, built to ru
 C, C++, Rust and PyTorch on small machines ("train small, run big"). Solo project by Aaron.
 Apache 2.0. Public from day one. Roadmap: ROADMAP.md. Decisions: docs/decisions.md.
 
-**Current phase: Phase 4.5 (CPU speed, Vulkan, `scepter fmt`, language server, VS Code; release v0.4.0), started 2026-12-22;
-resume point: PROGRESS.md.** Phase 4 is finished (v0.3.0, 2026-12-22; docs/phase4-report.md, docs/audit-phase4.md).
+**Phase 4.5 is finished (v0.4.0, 2026-12-24; docs/phase4_5-report.md): CPU speed, Vulkan, `scepter fmt`, language server,
+VS Code. Phase 5 has not started; resume point: PROGRESS.md.** Phase 4 is finished (v0.3.0, 2026-12-22; docs/phase4-report.md, docs/audit-phase4.md).
 Phase 3 is finished (v0.2.0, 2026-12-22; docs/phase3-report.md, docs/audit-phases-1-3.md).
 Phase 2 is finished (v0.1.0, 2026-12-21; docs/phase2-report.md).
 Phase 1 is finished (2026-12-21).

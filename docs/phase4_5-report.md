@@ -15,10 +15,10 @@ language server and an extension for VS Code. Release v0.4.0.
 | GPU demos | ✅ docs/demos.md |
 | `scepter fmt` | ✅ |
 | Language server | ✅ |
-| Extension for VS Code, packaged and tested | ✅ on Windows; on Linux in CI after the push |
+| Extension for VS Code, packaged and tested | ✅ on Windows and in CI on Linux; the package for Windows x64 contains the language server, other systems have no package yet |
 | Other editors | ✅ Neovim tried; Helix only `--health`; **Zed not supported** |
 | Benchmarks and history | ✅ bench/RESULTS-phase4_5.md, bench/history.md |
-| CI green | ❌ **not run**: nothing of this phase is pushed before "okay, commit". New jobs: `gpu`, `extension`, `pytorch` |
+| CI green | ✅ all 7 jobs, among them the new ones `gpu`, `extension` and `pytorch`. The first push had three failures: the rounding of `LayerNorm` with gcc, a command of the extension that waited for its error message to be closed, and a mistake in a test script |
 | `python tasks.py check` green locally | ✅ 2026-12-23 |
 | Documentation | ✅ |
 
@@ -53,6 +53,10 @@ Against hand-written C: 1.09 on average, as in v0.3.0 (1.11); the generated code
 On the integrated GPU a GPT training step takes 197 ms, on the CPU 151 ms (measured together, earlier that day).
 All tables: bench/RESULTS-phase4_5.md.
 
+**These numbers hold for the final code.** A race against the state after P45-M2 was planned and is not needed: for all 12
+benchmark programs the compiler of M2 and the final one write the same C and the same LLVM IR, apart from the version number. The runtime has one
+new function since then (for the second gradient of `LayerNorm`), and none of these programs calls it.
+
 ## Tests
 
 | Test | Result |
@@ -66,7 +70,7 @@ All tables: bench/RESULTS-phase4_5.md.
 | Small GPT, AdamW, SGD against PyTorch | 61 of 61 tensors in each of 5 modes |
 | The same on the Intel GPU | 264 of 264 and 61 of 61 |
 | GPU: 7 programs, also in small parts, with almost no memory, and without a GPU | all passed; 200 GPT steps stay within 0.0000014 of the CPU, with flat memory and no leaks |
-| lavapipe (Linux, no GPU), the same 7 programs | passed with the code of P45-M4, before WSL broke. ASan and UBSan: programs 1 to 4 with the code of M3, 7 with that of M4, 5 and 6 not |
+| lavapipe (Linux, no GPU), the same 7 programs | passed with the code of P45-M4, before WSL broke. ASan and UBSan: programs 1 to 4 with the code of M3, 7 with that of M4, 5 and 6 not. In CI all 7 pass on lavapipe with the final code |
 | Extension: unit, grammar, and in a real VS Code | 9, all, and 16 of 16; again with the packaged `.vsix` |
 
 **Known issue:** two of the 16 editor tests each failed once, both times inside the full `check`, right after the GPU and
@@ -105,7 +109,7 @@ which only rules out a failure rate above about 15%.
 | Reductions with subgroups on the GPU | in the cut list |
 | Rewriting kernels with Scepter's own `vec` | they are C, next to the matrix product they use |
 | Threads pinned to the fast cores | measured: waiting for slow cores costs at most 9% |
-| `torch.compile` on the laptop | on Windows it needs Microsoft's compiler, which needs an administrator and room on C:. The CI job `pytorch` measures it on Linux |
+| `torch.compile` on the laptop | on Windows it needs Microsoft's compiler, which needs an administrator and room on C:. The CI job `pytorch` measures it on Linux: Scepter needs 0.67 to 0.69 of its time for a training step of the GPT and 0.75 for inference |
 | A debugger configuration in VS Code | first in the cut list; docs/editors.md describes the manual way |
 | Publishing the extension | needs Aaron's accounts and a separate go-ahead |
 | `grad` of a `grad` through products and attention | as in v0.3.0 |

@@ -1,6 +1,6 @@
 # Scepter progress
 
-Phase 4.5 is current (release v0.4.0). Phase 4 is finished as v0.3.0; Phase 0 leftovers are carried forward
+Phase 4.5 is finished (released as v0.4.0). Phase 4 is finished as v0.3.0; Phase 0 leftovers are carried forward
 (below).
 
 # Phase 4.5 progress: speed, Vulkan GPU and the VS Code extension (v0.4.0)
@@ -10,11 +10,10 @@ Plan: .private/prompts/PHASE4_5_PROMPT.md. Started 2026-12-22. Rules: CLAUDE.md 
 
 ## Resume point
 
-**Now:** P45-M0 to M10 are done and merged into `main` on 2026-12-23, with CI green on Linux and Windows. **v0.4.0 is not
-released yet**: no tag, no release (Aaron decides when). The extension is called `scepter-lang`, because the name `scepter` is
+**Now:** Phase 4.5 is finished and released as **v0.4.0** (2026-12-24), with CI green on Linux and Windows. Phase 5 has not started.
+All work is on `main`; the branch `phase-4.5` is deleted. The extension is called `scepter-lang`, because the name `scepter` is
 taken on the Marketplace; Aaron uploads it by hand.
-**Before v0.4.0:** the benchmarks again on the laptop, with the state after P45-M2 in the race; KNOWN_ISSUES.md; the date in
-CHANGELOG.md; the whole `check`; then ask Aaron for the release.
+**Open:** packages of the extension for Linux and macOS; KNOWN_ISSUES.md; "Not done" in docs/phase4_5-report.md.
 **M9 in detail:** bench/compare.py (`bench-compare`), bench/history.md, docs/demos.md, docs/study/phase4_5-M9.md. Before
 it, for Aaron: `grad` of `grad` through `LayerNorm` is back; `matmul2d` measured again (laptop 1.41, Linux CI 0.47).
 **Extension for the Marketplace (2026-12-23):** new icon, the server for win32-x64 is in the package
