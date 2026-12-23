@@ -1,14 +1,17 @@
 # Shows: recursion 2000 calls deep works.
 # Expected output comes from the Python prototype (the reference).
 
+
 def depth(n: i64) -> i64:
     if n == 0:
         return 0
     return 1 + depth(n - 1)
 
+
 def main():
     print(depth(2000))
     print(depth(2400))
+
 
 # expect: 2000
 # expect: 2400

@@ -1,19 +1,23 @@
 # Shows: recursion with typed signatures.
 # Spec sections: Functions, Numeric rules.
 
+
 def fib(n: i64) -> i64:
     if n < 2:
         return n
     return fib(n - 1) + fib(n - 2)
+
 
 def fact(n: i64) -> i64:
     if n <= 1:
         return 1
     return n * fact(n - 1)
 
+
 def main():
     print(fib(25))
     print(fact(10))
+
 
 # expect: 75025
 # expect: 3628800

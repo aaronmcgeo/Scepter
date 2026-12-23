@@ -27,6 +27,9 @@ import torch
 import torch.nn.functional as F
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+from gpu_report import on_gpu  # noqa: E402
+
 EXE = ROOT / "target" / "debug" / ("scepter.exe" if os.name == "nt" else "scepter")
 Shape = tuple[int, ...]
 
@@ -293,7 +296,14 @@ CASES = [
     c("scalar", [()], "a.exp() * a", lambda a: a.exp() * a),
 ]
 
-# The functions of orb.sct (f32 only).
+
+def in_f64(f: Callable[..., torch.Tensor]) -> Callable[..., torch.Tensor]:
+    """The reference without its own rounding: the gradient of a row with one item is 0, and
+    PyTorch's f32 gives 0.00003."""
+    return lambda *xs: f(*(x.double() for x in xs)).float()
+
+
+# The functions of orb.sct and the layers of orb.nn (f32 only).
 ORB = [
     c("relu", [(5, 6)], "orb.relu(a)", F.relu),
     c("sigmoid", [(5, 6)], "orb.sigmoid(a)", torch.sigmoid, low=-8.0, high=8.0),
@@ -301,6 +311,62 @@ ORB = [
     c("silu", [(5, 6)], "orb.silu(a)", F.silu),
     c("softmax", [(5, 6)], "orb.softmax(a)", lambda a: F.softmax(a, -1), low=-9.0, high=9.0),
     c("log_softmax", [(2, 3, 6)], "orb.log_softmax(a)", lambda a: F.log_softmax(a, -1)),
+    c("gelu_wide", [(40, 70)], "orb.gelu(a)", F.gelu, low=-30.0, high=30.0),
+    *[
+        c(
+            f"attention_{'x'.join(map(str, shape))}_{causal}",
+            [shape, shape, shape],
+            f"orb.attention(a, b, c, {causal})",
+            lambda q, k, v, causal=causal: F.scaled_dot_product_attention(
+                q, k, v, is_causal=causal
+            ),
+        )
+        # Four heads and more take the fast path: blocks of 48 rows, strips of 6 rows, 16 columns.
+        for shape in [(1, 1, 5, 4), (2, 2, 1, 1), (2, 3, 7, 5), (1, 4, 48, 16), (2, 2, 101, 17)]
+        for causal in (True, False)
+    ],
+    *[
+        c(
+            f"{name}_{'x'.join(map(str, x))}",
+            [x, *rest],
+            f"nn.{layer}.forward(a)",
+            ref,
+        )
+        for name, layer, ref, shapes in [
+            (
+                "linear",
+                "Linear(b, c)",
+                lambda a, b, c: F.linear(a, b, c),
+                [
+                    ((5,), (3, 5), (3,)),
+                    ((2, 5), (3, 5), (3,)),
+                    ((2, 3, 40), (37, 40), (37,)),
+                    ((90, 400), (110, 400), (110,)),
+                ],
+            ),
+            (
+                "layer_norm",
+                "LayerNorm(b, c)",
+                in_f64(lambda a, b, c: F.layer_norm(a, (a.shape[-1],), b, c)),
+                [
+                    ((6,), (6,), (6,)),
+                    ((3, 1), (1,), (1,)),
+                    ((2, 3, 17), (17,), (17,)),
+                    ((130, 200), (200,), (200,)),
+                ],
+            ),
+        ]
+        for x, *rest in shapes
+    ],
+    c(
+        "fused_views",
+        [(9, 4, 6), (7, 6), (7,)],
+        "nn.LayerNorm(b[0] + 1.0, b[1])"
+        ".forward(nn.Linear(b, c).forward(a.transpose(0, 1)).slice(-1, 1, 7))",
+        lambda a, b, c: F.layer_norm(
+            F.linear(a.transpose(0, 1), b, c)[..., 1:7], (6,), b[0] + 1, b[1]
+        ),
+    ),
 ]
 
 
@@ -446,9 +512,12 @@ def main() -> int:
     ap.add_argument("--no-fuse", action="store_true")
     ap.add_argument("--backend")
     ap.add_argument("--gpu", action="store_true")
+    ap.add_argument("--guard", action="store_true", help="stop at accesses outside of a buffer")
     ap.add_argument("--only")
     ap.add_argument("--keep", action="store_true", help="keep the generated programs")
     args = ap.parse_args()
+    if args.guard:
+        os.environ["SCEPTER_CFLAGS"] = "-DSCT_GUARD"
     todo = []
     for n, case in enumerate(CASES + ORB):
         if args.only and args.only not in case.name:
@@ -466,12 +535,15 @@ def main() -> int:
     parts = [todo[k : k + size] for k in range(0, len(todo), size)]
 
     def execute(k: int):
-        text = "import orb\n" + WAVE + "".join(m[1] for _, m in parts[k])
+        text = "import orb\nfrom orb import nn\n" + WAVE + "".join(m[1] for _, m in parts[k])
         text += "def main():\n" + "\n".join(m[2] for _, m in parts[k]) + "\n"
         file = folder / f"ops{k}.sct"
         file.write_text(text, encoding="utf-8")
         run = [str(EXE), "run", *flags, str(file)]
-        return file, subprocess.run(run, capture_output=True, text=True, cwd=ROOT, timeout=900)
+        env = os.environ | {"SCEPTER_GPU_REPORT": "1"}
+        return file, subprocess.run(
+            run, capture_output=True, text=True, cwd=ROOT, env=env, timeout=900
+        )
 
     with ThreadPoolExecutor(1 if args.gpu else 4) as pool:
         results = list(pool.map(execute, range(len(parts))))
@@ -494,13 +566,15 @@ def main() -> int:
                     what = "result" if k == 0 else f"gradient {k}"
                     print(f"{name}: {what} is off by {error:.3g} times the tolerance")
                     print(f"   got {got[:6]}\n  want {w[:6].tolist()}")
+    if args.gpu and not on_gpu([r.stderr for _, r in results], 1700):
+        bad += 1
     if not args.keep and bad == 0:
         for f in folder.iterdir():
             f.unlink()
         folder.rmdir()
-    label = " ".join(flags + (["--gpu"] if args.gpu else []))
+    label = " ".join(flags + (["--gpu"] if args.gpu else ["--guard"] if args.guard else []))
     print(
-        f"orb_vs_torch ops {label}: {len(todo) - min(bad, len(todo))}/{len(todo)} agree (worst error {worst:.2f} of the tolerance)"  # noqa: E501
+        f"orb_vs_torch ops {label}: {len(todo) - min(bad, len(todo))}/{len(todo)} agree (worst error {worst:.2g} of the tolerance)"  # noqa: E501
     )
     return 1 if bad else 0
 

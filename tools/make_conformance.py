@@ -530,7 +530,7 @@ prog(
     r"""
 def main():
     print("tab\there", "quote\"inside", "back\\slash", "nl\nnext")
-    print(r"raw\n stays \t raw", "")
+    print(r"raw\n stays \t raw", "", "|")
     print(["a\tb", "say \"hi\"", "back\\", "new\nline", "nul\0end"])
     s = "x\0y"
     print(len(s), s == "x\0y")
@@ -1488,6 +1488,8 @@ def main() -> int:
             continue
         text = "\n".join(lines + body) + "\n"
         (OUT / f"{i:02d}_{name}.sct").write_text(text, encoding="utf-8", newline="\n")
+    exe = ROOT / "target" / "debug" / ("scepter.exe" if os.name == "nt" else "scepter")
+    subprocess.run([str(exe), "fmt", str(OUT)], check=True)  # `python tasks.py check` wants that
     print(f"make_conformance: wrote {len(PROGRAMS) - bad} programs to {OUT.relative_to(ROOT)}")
     return 1 if bad else 0
 

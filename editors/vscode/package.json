@@ -1,0 +1,418 @@
+{
+  "name": "scepter",
+  "displayName": "Scepter",
+  "description": "Scepter language support: syntax highlighting, snippets, and a language server for live errors, tensor shapes on hover, go to definition and formatting.",
+  "version": "0.4.0",
+  "publisher": "aaronmcgeo",
+  "license": "Apache-2.0",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/aaronmcgeo/Scepter"
+  },
+  "homepage": "https://github.com/aaronmcgeo/Scepter/tree/main/editors/vscode#readme",
+  "bugs": {
+    "url": "https://github.com/aaronmcgeo/Scepter/issues"
+  },
+  "icon": "images/icon.png",
+  "galleryBanner": {
+    "color": "#121212",
+    "theme": "dark"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "keywords": [
+    "scepter",
+    "compiler",
+    "tensor",
+    "machine learning",
+    "autograd",
+    "language server"
+  ],
+  "engines": {
+    "vscode": "^1.105.0"
+  },
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onTaskType:scepter"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "In a folder that you do not trust, Scepter only uses the tools on your PATH and in your user settings, never programs or settings from the folder, and it does not run your code.",
+      "restrictedConfigurations": [
+        "scepter.serverPath",
+        "scepter.compilerPath"
+      ]
+    },
+    "virtualWorkspaces": {
+      "supported": "limited",
+      "description": "Colours, snippets and folding work. The language server and the compiler need files on disk."
+    }
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "scepter",
+        "aliases": [
+          "Scepter",
+          "scepter"
+        ],
+        "extensions": [
+          ".sct"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./images/file-light.svg",
+          "dark": "./images/file-dark.svg"
+        }
+      }
+    ],
+    "grammars": [
+      {
+        "language": "scepter",
+        "scopeName": "source.scepter",
+        "path": "./syntaxes/scepter.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "scepter",
+        "path": "./snippets/scepter.json"
+      }
+    ],
+    "configurationDefaults": {
+      "[scepter]": {
+        "editor.insertSpaces": true,
+        "editor.tabSize": 4,
+        "editor.detectIndentation": false,
+        "editor.rulers": [
+          100
+        ],
+        "editor.semanticHighlighting.enabled": true,
+        "editor.wordBasedSuggestions": "off"
+      }
+    },
+    "commands": [
+      {
+        "command": "scepter.run",
+        "title": "Run File",
+        "category": "Scepter",
+        "icon": "$(play)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "scepter.check",
+        "title": "Check File",
+        "category": "Scepter",
+        "icon": "$(check)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "scepter.build",
+        "title": "Build",
+        "category": "Scepter",
+        "icon": "$(tools)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "scepter.showVizierReport",
+        "title": "Show Vizier Report",
+        "category": "Scepter",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "scepter.emitC",
+        "title": "Emit C",
+        "category": "Scepter",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "scepter.emitLlvm",
+        "title": "Emit LLVM IR",
+        "category": "Scepter",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "scepter.format",
+        "title": "Format Document",
+        "category": "Scepter"
+      },
+      {
+        "command": "scepter.selectBackend",
+        "title": "Select Back End",
+        "category": "Scepter"
+      },
+      {
+        "command": "scepter.restartServer",
+        "title": "Restart Language Server",
+        "category": "Scepter"
+      },
+      {
+        "command": "scepter.showVersion",
+        "title": "Show Version",
+        "category": "Scepter"
+      },
+      {
+        "command": "scepter.openExample",
+        "title": "Open an Example",
+        "category": "Scepter"
+      }
+    ],
+    "menus": {
+      "editor/title/run": [
+        {
+          "command": "scepter.run",
+          "when": "resourceLangId == scepter && resourceScheme == file",
+          "group": "navigation@1"
+        },
+        {
+          "command": "scepter.check",
+          "when": "resourceLangId == scepter && resourceScheme == file",
+          "group": "navigation@2"
+        },
+        {
+          "command": "scepter.build",
+          "when": "resourceLangId == scepter && resourceScheme == file",
+          "group": "navigation@3"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "scepter.run",
+          "when": "editorLangId == scepter"
+        },
+        {
+          "command": "scepter.check",
+          "when": "editorLangId == scepter"
+        },
+        {
+          "command": "scepter.build",
+          "when": "editorLangId == scepter"
+        },
+        {
+          "command": "scepter.showVizierReport",
+          "when": "editorLangId == scepter"
+        },
+        {
+          "command": "scepter.emitC",
+          "when": "editorLangId == scepter"
+        },
+        {
+          "command": "scepter.emitLlvm",
+          "when": "editorLangId == scepter"
+        },
+        {
+          "command": "scepter.format",
+          "when": "editorLangId == scepter"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Scepter",
+      "properties": {
+        "scepter.serverPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine-overridable",
+          "markdownDescription": "The language server, `scepter-lsp`. When this is empty: a build in the open folder (`target/release`, then `target/debug`), then the one that comes with the extension, then the `PATH`."
+        },
+        "scepter.compilerPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine-overridable",
+          "markdownDescription": "The compiler, `scepter`. When this is empty it is looked for like the server."
+        },
+        "scepter.backend": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "llvm",
+            "c"
+          ],
+          "enumDescriptions": [
+            "LLVM when the C compiler is clang, else C",
+            "Generate LLVM IR (needs clang)",
+            "Generate C (works with clang, gcc and zig)"
+          ],
+          "default": "auto",
+          "description": "The code generator for running and building."
+        },
+        "scepter.device": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "cpu"
+          ],
+          "enumDescriptions": [
+            "A program that asks for the GPU gets it",
+            "Programs run on the CPU, even when they ask for the GPU"
+          ],
+          "default": "auto",
+          "description": "Where programs that are started from the editor may compute."
+        },
+        "scepter.inlayHints.types": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the types of new variables in the text."
+        },
+        "scepter.inlayHints.shapes": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the shapes of tensors where they are stored or returned."
+        },
+        "scepter.trace.server": {
+          "type": "string",
+          "scope": "window",
+          "enum": [
+            "off",
+            "messages",
+            "verbose"
+          ],
+          "default": "off",
+          "description": "Write the messages between the editor and the language server to the output channel."
+        }
+      }
+    },
+    "taskDefinitions": [
+      {
+        "type": "scepter",
+        "required": [
+          "command",
+          "file"
+        ],
+        "properties": {
+          "command": {
+            "type": "string",
+            "enum": [
+              "run",
+              "build",
+              "check"
+            ],
+            "description": "What to do with the file."
+          },
+          "file": {
+            "type": "string",
+            "description": "The program, for example ${file} or main.sct."
+          },
+          "release": {
+            "type": "boolean",
+            "default": false,
+            "description": "Optimize."
+          },
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Arguments for the program (with run)."
+          }
+        }
+      }
+    ],
+    "problemMatchers": [
+      {
+        "name": "scepter",
+        "label": "Scepter errors",
+        "owner": "scepter",
+        "source": "scepter",
+        "applyTo": "closedDocuments",
+        "severity": "error",
+        "fileLocation": [
+          "autoDetect",
+          "${workspaceFolder}"
+        ],
+        "pattern": [
+          {
+            "regexp": "^error\\[(E\\d{4})\\]: (.*)$",
+            "code": 1,
+            "message": 2
+          },
+          {
+            "regexp": "^\\s*--> (.*):(\\d+):(\\d+)$",
+            "file": 1,
+            "line": 2,
+            "column": 3
+          }
+        ]
+      }
+    ],
+    "walkthroughs": [
+      {
+        "id": "start",
+        "title": "Get started with Scepter",
+        "description": "Install the compiler, run a program, and let the compiler find a wrong shape for you.",
+        "steps": [
+          {
+            "id": "install",
+            "title": "Install the compiler",
+            "description": "Scepter needs its compiler and a C compiler such as clang.\n[Is it there?](command:scepter.showVersion)",
+            "media": {
+              "markdown": "walkthrough/install.md"
+            },
+            "completionEvents": [
+              "onContext:scepter.found"
+            ]
+          },
+          {
+            "id": "example",
+            "title": "Open an example",
+            "description": "A small program to play with.\n[Open an example](command:scepter.openExample)",
+            "media": {
+              "markdown": "walkthrough/example.md"
+            },
+            "completionEvents": [
+              "onCommand:scepter.openExample"
+            ]
+          },
+          {
+            "id": "run",
+            "title": "Run it",
+            "description": "Save the file, then press the play button above the editor, or:\n[Run File](command:scepter.run)",
+            "media": {
+              "markdown": "walkthrough/run.md"
+            },
+            "completionEvents": [
+              "onCommand:scepter.run"
+            ]
+          },
+          {
+            "id": "shapes",
+            "title": "See a shape error",
+            "description": "Shapes are part of a tensor's type, so a wrong one is an error before anything runs.",
+            "media": {
+              "markdown": "walkthrough/shapes.md"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "scripts": {
+    "check": "tsc --noEmit",
+    "bundle": "node esbuild.mjs",
+    "vscode:prepublish": "npm run check && node esbuild.mjs --production",
+    "test:grammar": "node -r ./test/grammar/no-early-exit.cjs node_modules/vscode-tmgrammar-test/dist/unit.js -g syntaxes/scepter.tmLanguage.json \"test/grammar/*.sct\"",
+    "test:unit": "npm run bundle && node --test out/test/unit/unit.test.js",
+    "test:editor": "npm run bundle && node out/test/start.js",
+    "test:package": "node test/package.mjs",
+    "test": "npm run check && npm run test:grammar && npm run test:unit && npm run test:editor",
+    "licenses": "cargo about generate -c licenses/about.toml -m ../../compiler/scepter-lsp/Cargo.toml --locked --fail licenses/about.hbs -o licenses/rust.md",
+    "package": "vsce package"
+  },
+  "devDependencies": {
+    "@types/mocha": "10.0.10",
+    "@types/node": "24.19.5",
+    "@types/vscode": "1.105.0",
+    "@vscode/test-electron": "4.0.0",
+    "@vscode/vsce": "4.1.1",
+    "esbuild": "0.28.2",
+    "mocha": "12.0.3",
+    "typescript": "7.1.2",
+    "vscode-tmgrammar-test": "0.1.3"
+  },
+  "dependencies": {
+    "vscode-languageclient": "12.0.0"
+  }
+}

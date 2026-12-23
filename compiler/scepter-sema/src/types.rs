@@ -77,6 +77,20 @@ impl Prim {
         matches!(self, Prim::I8 | Prim::I16 | Prim::I32 | Prim::I64)
     }
 
+    /// Can a SIMD vector hold lanes of this type? (The widths every target has: 32 and 64 bits.)
+    pub fn in_vector(&self) -> bool {
+        matches!(self, Prim::F32 | Prim::F64 | Prim::I32 | Prim::I64)
+    }
+
+    /// The whole-number type of the same width: what a comparison of these lanes gives.
+    pub fn mask(self) -> Prim {
+        if self.bits() == 32 {
+            Prim::I32
+        } else {
+            Prim::I64
+        }
+    }
+
     pub fn is_float(self) -> bool {
         matches!(self, Prim::F32 | Prim::F64)
     }

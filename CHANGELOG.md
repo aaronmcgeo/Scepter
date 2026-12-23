@@ -2,6 +2,44 @@
 
 All notable changes to Scepter. Versions follow [Semantic Versioning](https://semver.org).
 
+## [0.4.0] - unreleased
+
+A faster Orb, GPUs through Vulkan, a formatter, a language server and an extension for VS Code.
+
+### Added
+
+- **GPUs** (docs/gpu.md): `orb.device("gpu")` computes on GPUs of every vendor through Vulkan, with nothing but the
+  graphics driver. On chips where CPU and GPU share memory nothing is copied. `--gpu-report`, `SCEPTER_GPU`.
+- **`scepter fmt`**: one style for `.sct` files, with `--check`.
+- **`scepter lsp`** (docs/lsp.md): errors while typing, hover with tensor shapes, completion, rename, quick fixes and
+  more, for every editor that speaks the Language Server Protocol.
+- **An extension for VS Code** (editors/vscode/); settings for Neovim and Helix in docs/editors.md.
+- `nn.CausalSelfAttention.extend` and `nn.attention_cache`: writing text costs one position per token.
+- SIMD vectors: `vec[i32, 8]`, `vec[i64, 4]`, `fma`, comparisons and `select`, `& | ^`, `.max()`, `.min()` (DQ-66).
+- `##` comments above a definition are its documentation, shown by editors.
+- `python tasks.py bench-compare` races the last release against the working tree and fails when a row is more than 5%
+  slower; bench/history.md keeps one set of results per release.
+
+### Changed
+
+- Attention, `LayerNorm`, linear layers with a bias and GELU are single operations on the CPU (docs/vizier.md). A small
+  GPT trains and runs in about 0.6 of the time and two thirds of the memory of v0.3.0.
+- `reshape` shows the same memory whenever that is possible, instead of copying.
+- `orb.set_parameters` leaves every tensor on its device, so that it can move a model to the GPU.
+- `with orb.step():` and gradient clipping wait for a GPU once, not once per tensor.
+- The build cache notices changes of the runtime.
+
+### Fixed
+
+- A whole-number tensor and a whole number that is not known when compiling (`orb.arange(n) + at`) crashed the compiler.
+  Present in v0.3.0.
+
+### Known limits
+
+- The fused operations are for the CPU only, GELU excepted. On laptops with an integrated GPU the CPU is usually faster.
+- GPUs with memory of their own work, but slowly, and have not been tried.
+- `grad` of a `grad` does not go through attention and matrix products (as before).
+
 ## [0.3.0] - 2026-12-22
 
 Tensors, gradients and Orb, a library for neural networks, on the CPU.

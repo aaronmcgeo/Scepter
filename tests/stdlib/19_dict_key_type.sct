@@ -1,8 +1,10 @@
 # Shows: dict keys and set items must be integers, bool or str.
 # Expected output comes from the Python prototype (the reference).
 
+
 def main():
     m: dict[f64, i64] = dict()
     print(len(m))
+
 
 # expect error[E0303]

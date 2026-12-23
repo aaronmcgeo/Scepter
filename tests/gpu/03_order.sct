@@ -1,0 +1,57 @@
+# The CPU and the GPU take turns on the same memory. Every line would be wrong if one of them did not wait
+# for the other, or if a buffer were used again too early.
+
+import orb
+from std import env
+
+
+def main():
+    gpu = orb.device(env.args()[0])
+    cpu = orb.device("cpu")
+    n = 300000
+
+    # A long chain: each round needs the one before, over many batches.
+    x = orb.ones(n).to(gpu)
+    for i in range(500):
+        x = x * 0.5 + 1.0
+    print("chain", (x.to(cpu) - 2.0).abs().max().item())
+
+    # Read on the CPU in every round.
+    y = orb.zeros(n).to(gpu)
+    total = 0.0
+    for i in range(100):
+        y = y + 1.0
+        total += f64(y.to(cpu)[n - 1].item())
+    print("turns", total - 5050.0)
+
+    # The CPU writes, the GPU reads what it wrote, and the CPU writes again.
+    z = orb.zeros(4, n)
+    keep: list[Tensor[f32, ?]] = []
+    for i in range(40):
+        z[i % 4] = f64(i)
+        keep.append(z.to(gpu).sum(0))
+    last = keep[39].to(cpu)
+    print("writes", last.max().item() - 150.0, last.min().item() - 150.0)
+    print("kept", keep[3].to(cpu).max().item() - 6.0, keep[0].to(cpu).max().item())
+
+    # Changing a tensor must not change the same one on the other device.
+    a = orb.ones(3, n).to(gpu)
+    b = a.to(cpu)
+    b[0] = 5.0
+    print("apart", a.to(cpu).max().item() - 1.0, b.max().item() - 5.0)
+    c = b.to(gpu)
+    b[1] = 7.0
+    print("apart_back", c.to(cpu).max().item() - 5.0, b.max().item() - 7.0)
+
+    # Many buffers that are given back while the GPU still uses them.
+    s = orb.zeros(1).to(gpu)
+    for i in range(200):
+        t = orb.full(f64(i), 5000).to(gpu)
+        u = t * 2.0 - t
+        s = s + u.mean()
+    print("reuse", s.to(cpu)[0].item() - 19900.0)
+
+    # f64 has no shader: the CPU does that in between.
+    d = orb.ones(n).to(gpu)
+    e = ((d + 1.0).to_f64() * 0.5).to_f32() + d
+    print("mixed", (e.to(cpu) - 2.0).abs().max().item(), e.device_of() - gpu)

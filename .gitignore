@@ -31,3 +31,11 @@ bench/RESULTS-ci.md
 # Private prompts and restructure records
 .private/
 examples/ai/data/
+
+# VS Code extension
+editors/vscode/node_modules/
+editors/vscode/dist/
+editors/vscode/out/
+editors/vscode/.vscode-test/
+*.vsix
+editors/vscode/server/

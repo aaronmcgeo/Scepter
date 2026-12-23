@@ -1,6 +1,7 @@
 # Shows: range over unsigned types, including near the maximum.
 # Expected output comes from the Python prototype (the reference).
 
+
 def main():
     top: u8 = 255
     count = 0
@@ -14,6 +15,7 @@ def main():
     lo: u64 = 5
     for i in range(lo):
         print(i)
+
 
 # expect: 255
 # expect: 250

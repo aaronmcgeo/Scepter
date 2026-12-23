@@ -120,9 +120,30 @@ sct_tensor sct_t_matmul_back_b(sct_tensor g, sct_tensor a, sct_tensor b, const s
     return r;
 }
 
+/* Rows lo .. hi of a slice: env = {to, from, rows of `to` apart, items of a row, is it f32}. */
+static void add_slice_body(void *const *env, int64_t lo, int64_t hi) {
+    const int64_t apart = *(const int64_t *)env[2], n = *(const int64_t *)env[3];
+    for (int64_t i = lo; i < hi; i++) {
+        if (env[4] != NULL) {
+            float *restrict y = (float *)env[0] + i * apart;
+            const float *restrict x = (const float *)env[1] + i * n;
+            for (int64_t j = 0; j < n; j++) y[j] += x[j];
+        } else {
+            double *restrict y = (double *)env[0] + i * apart;
+            const double *restrict x = (const double *)env[1] + i * n;
+            for (int64_t j = 0; j < n; j++) y[j] += x[j];
+        }
+    }
+}
+
 sct_tensor sct_t_add_slice(sct_tensor to, sct_tensor g, sct_tensor like, int64_t axis, int64_t start,
                            const sct_loc *loc) {
     if (to == NULL) to = sct_t_like(like, 0);
+    if (to->st->device == SCT_GPU && to->dtype == SCT_F32) {
+        if (!sct_t_unique(to) || !sct_t_contiguous(to)) THEN(to, sct_t_copy(to));
+        int k = (int)(axis < 0 ? axis + to->ndim : axis);
+        if (sct_gpu_place(to, to->offset + start * to->stride[k], to->stride, g, true)) return to;
+    }
     if (g->st->device != SCT_CPU || to->dtype > SCT_F64) {
         sct_tensor part = sct_t_unslice(g, like, axis, start, loc);
         to = sct_t_accumulate(to, part, loc);
@@ -135,14 +156,12 @@ sct_tensor sct_t_add_slice(sct_tensor to, sct_tensor g, sct_tensor like, int64_t
     for (int i = 0; i < k; i++) outer *= to->shape[i];
     for (int i = k + 1; i < to->ndim; i++) inner *= to->shape[i];
     sct_tensor from = sct_t_contiguous(g) ? sct_t_share(g) : sct_t_copy(g);
-    const char *x = (const char *)sct_t_data(from);
-    char *y = (char *)sct_t_data(to);
     SCT_TIME("(add_slice)", outer * n * inner);
-    for (int64_t i = 0; i < outer; i++) {
-        int64_t a = (i * to->shape[k] + start) * inner, b = i * n * inner;
-        if (to->dtype == SCT_F32) for (int64_t j = 0; j < n * inner; j++) ((float *)y)[a + j] += ((const float *)x)[b + j];
-        else for (int64_t j = 0; j < n * inner; j++) ((double *)y)[a + j] += ((const double *)x)[b + j];
-    }
+    int64_t apart = to->shape[k] * inner, row = n * inner;
+    char *y = (char *)sct_t_data(to) + (size_t)(start * inner) * sct_dtype_size(to->dtype);
+    void *env[] = {y, sct_t_data(from), &apart, &row, to->dtype == SCT_F32 ? to : NULL};
+    if (outer * row > 32768) sct_par_for(add_slice_body, env, 0, outer);
+    else add_slice_body(env, 0, outer);
     sct_drop(&from->hdr);
     return to;
 }

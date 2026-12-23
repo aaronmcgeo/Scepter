@@ -1,11 +1,13 @@
 # Shows: an integer power with a negative exponent.
 # Expected output comes from the Python prototype (the reference).
 
+
 def main():
     a: i64 = 2
     b: i64 = -1
     print(a ** 3)
     print(a ** b)
+
 
 # expect: 8
 # expect runtime error[E0505]

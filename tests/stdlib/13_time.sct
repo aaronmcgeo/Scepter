@@ -3,6 +3,7 @@
 
 import std.time
 
+
 def main():
     a = std.time.now_ns()
     b = std.time.now_ns()
@@ -12,6 +13,7 @@ def main():
     print(w.elapsed_ms() >= 15.0, w.elapsed_ns() >= 15000000)
     w.restart()
     print(w.elapsed_ms() < 1000.0)
+
 
 # expect: True True
 # expect: True True

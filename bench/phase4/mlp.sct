@@ -4,6 +4,7 @@ import orb
 from orb import nn, optim
 from std import env, time
 
+
 model Mlp:
     a: nn.Linear
     b: nn.Linear
@@ -13,14 +14,21 @@ model Mlp:
         h = orb.relu(self.a.forward(x))
         return self.c.forward(orb.relu(self.b.forward(h)))
 
+
 def loss(m: Mlp, x: Tensor[f32, B, N], y: Tensor[i64, B]) -> Tensor[f32]:
     return orb.cross_entropy(m.forward(x), y)
 
+
 def main():
+    device = orb.device(env.args()[0])
     steps = len(env.args()[1])
     m = Mlp(nn.linear(784, 512, 1), nn.linear(512, 512, 3), nn.linear(512, 10, 5))
-    x = orb.randn(1, 128, 784)
-    y = (orb.rand(2, 128) * 10.0).to_i64()
+    moved: list[Tensor[f32, *S]] = []
+    for p in orb.parameters(m):
+        moved.append(p.to(device))
+    orb.set_parameters(m, moved)
+    x = orb.randn(1, 128, 784).to(device)
+    y = (orb.rand(2, 128) * 10.0).to_i64().to(device)
     opt = optim.AdamW(0.001)
     watch = time.stopwatch()
     for i in range(steps + 5):
@@ -33,7 +41,7 @@ def main():
             print("mlp_train", watch.elapsed_ms())
     for i in range(steps + 5):
         watch.restart()
-        m.forward(x).numel()
+        m.forward(x)[0][0].item()  # reading an item waits for a GPU
         if i >= 5:
             print("mlp_infer", watch.elapsed_ms())
     print("peak", orb.memory(1))

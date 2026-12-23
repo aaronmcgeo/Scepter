@@ -1,7 +1,8 @@
 # std.string: working with text. docs/stdlib/string.md
 # Positions count characters (code points), like len(). Case conversion and whitespace are ASCII.
 
-# The byte offset where character number `index` starts (clamped to the ends).
+
+## The byte offset where character number `index` starts (clamped to the ends).
 def _byte_at(s: str, index: i64) -> i64:
     n = __str_byte_len(s)
     if index <= 0:
@@ -17,11 +18,13 @@ def _byte_at(s: str, index: i64) -> i64:
         b += 1
     return n
 
+
 def _is_space(byte: i64) -> bool:
     return byte == 32 or byte == 9 or byte == 10 or byte == 13 or byte == 11 or byte == 12
 
-# Characters from `start` up to (not including) `end`. Negative positions count from the end, and
-# positions past either end are clamped, as in Python.
+
+## Characters from `start` up to (not including) `end`. Negative positions count from the end, and
+## positions past either end are clamped, as in Python.
 def slice(s: str, start: i64, end: i64) -> str:
     n = len(s)
     a = start
@@ -36,17 +39,20 @@ def slice(s: str, start: i64, end: i64) -> str:
         return ""
     return __str_slice(s, _byte_at(s, a), _byte_at(s, b))
 
-# The position of the first `sub` in `s`, or -1.
+
+## The position of the first `sub` in `s`, or -1.
 def find(s: str, sub: str) -> i64:
     b = __str_find(s, sub, 0)
     if b < 0:
         return -1
     return len(__str_slice(s, 0, b))
 
+
 def contains(s: str, sub: str) -> bool:
     return __str_find(s, sub, 0) >= 0
 
-# How many times `sub` occurs (not overlapping). An empty `sub` occurs len(s) + 1 times.
+
+## How many times `sub` occurs (not overlapping). An empty `sub` occurs len(s) + 1 times.
 def count(s: str, sub: str) -> i64:
     if sub == "":
         return len(s) + 1
@@ -57,15 +63,18 @@ def count(s: str, sub: str) -> i64:
         at = __str_find(s, sub, at + __str_byte_len(sub))
     return total
 
+
 def starts_with(s: str, prefix: str) -> bool:
     return __str_slice(s, 0, __str_byte_len(prefix)) == prefix
+
 
 def ends_with(s: str, suffix: str) -> bool:
     n = __str_byte_len(s)
     m = __str_byte_len(suffix)
     return m <= n and __str_slice(s, n - m, n) == suffix
 
-# The pieces of `s` between the separators. An empty `sep` splits into single characters.
+
+## The pieces of `s` between the separators. An empty `sep` splits into single characters.
 def split(s: str, sep: str) -> list[str]:
     out: list[str] = []
     if sep == "":
@@ -89,7 +98,8 @@ def split(s: str, sep: str) -> list[str]:
     out.append(__str_slice(s, start, __str_byte_len(s)))
     return out
 
-# The words of `s`: pieces between runs of whitespace, none of them empty.
+
+## The words of `s`: pieces between runs of whitespace, none of them empty.
 def split_whitespace(s: str) -> list[str]:
     out: list[str] = []
     n = __str_byte_len(s)
@@ -104,6 +114,7 @@ def split_whitespace(s: str) -> list[str]:
             out.append(__str_slice(s, start, b))
     return out
 
+
 def join(parts: list[str], sep: str) -> str:
     out = ""
     first = True
@@ -114,7 +125,8 @@ def join(parts: list[str], sep: str) -> str:
         first = False
     return out
 
-# Every `old` replaced by `new`. An empty `old` leaves `s` unchanged.
+
+## Every `old` replaced by `new`. An empty `old` leaves `s` unchanged.
 def replace(s: str, old: str, new: str) -> str:
     if old == "":
         return s
@@ -130,14 +142,18 @@ def replace(s: str, old: str, new: str) -> str:
     out += __str_slice(s, start, __str_byte_len(s))
     return out
 
+
 def upper(s: str) -> str:
     return __str_upper(s)
+
 
 def lower(s: str) -> str:
     return __str_lower(s)
 
+
 def strip(s: str) -> str:
     return lstrip(rstrip(s))
+
 
 def lstrip(s: str) -> str:
     n = __str_byte_len(s)
@@ -146,17 +162,20 @@ def lstrip(s: str) -> str:
         b += 1
     return __str_slice(s, b, n)
 
+
 def rstrip(s: str) -> str:
     n = __str_byte_len(s)
     while n > 0 and _is_space(__str_byte(s, n - 1)):
         n -= 1
     return __str_slice(s, 0, n)
 
+
 def repeat(s: str, times: i64) -> str:
     out = ""
     for i in range(times):
         out += s
     return out
+
 
 def is_digit(s: str) -> bool:
     n = __str_byte_len(s)
@@ -168,6 +187,7 @@ def is_digit(s: str) -> bool:
             return False
     return True
 
+
 def is_alpha(s: str) -> bool:
     n = __str_byte_len(s)
     if n == 0:
@@ -178,7 +198,8 @@ def is_alpha(s: str) -> bool:
             return False
     return True
 
-# A whole number: an optional sign and decimal digits, nothing else.
+
+## A whole number: an optional sign and decimal digits, nothing else.
 def to_int(s: str) -> Result[i64, str]:
     n = __str_byte_len(s)
     b = 0
@@ -205,7 +226,8 @@ def to_int(s: str) -> Result[i64, str]:
         return Ok(-value)
     return Ok(value)
 
-# A decimal number: optional sign, digits with an optional fraction, an optional exponent.
+
+## A decimal number: optional sign, digits with an optional fraction, an optional exponent.
 def to_float(s: str) -> Result[f64, str]:
     n = __str_byte_len(s)
     b = 0

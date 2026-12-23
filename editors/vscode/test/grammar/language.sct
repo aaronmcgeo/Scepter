@@ -1,0 +1,117 @@
+# SYNTAX TEST "source.scepter" "every kind of token"
+
+## Twice as much.
+# <-- comment.line.documentation.scepter punctuation.definition.comment.scepter
+# note
+#^^^^^ comment.line.number-sign.scepter
+
+import std.math
+# <------ keyword.control.import.scepter
+#      ^^^^^^^^ entity.name.namespace.scepter
+from orb import nn
+# <---- keyword.control.import.scepter
+#    ^^^ entity.name.namespace.scepter
+#        ^^^^^^ keyword.control.import.scepter
+#               ^^ variable.other.scepter
+
+LIMIT: i64 = 0xFF_00u8
+# <----- variable.other.constant.scepter
+#      ^^^ support.type.primitive.scepter
+#            ^^^^^^^ constant.numeric.hex.scepter
+#                   ^^ storage.type.numeric.scepter
+
+struct Point:
+# <------ storage.type.struct.scepter
+#      ^^^^^ entity.name.type.scepter
+    x: f64 = 1.5e-3f32
+#   ^ variable.other.scepter
+#      ^^^ support.type.primitive.scepter
+#            ^^^^^^ constant.numeric.float.scepter
+#                  ^^^ storage.type.numeric.scepter
+
+model Net:
+# <----- storage.type.struct.scepter
+#     ^^^ entity.name.type.scepter
+
+enum Shape:
+# <---- storage.type.struct.scepter
+
+def f(self, x: Tensor[f32, B, 784, ?, *S], p: geo.Point) -> list[i64]:
+# <--- storage.type.function.scepter
+#   ^ entity.name.function.scepter
+#     ^^^^ variable.language.self.scepter
+#           ^ variable.parameter.scepter
+#              ^^^^^^ support.type.tensor.scepter
+#                     ^^^ support.type.primitive.scepter
+#                          ^ variable.other.dimension.scepter
+#                             ^^^ constant.numeric.integer.scepter
+#                                  ^ constant.language.dimension.scepter
+#                                     ^ keyword.operator.rest.scepter
+#                                      ^ variable.other.dimension.scepter
+#                                          ^ variable.parameter.scepter
+#                                             ^^^ entity.name.type.scepter
+#                                                 ^^^^^ entity.name.type.scepter
+#                                                      ^ punctuation.definition.parameters.end.scepter
+#                                                        ^^ keyword.operator.arrow.scepter
+#                                                           ^^^^ support.type.builtin.scepter
+
+def long(
+    a: i64,  # why
+#   ^ variable.parameter.scepter
+#            ^^^^^ comment.line.number-sign.scepter
+    b: i64,
+#   ^ variable.parameter.scepter
+):
+# <- punctuation.definition.parameters.end.scepter
+    par for i in range(0b101, 0o17):
+#   ^^^ keyword.control.parallel.scepter
+#       ^^^ keyword.control.loop.scepter
+#             ^^ keyword.operator.logical.scepter
+#                ^^^^^ support.function.builtin.scepter
+#                      ^^^^^ constant.numeric.binary.scepter
+#                             ^^^^ constant.numeric.octal.scepter
+        y = x @ self.w ** 2 |> relu
+#           ^ variable.other.scepter
+#             ^ keyword.operator.matmul.scepter
+#               ^^^^ variable.language.self.scepter
+#                    ^ variable.other.property.scepter
+#                      ^^ keyword.operator.arithmetic.scepter
+#                           ^^ keyword.operator.pipe.scepter
+        y //= 1_000
+#         ^^^ keyword.operator.assignment.compound.scepter
+#             ^^^^^ constant.numeric.integer.scepter
+        g = grad(loss)(w.sum(), Point(1.0))
+#           ^^^^ support.function.gradient.scepter
+#                        ^^^ entity.name.function.member.scepter
+#                               ^^^^^ entity.name.type.scepter
+        print("a\n\"b\q", r"c:\d")
+#             ^^^^^^^^^^ string.quoted.double.scepter
+#               ^^ constant.character.escape.scepter
+#                 ^^ constant.character.escape.scepter
+#                    ^^ invalid.illegal.escape.scepter
+#                         ^ storage.type.string.scepter
+#                          ^^^^^^ string.quoted.double.raw.scepter
+    match a >> 2 & 1:
+#   ^^^^^ keyword.control.conditional.scepter
+#           ^^ keyword.operator.bitwise.scepter
+#                ^ keyword.operator.bitwise.scepter
+        case Shape.Circle(r):
+#       ^^^^ keyword.control.conditional.scepter
+#                  ^^^^^^ entity.name.function.member.scepter
+            return x if not True else Nothing
+#           ^^^^^^ keyword.control.flow.scepter
+#                    ^^ keyword.control.conditional.scepter
+#                       ^^^ keyword.operator.logical.scepter
+#                           ^^^^ constant.language.scepter
+#                                     ^^^^^^^ constant.language.scepter
+    comptime:
+#   ^^^^^^^^ keyword.control.flow.scepter
+        with orb.step():
+#       ^^^^ keyword.control.flow.scepter
+            a.match = 1
+#             ^^^^^ variable.other.property.scepter
+    class = "not closed
+#   ^^^^^ invalid.illegal.reserved.scepter
+#           ^^^^^^^^^^^ string.quoted.double.scepter
+    b = 1
+#   ^ variable.other.scepter - string

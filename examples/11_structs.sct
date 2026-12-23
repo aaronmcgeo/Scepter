@@ -1,9 +1,11 @@
 # Shows: struct definition, construction (by position and by keyword), field access and update.
 # Spec sections: Structs and methods, Lists.
 
+
 struct Point:
     x: f64
     y: f64
+
 
 def main():
     p = Point(1.0, 2.0)
@@ -12,12 +14,13 @@ def main():
     p.x = 10.0
     p.y += 0.5
     print(p.x, p.y)
-    r = p                       # structs are references: r and p are the same object
+    r = p  # structs are references: r and p are the same object
     r.x = 99.0
     print(p.x)
     print(q)
     pts: list[Point] = [p, q]
     print(len(pts), pts[1].y)
+
 
 # expect: 1.0 2.0
 # expect: 10.0 2.5

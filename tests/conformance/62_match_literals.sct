@@ -1,6 +1,7 @@
 # Shows: match on integers, strings and bools.
 # Expected output comes from the Python prototype (the reference).
 
+
 def describe(n: i64) -> str:
     match n:
         case 0:
@@ -14,6 +15,7 @@ def describe(n: i64) -> str:
         case _:
             return "many"
 
+
 def cmd(s: str) -> i64:
     match s:
         case "go":
@@ -25,6 +27,7 @@ def cmd(s: str) -> i64:
         case other:
             return len(other)
 
+
 def flag(b: bool) -> str:
     match b:
         case True:
@@ -32,11 +35,13 @@ def flag(b: bool) -> str:
         case False:
             return "no"
 
+
 def main():
     for n in [0, 1, -1, 5, 9223372036854775807]:
         print(describe(n))
     print(cmd("go"), cmd("stop"), cmd(""), cmd("hello"))
     print(flag(True), flag(1 > 2))
+
 
 # expect: zero
 # expect: one

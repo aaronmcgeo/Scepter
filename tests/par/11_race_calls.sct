@@ -1,6 +1,7 @@
 # Shows: the race checker: calls of functions and methods that change their arguments, and output.
 # Expected output comes from the Python prototype (the reference).
 
+
 struct Counter:
     n: i64
 
@@ -10,17 +11,22 @@ struct Counter:
     def get(self) -> i64:
         return self.n
 
+
 def fill(xs: list[i64]):
     xs.append(1)
+
 
 def fill_twice(xs: list[i64]):
     fill(xs)
 
+
 def show(x: i64):
     print(x)
 
+
 def length(xs: list[i64]) -> i64:
     return len(xs)
+
 
 def main():
     out: list[i64] = [0, 0]
@@ -35,6 +41,7 @@ def main():
         print(i)
         mine = Counter(i)
         mine.bump()
+
 
 # expect error[E0415]
 # expect error[E0415]

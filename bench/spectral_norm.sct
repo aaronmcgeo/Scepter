@@ -4,8 +4,10 @@
 
 N: i64 = 1000
 
+
 def a(i: i64, j: i64) -> f64:
     return 1.0 / f64((i + j) * (i + j + 1) // 2 + i + 1)
+
 
 def times(v: list[f64], out: list[f64]):
     for i in range(N):
@@ -14,6 +16,7 @@ def times(v: list[f64], out: list[f64]):
             s += a(i, j) * v[j]
         out[i] = s
 
+
 def times_transposed(v: list[f64], out: list[f64]):
     for i in range(N):
         s = 0.0
@@ -21,9 +24,11 @@ def times_transposed(v: list[f64], out: list[f64]):
             s += a(j, i) * v[j]
         out[i] = s
 
+
 def times_ata(v: list[f64], out: list[f64], tmp: list[f64]):
     times(v, tmp)
     times_transposed(tmp, out)
+
 
 def main():
     u: list[f64] = []

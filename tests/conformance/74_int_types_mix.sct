@@ -1,6 +1,7 @@
 # Shows: arithmetic in every integer width.
 # Expected output comes from the Python prototype (the reference).
 
+
 def main():
     a: i8 = 100
     b: i16 = 30000
@@ -11,6 +12,7 @@ def main():
     print(a // 3, b % 7, c // -3, d % 7, e // 3)
     print(a * 1, b - 30000, c - c, d - d, e % e)
     print(i64(a) * i64(b) * i64(c), u64(e) * u64(e))
+
 
 # expect: 127 32767 2147483647 65535 4294967295
 # expect: 33 5 -666666667 3 1333333333

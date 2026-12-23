@@ -1,13 +1,16 @@
 # Shows: a struct referenced from several places, then let go piece by piece.
 # Expected output comes from the Python prototype (the reference).
 
+
 struct Item:
     name: str
     qty: i64
 
+
 struct Bag:
     items: list[Item]
     owner: str
+
 
 def main():
     a = Item("apple", 3)
@@ -20,6 +23,7 @@ def main():
     print(len(bag.items), a.name, other.items[0].name)
     other.items[0].name = "plum"
     print(b.name)
+
 
 # expect: 10 10 ann-copy
 # expect: 0 apple pear

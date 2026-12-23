@@ -81,7 +81,8 @@ SCT_K float sct_k_sincos_f32(float x, int32_t q) {
 SCT_K float sct_k_sin_f32(float x) { return sct_k_sincos_f32(x, 0); }
 SCT_K float sct_k_cos_f32(float x) { return sct_k_sincos_f32(x, 1); }
 
-SCT_K float sct_k_erf_f32(float x) {
+/* erf(x), where `e` is exp(-x * x). */
+SCT_K float sct_erf_with(float x, float e) {
     float a = fabsf(x), z = x * x;
     float small = (((((7.853861353153693e-5f * z - 8.010193625184903e-4f) * z + 5.188327685732524e-3f) * z -
                      2.685381193529856e-2f) * z + 1.128358514861418e-1f) * z - 3.761262582423300e-1f) * z +
@@ -94,12 +95,22 @@ SCT_K float sct_k_erf_f32(float x) {
     float r = ((((((-1.047766399936249e+1f * y + 1.297719955372516e+1f) * y - 7.495518717768503f) * y +
                   2.921019019210786f) * y - 1.015265279202700f) * y + 4.218463358204948e-1f) * y -
                2.820767439740514e-1f) * y + 5.641895067754075e-1f;
-    float big = 1.0f - sct_k_exp_f32(-b * b) * q * (b < 2.0f ? p : r);
+    float big = 1.0f - e * q * (b < 2.0f ? p : r);
     big = x < 0.0f ? -big : big;
     float v = a < 1.0f ? small : big;
     return x != x ? x : v;
 }
 
+SCT_K float sct_k_erf_f32(float x) { return sct_erf_with(x, sct_k_exp_f32(-x * x)); }
+
+/* x * P(Z <= x) for a normal Z, and its derivative P(Z <= x) + x * density(x). */
+SCT_K float sct_k_gelu_f32(float x) {
+    return x * 0.5f * (1.0f + sct_k_erf_f32(x * 0.70710678118654752f));
+}
+SCT_K float sct_k_gelu_slope_f32(float x) {
+    float u = x * 0.70710678118654752f, e = sct_k_exp_f32(-u * u);
+    return 0.5f * (1.0f + sct_erf_with(u, e)) + x * e * 0.39894228040143268f;
+}
 SCT_K float sct_k_sqrt_f32(float x) { return sqrtf(x); }
 SCT_K float sct_k_rsqrt_f32(float x) { return 1.0f / sqrtf(x); }
 SCT_K float sct_k_floor_f32(float x) { return floorf(x); }
@@ -111,6 +122,10 @@ SCT_K double sct_k_tanh_f64(double x) { return tanh(x); }
 SCT_K double sct_k_sin_f64(double x) { return sin(x); }
 SCT_K double sct_k_cos_f64(double x) { return cos(x); }
 SCT_K double sct_k_erf_f64(double x) { return erf(x); }
+SCT_K double sct_k_gelu_f64(double x) { return x * 0.5 * (1.0 + erf(x * 0.7071067811865476)); }
+SCT_K double sct_k_gelu_slope_f64(double x) {
+    return 0.5 * (1.0 + erf(x * 0.7071067811865476)) + x * exp(-0.5 * x * x) * 0.3989422804014327;
+}
 SCT_K double sct_k_sqrt_f64(double x) { return sqrt(x); }
 SCT_K double sct_k_rsqrt_f64(double x) { return 1.0 / sqrt(x); }
 SCT_K double sct_k_floor_f64(double x) { return floor(x); }

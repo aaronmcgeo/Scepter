@@ -4,6 +4,7 @@
 import std.fs
 import std.time
 
+
 def main():
     path = "_fs_test_" + str(std.time.now_ns()) + ".txt"
     print(std.fs.exists(path))
@@ -22,6 +23,7 @@ def main():
             print("unexpected", b)
         case Err(e):
             print("remove failed:", std.fs.exists(path))
+
 
 # expect: False
 # expect: Ok(8)

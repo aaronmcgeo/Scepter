@@ -23,6 +23,9 @@ from safetensors.torch import load_file, save_file
 from torch import nn
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+from gpu_report import on_gpu  # noqa: E402
+
 EXE = ROOT / "target" / "debug" / ("scepter.exe" if os.name == "nt" else "scepter")
 
 
@@ -95,7 +98,10 @@ def main() -> int:
     ap.add_argument("--no-fuse", action="store_true")
     ap.add_argument("--backend")
     ap.add_argument("--gpu", action="store_true")
+    ap.add_argument("--guard", action="store_true", help="stop at accesses outside of a buffer")
     args = ap.parse_args()
+    if args.guard:
+        os.environ["SCEPTER_CFLAGS"] = "-DSCT_GUARD"
     torch.manual_seed(5)
     model = Gpt()
     ids = torch.randint(0, 11, (3, 7))
@@ -134,12 +140,15 @@ def main() -> int:
 
         cmd = [str(EXE), "run", *flags, str(Path(__file__).with_suffix(".sct")), "--", d]
         cmd.append("gpu" if args.gpu else "cpu")
-        r = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT)
+        env = os.environ | {"SCEPTER_GPU_REPORT": "1"}
+        r = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT, env=env)
         if r.returncode != 0:
             print(f"exit code {r.returncode}", r.stdout + r.stderr)
             return 1
         got = load_file(f"{d}/out.safetensors")
     bad = 0
+    if args.gpu and not on_gpu([r.stderr], 1500):
+        bad += 1
     if r.stdout.split() != ["8", "hold", "45", "4"]:
         print("the data functions printed", r.stdout)
         bad += 1
@@ -159,9 +168,9 @@ def main() -> int:
         if not error <= tolerance:
             print(f"{name}: off by {error:.3g} {tuple(g.shape)} {tuple(w.shape)}")
             bad += 1
-    label = " ".join(flags + (["--gpu"] if args.gpu else []))
+    label = " ".join(flags + (["--gpu"] if args.gpu else ["--guard"] if args.guard else []))
     agree = f"{len(want) - bad}/{len(want)} tensors agree"
-    print(f"orb_vs_torch nn {label}: {agree} (worst error {worst:.2f} of the tolerance)")
+    print(f"orb_vs_torch nn {label}: {agree} (worst error {worst:.2g} of the tolerance)")
     return 1 if bad else 0
 
 

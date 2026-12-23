@@ -2,114 +2,98 @@
 source: compiler/scepter-syntax/tests/snapshots.rs
 expression: dump_tokens(&tokens)
 ---
-4:1    DEF        'def'
-4:5    NAME       'classify'
-4:13   LPAREN     '('
-4:14   NAME       'n'
-4:15   COLON      ':'
-4:17   NAME       'i64'
-4:20   RPAREN     ')'
-4:22   ARROW      '->'
-4:25   NAME       'str'
-4:28   COLON      ':'
-4:29   NEWLINE
-5:1    INDENT
-5:5    IF         'if'
-5:8    NAME       'n'
-5:10   LT         '<'
-5:12   INT        '0'
-5:13   COLON      ':'
-5:14   NEWLINE
+5:1    DEF        'def'
+5:5    NAME       'classify'
+5:13   LPAREN     '('
+5:14   NAME       'n'
+5:15   COLON      ':'
+5:17   NAME       'i64'
+5:20   RPAREN     ')'
+5:22   ARROW      '->'
+5:25   NAME       'str'
+5:28   COLON      ':'
+5:29   NEWLINE
 6:1    INDENT
-6:9    RETURN     'return'
-6:16   STRING     '"negative"'
-6:26   NEWLINE
-7:1    DEDENT
-7:5    ELIF       'elif'
-7:10   NAME       'n'
-7:12   EQEQ       '=='
-7:15   INT        '0'
-7:16   COLON      ':'
-7:17   NEWLINE
-8:1    INDENT
-8:9    RETURN     'return'
-8:16   STRING     '"zero"'
-8:22   NEWLINE
-9:1    DEDENT
-9:5    ELIF       'elif'
-9:10   NAME       'n'
-9:12   LT         '<'
-9:14   INT        '10'
-9:17   AND        'and'
-9:21   NAME       'n'
-9:23   PERCENT    '%'
-9:25   INT        '2'
-9:27   EQEQ       '=='
-9:30   INT        '0'
-9:31   COLON      ':'
-9:32   NEWLINE
-10:1    INDENT
-10:9    RETURN     'return'
-10:16   STRING     '"small even"'
-10:28   NEWLINE
-11:1    DEDENT
-11:5    ELIF       'elif'
-11:10   NAME       'n'
-11:12   LT         '<'
-11:14   INT        '10'
-11:16   COLON      ':'
-11:17   NEWLINE
-12:1    INDENT
-12:9    RETURN     'return'
-12:16   STRING     '"small odd"'
-12:27   NEWLINE
-13:1    DEDENT
-13:5    ELSE       'else'
-13:9    COLON      ':'
-13:10   NEWLINE
-14:1    INDENT
-14:9    RETURN     'return'
-14:16   STRING     '"large"'
-14:23   NEWLINE
-16:1    DEDENT
-16:1    DEDENT
-16:1    DEF        'def'
-16:5    NAME       'main'
-16:9    LPAREN     '('
-16:10   RPAREN     ')'
-16:11   COLON      ':'
-16:12   NEWLINE
-17:1    INDENT
-17:5    NAME       'print'
-17:10   LPAREN     '('
-17:11   NAME       'classify'
-17:19   LPAREN     '('
-17:20   MINUS      '-'
-17:21   INT        '5'
-17:22   RPAREN     ')'
-17:23   RPAREN     ')'
-17:24   NEWLINE
-18:5    NAME       'print'
-18:10   LPAREN     '('
-18:11   NAME       'classify'
-18:19   LPAREN     '('
-18:20   INT        '0'
-18:21   RPAREN     ')'
-18:22   RPAREN     ')'
-18:23   NEWLINE
+6:5    IF         'if'
+6:8    NAME       'n'
+6:10   LT         '<'
+6:12   INT        '0'
+6:13   COLON      ':'
+6:14   NEWLINE
+7:1    INDENT
+7:9    RETURN     'return'
+7:16   STRING     '"negative"'
+7:26   NEWLINE
+8:1    DEDENT
+8:5    ELIF       'elif'
+8:10   NAME       'n'
+8:12   EQEQ       '=='
+8:15   INT        '0'
+8:16   COLON      ':'
+8:17   NEWLINE
+9:1    INDENT
+9:9    RETURN     'return'
+9:16   STRING     '"zero"'
+9:22   NEWLINE
+10:1    DEDENT
+10:5    ELIF       'elif'
+10:10   NAME       'n'
+10:12   LT         '<'
+10:14   INT        '10'
+10:17   AND        'and'
+10:21   NAME       'n'
+10:23   PERCENT    '%'
+10:25   INT        '2'
+10:27   EQEQ       '=='
+10:30   INT        '0'
+10:31   COLON      ':'
+10:32   NEWLINE
+11:1    INDENT
+11:9    RETURN     'return'
+11:16   STRING     '"small even"'
+11:28   NEWLINE
+12:1    DEDENT
+12:5    ELIF       'elif'
+12:10   NAME       'n'
+12:12   LT         '<'
+12:14   INT        '10'
+12:16   COLON      ':'
+12:17   NEWLINE
+13:1    INDENT
+13:9    RETURN     'return'
+13:16   STRING     '"small odd"'
+13:27   NEWLINE
+14:1    DEDENT
+14:5    ELSE       'else'
+14:9    COLON      ':'
+14:10   NEWLINE
+15:1    INDENT
+15:9    RETURN     'return'
+15:16   STRING     '"large"'
+15:23   NEWLINE
+18:1    DEDENT
+18:1    DEDENT
+18:1    DEF        'def'
+18:5    NAME       'main'
+18:9    LPAREN     '('
+18:10   RPAREN     ')'
+18:11   COLON      ':'
+18:12   NEWLINE
+19:1    INDENT
 19:5    NAME       'print'
 19:10   LPAREN     '('
 19:11   NAME       'classify'
 19:19   LPAREN     '('
-19:20   INT        '4'
-19:21   RPAREN     ')'
+19:20   MINUS      '-'
+19:21   INT        '5'
 19:22   RPAREN     ')'
-19:23   NEWLINE
+19:23   RPAREN     ')'
+19:24   NEWLINE
 20:5    NAME       'print'
 20:10   LPAREN     '('
 20:11   NAME       'classify'
 20:19   LPAREN     '('
-20:20   INT        '7'
+20:20   INT        '0'
 20:21   RPAREN     ')'
 20:22   RPAREN     ')'
 20:23   NEWLINE
@@ -117,67 +101,83 @@ expression: dump_tokens(&tokens)
 21:10   LPAREN     '('
 21:11   NAME       'classify'
 21:19   LPAREN     '('
-21:20   INT        '99'
+21:20   INT        '4'
+21:21   RPAREN     ')'
 21:22   RPAREN     ')'
-21:23   RPAREN     ')'
-21:24   NEWLINE
-22:5    NAME       'ready'
-22:11   ASSIGN     '='
-22:13   TRUE       'True'
-22:17   NEWLINE
-23:5    NAME       'done'
-23:10   ASSIGN     '='
-23:12   NOT        'not'
-23:16   NAME       'ready'
-23:21   NEWLINE
-24:5    NAME       'print'
-24:10   LPAREN     '('
-24:11   NAME       'ready'
-24:17   AND        'and'
-24:21   NOT        'not'
-24:25   NAME       'done'
-24:29   COMMA      ','
-24:31   NAME       'ready'
-24:37   OR         'or'
-24:40   NAME       'done'
-24:44   COMMA      ','
-24:46   NOT        'not'
-24:50   NAME       'ready'
-24:55   RPAREN     ')'
-24:56   NEWLINE
-25:5    NAME       'n'
-25:7    ASSIGN     '='
-25:9    INT        '5'
-25:10   NEWLINE
-26:5    NAME       'label'
-26:11   ASSIGN     '='
-26:13   STRING     '"big"'
-26:19   IF         'if'
-26:22   NAME       'n'
-26:24   GT         '>'
-26:26   INT        '3'
-26:28   ELSE       'else'
-26:33   STRING     '"small"'
-26:40   NEWLINE
-27:5    NAME       'print'
-27:10   LPAREN     '('
-27:11   NAME       'label'
-27:16   RPAREN     ')'
-27:17   NEWLINE
-28:5    NAME       'print'
-28:10   LPAREN     '('
-28:11   NAME       'n'
-28:13   NOTEQ      '!='
-28:16   INT        '5'
-28:17   COMMA      ','
-28:19   NAME       'n'
-28:21   GE         '>='
-28:24   INT        '5'
-28:25   COMMA      ','
-28:27   STRING     '"a"'
-28:31   LT         '<'
-28:33   STRING     '"b"'
-28:36   RPAREN     ')'
-28:37   NEWLINE
-38:1    DEDENT
-38:1    EOF
+21:23   NEWLINE
+22:5    NAME       'print'
+22:10   LPAREN     '('
+22:11   NAME       'classify'
+22:19   LPAREN     '('
+22:20   INT        '7'
+22:21   RPAREN     ')'
+22:22   RPAREN     ')'
+22:23   NEWLINE
+23:5    NAME       'print'
+23:10   LPAREN     '('
+23:11   NAME       'classify'
+23:19   LPAREN     '('
+23:20   INT        '99'
+23:22   RPAREN     ')'
+23:23   RPAREN     ')'
+23:24   NEWLINE
+24:5    NAME       'ready'
+24:11   ASSIGN     '='
+24:13   TRUE       'True'
+24:17   NEWLINE
+25:5    NAME       'done'
+25:10   ASSIGN     '='
+25:12   NOT        'not'
+25:16   NAME       'ready'
+25:21   NEWLINE
+26:5    NAME       'print'
+26:10   LPAREN     '('
+26:11   NAME       'ready'
+26:17   AND        'and'
+26:21   NOT        'not'
+26:25   NAME       'done'
+26:29   COMMA      ','
+26:31   NAME       'ready'
+26:37   OR         'or'
+26:40   NAME       'done'
+26:44   COMMA      ','
+26:46   NOT        'not'
+26:50   NAME       'ready'
+26:55   RPAREN     ')'
+26:56   NEWLINE
+27:5    NAME       'n'
+27:7    ASSIGN     '='
+27:9    INT        '5'
+27:10   NEWLINE
+28:5    NAME       'label'
+28:11   ASSIGN     '='
+28:13   STRING     '"big"'
+28:19   IF         'if'
+28:22   NAME       'n'
+28:24   GT         '>'
+28:26   INT        '3'
+28:28   ELSE       'else'
+28:33   STRING     '"small"'
+28:40   NEWLINE
+29:5    NAME       'print'
+29:10   LPAREN     '('
+29:11   NAME       'label'
+29:16   RPAREN     ')'
+29:17   NEWLINE
+30:5    NAME       'print'
+30:10   LPAREN     '('
+30:11   NAME       'n'
+30:13   NOTEQ      '!='
+30:16   INT        '5'
+30:17   COMMA      ','
+30:19   NAME       'n'
+30:21   GE         '>='
+30:24   INT        '5'
+30:25   COMMA      ','
+30:27   STRING     '"a"'
+30:31   LT         '<'
+30:33   STRING     '"b"'
+30:36   RPAREN     ')'
+30:37   NEWLINE
+41:1    DEDENT
+41:1    EOF

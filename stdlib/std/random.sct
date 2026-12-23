@@ -3,11 +3,13 @@
 
 MASK32: u64 = 4294967295
 
-# a + b and a * b modulo 2^64, in 32-bit halves (Scepter checks u64 arithmetic for overflow).
+
+## a + b and a * b modulo 2^64, in 32-bit halves (Scepter checks u64 arithmetic for overflow).
 def _add64(a: u64, b: u64) -> u64:
     lo = (a & MASK32) + (b & MASK32)
     hi = (a >> 32) + (b >> 32) + (lo >> 32)
     return ((hi & MASK32) << 32) | (lo & MASK32)
+
 
 def _mul64(a: u64, b: u64) -> u64:
     al = a & MASK32
@@ -17,6 +19,7 @@ def _mul64(a: u64, b: u64) -> u64:
     cross = ((ah * bl) & MASK32) + ((al * bh) & MASK32)
     return _add64(al * bl, (cross & MASK32) << 32)
 
+
 struct Rng:
     state: u64
     inc: u64
@@ -24,7 +27,7 @@ struct Rng:
     def _step(self):
         self.state = _add64(_mul64(self.state, 6364136223846793005), self.inc)
 
-    # A uniformly random number in 0 .. 2^32 - 1.
+    ## A uniformly random number in 0 .. 2^32 - 1.
     def next_u32(self) -> i64:
         old = self.state
         self._step()
@@ -33,7 +36,7 @@ struct Rng:
         out = (shifted >> rot) | ((shifted << ((32 - rot) & 31)) & MASK32)
         return i64(out)
 
-    # A uniformly random number in 0 .. n - 1 (n > 0), without modulo bias.
+    ## A uniformly random number in 0 .. n - 1 (n > 0), without modulo bias.
     def below(self, n: i64) -> i64:
         threshold = (4294967296 - n) % n
         r = self.next_u32()
@@ -41,15 +44,15 @@ struct Rng:
             r = self.next_u32()
         return r % n
 
-    # A random number in lo .. hi (both included).
+    ## A random number in lo .. hi (both included).
     def between(self, lo: i64, hi: i64) -> i64:
         return lo + self.below(hi - lo + 1)
 
-    # A float in [0, 1).
+    ## A float in [0, 1).
     def uniform(self) -> f64:
         return f64(self.next_u32()) / 4294967296.0
 
-    # Shuffle a list of integers in place (Fisher-Yates).
+    ## Shuffle a list of integers in place (Fisher-Yates).
     def shuffle(self, xs: list[i64]):
         i = len(xs) - 1
         while i > 0:
@@ -59,7 +62,8 @@ struct Rng:
             xs[j] = t
             i -= 1
 
-# A generator from a seed (seed >= 0). Same seeding as pcg32_srandom(seed, 54).
+
+## A generator from a seed (seed >= 0). Same seeding as pcg32_srandom(seed, 54).
 def rng(seed: i64) -> Rng:
     r = Rng(0, _add64(u64(54) << 1, 1))
     r._step()

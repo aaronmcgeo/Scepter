@@ -1,11 +1,13 @@
 # Shows: a run-time error ends the program without a leak report.
 # Expected output comes from the Python prototype (the reference).
 
+
 def main():
     xs = ["a", "b"]
     s = xs[0] + "c"
     print(s)
     print(xs[5])
+
 
 # expect: ac
 # expect runtime error[E0502]

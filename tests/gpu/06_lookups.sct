@@ -1,0 +1,106 @@
+# Lookups, writing into a part of a tensor, copies of turned tensors, whole numbers; and their gradients.
+
+import orb
+from std import env
+
+
+def off(g: Tensor[f32, *S], c: Tensor[f32, *S]) -> f64:
+    d = (g.to(orb.device("cpu")) - c).abs() / c.abs().maximum(1.0)
+    return f64(d.max().item())
+
+
+def show(name: str, g: Tensor[f32, *S], c: Tensor[f32, *S]):
+    print(name, off(g, c))
+
+
+def same(name: str, g: Tensor[i64, *S], c: Tensor[i64, *S]):
+    print(name, (g.to(orb.device("cpu")) != c).sum().item())
+
+
+def positions(seed: i64, below: i64, n: i64) -> Tensor[i64, ?]:
+    return (orb.rand(seed, n) * f64(below)).to_i64()
+
+
+# An embedding, as in a GPT: most rows are used many times, some never.
+def rows(w: Tensor[f32, V, D], at: Tensor[i64, B, T]) -> Tensor[f32]:
+    return (w.take(at).tanh() ** 2.0).sum()
+
+
+def picked(a: Tensor[f32, N, C], at: Tensor[i64, N, K]) -> Tensor[f32]:
+    return (a.gather(1, at) ** 2.0).sum()
+
+
+def parts(a: Tensor[f32, N, C]) -> Tensor[f32]:
+    left = a.slice(1, 0, 40)
+    right = a.slice(1, 30, 70)
+    both = orb.concat([left * right, right, left.tanh()], 0)
+    more = orb.stack([a[0], a[5] * 2.0, a[0] * a[7]], 1)
+    return (both ** 2.0).sum() + (more ** 3.0).sum() + a.transpose(0, 1).reshape(-1).slice(
+        0, 10, 500
+    ).exp().sum()
+
+
+def main():
+    gpu = orb.device(env.args()[0])
+    w = orb.randn(1, 500, 96)
+    at = positions(2, 400, 24 * 64).reshape(24, 64)
+    gw = w.to(gpu)
+    show("take", gw.take(at.to(gpu)), w.take(at))
+    show("take_cpu_positions", gw.take(at), w.take(at))
+    show("take_turned", gw.take(at.transpose(0, 1).to(gpu)), w.take(at.transpose(0, 1)))
+    r = value_and_grad(rows)(w, at)
+    s = value_and_grad(rows)(gw, at.to(gpu))
+    show("take_value", s.value, r.value)
+    show("take_grad", s.grad, r.grad)
+
+    a = orb.randn(3, 700, 90)
+    ga = a.to(gpu)
+    c = positions(4, 90, 700 * 5).reshape(700, 5)
+    show("gather", ga.gather(1, c.to(gpu)), a.gather(1, c))
+    show(
+        "gather_0",
+        ga.transpose(0, 1).gather(0, c.to(gpu).transpose(0, 1)),
+        a.transpose(0, 1).gather(0, c.transpose(0, 1)),
+    )
+    p = value_and_grad(picked)(a, c)
+    q = value_and_grad(picked)(ga, c.to(gpu))
+    show("gather_grad", q.grad, p.grad)
+    v = orb.randn(5, 700, 5)
+    show("scatter", ga.scatter_add(1, c.to(gpu), v.to(gpu)), a.scatter_add(1, c, v))
+    # Everything onto the same few items: a lost addition would show.
+    few = positions(6, 3, 700 * 90).reshape(700, 90)
+    ones = orb.ones(700, 90)
+    show("scatter_few", ga.scatter_add(0, few.to(gpu), ones.to(gpu)), a.scatter_add(0, few, ones))
+    same("argmax", ga.argmax(1), a.argmax(1))
+    same("argmax_0", ga.argmax(0), a.argmax(0))
+    same("argmax_turned", ga.transpose(0, 1).argmax(-1), a.transpose(0, 1).argmax(-1))
+    same("argmax_ties", (ga * 0.0).argmax(1), (a * 0.0).argmax(1))
+
+    m = value_and_grad(parts)(a)
+    n = value_and_grad(parts)(ga)
+    show("parts", n.value, m.value)
+    show("parts_grad", n.grad, m.grad)
+
+    # Copies and writes of every width.
+    show("copy", ga.transpose(0, 1).reshape(-1), a.transpose(0, 1).reshape(-1))
+    same("copy_wide", few.to(gpu).transpose(0, 1).reshape(-1), few.transpose(0, 1).reshape(-1))
+    same("take_wide", few.to(gpu).take(at.to(gpu)), few.take(at))
+    same("join_wide", orb.concat([few.to(gpu), c.to(gpu)], 1), orb.concat([few, c], 1))
+    x = orb.zeros(6, 300)
+    y = orb.zeros(6, 300).to(gpu)
+    for i in range(30):
+        row = orb.randn(100 + i, 300)
+        x[i % 6] = row + x[(i + 1) % 6]
+        y[i % 6] = row.to(gpu) + y[(i + 1) % 6]
+    show("set", y, x)
+    kept = y
+    y[0] = 1.0
+    show("set_apart", kept, x)
+
+    # Whole numbers are added exactly, and wrap like on the CPU.
+    big = few * 1000000007
+    same("sum_i64", big.to(gpu).sum(1), big.sum(1))
+    same("sum_all_i64", big.to(gpu).sum().unsqueeze(0), big.sum().unsqueeze(0))
+    same("max_i64", big.to(gpu).max(0), big.max(0))
+    small = big.to_i32()
+    same("sum_i32", small.to(gpu).sum(1).to_i64(), small.sum(1).to_i64())

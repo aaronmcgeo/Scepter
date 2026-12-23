@@ -4,6 +4,7 @@
 import std.random
 import std.fmt
 
+
 def main():
     r = std.random.rng(42)
     print(std.fmt.hex(r.next_u32()), std.fmt.hex(r.next_u32()), std.fmt.hex(r.next_u32()))
@@ -35,6 +36,7 @@ def main():
     print(xs)
     xs.sort()
     print(xs)
+
 
 # expect: 0xa15c02b7 0x7b47f409 0xba1d3330
 # expect: True

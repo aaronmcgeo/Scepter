@@ -5,7 +5,8 @@
 import orb
 from std import math
 
-# Stochastic gradient descent, as torch.optim.SGD.
+
+## Stochastic gradient descent, as torch.optim.SGD.
 struct SGD:
     lr: f64
     momentum: f64 = 0.0
@@ -31,7 +32,8 @@ struct SGD:
             out.append(p - g * self.lr)
         return out
 
-# Adam with decoupled weight decay, as torch.optim.AdamW.
+
+## Adam with decoupled weight decay, as torch.optim.AdamW.
 struct AdamW:
     lr: f64
     beta1: f64 = 0.9
@@ -67,14 +69,20 @@ struct AdamW:
             out.append(p - m * (self.lr / a) / (v.sqrt() / b + self.eps))
         return out
 
-# The length of all gradients together, seen as one long vector.
+
+## The length of all gradients together, seen as one long vector.
 def global_norm(grads: list[Tensor[f32, *S]]) -> f64:
-    total = 0.0
+    # All sums first, then their values: reading one waits for the GPU.
+    sums: list[Tensor[f32]] = []
     for g in grads:
-        total += f64((g * g).sum().item())
+        sums.append((g * g).sum())
+    total = 0.0
+    for s in sums:
+        total += f64(s.item())
     return sqrt(total)
 
-# The gradients, made shorter when their global norm is above `most` (torch.nn.utils.clip_grad_norm_).
+
+## The gradients, made shorter when their global norm is above `most` (torch.nn.utils.clip_grad_norm_).
 def clip_grad_norm(grads: list[Tensor[f32, *S]], most: f64) -> list[Tensor[f32, *S]]:
     k = min(1.0, most / (global_norm(grads) + 0.000001))
     out: list[Tensor[f32, *S]] = []
@@ -82,7 +90,8 @@ def clip_grad_norm(grads: list[Tensor[f32, *S]], most: f64) -> list[Tensor[f32, 
         out.append(g * k)
     return out
 
-# A learning rate that climbs for `warmup` steps, then follows half a cosine from `top` to `low`.
+
+## A learning rate that climbs for `warmup` steps, then follows half a cosine from `top` to `low`.
 def cosine_lr(step: i64, warmup: i64, steps: i64, top: f64, low: f64) -> f64:
     if step < warmup:
         return top * f64(step + 1) / f64(warmup)

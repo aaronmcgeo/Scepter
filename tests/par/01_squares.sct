@@ -1,6 +1,7 @@
 # Shows: par for writing out[i]: sums of squares, i32 and i64 ranges, two-argument range.
 # Expected output comes from the Python prototype (the reference).
 
+
 def main():
     n = 20000
     out: list[i64] = []
@@ -22,6 +23,7 @@ def main():
     par for k in range(10, 20):
         out[k] = -k
     print(out[9], out[10], out[19], out[20])
+
 
 # expect: 2666466670000 0 399960001
 # expect: 297 100

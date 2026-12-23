@@ -5,6 +5,7 @@ NAME: str = "scepter"
 WORDS: list[str] = ["atom", "economy"]
 GREETING: str = NAME + "!"
 
+
 def main():
     w = WORDS
     w.append("rc")
@@ -12,6 +13,7 @@ def main():
     s = GREETING
     s += "?"
     print(s, GREETING)
+
 
 # expect: ["atom", "economy", "rc"] scepter! 7
 # expect: scepter!? scepter!

@@ -1,11 +1,13 @@
 # Shows: a garbage cycle that refers to a live object leaves that object alive.
 # Expected output comes from the Python prototype (the reference).
 
+
 struct N:
     v: i64
     name: str
     next: Option[N]
     prev: Option[N]
+
 
 def main():
     keep = N(100, "keep", Nothing, Nothing)
@@ -15,5 +17,6 @@ def main():
         a.prev = Some(b)
     keep.name = keep.name + "-ok"
     print(keep.name, keep.v)
+
 
 # expect: keep-ok 100

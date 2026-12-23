@@ -1,6 +1,7 @@
 # Shows: par for calling pure functions and methods; body-local structs and lists may change freely.
 # Expected output comes from the Python prototype (the reference).
 
+
 struct Acc:
     total: i64
     seen: list[i64]
@@ -12,6 +13,7 @@ struct Acc:
     def size(self) -> i64:
         return len(self.seen)
 
+
 def collatz(n: i64) -> i64:
     steps = 0
     x = n
@@ -22,6 +24,7 @@ def collatz(n: i64) -> i64:
             x = 3 * x + 1
         steps += 1
     return steps
+
 
 def main():
     n = 5000
@@ -45,5 +48,6 @@ def main():
         if steps[i] > steps[best]:
             best = i
     print(best, steps[best], sizes[1], sizes[n - 1])
+
 
 # expect: 3711 237 16 16

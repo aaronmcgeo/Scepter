@@ -15,8 +15,8 @@ use crate::ast::{
     Expr, ExprKind, FuncDef, Item, Module, Pattern, PatternKind, Stmt, StmtKind, TypeArg, TypeRef,
 };
 use crate::diagnostics::{CompileError, Diagnostic, render};
-use crate::lexer::lex;
-use crate::parser::parse_from;
+use crate::lexer::{lex, lex_tolerant};
+use crate::parser::{parse_from, parse_tolerant};
 use crate::source::{Source, Span};
 
 /// The files of a program, each at its own base offset. The main file is first, at base 0.
@@ -100,8 +100,40 @@ fn one(d: Diagnostic) -> CompileError {
     }
 }
 
+/// What to do with an error: None stops at the first one (the compiler), Some collects them and goes
+/// on (an editor).
+type Sink = Option<Vec<Diagnostic>>;
+
+fn report(sink: &mut Sink, d: Diagnostic) -> Result<(), CompileError> {
+    match sink {
+        Some(all) => {
+            all.push(d);
+            Ok(())
+        }
+        None => Err(one(d)),
+    }
+}
+
 /// Lex and parse one file, with every span moved by `base` and expression ids from `first_id`.
-fn parse_file(source: &Source, base: usize, first_id: u32) -> Result<Module, CompileError> {
+fn parse_file(
+    source: &Source,
+    base: usize,
+    first_id: u32,
+    sink: &mut Sink,
+) -> Result<Module, CompileError> {
+    if let Some(all) = sink {
+        let (mut tokens, errors) = lex_tolerant(source);
+        all.extend(errors.into_iter().map(|d| Diagnostic {
+            span: shift(d.span, base),
+            ..d
+        }));
+        for t in &mut tokens {
+            t.span = shift(t.span, base);
+        }
+        let (module, errors) = parse_tolerant(tokens, first_id);
+        all.extend(errors);
+        return Ok(module);
+    }
     let mut tokens = lex(source).map_err(|e| CompileError {
         diagnostics: e
             .diagnostics
@@ -189,8 +221,23 @@ fn split_library_imports(module: &mut Module, read: &Reader<'_>) {
 
 /// Parse the main file and everything it imports, and merge them into one Module.
 pub fn load_program(smap: &mut SourceMap, read: &Reader<'_>) -> Result<Module, CompileError> {
+    load(smap, read, &mut None)
+}
+
+/// For editors: the same, from a program that may be broken. What cannot be understood is left out.
+pub fn load_tolerant(smap: &mut SourceMap, read: &Reader<'_>) -> (Module, Vec<Diagnostic>) {
+    let mut sink = Some(Vec::new());
+    let module = load(smap, read, &mut sink).unwrap_or_else(|_| Module {
+        span: Span::default(),
+        items: Vec::new(),
+        expr_count: 0,
+    });
+    (module, sink.unwrap_or_default())
+}
+
+fn load(smap: &mut SourceMap, read: &Reader<'_>, sink: &mut Sink) -> Result<Module, CompileError> {
     let main_source = smap.main();
-    let mut main_module = parse_file(main_source, 0, 0)?;
+    let mut main_module = parse_file(main_source, 0, 0, sink)?;
     if !main_module
         .items
         .iter()
@@ -233,13 +280,16 @@ pub fn load_program(smap: &mut SourceMap, read: &Reader<'_>) -> Result<Module, C
         if let Some(pos) = chain.iter().position(|c| *c == name) {
             let mut cycle: Vec<String> = chain[pos..].to_vec();
             cycle.push(name);
-            return Err(one(Diagnostic::new(
+            let d = Diagnostic::new(
                 "E0307",
                 "import cycle",
                 span,
                 cycle.join(" -> "),
                 "move shared code into a third module",
-            )));
+            );
+            report(sink, d)?;
+            stack.push((module, chain, k + 1));
+            continue;
         }
         let already =
             loaded.contains_key(&name) || stack.iter().any(|(_, c, _)| c.last() == Some(&name));
@@ -247,18 +297,28 @@ pub fn load_program(smap: &mut SourceMap, read: &Reader<'_>) -> Result<Module, C
         if already {
             continue;
         }
-        let (shown, text) = read(&path).map_err(|shown| {
-            one(Diagnostic::new(
-                "E0306",
-                format!("module `{name}` not found"),
-                span,
-                format!("there is no file {shown}"),
-                "",
-            ))
-        })?;
+        let (shown, text) = match read(&path) {
+            Ok(found) => found,
+            Err(shown) => {
+                let d = Diagnostic::new(
+                    "E0306",
+                    format!("module `{name}` not found"),
+                    span,
+                    format!("there is no file {shown}"),
+                    "",
+                );
+                report(sink, d)?;
+                continue;
+            }
+        };
         let source = Source::new(&shown, &text.replace("\r\n", "\n"));
         let base = smap.add(source);
-        let mut sub = parse_file(&smap.files.last().expect("just added").1, base, next_id)?;
+        let mut sub = parse_file(
+            &smap.files.last().expect("just added").1,
+            base,
+            next_id,
+            sink,
+        )?;
         split_library_imports(&mut sub, read);
         next_id = sub.expr_count;
         let mut sub_chain = chain;
@@ -280,9 +340,9 @@ pub fn load_program(smap: &mut SourceMap, read: &Reader<'_>) -> Result<Module, C
     let mut items = Vec::new();
     for name in &order {
         let module = loaded.remove(name).expect("loaded");
-        items.extend(Qualifier::new(&module, name, &exports).run(module)?);
+        items.extend(Qualifier::new(&module, name, &exports, sink).run(module)?);
     }
-    items.extend(Qualifier::new(&main_module, "", &exports).run(main_module)?);
+    items.extend(Qualifier::new(&main_module, "", &exports, sink).run(main_module)?);
     Ok(Module {
         span: main_span,
         items,
@@ -298,10 +358,16 @@ struct Qualifier<'a> {
     modules: HashMap<String, String>,
     imports: Vec<(Span, Vec<String>, Option<Vec<String>>)>,
     locals: HashSet<String>,
+    sink: &'a mut Sink,
 }
 
 impl<'a> Qualifier<'a> {
-    fn new(module: &Module, name: &str, exports: &'a HashMap<String, HashSet<String>>) -> Self {
+    fn new(
+        module: &Module,
+        name: &str,
+        exports: &'a HashMap<String, HashSet<String>>,
+        sink: &'a mut Sink,
+    ) -> Self {
         let prefix = if name.is_empty() {
             String::new()
         } else {
@@ -330,6 +396,7 @@ impl<'a> Qualifier<'a> {
                 .collect(),
             imports,
             locals: HashSet::new(),
+            sink,
         }
     }
 
@@ -346,14 +413,17 @@ impl<'a> Qualifier<'a> {
                 }
                 Some(names) => {
                     for n in names {
-                        if target != "orb" && !self.exports[&target].contains(&n) {
-                            return Err(one(Diagnostic::new(
+                        // A module that is not there has been reported already.
+                        let known = self.exports.get(&target).is_none_or(|e| e.contains(&n));
+                        if target != "orb" && !known {
+                            let d = Diagnostic::new(
                                 "E0308",
                                 format!("`{n}` is not defined in module `{target}`"),
                                 span,
                                 "not found",
                                 "",
-                            )));
+                            );
+                            report(self.sink, d)?;
                         }
                         self.env.insert(n.clone(), format!("{target}.{n}"));
                     }
@@ -415,25 +485,26 @@ impl<'a> Qualifier<'a> {
         self.stmts(&mut f.body)
     }
 
-    fn check_member(&self, module: &str, member: &str, span: Span) -> Result<(), CompileError> {
+    fn check_member(&mut self, module: &str, member: &str, span: Span) -> Result<(), CompileError> {
         // The tensor primitives are part of the compiler (scepter-sema, shapes.rs), which reports
         // a name that is neither.
         if module == "orb" || self.exports.get(module).is_some_and(|e| e.contains(member)) {
             return Ok(());
         }
-        Err(one(Diagnostic::new(
+        let d = Diagnostic::new(
             "E0308",
             format!("`{member}` is not defined in module `{module}`"),
             span,
             "not found",
             "",
-        )))
+        );
+        report(self.sink, d)
     }
 
     fn type_ref(&mut self, t: &mut TypeRef) -> Result<(), CompileError> {
         if let Some((module, member)) = t.name.rsplit_once('.') {
-            if let Some(module) = self.modules.get(module) {
-                self.check_member(module, member, t.span)?;
+            if let Some(module) = self.modules.get(module).cloned() {
+                self.check_member(&module, member, t.span)?;
                 t.name = format!("{module}.{member}");
             }
         } else if let Some(q) = self.env.get(&t.name) {
@@ -539,9 +610,9 @@ impl<'a> Qualifier<'a> {
                 name_span,
             } => {
                 if let Some(chain) = self.dotted(obj)
-                    && let Some(module) = self.modules.get(&chain)
+                    && let Some(module) = self.modules.get(&chain).cloned()
                 {
-                    self.check_member(module, name, *name_span)?;
+                    self.check_member(&module, name, *name_span)?;
                     e.kind = ExprKind::Name(format!("{module}.{name}"));
                     return Ok(());
                 }

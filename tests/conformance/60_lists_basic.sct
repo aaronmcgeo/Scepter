@@ -1,6 +1,7 @@
 # Shows: append, len, indexing, nested lists, lists of strings.
 # Expected output comes from the Python prototype (the reference).
 
+
 def main():
     xs: list[i64] = []
     for i in range(10):
@@ -24,6 +25,7 @@ def main():
     for v in big:
         s += v
     print(s, len(big))
+
 
 # expect: [0, 1, 4, 9, 16, 25, 36, 49, 64, 81] 10 81 0
 # expect: ["ann", "bob", "cy"] 8

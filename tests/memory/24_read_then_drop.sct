@@ -1,19 +1,24 @@
 # Regression (Phase 4): the last use of a struct is reading a field that lives on. The struct may only be
 # freed after the field has a reference of its own.
 
+
 struct Inner:
     names: list[str]
+
 
 struct Outer:
     inner: Inner
     n: i64
 
+
 def make(n: i64) -> Outer:
     return Outer(Inner([str(n), str(n * 2)]), n)
+
 
 def show(a: Inner, out: list[str]):
     for s in a.names:
         out.append(s + ".")
+
 
 def main():
     out: list[str] = []

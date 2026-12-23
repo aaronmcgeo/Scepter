@@ -1,0 +1,33 @@
+# Known issues
+
+State of the branch `phase-4.5` on 2026-12-23: work in progress toward v0.4.0, not a release.
+
+## LayerNorm: the gradient for `x` with gcc, for rows of one number
+
+- **What:** compiled with gcc, the gradient for `x` is off by up to 0.000017 in the test, 1.7 times what it allows (0.00001).
+  The exact result is 0. With clang the test passes.
+- **When:** only for rows with a single number (`layer_norm_3x1` in `tests/orb_vs_torch/ops.py`). Results and the other
+  gradients are within the limit.
+- **Why:** rounding. The variance is 0, so the gradient is multiplied by 1 / sqrt(eps), about 316, and so is the rounding
+  error of a fused multiply-add. Without that instruction (`-mno-fma`) gcc gives exactly 0. PyTorch's own f32 is off by
+  0.00003 in the same place.
+- **State:** nothing is changed; a tolerance for this one case is proposed.
+
+## Benchmarks
+
+- The full suite has not been rerun after the final changes of Phase 4.5, and not against the state after P45-M2. The numbers
+  in `bench/history.md` and `bench/RESULTS-phase4_5.md` are from 2026-12-23. Since then the extension, tests and documents
+  have changed, but not the compiler, the runtime or the library.
+- With 8 threads, products of 256 x 256 and 512 x 512 are not reliably faster than PyTorch's.
+- `torch.compile` has not been measured: it needs a compiler that the laptop does not have. The CI job `pytorch` does it.
+
+## Two editor tests that failed once each
+
+- "runs, checks and builds the file" (VS Code gave no exit code) and "fixes a misspelled name" (VS Code cancelled the
+  request). Both failed inside the full `check`, right after the GPU and PyTorch tests.
+- **State:** the causes are not known and nothing is fixed. On its own the suite then passed 20 times out of 20.
+
+## Debug builds with MinGW gcc 13.2 on Windows
+
+- gcc rejects the `%zu` in the message about memory leaks, so `scepter run` without `--release` does not compile with it. clang
+  works.

@@ -1,6 +1,7 @@
 # Shows: set: add, contains, remove, items, order, printing, loops.
 # Expected output comes from the Python prototype (the reference).
 
+
 def main():
     s: set[i64] = set()
     print(s, len(s))
@@ -19,6 +20,7 @@ def main():
     t.add("cy")
     names.clear()
     print(names, t)
+
 
 # expect: set() 0
 # expect: {5, 3, 1, 9} 4 True False

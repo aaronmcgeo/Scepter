@@ -111,6 +111,86 @@ jobs:
       # - name: Lox tests
       #   run: python tasks.py lox --upto 8
 
+  # The GPT against PyTorch, with and without torch.compile, on the Linux runner. The laptop of the published
+  # numbers cannot run torch.compile (on Windows it needs Microsoft's compiler). Shared hardware: noisy.
+  pytorch:
+    name: against PyTorch (Linux)
+    runs-on: ubuntu-latest
+    env:
+      SCEPTER_CC: clang
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y lld
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: python -m pip install torch numpy --extra-index-url https://download.pytorch.org/whl/cpu
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: python bench/phase4/run.py --threads 4 --rounds 3 --steps 10 --rest 2 --compile --out RESULTS-ci-torch.md
+      - run: cat RESULTS-ci-torch.md
+
+  # The Vulkan back end on lavapipe, Mesa's software driver: the runners have no GPU. Every shader that the
+  # compiler can write goes through spirv-val.
+  gpu:
+    name: gpu (lavapipe)
+    runs-on: ubuntu-latest
+    env:
+      SCEPTER_CC: clang
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install lavapipe and the SPIR-V tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y lld mesa-vulkan-drivers vulkan-tools spirv-tools
+          vulkaninfo --summary
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: python -m pip install torch safetensors numpy --extra-index-url https://download.pytorch.org/whl/cpu
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: python tasks.py gpu-test --device llvmpipe
+
+  # The VS Code extension with the real compiler and language server, in a real VS Code: first the one in
+  # the repository, then the package after installing it.
+  extension:
+    name: extension (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      SCEPTER_CC: ${{ matrix.os == 'windows-latest' && 'gcc' || '' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: editors/vscode/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Extension tests (Linux)
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          xvfb-run -a python tasks.py ext-test
+          xvfb-run -a python tasks.py vsix --test
+      - name: Extension tests (Windows)
+        if: matrix.os == 'windows-latest'
+        run: |
+          python tasks.py ext-test
+          python tasks.py vsix --test
+      - uses: actions/upload-artifact@v6
+        if: matrix.os == 'ubuntu-latest'
+        with:
+          name: scepter-vsix
+          path: editors/vscode/*.vsix
+
   # Compiled programs under AddressSanitizer, LeakSanitizer and UndefinedBehaviorSanitizer (Linux,
   # clang). SCT_NO_POOL turns off the free lists so every object goes back to malloc/free, where
   # ASan sees use-after-free and LSan sees leaks.

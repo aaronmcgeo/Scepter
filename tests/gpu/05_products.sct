@@ -1,0 +1,77 @@
+# Matrix products: sizes around the tiles of 32, turned and cut matrices, batches, vectors, gradients.
+
+import orb
+from std import env
+
+
+def off(g: Tensor[f32, *S], c: Tensor[f32, *S]) -> f64:
+    d = (g.to(orb.device("cpu")) - c).abs() / c.abs().maximum(1.0)
+    return f64(d.max().item())
+
+
+def show(name: str, g: Tensor[f32, *S], c: Tensor[f32, *S]):
+    print(name, off(g, c))
+
+
+def loss(a: Tensor[f32, B, M, K], b: Tensor[f32, K, N]) -> Tensor[f32]:
+    return ((a @ b).tanh() ** 2.0).sum()
+
+
+def loss_each(a: Tensor[f32, B, M, K], b: Tensor[f32, B, K, N]) -> Tensor[f32]:
+    return ((a @ b).tanh() ** 2.0).sum()
+
+
+def main():
+    gpu = orb.device(env.args()[0])
+    seed = 0
+    for m in [1, 4, 31, 33, 97]:
+        for k in [1, 32, 33, 70]:
+            for n in [1, 5, 32, 65]:
+                seed += 2
+                a = orb.randn(seed, m, k)
+                b = orb.randn(seed + 1, k, n)
+                show("size_" + str(m) + "_" + str(k) + "_" + str(n), a.to(gpu) @ b.to(gpu), a @ b)
+    # Large enough to be cut into several dispatches.
+    a = orb.randn(1, 700, 900)
+    b = orb.randn(2, 900, 1100)
+    show("large", a.to(gpu) @ b.to(gpu), a @ b)
+    show(
+        "turned",
+        b.to(gpu).transpose(0, 1) @ a.to(gpu).transpose(0, 1),
+        b.transpose(0, 1) @ a.transpose(0, 1),
+    )
+    show(
+        "cut",
+        a.to(gpu).slice(0, 3, 90).slice(1, 100, 201) @ b.to(gpu).slice(0, 7, 108).slice(1, 50, 77),
+        a.slice(0, 3, 90).slice(1, 100, 201) @ b.slice(0, 7, 108).slice(1, 50, 77),
+    )
+    x = orb.randn(3, 6, 5, 40, 50)
+    y = orb.randn(4, 6, 5, 50, 36)
+    z = orb.randn(5, 5, 50, 36)
+    w = orb.randn(6, 50, 36)
+    one = orb.randn(7, 6, 1, 50, 36)
+    gx = x.to(gpu)
+    show("batch", gx @ y.to(gpu), x @ y)
+    show("batch_wide", gx @ z.to(gpu), x @ z)
+    show("batch_one", gx @ one.to(gpu), x @ one)
+    show("batch_single", gx @ w.to(gpu), x @ w)
+    heads = x.permute(1, 0, 2, 3)
+    show("batch_permuted", gx.permute(1, 0, 2, 3) @ w.to(gpu), heads @ w)
+    show("scores", gx @ gx.transpose(-2, -1), x @ x.transpose(-2, -1))
+    v = orb.randn(8, 900)
+    u = orb.randn(9, 700)
+    show("matrix_vector", a.to(gpu) @ v.to(gpu), a @ v)
+    show("vector_matrix", u.to(gpu) @ a.to(gpu), u @ a)
+    show("dot", v.to(gpu) @ v.to(gpu), v @ v)
+
+    p = orb.randn(10, 7, 40, 50)
+    r = value_and_grad(loss, wrt=[0, 1])(p, w)
+    s = value_and_grad(loss, wrt=[0, 1])(p.to(gpu), w.to(gpu))
+    show("grad_value", s.value, r.value)
+    show("grad_a", s.g0, r.g0)
+    show("grad_b", s.g1, r.g1)
+    q = orb.randn(11, 7, 50, 36)
+    t = value_and_grad(loss_each, wrt=[0, 1])(p, q)
+    h = value_and_grad(loss_each, wrt=[0, 1])(p.to(gpu), q.to(gpu))
+    show("grad_each_a", h.g0, t.g0)
+    show("grad_each_b", h.g1, t.g1)

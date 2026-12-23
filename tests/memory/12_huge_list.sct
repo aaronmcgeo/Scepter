@@ -1,6 +1,7 @@
 # Shows: a list of one million integers, copied and dropped.
 # Expected output comes from the Python prototype (the reference).
 
+
 def main():
     xs: list[i64] = []
     for i in range(1000000):
@@ -12,6 +13,7 @@ def main():
     print(len(xs), total)
     xs = []
     print(len(xs), len(ys))
+
 
 # expect: 1000000 499999500000
 # expect: 0 1000000

@@ -704,10 +704,56 @@ static inline uint64_t sct_hash_str(sct_str s) { /* eight bytes at a time, then 
         for (int i = 0; i < N; i++) a.v[i] = x;                                          \
         return a;                                                                        \
     }                                                                                    \
+    static inline SCT_UNUSED T NAME##_max(NAME a) {                                      \
+        for (int n = N / 2; n > 0; n /= 2)                                               \
+            for (int i = 0; i < n; i++)                                                  \
+                a.v[i] = a.v[i] > a.v[i + n] || a.v[i] != a.v[i] ? a.v[i] : a.v[i + n];  \
+        return a.v[0];                                                                   \
+    }                                                                                    \
+    static inline SCT_UNUSED T NAME##_min(NAME a) {                                      \
+        for (int n = N / 2; n > 0; n /= 2)                                               \
+            for (int i = 0; i < n; i++)                                                  \
+                a.v[i] = a.v[i] < a.v[i + n] || a.v[i] != a.v[i] ? a.v[i] : a.v[i + n];  \
+        return a.v[0];                                                                   \
+    }                                                                                    \
     static inline SCT_UNUSED T NAME##_sum(NAME a) {                                      \
         for (int n = N / 2; n > 0; n /= 2)                                               \
             for (int i = 0; i < n; i++) a.v[i] += a.v[i + n];                            \
         return a.v[0];                                                                   \
+    }
+
+/* Comparisons give a mask: whole-number lanes of the same width, all ones where it holds and zero
+ * elsewhere (DQ-66). `select` then picks lane by lane. `&`, `|` and `^` are for whole numbers only,
+ * and `fma` rounds `a * b + c` once (the program is compiled with -ffp-contract=off, so plain
+ * arithmetic never fuses by itself). */
+#define SCT_VEC_CMP(NAME, MASK, OP, SYM)                                                 \
+    static inline SCT_UNUSED MASK NAME##_##OP(NAME a, NAME b) {                          \
+        NAME##_simd c = NAME##_in(a) SYM NAME##_in(b);                                   \
+        MASK r;                                                                          \
+        memcpy(&r, &c, sizeof r);                                                        \
+        return r;                                                                        \
+    }
+#define SCT_DEFINE_VEC_CMP(NAME, MASK, N)                                                \
+    SCT_VEC_CMP(NAME, MASK, lt, <)                                                       \
+    SCT_VEC_CMP(NAME, MASK, le, <=)                                                      \
+    SCT_VEC_CMP(NAME, MASK, gt, >)                                                       \
+    SCT_VEC_CMP(NAME, MASK, ge, >=)                                                      \
+    SCT_VEC_CMP(NAME, MASK, eq, ==)                                                      \
+    SCT_VEC_CMP(NAME, MASK, ne, !=)                                                      \
+    static inline SCT_UNUSED NAME NAME##_select(MASK m, NAME a, NAME b) {                \
+        NAME r;                                                                          \
+        for (int i = 0; i < N; i++) r.v[i] = m.v[i] ? a.v[i] : b.v[i];                   \
+        return r;                                                                        \
+    }
+#define SCT_DEFINE_VEC_INT(NAME)                                                         \
+    SCT_VEC_OP(NAME, and, &)                                                             \
+    SCT_VEC_OP(NAME, or, |)                                                              \
+    SCT_VEC_OP(NAME, xor, ^)
+#define SCT_DEFINE_VEC_FLOAT(NAME, T, N, FMA)                                            \
+    static inline SCT_UNUSED NAME NAME##_fma(NAME a, NAME b, NAME c) {                   \
+        NAME r;                                                                          \
+        for (int i = 0; i < N; i++) r.v[i] = FMA(a.v[i], b.v[i], c.v[i]);                \
+        return r;                                                                        \
     }
 
 /* `n` items from `index` on must be items of a list of `len`. */

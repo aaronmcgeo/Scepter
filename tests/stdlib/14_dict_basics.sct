@@ -1,6 +1,7 @@
 # Shows: dict: insert, update, read, get, get_or, contains, remove, keys, values, order, printing.
 # Expected output comes from the Python prototype (the reference).
 
+
 def main():
     m: dict[str, i64] = dict()
     print(m, len(m))
@@ -27,6 +28,7 @@ def main():
     flags[True] = 1.5
     flags[False] = -0.0
     print(flags)
+
 
 # expect: {} 0
 # expect: {"b": 12, "a": 1, "c": 3} 3 1 12

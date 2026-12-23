@@ -1,0 +1,36 @@
+# Shows: whole-number lanes, fma, comparisons and select (v0.4, DQ-37, DQ-66).
+# Expected values worked out by hand; `# expect` lines come from the C and LLVM back ends agreeing.
+
+
+def scaled(x: list[f32], k: f32, floor: f32) -> f32:
+    total: vec[f32, 8] = vec_fill(0.0)
+    big: vec[f32, 8] = vec_fill(k)
+    low: vec[f32, 8] = vec_fill(floor)
+    i = 0
+    while i + 8 <= len(x):
+        v: vec[f32, 8] = vec_load(x, i)
+        # Each lane: at least `floor`, then multiplied and added in one rounding.
+        total = fma(select(v < low, low, v), big, total)
+        i += 8
+    return total.sum()
+
+
+def main():
+    xs: list[f32] = []
+    for i in range(16):
+        xs.append(f32(i) - 4.0)
+    print(scaled(xs, 2.0, 0.0))  # expect: 132.0
+
+    a: vec[i32, 8] = vec_fill(7)
+    b: vec[i32, 8] = vec_fill(2)
+    print((a * b).sum(), (a & b)[0], (a | b)[0], (a ^ b)[0])  # expect: 112 2 7 5
+    print(a.max(), (a - b).min(), (a + b).sum())  # expect: 7 5 72
+
+    big: vec[i64, 4] = vec_fill(3000000000)
+    print(big.sum(), (big + big)[3])  # expect: 12000000000 6000000000
+
+    f: vec[f64, 4] = vec_fill(2.5)
+    g: vec[f64, 4] = vec_fill(-1.0)
+    print(fma(f, f, g).sum(), f.max(), g.min())  # expect: 21.0 2.5 -1.0
+    print((f > g)[0], (f == f)[1], (f < g)[2])  # expect: -1 -1 0
+    print(select(f > g, f, g).sum(), select(f < g, f, g).sum())  # expect: 10.0 -4.0

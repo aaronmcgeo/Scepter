@@ -1,13 +1,16 @@
 # Shows: structs are references: q = p makes two names for one object.
 # Expected output comes from the Python prototype (the reference).
 
+
 struct Box:
     value: i64
     tags: list[str]
 
+
 def bump(b: Box):
     b.value += 1
     b.tags.append("bumped")
+
 
 def main():
     p = Box(1, [])
@@ -22,6 +25,7 @@ def main():
     for b in items:
         b.value *= 10
     print(p.value, r.value)
+
 
 # expect: 5 5
 # expect: 6 ["bumped"] ["bumped"]

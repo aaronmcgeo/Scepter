@@ -1,6 +1,7 @@
 # Shows: structs holding structs and lists, with methods.
 # Expected output comes from the Python prototype (the reference).
 
+
 struct Vec2:
     x: f64
     y: f64
@@ -12,6 +13,7 @@ struct Vec2:
         self.x *= k
         self.y *= k
 
+
 struct Body:
     pos: Vec2
     vel: Vec2
@@ -21,6 +23,7 @@ struct Body:
         self.pos = self.pos.add(self.vel)
         self.trail.append(self.pos)
 
+
 def main():
     b = Body(Vec2(0.0, 0.0), Vec2(1.5, -0.5), [])
     for i in range(3):
@@ -29,6 +32,7 @@ def main():
     print(b.pos, b.vel)
     print(b.trail)
     print(len(b.trail), b.trail[2].x)
+
 
 # expect: Vec2(x=2.625, y=-0.875) Vec2(x=0.1875, y=-0.0625)
 # expect: [Vec2(x=1.5, y=-0.5), Vec2(x=2.25, y=-0.75), Vec2(x=2.625, y=-0.875)]

@@ -2,6 +2,7 @@
 # Spec sections: Numeric rules, Expressions.
 # expect error[E0401]
 
+
 def main():
     count = 3
     total = "ten" + count

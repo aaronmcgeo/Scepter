@@ -36,7 +36,16 @@ pub(super) enum Walk {
     /// `fn(x: T, prefix: str, out: list[str])`
     Name,
     /// `fn(x: T, from: list[Tensor[f32]], at: i64) -> i64`: returns the position after its own.
+    /// Every value stays on its device.
     Store,
+    /// The same, but every value goes to the device of the one it replaces: files are read on the CPU.
+    Load,
+}
+
+impl Walk {
+    fn stores(self) -> bool {
+        matches!(self, Walk::Store | Walk::Load)
+    }
 }
 
 impl<'a> FnLower<'a> {
@@ -96,7 +105,7 @@ impl<'a> FnLower<'a> {
         let (args, ret) = match walk {
             Walk::Collect => (vec![f.temp(Type::list(param()))], NONE),
             Walk::Name => (vec![f.temp(STR), f.temp(Type::list(STR))], NONE),
-            Walk::Store => {
+            Walk::Store | Walk::Load => {
                 let from = f.temp(Type::list(param()));
                 (vec![from, f.var("at", I64)], I64)
             }
@@ -106,9 +115,9 @@ impl<'a> FnLower<'a> {
         let empty = FnLower::new(self.sh).into_func("", vec![], NONE, Span::default());
         self.sh.extra.borrow_mut().push(empty);
         f.walk_body(walk, x, t, &args);
-        let end = Term::Return((walk == Walk::Store).then(|| args[1]));
+        let end = Term::Return(walk.stores().then(|| args[1]));
         f.terminate(end);
-        let names = ["__params", "__names", "__store"];
+        let names = ["__params", "__names", "__store", "__load"];
         let name = format!("{}{k}", names[walk as usize]);
         self.sh.extra.borrow_mut()[k] = f.into_func(&name, params, ret, Span::default());
         id
@@ -210,7 +219,7 @@ impl<'a> FnLower<'a> {
                 let name = self.arith(BinOp::Add, STR, args[0], name);
                 all[1] = self.arith(BinOp::Add, STR, name, dot);
             }
-            let next = self.call_id(func, all, (walk == Walk::Store).then_some(I64));
+            let next = self.call_id(func, all, walk.stores().then_some(I64));
             if let Some(src) = next {
                 self.emit(Inst::Copy { dst: args[1], src });
             }
@@ -235,7 +244,7 @@ impl<'a> FnLower<'a> {
                     value,
                 });
             }
-            Walk::Store => {
+            Walk::Store | Walk::Load => {
                 let new = self.temp(param());
                 self.emit(Inst::ListGet {
                     dst: new,
@@ -243,8 +252,10 @@ impl<'a> FnLower<'a> {
                     index: args[1],
                     loc,
                 });
-                // A new value on the device of the old one, and of the same shape.
-                let value = self.tensor_op("replace", param(), vec![new, v], vec![], loc);
+                let mut value = self.tensor_op("replace", param(), vec![new, v], vec![], loc);
+                if walk == Walk::Load {
+                    value = self.tensor_op("to_as", param(), vec![value, v], vec![], loc);
+                }
                 self.emit(store(value));
                 let one = self.int(1);
                 let src = self.arith(BinOp::Add, I64, args[1], one);
@@ -275,9 +286,9 @@ impl<'a> FnLower<'a> {
         out
     }
 
-    fn set_parameters(&mut self, x: LocalId, values: LocalId) {
+    fn set_parameters(&mut self, walk: Walk, x: LocalId, values: LocalId) {
         let at = self.int(0);
-        let func = self.walk_fn(Walk::Store, &self.local_ty(x));
+        let func = self.walk_fn(walk, &self.local_ty(x));
         self.call_id(func, vec![x, values, at], Some(I64));
     }
 
@@ -295,13 +306,13 @@ impl<'a> FnLower<'a> {
         match op {
             "parameters" => return self.parameters(vals[0]),
             "parameter_names" => return self.parameter_names(vals[0]),
-            "set_parameters" => self.set_parameters(vals[0], vals[1]),
+            "set_parameters" => self.set_parameters(Walk::Store, vals[0], vals[1]),
             "update" => {
                 let (old, grads) = (self.parameters(vals[0]), self.parameters(vals[1]));
                 let func = self.sh.func_ids.get(step).copied().unwrap_or(0);
                 let all = vec![vals[2], old, grads];
                 if let Some(new) = self.call_id(func, all, Some(Type::list(param()))) {
-                    self.set_parameters(vals[0], new);
+                    self.set_parameters(Walk::Store, vals[0], new);
                 }
             }
             "save" => {
@@ -317,7 +328,7 @@ impl<'a> FnLower<'a> {
             _ => {
                 let names = self.parameter_names(vals[0]);
                 let values = list(self, "load_tensors", vec![vals[1], names]);
-                self.set_parameters(vals[0], values);
+                self.set_parameters(Walk::Load, vals[0], values);
             }
         }
         self.konst(NONE, Const::None)

@@ -6,6 +6,7 @@
 import std.io
 import std.string
 
+
 def main():
     counts: dict[str, i64] = dict()
     for line in std.io.read_lines():
@@ -17,6 +18,7 @@ def main():
         if counts[w] > 1:
             print(w, counts[w])
     print(len(counts))
+
 
 # expect: dog 2
 # expect: fox 2

@@ -5,6 +5,7 @@ import orb
 from orb import data, nn, optim
 from std import env
 
+
 model Block:
     ln_1: nn.LayerNorm
     attn: nn.CausalSelfAttention
@@ -15,6 +16,7 @@ model Block:
     def forward(self, x: Tensor[f32, B, T, C]) -> Tensor[f32, B, T, C]:
         x = x + self.attn.forward(self.ln_1.forward(x))
         return x + self.down.forward(orb.gelu(self.up.forward(self.ln_2.forward(x))))
+
 
 model Gpt:
     wte: nn.Embedding
@@ -29,9 +31,11 @@ model Gpt:
             x = b.forward(x)
         return self.head.forward(self.ln_f.forward(x))
 
+
 def loss(m: Gpt, ids: Tensor[i64, B, T], target: Tensor[i64, N]) -> Tensor[f32]:
     logits = m.forward(ids)
     return orb.cross_entropy(logits.reshape(N, -1), target)
+
 
 def make(seed: i64) -> Gpt:
     blocks: list[Block] = []
@@ -43,12 +47,16 @@ def make(seed: i64) -> Gpt:
                 nn.rms_norm(12),
                 nn.linear(12, 24, seed),
                 nn.linear(24, 12, seed),
-            )
+            ),
         )
     return Gpt(
-        nn.embedding(11, 12, seed), nn.embedding(8, 12, seed), blocks, nn.layer_norm(12),
+        nn.embedding(11, 12, seed),
+        nn.embedding(8, 12, seed),
+        blocks,
+        nn.layer_norm(12),
         nn.linear_no_bias(12, 11, seed),
     )
+
 
 def named(prefix: str, names: list[str]) -> list[str]:
     out: list[str] = []
@@ -56,8 +64,10 @@ def named(prefix: str, names: list[str]) -> list[str]:
         out.append(prefix + n)
     return out
 
+
 def mse(m: nn.Linear, x: Tensor[f32, B, N], y: Tensor[f32, B, M]) -> Tensor[f32]:
     return orb.mse_loss(m.forward(x), y)
+
 
 def main():
     dir = env.args()[0]
@@ -103,6 +113,7 @@ def main():
     order = data.shuffled(10, 3)
     c = data.chars("hello world")
     print(c.size(), c.decode(c.encode("hold")), order.sum().item(), data.batch(order, 1, 6).size(0))
+
 
 def on(device: i64, xs: list[Tensor[f32, *S]]) -> list[Tensor[f32, *S]]:
     out: list[Tensor[f32, *S]] = []

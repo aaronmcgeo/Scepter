@@ -9,6 +9,7 @@
 //! - `ad`: the derivatives that `grad` asks for (docs/grad.md);
 //! - `inline`: small tensor functions into their callers;
 //! - `fuse`: chains of tensor operations become kernels;
+//! - `gpu`: the same kernels as compute shaders (docs/gpu.md);
 //! - `rc`, `rc_opt`: reference counting and the passes that remove most of it (docs/memory-model.md);
 //! - `loops`: bounds-check hoisting and aliasing proofs.
 //!
@@ -17,6 +18,7 @@
 
 pub mod ad;
 pub mod fuse;
+pub mod gpu;
 pub mod inline;
 pub mod loops;
 pub mod rc;

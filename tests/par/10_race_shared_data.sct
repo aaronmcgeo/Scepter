@@ -1,10 +1,13 @@
 # Shows: the race checker: writing items, fields and lists that other iterations can reach is E0415.
 # Expected output comes from the Python prototype (the reference).
 
+
 struct P:
     x: i64
 
+
 LIMITS: list[i64] = [1, 2]
+
 
 def main():
     out: list[i64] = [0, 0, 0]
@@ -20,6 +23,7 @@ def main():
         LIMITS.append(i)
         tmp: list[i64] = []
         tmp.append(i)
+
 
 # expect error[E0415]
 # expect error[E0415]

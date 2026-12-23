@@ -1,6 +1,7 @@
 # Shows: bools compare and print as True and False.
 # Expected output comes from the Python prototype (the reference).
 
+
 def main():
     t = True
     f = False
@@ -10,6 +11,7 @@ def main():
     print(xs, xs[0] and xs[1])
     b = 1 < 2
     print(b, str(b), b == True)
+
 
 # expect: True False True True
 # expect: False True False True

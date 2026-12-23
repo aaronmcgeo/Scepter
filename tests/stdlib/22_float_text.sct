@@ -4,6 +4,7 @@
 import std.fmt
 import std.string
 
+
 def main():
     print(3966.375, std.fmt.fixed(3966.375, 16))
     print(std.string.to_float("3966.375"))
@@ -805,6 +806,7 @@ def main():
     print(std.string.to_float("-3.296587954402595e+279"))
     print(3.444726540622385e-66, std.fmt.fixed(3.444726540622385e-66, 1))
     print(std.string.to_float("3.444726540622385e-66"))
+
 
 # expect: 3966.375 3966.3750000000000000
 # expect: Ok(3966.375)

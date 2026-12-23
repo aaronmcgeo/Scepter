@@ -1,9 +1,11 @@
 # Shows: integer ** that does not fit.
 # Expected output comes from the Python prototype (the reference).
 
+
 def main():
     print(2 ** 62, 3 ** 39, (-2) ** 63, 7 ** 0, 0 ** 0, 1 ** 1000000)
     print(2 ** 63)
+
 
 # expect: 4611686018427387904 4052555153018976267 -9223372036854775808 1 1 1
 # expect runtime error[E0503]

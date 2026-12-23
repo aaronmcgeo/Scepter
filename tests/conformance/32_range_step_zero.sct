@@ -1,6 +1,7 @@
 # Shows: a range step of zero.
 # Expected output comes from the Python prototype (the reference).
 
+
 def main():
     s = 1
     for i in range(0, 10, s):
@@ -9,6 +10,7 @@ def main():
     z = s
     for i in range(0, 10, z):
         print("never")
+
 
 # expect: 0
 # expect: 1

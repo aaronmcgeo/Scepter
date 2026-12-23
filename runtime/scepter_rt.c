@@ -1,4 +1,7 @@
 /* scepter_rt.c: the cold half of the Scepter runtime: errors, the allocator, text formatting. */
+#if defined(SCT_PROFILE) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE /* clock_gettime and sched_getcpu */
+#endif
 #if !defined(_WIN32)
 #define _XOPEN_SOURCE 700 /* sigaltstack and sigaction, which -std=c11 would otherwise hide */
 #endif
@@ -1330,7 +1333,14 @@ static void pool_signal_all(pthread_cond_t *c) { pthread_cond_broadcast(c); }
 
 /* Loops often follow each other closely (tensor code runs thousands per second), and waking a sleeping
  * thread takes longer than a small loop: look for work a little while before going to sleep. */
-#define SPINS 4000
+#ifndef SCT_SPINS
+#define SCT_SPINS 4000
+#endif
+#define SPINS SCT_SPINS
+/* Pieces per thread that a loop is cut into. */
+#ifndef SCT_SPLIT
+#define SCT_SPLIT 8
+#endif
 static inline void spin_pause(void) {
 #if defined(__x86_64__) || defined(__i386__)
     __builtin_ia32_pause();
@@ -1339,17 +1349,129 @@ static inline void spin_pause(void) {
 #endif
 }
 
+/* With -DSCT_PROFILE the pool says where the time of its loops goes, on stderr when the program ends:
+ * how long the workers take to start, how long the caller waits for the last one, and which logical
+ * processors do the work (on a chip with fast and slow cores that is the interesting part). */
+#ifdef SCT_PROFILE
+#ifndef _WIN32
+#include <sched.h>
+#endif
+#define PROF_CPUS 64
+#define PROF_SIZES 5
+static struct { int64_t first, last, busy; int cpu, chunks; } prof_thread[256];
+static __thread int prof_me = 0; /* 0 is the caller */
+static struct { int64_t ns, chunks, ended_last; } prof_cpu[PROF_CPUS];
+static struct { int64_t loops, wall, wake, tail, busy, idle_workers; } prof_size[PROF_SIZES];
+static int64_t prof_begin, prof_from = 0, prof_to, prof_outside;
+
+static int64_t prof_now(void) {
+#ifdef _WIN32
+    static int64_t f = 0;
+    LARGE_INTEGER c;
+    if (f == 0) {
+        QueryPerformanceFrequency(&c);
+        f = c.QuadPart;
+    }
+    QueryPerformanceCounter(&c);
+    return (int64_t)((double)c.QuadPart * 1e9 / (double)f);
+#else
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (int64_t)t.tv_sec * 1000000000 + t.tv_nsec;
+#endif
+}
+
+static int prof_which_cpu(void) {
+#ifdef _WIN32
+    return (int)GetCurrentProcessorNumber() % PROF_CPUS;
+#else
+    int c = sched_getcpu();
+    return c < 0 ? 0 : c % PROF_CPUS;
+#endif
+}
+
+static void prof_print(void) {
+    static const char *const names[PROF_SIZES] = {"< 20 us", "20-100 us", "100-500 us", "0.5-2 ms", "> 2 ms"};
+    fprintf(stderr, "\nparallel loops, %d threads; %.1f ms outside them since the first\n", pool_size,
+            (double)prof_outside / 1e6);
+    fprintf(stderr, "%-11s %7s %9s %10s %10s %8s %9s\n", "loop takes", "loops", "ms", "start, us", "tail, us",
+            "busy, %", "no work");
+    for (int i = 0; i < PROF_SIZES; i++) {
+        double n = (double)prof_size[i].loops;
+        if (n == 0) continue;
+        fprintf(stderr, "%-11s %7.0f %9.1f %10.1f %10.1f %8.1f %9.2f\n", names[i], n,
+                (double)prof_size[i].wall / 1e6, (double)prof_size[i].wake / n / 1e3,
+                (double)prof_size[i].tail / n / 1e3,
+                100.0 * (double)prof_size[i].busy / ((double)prof_size[i].wall * pool_size),
+                (double)prof_size[i].idle_workers / n);
+    }
+    for (int i = 0; i < PROF_CPUS; i++)
+        if (prof_cpu[i].chunks > 0)
+            fprintf(stderr, "cpu %2d: busy %8.1f ms, %8lld chunks, last to finish %6lld times\n", i,
+                    (double)prof_cpu[i].ns / 1e6, (long long)prof_cpu[i].chunks, (long long)prof_cpu[i].ended_last);
+}
+
+static void prof_loop_begins(void) {
+    int64_t now = prof_now();
+    if (prof_from == 0) atexit(prof_print);
+    else prof_outside += now - prof_to;
+    prof_from = prof_begin = now;
+    for (int i = 0; i < pool_size; i++) prof_thread[i].chunks = 0, prof_thread[i].busy = 0;
+}
+
+static void prof_loop_ends(void) {
+    int64_t now = prof_now(), wall = now - prof_begin, wake = 0;
+    int started = 0, latest = 0;
+    int k = wall < 20000 ? 0 : wall < 100000 ? 1 : wall < 500000 ? 2 : wall < 2000000 ? 3 : 4;
+    for (int i = 0; i < pool_size; i++) {
+        if (prof_thread[i].chunks == 0) continue;
+        started++;
+        if (i > 0) wake += prof_thread[i].first - prof_begin;
+        prof_size[k].busy += prof_thread[i].busy;
+        if (prof_thread[latest].chunks == 0 || prof_thread[i].last > prof_thread[latest].last) latest = i;
+    }
+    prof_size[k].loops++;
+    prof_size[k].wall += wall;
+    prof_size[k].wake += started > 1 ? wake / (started - 1) : 0;
+    prof_size[k].tail += now - prof_thread[0].last;
+    prof_size[k].idle_workers += pool_size - started;
+    prof_cpu[prof_thread[latest].cpu].ended_last++;
+    prof_to = prof_now();
+}
+
+static void prof_chunk(int64_t from) {
+    int64_t now = prof_now();
+    int me = prof_me, cpu = prof_which_cpu();
+    if (prof_thread[me].chunks++ == 0) prof_thread[me].first = from;
+    prof_thread[me].last = now;
+    prof_thread[me].busy += now - from;
+    prof_thread[me].cpu = cpu;
+    __atomic_fetch_add(&prof_cpu[cpu].ns, now - from, __ATOMIC_RELAXED);
+    __atomic_fetch_add(&prof_cpu[cpu].chunks, 1, __ATOMIC_RELAXED);
+}
+#endif
+
 static void run_chunks(void) {
     for (;;) {
         int64_t lo = __atomic_fetch_add(&job.next, job.chunk, __ATOMIC_RELAXED);
         if (lo >= job.hi) return;
         int64_t hi = job.hi - lo > job.chunk ? lo + job.chunk : job.hi;
+#ifdef SCT_PROFILE
+        int64_t from = prof_now();
         job.body(job.env, lo, hi);
+        prof_chunk(from);
+#else
+        job.body(job.env, lo, hi);
+#endif
     }
 }
 
 static void worker_loop(void) {
     uint64_t seen = 0;
+#ifdef SCT_PROFILE
+    static int workers = 0;
+    prof_me = __atomic_add_fetch(&workers, 1, __ATOMIC_RELAXED);
+#endif
     for (;;) {
         int spins = 0;
         while (__atomic_load_n(&job.round, __ATOMIC_ACQUIRE) == seen && spins++ < SPINS) spin_pause();
@@ -1430,13 +1552,16 @@ void sct_par_for(sct_par_body body, void *const *env, int64_t lo, int64_t hi) {
         body(env, lo, hi); /* nested, one thread, or one iteration */
         return;
     }
-    int64_t chunk = (hi - lo) / ((int64_t)pool_size * 8);
+    int64_t chunk = (hi - lo) / ((int64_t)pool_size * SCT_SPLIT);
     job.body = body;
     job.env = env;
     job.hi = hi;
     job.chunk = chunk > 0 ? chunk : 1;
     job.next = lo;
     sct_par_active = 1;
+#ifdef SCT_PROFILE
+    prof_loop_begins();
+#endif
     pool_lock();
     __atomic_store_n(&job.busy, pool_size - 1, __ATOMIC_RELAXED);
     __atomic_store_n(&job.round, job.round + 1, __ATOMIC_RELEASE);
@@ -1450,5 +1575,8 @@ void sct_par_for(sct_par_body body, void *const *env, int64_t lo, int64_t hi) {
         while (__atomic_load_n(&job.busy, __ATOMIC_ACQUIRE) > 0) pool_wait(&pool_done);
         pool_unlock();
     }
+#ifdef SCT_PROFILE
+    prof_loop_ends();
+#endif
     sct_par_active = 0;
 }

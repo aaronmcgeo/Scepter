@@ -12,9 +12,9 @@ expression: "c_for(&name, &text)"
 
 
 /* ---- where run-time errors point ---- */
-static SCT_UNUSED const sct_loc L0 = {"examples/09_fizzbuzz.sct", 6, 12, 6, "        if i % 15 == 0:"};
-static SCT_UNUSED const sct_loc L1 = {"examples/09_fizzbuzz.sct", 8, 14, 5, "        elif i % 3 == 0:"};
-static SCT_UNUSED const sct_loc L2 = {"examples/09_fizzbuzz.sct", 10, 14, 5, "        elif i % 5 == 0:"};
+static SCT_UNUSED const sct_loc L0 = {"examples/09_fizzbuzz.sct", 7, 12, 6, "        if i % 15 == 0:"};
+static SCT_UNUSED const sct_loc L1 = {"examples/09_fizzbuzz.sct", 9, 14, 5, "        elif i % 3 == 0:"};
+static SCT_UNUSED const sct_loc L2 = {"examples/09_fizzbuzz.sct", 11, 14, 5, "        elif i % 5 == 0:"};
 
 /* ---- constants ---- */
 

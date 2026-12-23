@@ -1,6 +1,7 @@
 # Shows: structs, methods and lists together: a tiny particle simulation, 10 steps.
 # Spec sections: Structs and methods, Lists, Statements.
 
+
 struct Particle:
     x: f64
     v: f64
@@ -9,6 +10,7 @@ struct Particle:
         self.x += self.v * dt
         self.v -= 9.8 * dt
 
+
 def main():
     ps: list[Particle] = [Particle(0.0, 10.0), Particle(5.0, 0.0)]
     for step in range(10):
@@ -16,6 +18,7 @@ def main():
             p.step(0.1)
     for p in ps:
         print(p.x, p.v)
+
 
 # expect: 5.589999999999999 0.1999999999999974
 # expect: 0.5899999999999997 -9.800000000000002

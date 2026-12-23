@@ -12,12 +12,12 @@ expression: "c_for(&name, &text)"
 
 
 /* ---- where run-time errors point ---- */
-static SCT_UNUSED const sct_loc L0 = {"examples/04_if.sct", 9, 21, 5, "    elif n < 10 and n % 2 == 0:"};
-static SCT_UNUSED const sct_loc L1 = {"examples/04_if.sct", 17, 11, 12, "    print(classify(-5))"};
-static SCT_UNUSED const sct_loc L2 = {"examples/04_if.sct", 18, 11, 11, "    print(classify(0))"};
-static SCT_UNUSED const sct_loc L3 = {"examples/04_if.sct", 19, 11, 11, "    print(classify(4))"};
-static SCT_UNUSED const sct_loc L4 = {"examples/04_if.sct", 20, 11, 11, "    print(classify(7))"};
-static SCT_UNUSED const sct_loc L5 = {"examples/04_if.sct", 21, 11, 12, "    print(classify(99))"};
+static SCT_UNUSED const sct_loc L0 = {"examples/04_if.sct", 10, 21, 5, "    elif n < 10 and n % 2 == 0:"};
+static SCT_UNUSED const sct_loc L1 = {"examples/04_if.sct", 19, 11, 12, "    print(classify(-5))"};
+static SCT_UNUSED const sct_loc L2 = {"examples/04_if.sct", 20, 11, 11, "    print(classify(0))"};
+static SCT_UNUSED const sct_loc L3 = {"examples/04_if.sct", 21, 11, 11, "    print(classify(4))"};
+static SCT_UNUSED const sct_loc L4 = {"examples/04_if.sct", 22, 11, 11, "    print(classify(7))"};
+static SCT_UNUSED const sct_loc L5 = {"examples/04_if.sct", 23, 11, 12, "    print(classify(99))"};
 
 /* ---- constants ---- */
 

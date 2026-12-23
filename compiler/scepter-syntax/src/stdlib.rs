@@ -1,7 +1,7 @@
 //! The standard library, built into the compiler so that an installed `scepter` needs no files
-//! next to it. The sources live in `stdlib/`; add each new module to `FILES`.
+//! next to it (and into the language server). The sources live in `stdlib/`; add each new module to `FILES`.
 
-const FILES: &[(&str, &str)] = &[
+pub const FILES: &[(&str, &str)] = &[
     ("orb.sct", include_str!("../../../stdlib/orb.sct")),
     ("orb/data.sct", include_str!("../../../stdlib/orb/data.sct")),
     ("orb/nn.sct", include_str!("../../../stdlib/orb/nn.sct")),

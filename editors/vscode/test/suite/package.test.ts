@@ -1,0 +1,98 @@
+// The package as a user gets it, without settings and without a compiler. test/start.ts sets
+// SCEPTER_TEST_SERVER: `included`, or `missing` after it has removed the server from the installed package.
+
+import * as assert from 'node:assert/strict';
+import * as path from 'node:path';
+import * as vscode from 'vscode';
+import type { Api } from '../../src/extension';
+
+const included = process.env['SCEPTER_TEST_SERVER'] === 'included';
+const folder = vscode.workspace.workspaceFolders![0]!.uri.fsPath;
+const main = vscode.Uri.file(path.join(folder, 'main.sct'));
+const command = vscode.commands.executeCommand;
+
+async function until(what: string, look: () => boolean): Promise<void> {
+    const end = Date.now() + 40_000;
+    while (!look()) {
+        assert.ok(Date.now() < end, `waited in vain for ${what}`);
+        await new Promise((r) => setTimeout(r, 50));
+    }
+}
+
+describe(`The package, language server ${included ? 'included' : 'missing'}`, () => {
+    let api: Api;
+    let editor: vscode.TextEditor;
+    const extension = vscode.extensions.getExtension<Api>('aaronmcgeo.scepter')!;
+
+    before(async () => {
+        editor = await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(main));
+        api = await extension.activate();
+    });
+
+    it('colours the code', async () => {
+        const tokens = await command<{ c: string; t: string }[]>(
+            '_workbench.captureSyntaxTokens',
+            main,
+        );
+        const scope = (text: string): string => tokens.find((t) => t.c.trim() === text)?.t ?? '';
+        assert.match(scope('def'), /storage|keyword/);
+        assert.match(scope('import'), /keyword/);
+    });
+
+    it('offers snippets', async () => {
+        await editor.edit((e) => e.insert(new vscode.Position(editor.document.lineCount, 0), '\nmo'));
+        const end = editor.document.positionAt(editor.document.getText().length);
+        const list = await command<vscode.CompletionList>(
+            'vscode.executeCompletionItemProvider',
+            main,
+            end,
+        );
+        const snippets = list.items.filter((i) => i.kind === vscode.CompletionItemKind.Snippet);
+        const names = snippets.map((i) => (typeof i.label === 'string' ? i.label : i.label.label));
+        assert.ok(names.includes('model'), names.join());
+        await command('workbench.action.files.revert');
+    });
+
+    if (included) {
+        it('starts its own server', async () => {
+            await until('the server', () => api.isRunning());
+            // `relative` knows that d: and D: are the same.
+            const place = path.relative(extension.extensionPath, api.serverPath() ?? '');
+            const system = `${process.platform}-${process.arch}`;
+            assert.equal(path.dirname(place), path.join('server', system));
+            assert.equal(api.timesMissing(), 0);
+        });
+
+        it('shows live errors, hover and definitions without a compiler', async () => {
+            const text = editor.document.getText();
+            const hover = await command<vscode.Hover[]>(
+                'vscode.executeHoverProvider',
+                main,
+                editor.document.positionAt(text.indexOf('x = orb')),
+            );
+            const shown = hover.flatMap((h) => h.contents).map((c) => (typeof c === 'string' ? c : c.value));
+            assert.match(shown.join(), /Tensor\[f32, 2, 4\]/);
+            const found = await command<(vscode.Location | vscode.LocationLink)[]>(
+                'vscode.executeDefinitionProvider',
+                main,
+                editor.document.positionAt(text.indexOf('length()')),
+            );
+            const target = found[0]!;
+            const file = 'targetUri' in target ? target.targetUri : target.uri;
+            assert.equal(path.basename(file.fsPath), 'geo.sct');
+            const all = new vscode.Range(0, 0, editor.document.lineCount, 0);
+            await editor.edit((e) => e.replace(all, 'def main():\n    total = 1\n    print(totl)\n'));
+            await until('an error', () => vscode.languages.getDiagnostics(main).length > 0);
+            assert.equal(vscode.languages.getDiagnostics(main)[0]!.code, 'E0301');
+            await command('workbench.action.files.revert');
+        });
+    } else {
+        it('says once that there is no server, and goes on', async () => {
+            assert.equal(api.isRunning(), false);
+            assert.equal(api.serverPath(), undefined);
+            assert.equal(api.timesMissing(), 1);
+            await vscode.window.showTextDocument(main);
+            assert.equal(api.timesMissing(), 1);
+        });
+    }
+});

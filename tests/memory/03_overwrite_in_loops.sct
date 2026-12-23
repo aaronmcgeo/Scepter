@@ -1,14 +1,17 @@
 # Shows: heap locals overwritten many times, with early exits.
 # Expected output comes from the Python prototype (the reference).
 
+
 struct P:
     x: i64
+
 
 def find(xs: list[P], want: i64) -> Option[P]:
     for p in xs:
         if p.x == want:
             return Some(p)
     return Nothing
+
 
 def main():
     xs: list[P] = []
@@ -33,6 +36,7 @@ def main():
         if i > 10:
             print(tmp)
             break
+
 
 # expect: 40
 # expect: found 5

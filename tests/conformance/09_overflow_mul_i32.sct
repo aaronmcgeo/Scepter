@@ -1,10 +1,12 @@
 # Shows: multiplication overflow in a 32-bit type.
 # Expected output comes from the Python prototype (the reference).
 
+
 def main():
     x: i32 = 65536
     print(x * 32767)
     print(x * 32768)
+
 
 # expect: 2147418112
 # expect runtime error[E0503]

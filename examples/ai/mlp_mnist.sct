@@ -7,6 +7,7 @@ import orb
 from orb import data, nn, optim
 from std import env, fmt, time
 
+
 model Mlp:
     a: nn.Linear
     b: nn.Linear
@@ -16,8 +17,10 @@ model Mlp:
         h = orb.relu(self.a.forward(x))
         return self.c.forward(orb.relu(self.b.forward(h)))
 
+
 def loss(m: Mlp, x: Tensor[f32, B, N], y: Tensor[i64, B]) -> Tensor[f32]:
     return orb.cross_entropy(m.forward(x), y)
+
 
 def main():
     where = "cpu"
@@ -51,6 +54,12 @@ def main():
         seconds = watch.elapsed_ms() / 1000.0
         right = orb.accuracy(m.forward(test_x), test_y)
         print(
-            "epoch", epoch + 1, "loss", fmt.fixed(total / f64(batches), 4), "test",
-            fmt.fixed(right, 4), "seconds", fmt.fixed(seconds, 1),
+            "epoch",
+            epoch + 1,
+            "loss",
+            fmt.fixed(total / f64(batches), 4),
+            "test",
+            fmt.fixed(right, 4),
+            "seconds",
+            fmt.fixed(seconds, 1),
         )

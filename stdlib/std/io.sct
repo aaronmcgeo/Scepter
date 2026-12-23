@@ -1,13 +1,15 @@
 # std.io: standard input and standard error. docs/stdlib/io.md (`print` is built in.)
 
-# The next line of standard input without its line ending, or Nothing at the end of the input.
+
+## The next line of standard input without its line ending, or Nothing at the end of the input.
 def read_line() -> Option[str]:
     line = __read_line()
     if __stdin_eof():
         return Nothing
     return Some(line)
 
-# Every remaining line of standard input.
+
+## Every remaining line of standard input.
 def read_lines() -> list[str]:
     out: list[str] = []
     going = True
@@ -19,6 +21,7 @@ def read_lines() -> list[str]:
                 going = False
     return out
 
-# Print `text` and a newline to standard error.
+
+## Print `text` and a newline to standard error.
 def eprint(text: str):
     __eprint(text)

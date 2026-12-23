@@ -1,10 +1,12 @@
 # Shows: a float power that does not fit a double.
 # Expected output comes from the Python prototype (the reference).
 
+
 def main():
     a: f64 = 10.0
     print(a ** 300.0)
     print(a ** 400.0)
+
 
 # expect: 1e+300
 # expect runtime error[E0503]

@@ -759,6 +759,85 @@ impl Ad<'_> {
                 let t = self.mul(ty, g, k);
                 self.mul(ty, t, e)
             }
+            "gelu" => {
+                let v = self.save_light(x, b, i);
+                let slope = self.op("gelu_slope", ty, vec![v], vec![]);
+                self.mul(ty, g, slope)
+            }
+            // The density of the normal distribution, times 2 - x * x.
+            "gelu_slope" => {
+                let v = self.save_light(x, b, i);
+                let square = self.mul(ty, v, v);
+                let half = self.constant(-0.5, ty);
+                let h = self.mul(ty, square, half);
+                let e = self.op("exp", ty, vec![h], vec![]);
+                let k = self.constant(0.398_942_280_401_432_7, ty);
+                let density = self.mul(ty, e, k);
+                let two = self.constant(2.0, ty);
+                let rest = self.binary("sub", ty, two, square);
+                let t = self.mul(ty, density, rest);
+                self.mul(ty, g, t)
+            }
+            // x @ weight^T + bias
+            "linear" => {
+                let (w, bias) = (args[1], args[2]);
+                if self.is_active(x) {
+                    let (v, like) = (self.save(w, b, i), self.shape(x, b, i));
+                    let turned = self.op("transpose", &erase(&self.ty(w)), vec![v], vec![0, 1]);
+                    let t = self.op("matmul_back_a", xt, vec![g, turned, like], vec![]);
+                    self.add(x, t, false);
+                }
+                if self.is_active(w) {
+                    // g^T @ x, with the rows of the whole batch below each other.
+                    let (v, like) = (self.save(x, b, i), self.shape(w, b, i));
+                    let t = self.op("matmul_back_b", &self.ty(w), vec![v, g, like], vec![]);
+                    self.add(w, t, false);
+                }
+                if self.is_active(bias) {
+                    let like = self.shape(bias, b, i);
+                    let t = self.op("sum_to", &self.ty(bias), vec![g, like], vec![]);
+                    self.add(bias, t, false);
+                }
+                return Ok(());
+            }
+            // One operation computes the gradients of all three; each of them is a part of its result.
+            "layer_norm" | "attention" => {
+                let v: Vec<LocalId> = match op {
+                    "layer_norm" => vec![0, 1, 3],
+                    _ => vec![0, 1, 2, 3],
+                }
+                .into_iter()
+                .map(|k| self.save(args[k], b, i))
+                .collect();
+                let back = if op == "attention" {
+                    "attention_back"
+                } else {
+                    "layer_norm_back"
+                };
+                let all = [vec![g], v].concat();
+                let all = self.op(back, &erase(xt), all, vec![]);
+                for (k, a) in args[..3].iter().enumerate() {
+                    if self.is_active(*a) {
+                        let like = self.shape(*a, b, i);
+                        let t = self.op("part", &self.ty(*a), vec![all, like], vec![k as i64]);
+                        self.add(*a, t, false);
+                    }
+                }
+                return Ok(());
+            }
+            // Parts of one tensor, and one tensor of zeros with a part filled in: each undoes the other.
+            "part" => {
+                let like = self.shape(x, b, i);
+                self.op("unpart", xt, vec![g, like], ints_of())
+            }
+            "unpart" => {
+                let like = self.shape(x, b, i);
+                self.op("part", xt, vec![g, like], ints_of())
+            }
+            "layer_norm_back" => {
+                self.layer_norm_back_rule(g, args, at);
+                return Ok(());
+            }
             "where" => {
                 let c = self.save_light(args[0], b, i);
                 let zero = self.constant(0.0, ty);
@@ -921,6 +1000,83 @@ impl Ad<'_> {
         };
         self.add(x, t, false);
         Ok(())
+    }
+
+    /// The gradient of `layer_norm_back(g, x, w, eps)`, the way back through a `LayerNorm`, which gives
+    /// `[dx, dw, db]`. With z = (x - mean) * s, h = g * w, and u, uw, ub what arrives for its three parts:
+    ///
+    /// - for g: what the `LayerNorm` does to a small change (u, uw, ub) of its operands, dz * w + z * uw + ub,
+    ///   where dz = s * (u - mean(u) - z * mean(z * u));
+    /// - for w: the sum of g * dz over the rows;
+    /// - for x: s * (q - mean(q) - z * mean(z * q)) for q = g * uw, and from the way s and z depend on x,
+    ///   -s * s * (z * (mean(h * u) - mean(h) * mean(u) - H * U) + U * (h - mean(h) - z * H) + H * (u - mean(u) - z * U))
+    ///   where H = mean(z * h) and U = mean(z * u).
+    ///
+    /// Written with plain operations, so that all of this has a gradient again.
+    fn layer_norm_back_rule(&mut self, back: LocalId, args: &[LocalId], at: At) {
+        let (b, i) = at;
+        let ty = &erase(&self.ty(args[1]));
+        let [g, x, w] = [0, 1, 2].map(|k| self.save(args[k], b, i));
+        let eps = self.save(args[3], b, i);
+        let [u, uw, ub] = [(0, x), (1, w), (2, w)]
+            .map(|(k, like)| self.op("part", ty, vec![back, like], vec![k]));
+
+        let middle = self.centred(x, ty);
+        let square = self.mul(ty, middle, middle);
+        let variance = self.row_mean(square, ty);
+        let eps = self.op("scalar", &no_dims(ty), vec![eps], vec![]);
+        let variance = self.binary("add", ty, variance, eps);
+        let s = self.op("rsqrt", ty, vec![variance], vec![]);
+        let z = self.mul(ty, middle, s);
+        let (h, q) = (self.mul(ty, g, w), self.mul(ty, g, uw));
+        // t - mean(t) - z * mean(z * t), and that last mean.
+        let rest = |r: &mut Self, t: LocalId| {
+            let zt = r.mul(ty, z, t);
+            let m = r.row_mean(zt, ty);
+            let zm = r.mul(ty, z, m);
+            let c = r.centred(t, ty);
+            (r.binary("sub", ty, c, zm), m)
+        };
+        let ((ru, mu), (rh, mh), (rq, _)) = (rest(self, u), rest(self, h), rest(self, q));
+        let dz = self.mul(ty, s, ru);
+
+        if self.is_active(args[0]) {
+            let (t, more) = (self.mul(ty, dz, w), self.mul(ty, z, uw));
+            let t = self.binary("add", ty, t, more);
+            let t = self.binary("add", ty, t, ub);
+            self.add(args[0], t, false);
+        }
+        if self.is_active(args[2]) {
+            let t = self.mul(ty, g, dz);
+            let t = self.op("sum_to", ty, vec![t, w], vec![]);
+            self.add(args[2], t, false);
+        }
+        if self.is_active(args[1]) {
+            // mean(h * u) - mean(h) * mean(u) is the mean of the product of the centred ones.
+            let (ch, cu) = (self.centred(h, ty), self.centred(u, ty));
+            let both = self.mul(ty, ch, cu);
+            let both = self.row_mean(both, ty);
+            let hu = self.mul(ty, mh, mu);
+            let k = self.binary("sub", ty, both, hu);
+            let t = self.mul(ty, z, k);
+            let (one, two) = (self.mul(ty, rh, mu), self.mul(ty, ru, mh));
+            let t = self.binary("add", ty, t, one);
+            let t = self.binary("add", ty, t, two);
+            let t = self.mul(ty, t, s);
+            let t = self.binary("sub", ty, rq, t);
+            let t = self.mul(ty, t, s);
+            self.add(args[1], t, false);
+        }
+    }
+
+    /// The mean over the last dimension, which stays with size 1.
+    fn row_mean(&mut self, x: LocalId, ty: &Type) -> LocalId {
+        self.op("mean", ty, vec![x], vec![1, -1])
+    }
+
+    fn centred(&mut self, x: LocalId, ty: &Type) -> LocalId {
+        let m = self.row_mean(x, ty);
+        self.binary("sub", ty, x, m)
     }
 
     /// The result of a reduction with its reduced dimension back, of size 1.

@@ -1,6 +1,7 @@
 # Shows: concatenation, length, escapes, raw strings, comparison, str().
 # Spec sections: String literals, Built-in functions, Expressions.
 
+
 def main():
     s = "Scepter"
     t = s + " v" + str(0)
@@ -10,6 +11,7 @@ def main():
     print("back\\slash", r"C:\new")
     print("a" + "b" == "ab", "apple" < "banana")
     print(str(3.5) + "|" + str(True) + "|" + str(None))
+
 
 # expect: Scepter v0
 # expect: 7 0

@@ -36,8 +36,8 @@ static void sct_dc_l_s_Point(sct_obj *o) {
 static SCT_UNUSED const sct_type sct_t_l_s_Point = {"list[Point]", sct_dc_l_s_Point, NULL};
 
 /* ---- where run-time errors point ---- */
-static SCT_UNUSED const sct_loc L0 = {"examples/11_structs.sct", 13, 5, 10, "    p.y += 0.5"};
-static SCT_UNUSED const sct_loc L1 = {"examples/11_structs.sct", 20, 25, 1, "    print(len(pts), pts[1].y)"};
+static SCT_UNUSED const sct_loc L0 = {"examples/11_structs.sct", 15, 5, 10, "    p.y += 0.5"};
+static SCT_UNUSED const sct_loc L1 = {"examples/11_structs.sct", 22, 25, 1, "    print(len(pts), pts[1].y)"};
 
 /* ---- constants ---- */
 

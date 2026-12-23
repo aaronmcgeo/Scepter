@@ -25,9 +25,9 @@ A network 784-256-128-10 on 60,000 images of digits.
 
 | Epoch | Loss | Right on the 10,000 test images | Seconds |
 | --- | --- | --- | --- |
-| 1 | 0.2781 | 0.9607 | 1.3 |
-| 2 | 0.1058 | 0.9662 | 1.3 |
-| 3 | 0.0704 | 0.9749 | 1.4 |
+| 1 | 0.2781 | 0.9607 | 0.7 |
+| 2 | 0.1058 | 0.9662 | 0.6 |
+| 3 | 0.0704 | 0.9749 | 0.6 |
 
 ## A small GPT: `tiny_gpt.sct`
 
@@ -49,9 +49,8 @@ It reads Shakespeare one character at a time and learns to guess the next one. 4
 | 900 | 1.6723 | 1.7970 |
 | 1000 | 1.6445 | 1.7787 |
 
-Guessing blindly among 65 characters would give ln(65) = 4.17. Tensors never took more than 206 MB. The
-laptop was busy with other tests during this run, so it says nothing about speed: see
-bench/RESULTS-phase4.md.
+Guessing blindly among 65 characters would give ln(65) = 4.17. Tensors never took more than 142 MB (206 MB in v0.3.0,
+with the same losses). How long a step takes: [bench/history.md](../bench/history.md).
 
 What it writes after "ROMEO:" (temperature 0.8):
 
@@ -63,22 +62,36 @@ HAxed is of honour, my wifend to-damman?
 
 Secould Hext with not of all thee.
 
-QUEEN, before Paring:
-And for to the more have, when confur.
+QUEEN, before Repeene are fore.
 
-Fitheroumbloud, and to first is untorbet.
+PAULINA:
+Here's he scongs: pitying, and the the his
+Mark, betway's crece buseight: as lets;
+And hath thing good to this he perdeece exid,
+I may, or king mistern tome sispedering.
 
-BON Eefhort you provess:
-And the he noble look's in in he death a lights
-With my here notature him his sue beto her
-hearts, and she can our lesers, prover of Grears
-And so hate say his pitived sine
-In more hoot say thou son my good with
-is for countough, know the diver thee?
-And
+ESCALUS:
+He stoo here life, lord, sees, not thee was fen a me?
+
+GLOUCESTER:
+O, thy let mond so, they with state, so more is with
+him some reary him the plainsuit their thus
 ```
 
 The words are often invented, but it has learned names in capitals, line lengths and how a play looks.
 Options: `--steps --layers --size --heads --context --batch --write --text --save --device`.
 
-`--device gpu` prints a warning and uses the CPU: the GPU back end does not exist yet.
+## On the GPU
+
+`scepter run --release examples/ai/tiny_gpt.sct -- --device gpu`; for the other two, `-- gpu`. Without a usable GPU they
+print a warning and use the CPU. `--gpu-report` shows what ran there.
+
+All three were trained on both devices on 2026-12-23 (Intel UHD Graphics of an i3-1215U):
+
+| Demo | Operations on the GPU | Left to the CPU | Copied | Results |
+| --- | --- | --- | --- | --- |
+| Three spirals | 39,055 | 0 | 0 bytes | every printed number is the same as on the CPU |
+| Digits, 3 epochs | 88,485 | 0 | 0 bytes | loss 0.0699 instead of 0.0704, the same 0.9749 in the end |
+| GPT, 1,000 steps | 902,697 | 0 | 0 bytes | every loss in the table above is the same, and so is the text |
+
+The GPU is not the faster one here: an epoch of digits takes 1.0 s on it and 0.6 s on the CPU. Why: [gpu.md](gpu.md).

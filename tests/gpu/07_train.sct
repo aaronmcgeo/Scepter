@@ -1,0 +1,91 @@
+# A small GPT trained for 200 steps on both devices from the same start: the losses stay together, the memory
+# stays flat, and nothing leaks (exit code 71 would say so).
+
+import orb
+from orb import nn, optim
+from std import env
+
+
+model Block:
+    ln_1: nn.LayerNorm
+    attn: nn.CausalSelfAttention
+    ln_2: nn.LayerNorm
+    up: nn.Linear
+    down: nn.Linear
+
+    def forward(self, x: Tensor[f32, B, T, C]) -> Tensor[f32, B, T, C]:
+        x = x + self.attn.forward(self.ln_1.forward(x))
+        return x + self.down.forward(orb.gelu(self.up.forward(self.ln_2.forward(x))))
+
+
+model Gpt:
+    wte: nn.Embedding
+    wpe: nn.Embedding
+    blocks: list[Block]
+    head: nn.Linear
+
+    def forward(self, ids: Tensor[i64, B, T]) -> Tensor[f32, B, T, ?]:
+        x = self.wte.forward(ids) + self.wpe.forward(orb.arange(T).to(ids.device_of()))
+        for b in self.blocks:
+            x = b.forward(x)
+        return self.head.forward(x)
+
+
+def make() -> Gpt:
+    blocks: list[Block] = []
+    for i in range(2):
+        s = 100 * (i + 1)
+        attn = nn.causal_self_attention(24, 3, s)
+        up = nn.linear(24, 48, s + 10)
+        blocks.append(
+            Block(nn.layer_norm(24), attn, nn.layer_norm(24), up, nn.linear(48, 24, s + 20))
+        )
+    return Gpt(nn.embedding(13, 24, 1), nn.embedding(16, 24, 2), blocks, nn.linear(24, 13, 3))
+
+
+def loss(m: Gpt, x: Tensor[i64, B, T], y: Tensor[i64, B, T]) -> Tensor[f32]:
+    return orb.cross_entropy(m.forward(x).reshape(B * T, -1), y.flatten())
+
+
+# The losses of 200 steps.
+def train(device: i64) -> list[f64]:
+    m = make()
+    moved: list[Tensor[f32, *S]] = []
+    for p in orb.parameters(m):
+        moved.append(p.to(device))
+    orb.set_parameters(m, moved)
+    opt = optim.AdamW(0.003, clip=1.0)
+    ids: list[i64] = []
+    for i in range(8 * 17):
+        ids.append(i * 5 % 13)
+    text = orb.tensor(ids).reshape(8, 17)
+    x = text.slice(1, 0, 16).to(device)
+    y = text.slice(1, 1, 17).to(device)
+    out: list[f64] = []
+    used = 0
+    kept = 0
+    for step in range(200):
+        with orb.step():
+            r = value_and_grad(loss)(m, x, y)
+            orb.update(m, r.grad, opt)
+            out.append(f64(r.value.item()))
+        if step == 20:
+            used = orb.memory(0)
+            kept = orb.memory(2)
+        if step == 199:
+            print("flat", orb.memory(0) == used, orb.memory(2) == kept, used > 0)
+    for p in orb.parameters(m):
+        if p.device_of() != device:
+            print("device", False)
+    return out
+
+
+def main():
+    gpu = train(orb.device(env.args()[0]))
+    cpu = train(orb.device("cpu"))
+    apart = 0.0
+    for i in range(200):
+        d = gpu[i] - cpu[i]
+        apart = max(apart, d if d > 0.0 else -d)
+    print("losses", apart)
+    print("learned", cpu[0] > 2.0, cpu[199] < 0.1, gpu[199] < 0.1)

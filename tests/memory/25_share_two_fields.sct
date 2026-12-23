@@ -1,15 +1,18 @@
 # Regression (Phase 4): a new struct made from two fields of another one. Each stored field needs a
 # reference of its own (v0.2.0 gave the second one none, so its list was freed too early).
 
+
 struct P:
     name: str
     xs: list[i64]
+
 
 def f(p: P) -> P:
     q = p
     q.xs.append(3)
     r = P(q.name, q.xs)
     return r
+
 
 def main():
     p = P("a" + str(1), [1, 2])

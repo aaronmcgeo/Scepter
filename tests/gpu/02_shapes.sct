@@ -1,0 +1,66 @@
+# Shapes that a small test does not reach: reductions that need several passes, more items than one dispatch
+# can take, views with offsets and strides, every way of broadcasting.
+
+import orb
+from std import env
+
+
+def off(g: Tensor[f32, *S], c: Tensor[f32, *S]) -> f64:
+    d = (g.to(orb.device("cpu")) - c).abs() / c.abs().maximum(1.0)
+    return f64(d.max().item())
+
+
+def show(name: str, g: Tensor[f32, *S], c: Tensor[f32, *S]):
+    print(name, off(g, c))
+
+
+def reductions(name: str, g: Tensor[f32, *S], c: Tensor[f32, *S]):
+    print(name + "_sum", off(g.sum(), c.sum()))
+    print(name + "_mean", off(g.mean(), c.mean()))
+    print(name + "_max", off(g.max(), c.max()))
+    print(name + "_min", off(g.min(), c.min()))
+    print(name + "_of", off((g * g + 1.0).sum(), (c * c + 1.0).sum()))
+
+
+def main():
+    gpu = orb.device(env.args()[0])
+    # 1, 256, 257, 65,536 and 65,537 are where the number of passes changes.
+    for n in [1, 2, 63, 64, 65, 255, 256, 257, 65535, 65536, 65537, 1000003]:
+        x = orb.randn(n, n)
+        reductions("n" + str(n), x.to(gpu), x)
+    x = orb.randn(3, 37, 600, 41)
+    g = x.to(gpu)
+    show("axis_0", g.sum(0), x.sum(0))
+    show("axis_1", g.mean(1), x.mean(1))
+    show("axis_2", g.max(2), x.max(2))
+    show("axis_last_keep", g.min(-1, keepdim=True), x.min(-1, keepdim=True))
+    show("axis_of", (g * g).sum(1), (x * x).sum(1))
+
+    t = g.transpose(0, 2)
+    y = x.transpose(0, 2)
+    show("turned", t * 2.0 + 1.0, y * 2.0 + 1.0)
+    show("turned_sum", t.sum(1), y.sum(1))
+    show("permuted", g.permute(1, 2, 0).exp(), x.permute(1, 2, 0).exp())
+    show(
+        "cut",
+        g.slice(1, 100, 557).slice(2, 3, 40) * 3.0,
+        x.slice(1, 100, 557).slice(2, 3, 40) * 3.0,
+    )
+    show("cut_sum", g.slice(1, 100, 557).sum(1), x.slice(1, 100, 557).sum(1))
+    show("item", g[5].select(1, 7) - 1.0, x[5].select(1, 7) - 1.0)
+    row = orb.randn(4, 41)
+    column = orb.randn(5, 600, 1)
+    front = orb.randn(6, 37, 1, 1)
+    a = g * row.to(gpu) + column.to(gpu) - front.to(gpu)
+    show("broadcast", a, x * row + column - front)
+    many = orb.randn(7, 2, 3, 4, 5, 6, 7)
+    odd = orb.randn(8, 3, 1, 5, 1, 7)
+    m = many.to(gpu)
+    show("six", m * odd.to(gpu), many * odd)
+    show("six_turned", m.permute(5, 0, 3, 1, 4, 2) + 1.0, many.permute(5, 0, 3, 1, 4, 2) + 1.0)
+
+    # More than 65,535 groups of 64.
+    big = orb.randn(9, 5000000)
+    show("big", big.to(gpu) * 2.0 + 1.0, big * 2.0 + 1.0)
+    print("big_sum", off(big.to(gpu).sum(), big.sum()))
+    print("empty", orb.zeros(0, 3).to(gpu).sum().item(), (orb.zeros(0, 3).to(gpu) + 1.0).numel())

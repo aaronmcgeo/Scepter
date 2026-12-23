@@ -19,7 +19,16 @@ typedef struct sct_product {
 } sct_product;
 
 void *sct_buffer_new(size_t bytes);
+/* The number of the size class of a buffer, and its real size. */
+uint32_t sct_size_class(size_t bytes, size_t *size);
+/* Add to the bytes in use and in the pool (sct_t_memory). */
+void sct_count_bytes(int64_t used, int64_t pooled);
+/* A storage without a buffer, and a tensor over a storage (whose reference it takes) that looks like `t`. */
+sct_storage *sct_t_storage(size_t bytes, int device);
+sct_tensor sct_t_over(sct_storage *st, sct_tensor t);
 void sct_buffer_free(void *p);
+/* The first item, only to read it: does not wait for a GPU that reads it as well. */
+const void *sct_t_read(sct_tensor t);
 SCT_NORETURN void sct_shape_error(const char *what, const int64_t *a, int na, const int64_t *b, int nb,
                                   const sct_loc *loc);
 int sct_broadcast(sct_tensor *in, int n, int64_t *shape, const sct_loc *loc);
@@ -51,20 +60,58 @@ void sct_profile_end(sct_timer *t);
 
 #ifdef SCT_GPU_BACKEND
 bool sct_gpu_available(void);
+/* From now on every tensor is in memory that the GPU sees. */
+bool sct_gpu_shares(void);
+/* A step has ended: give back buffers that it did not use. */
+void sct_gpu_trim(void);
+/* Is no other storage in the same buffer? */
+bool sct_gpu_unique(const sct_storage *s);
+/* same and add for each dtype, written by the compiler (kernels.c). */
+extern const sct_kernel sct_gpu_kernels[8];
+/* The shaders that come from no kernel (compiler/scepter-vizier/src/gpu/programs.rs). `tile`: rows and columns
+ * of a matrix product that one workgroup computes. */
+enum { SCT_PLACE, SCT_GATHER, SCT_SCATTER, SCT_ARGMAX, SCT_PRODUCT, SCT_SHADERS };
+typedef struct sct_shader {
+    const char *name;
+    const uint32_t *code;
+    size_t words;
+    uint32_t local, tile;
+} sct_shader;
+extern const sct_shader sct_gpu_shaders[SCT_SHADERS];
 void sct_gpu_alloc(sct_storage *s);
 void sct_gpu_free(sct_storage *s);
 /* Wait until the GPU has finished writing `s`, so that the CPU can read it. */
-void sct_gpu_sync(sct_storage *s);
+void sct_gpu_sync(sct_storage *s, bool only_read);
 sct_tensor sct_gpu_move(sct_tensor t, int device);
 /* NULL: not possible on the GPU, do it on the CPU. */
 sct_tensor sct_gpu_kernel(const sct_kernel *k, sct_tensor *in, const double *scalars, int reduce, int keep,
                           int64_t axis, int ndim, const int64_t *shape);
 sct_tensor sct_gpu_matmul(sct_tensor a, sct_tensor b, const sct_product *p);
+sct_tensor sct_gpu_reduce(int kind, sct_tensor a, int keep, int64_t axis);
+sct_tensor sct_gpu_copy(sct_tensor t);
+/* Write `src` into `dst` from item `at` on, with these strides, or add it. False: not possible, and nothing
+ * was changed. */
+bool sct_gpu_place(sct_tensor dst, int64_t at, const int64_t *stride, sct_tensor src, bool add);
+/* The items a[i + step * index[i]] for every i of `shape`. The positions have to be in range. */
+sct_tensor sct_gpu_gather(sct_tensor a, const int64_t *a_stride, int64_t step, sct_tensor index,
+                          const int64_t *i_stride, int ndim, const int64_t *shape);
+/* For every i of `shape` and j < count: out[i + index[i, j]] += v[i, j]. The last stride of each operand is the
+ * one along j (of `out`: along the position). */
+bool sct_gpu_scatter(sct_tensor out, const int64_t *o_stride, sct_tensor index, const int64_t *i_stride,
+                     sct_tensor v, const int64_t *v_stride, int64_t count, int ndim, const int64_t *shape);
+/* `ndim`, `shape`: of the result. */
+sct_tensor sct_gpu_argmax(sct_tensor a, int axis, int ndim, const int64_t *shape);
 #else
 static inline bool sct_gpu_available(void) { return false; }
+static inline bool sct_gpu_shares(void) { return false; }
+static inline void sct_gpu_trim(void) {}
+static inline bool sct_gpu_unique(const sct_storage *s) {
+    (void)s;
+    return true;
+}
 static inline void sct_gpu_alloc(sct_storage *s) { s->ptr = sct_buffer_new(s->bytes); }
 static inline void sct_gpu_free(sct_storage *s) { sct_buffer_free(s->ptr); }
-static inline void sct_gpu_sync(sct_storage *s) { (void)s; }
+static inline void sct_gpu_sync(sct_storage *s, bool only_read) { (void)s, (void)only_read; }
 static inline sct_tensor sct_gpu_move(sct_tensor t, int device) {
     (void)device;
     sct_dup(&t->hdr);
@@ -77,6 +124,34 @@ static inline sct_tensor sct_gpu_kernel(const sct_kernel *k, sct_tensor *in, con
 }
 static inline sct_tensor sct_gpu_matmul(sct_tensor a, sct_tensor b, const sct_product *p) {
     (void)a, (void)b, (void)p;
+    return NULL;
+}
+static inline sct_tensor sct_gpu_reduce(int kind, sct_tensor a, int keep, int64_t axis) {
+    (void)kind, (void)a, (void)keep, (void)axis;
+    return NULL;
+}
+static inline sct_tensor sct_gpu_copy(sct_tensor t) {
+    (void)t;
+    return NULL;
+}
+static inline bool sct_gpu_place(sct_tensor dst, int64_t at, const int64_t *stride, sct_tensor src, bool add) {
+    (void)dst, (void)at, (void)stride, (void)src, (void)add;
+    return false;
+}
+static inline sct_tensor sct_gpu_gather(sct_tensor a, const int64_t *a_stride, int64_t step, sct_tensor index,
+                                        const int64_t *i_stride, int ndim, const int64_t *shape) {
+    (void)a, (void)a_stride, (void)step, (void)index, (void)i_stride, (void)ndim, (void)shape;
+    return NULL;
+}
+static inline bool sct_gpu_scatter(sct_tensor out, const int64_t *o_stride, sct_tensor index,
+                                   const int64_t *i_stride, sct_tensor v, const int64_t *v_stride, int64_t count,
+                                   int ndim, const int64_t *shape) {
+    (void)out, (void)o_stride, (void)index, (void)i_stride, (void)v, (void)v_stride, (void)count, (void)ndim,
+        (void)shape;
+    return false;
+}
+static inline sct_tensor sct_gpu_argmax(sct_tensor a, int axis, int ndim, const int64_t *shape) {
+    (void)a, (void)axis, (void)ndim, (void)shape;
     return NULL;
 }
 #endif

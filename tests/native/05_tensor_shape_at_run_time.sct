@@ -2,11 +2,14 @@
 
 import orb
 
+
 def first(x: Tensor[f32, 3]) -> Tensor[f32]:
     return x[0]
 
+
 def some(n: i64) -> Tensor[f32, ?]:
     return orb.ones(n)
+
 
 def main():
     print(first(some(3)))  # expect: Tensor(1.0, f32)

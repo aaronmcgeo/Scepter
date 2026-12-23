@@ -1,10 +1,12 @@
 # Benchmark: naive recursive Fibonacci. fib(35) makes about 30 million calls.
 # Compared with bench/fib.c, the same program written by hand in C.
 
+
 def fib(n: i64) -> i64:
     if n < 2:
         return n
     return fib(n - 1) + fib(n - 2)
+
 
 def main():
     print(fib(35))

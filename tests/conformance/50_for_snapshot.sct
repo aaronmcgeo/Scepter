@@ -1,6 +1,7 @@
 # Shows: a for loop walks over a snapshot of the list.
 # Expected output comes from the Python prototype (the reference).
 
+
 def main():
     xs = [1, 2, 3]
     for x in xs:
@@ -12,6 +13,7 @@ def main():
         if len(xs) < 12:
             xs.append(0)
     print(len(xs))
+
 
 # expect: 1
 # expect: 2

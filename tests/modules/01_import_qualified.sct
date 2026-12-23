@@ -3,6 +3,7 @@ import geo.shapes
 import geo.points
 import std.math
 
+
 def main():
     s = geo.shapes.make_box(2.0, 3.0)
     print(geo.shapes.area(s), geo.shapes.UNIT)
@@ -10,6 +11,7 @@ def main():
     print(geo.points.describe(p), std.math.square(3.0), std.math.PI)
     c = geo.shapes.Shape.Circle(1.0)
     print(geo.shapes.area(c))
+
 
 # expect: 6.0 1.0
 # expect: (1.5, 2.5) 9.0 3.141592653589793

@@ -1,11 +1,13 @@
 # Shows: 30000 small garbage cycles, so the collector runs while the program runs.
 # Expected output comes from the Python prototype (the reference).
 
+
 struct N:
     v: i64
     name: str
     next: Option[N]
     prev: Option[N]
+
 
 def ring(k: i64) -> i64:
     a = N(k, "x" + str(k), Nothing, Nothing)
@@ -14,10 +16,12 @@ def ring(k: i64) -> i64:
     a.next = Some(c)
     return a.v + b.v + c.v
 
+
 def main():
     total = 0
     for i in range(30000):
         total += ring(i)
     print(total)
+
 
 # expect: 1350045000

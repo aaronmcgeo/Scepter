@@ -1,23 +1,27 @@
 # std.fmt: turning numbers into text. docs/stdlib/fmt.md
 # (f-strings are not in v0.2: build text with `+` and these functions.)
 
-# `x` with exactly `digits` digits after the point, correctly rounded (fixed(2.675, 2) is "2.67":
-# 2.675 is really 2.67499999...).
+
+## `x` with exactly `digits` digits after the point, correctly rounded (fixed(2.675, 2) is "2.67":
+## 2.675 is really 2.67499999...).
 def fixed(x: f64, digits: i64) -> str:
     return __fmt_fixed(x, digits)
 
-# `s` with spaces added on the left until it is `width` characters long.
+
+## `s` with spaces added on the left until it is `width` characters long.
 def pad_left(s: str, width: i64) -> str:
     out = ""
     for i in range(width - len(s)):
         out += " "
     return out + s
 
+
 def pad_right(s: str, width: i64) -> str:
     out = s
     for i in range(width - len(s)):
         out += " "
     return out
+
 
 def center(s: str, width: i64) -> str:
     total = width - len(s)
@@ -26,7 +30,8 @@ def center(s: str, width: i64) -> str:
     left = total // 2
     return pad_right(pad_left(s, len(s) + left), width)
 
-# `n` with zeros in front to `width` digits; the sign comes first (zero_pad(-7, 3) is "-07").
+
+## `n` with zeros in front to `width` digits; the sign comes first (zero_pad(-7, 3) is "-07").
 def zero_pad(n: i64, width: i64) -> str:
     digits = str(n)
     sign = ""
@@ -37,6 +42,7 @@ def zero_pad(n: i64, width: i64) -> str:
     for i in range(width - len(sign) - len(digits)):
         out += "0"
     return out + digits
+
 
 def _digits(n: i64, base: i64) -> str:
     chars = "0123456789abcdef"
@@ -50,18 +56,21 @@ def _digits(n: i64, base: i64) -> str:
         v = v // base
     return out
 
-# Like Python: hex(255) is "0xff", hex(-255) is "-0xff".
+
+## Like Python: hex(255) is "0xff", hex(-255) is "-0xff".
 def hex(n: i64) -> str:
     if n < 0:
         return "-0x" + _digits(-n, 16)
     return "0x" + _digits(n, 16)
+
 
 def bin(n: i64) -> str:
     if n < 0:
         return "-0b" + _digits(-n, 2)
     return "0b" + _digits(n, 2)
 
-# Groups of three digits: thousands(-1234567) is "-1,234,567".
+
+## Groups of three digits: thousands(-1234567) is "-1,234,567".
 def thousands(n: i64) -> str:
     digits = str(n)
     sign = ""

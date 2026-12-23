@@ -1,13 +1,16 @@
 # Shows: par for reading shared structs, strings and nested lists; new heap objects per iteration.
 # Expected output comes from the Python prototype (the reference).
 
+
 struct Item:
     name: str
     weight: f64
     tags: list[str]
 
+
 def describe(it: Item, k: i64) -> str:
     return it.name + "#" + str(k) + ":" + it.tags[k % len(it.tags)]
+
 
 def main():
     items = [Item("ax", 1.5, ["a", "b"]), Item("by", 2.0, ["c"]), Item("cz", 0.25, ["d", "e", "f"])]
@@ -26,6 +29,7 @@ def main():
         total += w
     print(labels[0], labels[1], labels[29999], total)
     print(len(labels), items[0].name, items[2].tags)
+
 
 # expect: ax#0:a by#1:c cz#29999:f 112490.5
 # expect: 30000 ax ["d", "e", "f"]

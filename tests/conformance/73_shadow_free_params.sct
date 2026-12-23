@@ -1,16 +1,19 @@
 # Shows: parameters are locals; reassigning them does not affect the caller.
 # Expected output comes from the Python prototype (the reference).
 
+
 def change(n: i64, xs: list[i64], s: str) -> i64:
     n += 1
     xs.append(n)
     s = s + "!"
     return n
 
+
 def main():
     a = 1
     xs = [0]
     s = "hi"
     print(change(a, xs, s), a, xs, s)
+
 
 # expect: 2 1 [0, 2] hi

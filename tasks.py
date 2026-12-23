@@ -6,6 +6,7 @@ Usage: python tasks.py <task> [args]    (python tasks.py help lists the tasks)
 from __future__ import annotations
 
 import os
+import platform
 import shutil
 import subprocess
 import sys
@@ -61,14 +62,35 @@ def lint(_: list[str]) -> None:
     run("cargo", "clippy", "--workspace", "--all-targets", "--", "-D", "warnings")
 
 
+# Scepter programs that `scepter fmt` keeps in shape. Not tests/corpus: its programs are there for
+# their odd layout and their errors.
+SCT_DIRS = [
+    "examples",
+    "stdlib",
+    "bench",
+    *(
+        f"tests/{d}"
+        for d in "conformance gpu memory modules native orb_vs_torch par stdlib".split()
+    ),
+]
+
+
+def sct_fmt(*options: str) -> None:
+    run("cargo", "build", "-q", "-p", "scepter-driver")
+    exe = ROOT / "target" / "debug" / ("scepter.exe" if os.name == "nt" else "scepter")
+    run(str(exe), "fmt", *SCT_DIRS, *options)
+
+
 def fmt(_: list[str]) -> None:
     run(py(), "-m", "ruff", "format", ".")
     run("cargo", "fmt", "--all")
+    sct_fmt()
 
 
 def fmt_check(_: list[str]) -> None:
     run(py(), "-m", "ruff", "format", "--check", ".")
     run("cargo", "fmt", "--all", "--check")
+    sct_fmt("--check")
 
 
 def proto_test(_: list[str]) -> None:
@@ -76,9 +98,11 @@ def proto_test(_: list[str]) -> None:
 
 
 def orb_test(args: list[str]) -> None:
-    """Tensors, `grad` and Orb against PyTorch, on both back ends, with and without fusion.
+    """Tensors, `grad` and Orb against PyTorch, on both back ends, with and without fusion, and
+    with buffers that stop the program when something is read or written outside of them.
     --quick: only the default build."""
-    modes = [[]] if "--quick" in args else [[], ["--release"], ["--no-fuse"], ["--backend", "c"]]
+    modes = [[], ["--release"], ["--no-fuse"], ["--backend", "c"], ["--release", "--guard"]]
+    modes = modes[:1] if "--quick" in args else modes
     run("cargo", "build", "-p", "scepter-driver")
     for mode in modes:
         for script in ("ops.py", "nn.py"):
@@ -101,6 +125,12 @@ def check(args: list[str]) -> None:
     proto_test(args)
     examples([])  # all 20 examples pass since the type checker (M5)
     conformance([])  # the Rust compiler against the prototype (Phase 2)
+    if os.name == "nt":  # the laptop has a GPU; CI has a job of its own, with a software driver
+        gpu_test([])
+    if shutil.which("npm"):
+        ext_test([])
+    else:
+        print("ext-test: skipped, Node.js is not installed (CI runs it)")
     print("check: all passed")
 
 
@@ -161,12 +191,71 @@ def memory(args: list[str]) -> None:
     run(py(), str(ROOT / "tools" / "alias_test.py"))
 
 
+def gpu_test(args: list[str]) -> None:
+    """The Vulkan back end against the CPU and PyTorch. Fails when there is no GPU.
+    --quick: without PyTorch. --device NAME: that device (llvmpipe: Mesa's software driver)."""
+    run("cargo", "build", "-p", "scepter-driver")
+    run(py(), str(ROOT / "tools" / "gpu_test.py"), *args)
+
+
+def lsp_test(args: list[str]) -> None:
+    """The language server: its unit tests, the scripts over stdio, and 500 fuzz cases.
+    --long: an optimized build, 20,000 fuzz cases, every name of every program, and the speed."""
+    if "--long" in args:
+        os.environ["SCEPTER_FUZZ"] = "20000"
+        os.environ["SCEPTER_ALL"] = "1"
+        run("cargo", "test", "--release", "-p", "scepter-lsp", "--", "--nocapture")
+    else:
+        run("cargo", "test", "-p", "scepter-lsp")
+
+
+def npm(*args: str) -> None:
+    """npm in the folder of the VS Code extension, with its packages installed."""
+    exe = shutil.which("npm")
+    if exe is None:
+        sys.exit("error: the extension needs Node.js 22 or newer (npm was not found)")
+    folder = ROOT / "editors" / "vscode"
+    if not (folder / "node_modules").exists():
+        run(exe, "--prefix", str(folder), "ci")
+    run(exe, "--prefix", str(folder), *args)
+
+
+def ext_test(_: list[str]) -> None:
+    """The VS Code extension: types, grammar, unit tests, and the tests inside a real VS Code.
+    That one is downloaded once; its window is open for about a minute."""
+    run("cargo", "build", "-p", "scepter-driver", "-p", "scepter-lsp")
+    npm("test")
+
+
+def vsix(args: list[str]) -> None:
+    """Package the extension for this system: editors/vscode/scepter-<system>-<version>.vsix. On
+    Windows x64 with the language server in it. --test: install it into a clean VS Code and run the
+    tests there."""
+    system = {"win32": "win32", "darwin": "darwin"}.get(sys.platform, "linux")
+    arm = platform.machine().lower() in ("arm64", "aarch64")
+    target = f"{system}-{'arm64' if arm else 'x64'}"
+    if target == "win32-x64":
+        run("cargo", "build", "--release", "-p", "scepter-lsp")
+        folder = ROOT / "editors" / "vscode" / "server" / target
+        folder.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / "target" / "release" / "scepter-lsp.exe", folder)
+    npm("run", "package", "--", "--target", target)
+    if "--test" in args:
+        run("cargo", "build", "-p", "scepter-driver", "-p", "scepter-lsp")
+        npm("run", "bundle")
+        npm("run", "test:package")
+
+
 def bench(args: list[str]) -> None:
     run(py(), str(ROOT / "bench" / "run_bench.py"), *args)
 
 
 def bench_phase4(args: list[str]) -> None:
     run(py(), str(ROOT / "bench" / "phase4" / "run.py"), *args)
+
+
+def bench_compare(args: list[str]) -> None:
+    run(py(), str(ROOT / "bench" / "compare.py"), *args)
 
 
 def lox(args: list[str]) -> None:
@@ -210,8 +299,16 @@ TASKS: dict[str, tuple[Callable[[list[str]], None], str]] = {
         "the Rust compiler against the prototype (front end now; more per milestone)",
     ),
     "memory": (memory, "RC fuzzing: random programs must be leak-free and match the prototype"),
+    "gpu-test": (gpu_test, "the Vulkan back end (--quick, --device NAME)"),
+    "lsp-test": (lsp_test, "the language server (--long: optimized, more fuzzing, latency)"),
+    "ext-test": (ext_test, "the VS Code extension, in a real VS Code (needs Node.js)"),
+    "vsix": (vsix, "package the VS Code extension (--test: install it and test the package)"),
     "bench": (bench, "build and time the benchmarks (bench/run_bench.py); writes bench/RESULTS.md"),
     "bench-phase4": (bench_phase4, "Orb against PyTorch; writes bench/RESULTS-phase4.md"),
+    "bench-compare": (
+        bench_compare,
+        "race the last release; fails when a row is 5% slower (--record NAME, --only orb|c)",
+    ),
     "lox": (lox, "run the Lox suite, e.g. lox --upto 8 (also --only NN, -v)"),
     "examples": (examples, "run examples/*.sct against their # expect lines (--only NN, -v)"),
     "sct": (sct, 'run one Scepter file, e.g. sct "examples/01_hello.sct"'),

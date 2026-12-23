@@ -1,12 +1,15 @@
 # Shows: recursion past 2500 calls is E0504.
 # Expected output comes from the Python prototype (the reference).
 
+
 def forever(n: i64) -> i64:
     return forever(n + 1) + 1
+
 
 def main():
     print("start")
     print(forever(0))
+
 
 # expect: start
 # expect runtime error[E0504]

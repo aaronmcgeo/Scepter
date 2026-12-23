@@ -12,9 +12,9 @@ tests in `prototype/tests/test_diagnostics.py`. The full list of codes is in
 
 ```
 error[E0401]: mismatched types
- --> examples/16_error_types.sct:7:21
+ --> examples/16_error_types.sct:8:21
   |
-7 |     total = "ten" + count
+8 |     total = "ten" + count
   |                     ^^^^^ expected str, found i64
   |
   = help: turn the value into text with `str(x)`
@@ -30,9 +30,9 @@ side as the type the right side must have, and a small table (`conversion_help`)
 
 ```
 error[E0301]: cannot find `totl`
- --> examples/17_error_names.sct:7:11
+ --> examples/17_error_names.sct:8:11
   |
-7 |     print(totl)
+8 |     print(totl)
   |           ^^^^ not defined in this scope
   |
   = help: did you mean `total`?
@@ -48,9 +48,9 @@ close, there is no help line at all rather than a wrong guess.
 
 ```
 error[E0405]: non-exhaustive match
-  --> examples/18_error_match.sct:11:11
+  --> examples/18_error_match.sct:13:11
    |
-11 |     match c:
+13 |     match c:
    |           ^ missing: Blue
    |
    = help: add `case Blue:`, or a `case _:`

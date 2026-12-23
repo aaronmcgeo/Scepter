@@ -1,15 +1,18 @@
 # Shows: a cycle still in use is kept, with the right counts, while garbage cycles around it go.
 # Expected output comes from the Python prototype (the reference).
 
+
 struct N:
     v: i64
     name: str
     next: Option[N]
     prev: Option[N]
 
+
 def junk(k: i64):
     a = N(k, "junk", Nothing, Nothing)
     a.next = Some(a)
+
 
 def main():
     a = N(1, "keep-a", Nothing, Nothing)
@@ -28,6 +31,7 @@ def main():
             print(y.name)
         case _:
             print("lost")
+
 
 # expect: keep-b! 2
 # expect: keep-a

@@ -3,6 +3,7 @@
 
 import std.env
 
+
 def main():
     print(std.env.args(), len(std.env.args()))
     print(std.env.get("SCEPTER_SURELY_NOT_SET_42"))
@@ -11,6 +12,7 @@ def main():
             print(len(p) > 0)
         case _:
             print("no PATH")
+
 
 # expect: [] 0
 # expect: Nothing

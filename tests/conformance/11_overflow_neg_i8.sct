@@ -1,10 +1,12 @@
 # Shows: negating the most negative value.
 # Expected output comes from the Python prototype (the reference).
 
+
 def main():
     x: i8 = -128
     print(-(x + 1))
     print(-x)
+
 
 # expect: 127
 # expect runtime error[E0503]

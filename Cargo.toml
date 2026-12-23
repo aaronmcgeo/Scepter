@@ -9,11 +9,12 @@ members = [
     "compiler/scepter-vizier",
     "compiler/scepter-codegen-c",
     "compiler/scepter-codegen-llvm",
+    "compiler/scepter-lsp",
     "compiler/scepter-driver",
 ]
 
 [workspace.package]
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 license = "Apache-2.0"
 publish = false

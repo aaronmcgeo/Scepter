@@ -1,6 +1,7 @@
 # Shows: empty and one-iteration par for, an inner par for (run on the same thread), par for over a list.
 # Expected output comes from the Python prototype (the reference).
 
+
 def main():
     out: list[i64] = [0, 0, 0, 0, 0]
     par for i in range(0):
@@ -20,5 +21,6 @@ def main():
         y = x * 2
         z = y + 1
     print(out, grid)
+
 
 # expect: [7, 0, 0, 0, 0] [[0, 1], [10, 11], [20, 21]]

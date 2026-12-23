@@ -1,11 +1,14 @@
 # Shows: a grad function can be made and stored (tests/native/ calls some).
 # Expected output comes from the Python prototype (the reference).
 
+
 def f(x: f64) -> f64:
     return x * x
+
 
 def main():
     g = grad(f)
     print("made")
+
 
 # expect: made

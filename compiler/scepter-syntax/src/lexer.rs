@@ -28,6 +28,35 @@ pub fn lex(source: &Source) -> Result<Vec<Token>, CompileError> {
     })
 }
 
+/// For editors: tokens even when there are errors. The part of a line that the lexer rejects is read as
+/// if it were blank, so that one unfinished string or bracket does not hide the rest of the file.
+pub fn lex_tolerant(source: &Source) -> (Vec<Token>, Vec<Diagnostic>) {
+    let mut chars = source.chars().to_vec();
+    let mut errors: Vec<Diagnostic> = Vec::new();
+    loop {
+        let text: String = chars.iter().collect();
+        let error = match Lexer::new(&Source::new(&source.name, &text)).run() {
+            Ok(tokens) => return (tokens, errors),
+            Err(d) => d,
+        };
+        let line = source.line_start(error.span.line);
+        let end = line + source.line_chars(error.span.line).len();
+        // Indentation and brackets are about the line as a whole.
+        let whole = matches!(error.code, "E0101" | "E0102" | "E0107");
+        let from = error.span.start.clamp(line, end);
+        let is_blank = chars[from..end].iter().all(|c| c.is_whitespace());
+        let from = if whole || is_blank { line } else { from };
+        // After many errors this is not Scepter: give up on the rest of the file.
+        let to = if errors.len() < 100 { end } else { chars.len() };
+        for c in &mut chars[from..to] {
+            if *c != '\n' {
+                *c = ' ';
+            }
+        }
+        errors.push(error);
+    }
+}
+
 fn is_ident_start(c: char) -> bool {
     c.is_ascii_alphabetic() || c == '_'
 }

@@ -1,13 +1,16 @@
 # Shows: the value is evaluated before the target's parts.
 # Expected output comes from the Python prototype (the reference).
 
+
 def t(n: i64) -> i64:
     print("t", n)
     return n
 
+
 def lst(xs: list[i64]) -> list[i64]:
     print("list")
     return xs
+
 
 def main():
     xs = [0, 0, 0]
@@ -16,6 +19,7 @@ def main():
     print(xs)
     xs[t(0)] = xs[t(1)] + t(1)
     print(xs)
+
 
 # expect: t 50
 # expect: list

@@ -2,71 +2,71 @@
 source: compiler/scepter-syntax/tests/snapshots.rs
 expression: dump_tokens(&tokens)
 ---
-5:1    ENUM       'enum'
-5:6    NAME       'Color'
-5:11   COLON      ':'
-5:12   NEWLINE
-6:1    INDENT
-6:5    NAME       'Red'
-6:8    NEWLINE
-7:5    NAME       'Green'
-7:10   NEWLINE
-8:5    NAME       'Blue'
-8:9    NEWLINE
-10:1    DEDENT
-10:1    DEF        'def'
-10:5    NAME       'name'
-10:9    LPAREN     '('
-10:10   NAME       'c'
-10:11   COLON      ':'
-10:13   NAME       'Color'
-10:18   RPAREN     ')'
-10:20   ARROW      '->'
-10:23   NAME       'str'
-10:26   COLON      ':'
-10:27   NEWLINE
-11:1    INDENT
-11:5    MATCH      'match'
-11:11   NAME       'c'
-11:12   COLON      ':'
-11:13   NEWLINE
-12:1    INDENT
-12:9    CASE       'case'
-12:14   NAME       'Red'
-12:17   COLON      ':'
-12:18   NEWLINE
+6:1    ENUM       'enum'
+6:6    NAME       'Color'
+6:11   COLON      ':'
+6:12   NEWLINE
+7:1    INDENT
+7:5    NAME       'Red'
+7:8    NEWLINE
+8:5    NAME       'Green'
+8:10   NEWLINE
+9:5    NAME       'Blue'
+9:9    NEWLINE
+12:1    DEDENT
+12:1    DEF        'def'
+12:5    NAME       'name'
+12:9    LPAREN     '('
+12:10   NAME       'c'
+12:11   COLON      ':'
+12:13   NAME       'Color'
+12:18   RPAREN     ')'
+12:20   ARROW      '->'
+12:23   NAME       'str'
+12:26   COLON      ':'
+12:27   NEWLINE
 13:1    INDENT
-13:13   RETURN     'return'
-13:20   STRING     '"red"'
-13:25   NEWLINE
-14:1    DEDENT
+13:5    MATCH      'match'
+13:11   NAME       'c'
+13:12   COLON      ':'
+13:13   NEWLINE
+14:1    INDENT
 14:9    CASE       'case'
-14:14   NAME       'Green'
-14:19   COLON      ':'
-14:20   NEWLINE
+14:14   NAME       'Red'
+14:17   COLON      ':'
+14:18   NEWLINE
 15:1    INDENT
 15:13   RETURN     'return'
-15:20   STRING     '"green"'
-15:27   NEWLINE
-17:1    DEDENT
-17:1    DEDENT
-17:1    DEDENT
-17:1    DEF        'def'
-17:5    NAME       'main'
-17:9    LPAREN     '('
-17:10   RPAREN     ')'
-17:11   COLON      ':'
-17:12   NEWLINE
-18:1    INDENT
-18:5    NAME       'print'
-18:10   LPAREN     '('
-18:11   NAME       'name'
-18:15   LPAREN     '('
-18:16   NAME       'Color'
-18:21   DOT        '.'
-18:22   NAME       'Red'
-18:25   RPAREN     ')'
-18:26   RPAREN     ')'
-18:27   NEWLINE
-19:1    DEDENT
-19:1    EOF
+15:20   STRING     '"red"'
+15:25   NEWLINE
+16:1    DEDENT
+16:9    CASE       'case'
+16:14   NAME       'Green'
+16:19   COLON      ':'
+16:20   NEWLINE
+17:1    INDENT
+17:13   RETURN     'return'
+17:20   STRING     '"green"'
+17:27   NEWLINE
+20:1    DEDENT
+20:1    DEDENT
+20:1    DEDENT
+20:1    DEF        'def'
+20:5    NAME       'main'
+20:9    LPAREN     '('
+20:10   RPAREN     ')'
+20:11   COLON      ':'
+20:12   NEWLINE
+21:1    INDENT
+21:5    NAME       'print'
+21:10   LPAREN     '('
+21:11   NAME       'name'
+21:15   LPAREN     '('
+21:16   NAME       'Color'
+21:21   DOT        '.'
+21:22   NAME       'Red'
+21:25   RPAREN     ')'
+21:26   RPAREN     ')'
+21:27   NEWLINE
+22:1    DEDENT
+22:1    EOF

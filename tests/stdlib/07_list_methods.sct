@@ -1,6 +1,7 @@
 # Shows: std.list: pop, insert, remove, index, contains, reverse, clear, extend, copy.
 # Expected output comes from the Python prototype (the reference).
 
+
 def main():
     xs = [5, 3, 9, 1]
     last = xs.pop()
@@ -25,6 +26,7 @@ def main():
     empty: list[i64] = []
     empty.reverse()
     print(empty, empty.index(1))
+
 
 # expect: 1 [5, 3, 9]
 # expect: [0, 7, 5, 3, 8, 9, 2] 4 -1 True False

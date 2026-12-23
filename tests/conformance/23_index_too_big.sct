@@ -1,11 +1,13 @@
 # Shows: an index past the end of a list.
 # Expected output comes from the Python prototype (the reference).
 
+
 def main():
     xs = [10, 20, 30]
     print(xs[2])
     i = 3
     print(xs[i])
+
 
 # expect: 30
 # expect runtime error[E0502]

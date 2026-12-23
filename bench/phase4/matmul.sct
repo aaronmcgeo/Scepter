@@ -3,14 +3,16 @@
 import orb
 from std import env, time
 
+
 def main():
+    device = orb.device(env.args()[0])
     steps = len(env.args()[1])
     watch = time.stopwatch()
     for n in [256, 512, 1024]:
-        a = orb.randn(1, n, n)
-        b = orb.randn(2, n, n)
+        a = orb.randn(1, n, n).to(device)
+        b = orb.randn(2, n, n).to(device)
         for i in range(steps + 5):
             watch.restart()
-            (a @ b).numel()
+            (a @ b)[0][0].item()  # reading an item waits for a GPU
             if i >= 5:
                 print("matmul_" + str(n), watch.elapsed_ms())

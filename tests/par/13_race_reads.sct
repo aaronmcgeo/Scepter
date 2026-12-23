@@ -1,11 +1,13 @@
 # Shows: the race checker: reading other items of a list the loop writes is E0415.
 # Expected output comes from the Python prototype (the reference).
 
+
 def total(xs: list[i64]) -> i64:
     s = 0
     for x in xs:
         s += x
     return s
+
 
 def main():
     out: list[i64] = [1, 2, 3, 4]
@@ -18,6 +20,7 @@ def main():
         alias = out
         out[i] = out[i] * 2 + len(out) + other[i - 1] + total(other)
     print(out)
+
 
 # expect error[E0415]
 # expect error[E0415]

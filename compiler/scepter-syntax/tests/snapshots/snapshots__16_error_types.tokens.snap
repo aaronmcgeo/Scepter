@@ -2,27 +2,27 @@
 source: compiler/scepter-syntax/tests/snapshots.rs
 expression: dump_tokens(&tokens)
 ---
-5:1    DEF        'def'
-5:5    NAME       'main'
-5:9    LPAREN     '('
-5:10   RPAREN     ')'
-5:11   COLON      ':'
-5:12   NEWLINE
-6:1    INDENT
-6:5    NAME       'count'
-6:11   ASSIGN     '='
-6:13   INT        '3'
-6:14   NEWLINE
-7:5    NAME       'total'
+6:1    DEF        'def'
+6:5    NAME       'main'
+6:9    LPAREN     '('
+6:10   RPAREN     ')'
+6:11   COLON      ':'
+6:12   NEWLINE
+7:1    INDENT
+7:5    NAME       'count'
 7:11   ASSIGN     '='
-7:13   STRING     '"ten"'
-7:19   PLUS       '+'
-7:21   NAME       'count'
-7:26   NEWLINE
-8:5    NAME       'print'
-8:10   LPAREN     '('
-8:11   NAME       'total'
-8:16   RPAREN     ')'
-8:17   NEWLINE
-9:1    DEDENT
-9:1    EOF
+7:13   INT        '3'
+7:14   NEWLINE
+8:5    NAME       'total'
+8:11   ASSIGN     '='
+8:13   STRING     '"ten"'
+8:19   PLUS       '+'
+8:21   NAME       'count'
+8:26   NEWLINE
+9:5    NAME       'print'
+9:10   LPAREN     '('
+9:11   NAME       'total'
+9:16   RPAREN     ')'
+9:17   NEWLINE
+10:1    DEDENT
+10:1    EOF

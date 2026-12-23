@@ -1,13 +1,16 @@
 # Shows: a cycle that passes through an enum payload.
 # Expected output comes from the Python prototype (the reference).
 
+
 enum Link:
     To(Holder)
     Nowhere
 
+
 struct Holder:
     label: str
     link: Link
+
 
 def main():
     a = Holder("a", Link.Nowhere)
@@ -18,5 +21,6 @@ def main():
             print(h.label)
         case Nowhere:
             print("nowhere")
+
 
 # expect: b

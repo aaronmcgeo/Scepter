@@ -1,20 +1,22 @@
 # Shows: every operator, precedence, integers versus floats.
 # Spec sections: Numeric rules, Operator precedence.
 
+
 def main():
     a = 7
     b = 2
     print(a + b, a - b, a * b)
     print(a // b, a % b, a ** b)
-    print(-a // b)                      # the unary minus binds first, then floor division
+    print(-a // b)  # the unary minus binds first, then floor division
     print(2 + 3 * 4, (2 + 3) * 4)
-    print(2 ** 3 ** 2, -2 ** 2)         # ** is right-associative and binds tighter than -
+    print(2 ** 3 ** 2, -2 ** 2)  # ** is right-associative and binds tighter than -
     x = 7.0
     y = 2.0
     print(x / y, x // y, x % y, x ** y)
-    print(f64(a) / f64(b))              # explicit conversion before float division
+    print(f64(a) / f64(b))  # explicit conversion before float division
     print(a & b, a | b, a ^ b, a << 2, a >> 1, ~a)
-    print(10 - 4 - 3, 2 * 3 % 4)        # left-associative
+    print(10 - 4 - 3, 2 * 3 % 4)  # left-associative
+
 
 # expect: 9 5 14
 # expect: 3 1 49

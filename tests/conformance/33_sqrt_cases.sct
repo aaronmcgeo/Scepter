@@ -1,10 +1,12 @@
 # Shows: square roots, and the negative case.
 # Expected output comes from the Python prototype (the reference).
 
+
 def main():
     print(sqrt(4.0), sqrt(2.0), sqrt(0.0), sqrt(1e300), sqrt(2.0f32))
     x: f64 = -1.0
     print(sqrt(x))
+
 
 # expect: 2.0 1.4142135623730951 0.0 1e+150 1.4142135
 # expect runtime error[E0505]

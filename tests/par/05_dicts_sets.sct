@@ -1,6 +1,7 @@
 # Shows: par for reading a shared dict and set; each iteration builds a dict of its own.
 # Expected output comes from the Python prototype (the reference).
 
+
 def main():
     ages: dict[str, i64] = dict()
     ages["ann"] = 31
@@ -26,5 +27,6 @@ def main():
     for v in out:
         total += v
     print(total, out[0], out[1], out[3], len(ages), len(known))
+
 
 # expect: 68192000 31 1044 1006 3 2

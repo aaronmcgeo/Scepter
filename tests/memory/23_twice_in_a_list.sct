@@ -1,10 +1,12 @@
 # Regression (Phase 4): the same variable twice in one literal, at its last use, with another moved
 # variable between: only one of the two references may be moved.
 
+
 def pair(n: i64) -> list[str]:
     a = str(n) + "!"
     b = str(n + 1) + "?"
     return [a, b, a]
+
 
 def main():
     xs = pair(1)

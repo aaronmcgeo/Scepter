@@ -1,20 +1,24 @@
 # Shows: recursion, mutual recursion, early returns.
 # Expected output comes from the Python prototype (the reference).
 
+
 def fib(n: i64) -> i64:
     if n < 2:
         return n
     return fib(n - 1) + fib(n - 2)
+
 
 def is_even(n: i64) -> bool:
     if n == 0:
         return True
     return is_odd(n - 1)
 
+
 def is_odd(n: i64) -> bool:
     if n == 0:
         return False
     return is_even(n - 1)
+
 
 def gcd(a: i64, b: i64) -> i64:
     while b != 0:
@@ -23,7 +27,9 @@ def gcd(a: i64, b: i64) -> i64:
         b = t
     return a
 
+
 def main():
     print(fib(20), is_even(10), is_odd(7), is_even(7), gcd(48, 18), gcd(17, 5))
+
 
 # expect: 6765 True True False 6 1

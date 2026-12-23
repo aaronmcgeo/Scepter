@@ -1,12 +1,14 @@
 # Shows: float powers, including the error cases.
 # Expected output comes from the Python prototype (the reference).
 
+
 def main():
     print(2.0 ** 10, 2.0 ** -1, 4.0 ** 0.5, 0.0 ** 0.0, (-2.0) ** 3, 10.0 ** 15)
     x: f64 = -8.0
     y: f64 = 0.5
     print(x ** 3.0)
     print(x ** y)
+
 
 # expect: 1024.0 0.5 2.0 1.0 -8.0 1000000000000000.0
 # expect: -512.0

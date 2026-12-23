@@ -6,6 +6,11 @@
 
 #ifdef _WIN32
 #include <malloc.h>
+#ifdef SCT_GUARD
+#include <windows.h>
+#endif
+#elif defined(SCT_GUARD)
+#include <sys/mman.h>
 #endif
 
 /* ---- the buffer pool ----
@@ -36,7 +41,7 @@ static void unlock_pool(void) {
     if (sct_par_active) __atomic_clear(&pool_lock_, __ATOMIC_RELEASE);
 }
 
-static uint32_t class_of(size_t n, size_t *size) {
+uint32_t sct_size_class(size_t n, size_t *size) {
     if (n < 64) n = 64;
     int top = 63 - __builtin_clzll((unsigned long long)n);
     size_t step = (size_t)1 << (top - 3), eighths = (n - ((size_t)1 << top) + step - 1) / step;
@@ -49,7 +54,7 @@ static uint32_t class_of(size_t n, size_t *size) {
     return (uint32_t)(top * 8 + (int)eighths);
 }
 
-static void *system_alloc(size_t n) {
+static SCT_UNUSED void *system_alloc(size_t n) {
 #ifdef _WIN32
     return _aligned_malloc(n, 64);
 #else
@@ -65,9 +70,60 @@ static void system_free(void *p) {
 #endif
 }
 
+#ifdef SCT_GUARD
+/* For tests (SCEPTER_CFLAGS=-DSCT_GUARD), where there is no address sanitizer: no pool; every buffer ends at a page
+ * that cannot be touched, and cannot be touched itself once it is given back; and it starts out full of NaN, so
+ * that a result computed from items nobody wrote is NaN too. */
+#define PAGE 4096
+static void *guard_pages(size_t n) {
+#ifdef _WIN32
+    char *p = (char *)VirtualAlloc(NULL, n + PAGE, MEM_RESERVE, PAGE_NOACCESS);
+    return p != NULL ? VirtualAlloc(p, n, MEM_COMMIT, PAGE_READWRITE) : NULL;
+#else
+    char *p = (char *)mmap(NULL, n + PAGE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    return p != (char *)MAP_FAILED && mprotect(p + n, PAGE, PROT_NONE) == 0 ? p : NULL;
+#endif
+}
+
+void *sct_buffer_new(size_t bytes) {
+    size_t size = (bytes + 63) / 64 * 64;
+    if (size == 0) size = 64;
+    size_t data = (size + PAGE - 1) / PAGE * PAGE;
+    char *base = (char *)guard_pages(PAGE + data); /* the first page keeps the sizes */
+    if (base == NULL) {
+        fputs("error: out of memory (guard)\n", stderr);
+        exit(70);
+    }
+    ((size_t *)base)[0] = bytes;
+    ((size_t *)base)[1] = size;
+    memset(base + PAGE, 0xff, data);
+    sct_count_bytes((int64_t)size, 0);
+    return base + PAGE + data - size;
+}
+
+void sct_buffer_free(void *p) {
+    char *base = (char *)((uintptr_t)p / PAGE * PAGE - PAGE);
+    size_t bytes = ((size_t *)base)[0], size = ((size_t *)base)[1], data = (size + PAGE - 1) / PAGE * PAGE;
+    /* What the page cannot see: writes just before the buffer, and into the last bytes of its rounding. */
+    bool ok = true;
+    for (unsigned char *q = (unsigned char *)base + PAGE; q < (unsigned char *)p; q++) ok = ok && *q == 0xff;
+    for (size_t i = bytes; i < size; i++) ok = ok && ((unsigned char *)p)[i] == 0xff;
+    if (!ok) {
+        fflush(stdout);
+        fprintf(stderr, "error: something wrote outside of a buffer of %zu bytes\n", bytes);
+        abort();
+    }
+    sct_count_bytes(-(int64_t)size, 0);
+#ifdef _WIN32
+    VirtualFree(base, PAGE + data, MEM_DECOMMIT);
+#else
+    mprotect(base, PAGE + data, PROT_NONE);
+#endif
+}
+#else
 void *sct_buffer_new(size_t bytes) {
     size_t size;
-    uint32_t cls = class_of(bytes, &size);
+    uint32_t cls = sct_size_class(bytes, &size);
     lock_pool();
     block *b = pool[cls];
     if (b != NULL) {
@@ -105,6 +161,15 @@ void sct_buffer_free(void *p) {
     unlock_pool();
 #endif
 }
+#endif
+
+void sct_count_bytes(int64_t used, int64_t pooled) {
+    lock_pool();
+    bytes_used += used;
+    bytes_pooled += pooled;
+    if (bytes_used > bytes_peak) bytes_peak = bytes_used;
+    unlock_pool();
+}
 
 /* Give buffers back that were last used before step `since`. */
 static void trim_pool(uint32_t since) {
@@ -126,6 +191,7 @@ static void trim_pool(uint32_t since) {
 void sct_step_begin(void) { step_now++; }
 void sct_step_end(void) {
     trim_pool(step_now);
+    sct_gpu_trim();
     fflush(stdout); /* training takes long: show what was printed */
 }
 
@@ -173,15 +239,27 @@ static sct_tensor object(sct_storage *st, int dtype, int ndim, const int64_t *sh
     return t;
 }
 
-sct_tensor sct_t_new(int dtype, int ndim, const int64_t *shape, int device) {
-    size_t n = sct_dtype_size(dtype);
-    for (int i = 0; i < ndim; i++) n *= (size_t)shape[i];
+sct_storage *sct_t_storage(size_t bytes, int device) {
     sct_storage *st = (sct_storage *)sct_new(sizeof *st, &storage_type, "Tensor");
-    st->bytes = n;
+    st->bytes = bytes;
     st->device = device;
     st->gpu = NULL;
     st->ptr = NULL;
-    if (device == SCT_GPU) sct_gpu_alloc(st);
+    return st;
+}
+
+sct_tensor sct_t_over(sct_storage *st, sct_tensor t) {
+    sct_tensor r = object(st, t->dtype, t->ndim, t->shape);
+    r->offset = t->offset;
+    memcpy(r->stride, t->stride, sizeof r->stride);
+    return r;
+}
+
+sct_tensor sct_t_new(int dtype, int ndim, const int64_t *shape, int device) {
+    size_t n = sct_dtype_size(dtype);
+    for (int i = 0; i < ndim; i++) n *= (size_t)shape[i];
+    sct_storage *st = sct_t_storage(n, device);
+    if (device == SCT_GPU || sct_gpu_shares()) sct_gpu_alloc(st);
     else st->ptr = sct_buffer_new(n);
     return object(st, dtype, ndim, shape);
 }
@@ -200,8 +278,13 @@ static sct_tensor view(sct_tensor t) {
 }
 
 void *sct_t_data(sct_tensor t) {
-    if (t->st->device == SCT_GPU) sct_gpu_sync(t->st);
+    if (t->st->gpu != NULL) sct_gpu_sync(t->st, false); /* on either device: they share the buffer */
     return (char *)t->st->ptr + (size_t)t->offset * sct_dtype_size(t->dtype);
+}
+
+const void *sct_t_read(sct_tensor t) {
+    if (t->st->gpu != NULL) sct_gpu_sync(t->st, true);
+    return (const char *)t->st->ptr + (size_t)t->offset * sct_dtype_size(t->dtype);
 }
 
 bool sct_t_contiguous(sct_tensor t) {
@@ -213,7 +296,9 @@ bool sct_t_contiguous(sct_tensor t) {
     return true;
 }
 
-bool sct_t_unique(sct_tensor t) { return t->hdr.rc == 1 && t->st->hdr.rc == 1; }
+bool sct_t_unique(sct_tensor t) {
+    return t->hdr.rc == 1 && t->st->hdr.rc == 1 && (t->st->gpu == NULL || sct_gpu_unique(t->st));
+}
 
 /* ---- errors ---- */
 
@@ -462,7 +547,7 @@ double sct_t_at(sct_tensor t, int64_t i) {
         at += i % t->shape[d] * t->stride[d];
         i /= t->shape[d];
     }
-    return get(sct_t_data(t), t->dtype, at);
+    return get(sct_t_read(t), t->dtype, at);
 }
 
 int64_t sct_t_at_int(sct_tensor t, int64_t i) {
@@ -471,19 +556,19 @@ int64_t sct_t_at_int(sct_tensor t, int64_t i) {
         at += i % t->shape[d] * t->stride[d];
         i /= t->shape[d];
     }
-    return get_int(sct_t_data(t), t->dtype, at);
+    return get_int(sct_t_read(t), t->dtype, at);
 }
 
 double sct_t_item(sct_tensor t, const sct_loc *loc) {
     if (sct_t_numel(t) != 1)
         sct_shape_error("`item` needs one item, not", t->shape, t->ndim, NULL, 0, loc);
-    return get(sct_t_data(t), t->dtype, 0);
+    return get(sct_t_read(t), t->dtype, 0);
 }
 
 int64_t sct_t_item_int(sct_tensor t, const sct_loc *loc) {
     if (sct_t_numel(t) != 1)
         sct_shape_error("`item` needs one item, not", t->shape, t->ndim, NULL, 0, loc);
-    return get_int(sct_t_data(t), t->dtype, 0);
+    return get_int(sct_t_read(t), t->dtype, 0);
 }
 
 int64_t sct_t_size(sct_tensor t, int64_t axis, const sct_loc *loc) {
@@ -518,7 +603,7 @@ void sct_t_format(sct_buf *b, sct_tensor t) {
         return;
     }
     sct_buf_puts(b, "Tensor(");
-    format_dim(b, t, (const char *)sct_t_data(t), 0, 0);
+    format_dim(b, t, (const char *)sct_t_read(t), 0, 0);
     snprintf(head, sizeof head, ", %s", DTYPES[t->dtype]);
     sct_buf_puts(b, head);
     if (t->st->device == SCT_GPU) sct_buf_puts(b, ", gpu");
@@ -528,9 +613,35 @@ void sct_t_format(sct_buf *b, sct_tensor t) {
 /* ---- views ---- */
 
 sct_tensor sct_t_copy(sct_tensor t) {
+    if (t->st->device == SCT_GPU) {
+        sct_tensor g = sct_gpu_copy(t);
+        if (g != NULL) return g;
+    }
     sct_tensor r = sct_t_new(t->dtype, t->ndim, t->shape, SCT_CPU);
     sct_t_pack(t, r->st->ptr);
     return placed(r, t->st->device);
+}
+
+/* The strides that show the items of `t` in the shape `d` without a copy. A new dimension may be a part of an old
+ * one, or go over several old ones that lie behind each other in memory. False: it takes a copy. */
+static bool strides_for(sct_tensor t, int n, const int64_t *d, int64_t *stride) {
+    int at = n - 1;
+    for (int i = t->ndim - 1; i >= 0;) {
+        if (t->shape[i] == 1) {
+            i--;
+            continue;
+        }
+        const int64_t step = t->stride[i];
+        int64_t items = t->shape[i--], used = 1;
+        for (; i >= 0 && (t->shape[i] == 1 || t->stride[i] == items * step); i--) items *= t->shape[i];
+        for (; at >= 0 && (used < items || d[at] == 1); at--) {
+            stride[at] = used * step;
+            used *= d[at];
+        }
+        if (used != items) return false;
+    }
+    for (; at >= 0; at--) stride[at] = 1;
+    return true;
 }
 
 sct_tensor sct_t_reshape(sct_tensor t, const int64_t *dims, int n, const sct_loc *loc) {
@@ -546,10 +657,13 @@ sct_tensor sct_t_reshape(sct_tensor t, const int64_t *dims, int n, const sct_loc
     int64_t total = 1;
     for (int i = 0; i < n; i++) total *= d[i];
     if (total != count) sct_shape_error("a reshape must keep the number of items", t->shape, t->ndim, dims, n, loc);
-    sct_tensor from = sct_t_contiguous(t) ? t : sct_t_copy(t);
+    int64_t stride[SCT_MAX_DIMS];
+    const bool same = count > 0 && !sct_t_contiguous(t) && strides_for(t, n, d, stride);
+    sct_tensor from = same || sct_t_contiguous(t) ? t : sct_t_copy(t);
     sct_dup(&from->st->hdr);
     sct_tensor r = object(from->st, t->dtype, n, d);
     r->offset = from->offset;
+    if (same) memcpy(r->stride, stride, (size_t)n * sizeof *stride);
     if (from != t) sct_drop(&from->hdr);
     return r;
 }
@@ -681,6 +795,9 @@ static double unary_ref(int op, double x) {
     case SCT_TANH: return tanh(x);
     case SCT_ABS: return fabs(x);
     case SCT_FLOOR: return floor(x);
+    case SCT_GELU: return x * 0.5 * (1.0 + erf(x * 0.7071067811865476));
+    case SCT_GELU_SLOPE:
+        return 0.5 * (1.0 + erf(x * 0.7071067811865476)) + x * exp(-0.5 * x * x) * 0.3989422804014327;
     default: return erf(x);
     }
 }
@@ -848,6 +965,10 @@ sct_tensor sct_t_argmax(sct_tensor a, int64_t axis, const sct_loc *loc) {
     if (a->shape[k] == 0) sct_shape_error("the largest item of nothing", a->shape, a->ndim, NULL, 0, loc);
     int64_t shape[SCT_MAX_DIMS], outer[SCT_MAX_DIMS];
     int ndim = sct_reduced_shape(a->ndim, a->shape, 0, k, shape);
+    if (a->st->device == SCT_GPU) {
+        sct_tensor g = sct_gpu_argmax(a, k, ndim, shape);
+        if (g != NULL) return g;
+    }
     sct_tensor r = sct_t_new(SCT_I64, ndim, shape, SCT_CPU);
     const void *p = sct_t_data(a);
     for (int i = 0; i < a->ndim; i++) outer[i] = i == k ? 1 : a->shape[i];
@@ -936,6 +1057,8 @@ sct_tensor sct_t_matmul_ref(sct_tensor a, sct_tensor b, const sct_loc *loc) {
 
 /* Copy the items of `src` into the part of `dst` that starts at item `at` with strides `stride`. */
 static void copy_into(sct_tensor dst, int64_t at, const int64_t *stride, sct_tensor src) {
+    if (dst->st->device == SCT_GPU && sct_gpu_place(dst, at, stride, src, false)) return;
+    (void)sct_t_data(dst); /* the GPU may still have to read what is there now (x[i] = v) */
     const void *p = sct_t_data(src);
     walk w;
     walk_start(&w, src->ndim, src->shape);
@@ -959,13 +1082,14 @@ sct_tensor sct_t_concat(sct_tensor *items, int64_t n, int64_t axis, const sct_lo
         if (!ok) sct_shape_error("`concat` needs the same sizes besides its axis", items[0]->shape, items[0]->ndim, items[i]->shape, items[i]->ndim, loc);
         shape[k] += items[i]->shape[k];
     }
-    sct_tensor r = sct_t_new(items[0]->dtype, items[0]->ndim, shape, SCT_CPU);
+    int device = items[0]->st->device;
+    sct_tensor r = sct_t_new(items[0]->dtype, items[0]->ndim, shape, device);
     int64_t at = 0;
     for (int64_t i = 0; i < n; i++) {
         copy_into(r, at, r->stride, items[i]);
         at += items[i]->shape[k] * r->stride[k];
     }
-    return placed(r, items[0]->st->device);
+    return r;
 }
 
 sct_tensor sct_t_stack(sct_tensor *items, int64_t n, int64_t axis, const sct_loc *loc) {
@@ -984,18 +1108,38 @@ static int64_t position(const void *p, sct_tensor index, int64_t at, int64_t siz
     return i;
 }
 
+/* The positions of an operation that the GPU does: a shader cannot stop the program. */
+static void check_positions(sct_tensor index, int64_t size, const sct_loc *loc) {
+    const void *p = sct_t_read(index);
+    walk w;
+    walk_start(&w, index->ndim, index->shape);
+    walk_add(&w, index);
+    for (; w.left > 0; walk_next(&w)) (void)position(p, index, w.at[0], size, loc);
+}
+
 static void check_gather(sct_tensor a, sct_tensor index, int k, const sct_loc *loc) {
     bool ok = a->ndim == index->ndim;
     for (int d = 0; ok && d < a->ndim; d++) ok = d == k || index->shape[d] <= a->shape[d];
     if (!ok) sct_shape_error("the index does not fit the tensor", a->shape, a->ndim, index->shape, index->ndim, loc);
 }
 
+/* Zeros of the shape of `like`, in a buffer of their own. */
+static sct_tensor zeros_on(int device, sct_tensor like, const sct_loc *loc) {
+    if (device == SCT_CPU) return sct_t_full(0, like->dtype, like->shape, like->ndim, loc);
+    sct_tensor one = sct_t_full(0, like->dtype, NULL, 0, loc), moved = sct_t_to(one, device, loc);
+    sct_tensor wide = sct_t_expand(moved, like->shape, like->ndim, loc), r = sct_t_copy(wide);
+    sct_drop(&one->hdr);
+    sct_drop(&moved->hdr);
+    sct_drop(&wide->hdr);
+    return r;
+}
+
 sct_tensor sct_t_unslice(sct_tensor g, sct_tensor like, int64_t axis, int64_t start, const sct_loc *loc) {
     SCT_TIME("(unslice)", sct_t_numel(like));
     int k = axis_of(like, axis, loc);
-    sct_tensor r = sct_t_full(0, like->dtype, like->shape, like->ndim, loc);
+    sct_tensor r = zeros_on(g->st->device, like, loc);
     copy_into(r, start * r->stride[k], r->stride, g);
-    return placed(r, g->st->device);
+    return r;
 }
 
 sct_tensor sct_t_unselect(sct_tensor g, sct_tensor like, int64_t axis, int64_t i, const sct_loc *loc) {
@@ -1009,6 +1153,14 @@ sct_tensor sct_t_gather(sct_tensor a, sct_tensor index, int64_t axis, const sct_
     SCT_TIME("(gather)", sct_t_numel(index));
     int k = axis_of(a, axis, loc);
     check_gather(a, index, k, loc);
+    if (a->st->device == SCT_GPU) {
+        int64_t stride[SCT_MAX_DIMS];
+        memcpy(stride, a->stride, sizeof stride);
+        stride[k] = 0;
+        check_positions(index, a->shape[k], loc);
+        sct_tensor g = sct_gpu_gather(a, stride, a->stride[k], index, index->stride, index->ndim, index->shape);
+        if (g != NULL) return g;
+    }
     sct_tensor r = sct_t_new(a->dtype, index->ndim, index->shape, SCT_CPU);
     const void *p = sct_t_data(a), *q = sct_t_data(index);
     walk w;
@@ -1031,6 +1183,21 @@ sct_tensor sct_t_scatter_add(sct_tensor a, sct_tensor index, sct_tensor v, int64
     int k = axis_of(a, axis, loc);
     check_gather(a, index, k, loc);
     check_gather(v, index, k, loc);
+    if (a->st->device == SCT_GPU) {
+        /* Everything but dimension k is counted through; k comes last. */
+        int64_t shape[SCT_MAX_DIMS], s[3][SCT_MAX_DIMS];
+        sct_tensor g = sct_t_copy(a), of[3] = {g, index, v};
+        for (int t = 0; t < 3; t++) {
+            int n = 0;
+            for (int d = 0; d < a->ndim; d++)
+                if (d != k) s[t][n++] = of[t]->stride[d];
+            s[t][n] = of[t]->stride[k];
+        }
+        int n = sct_reduced_shape(index->ndim, index->shape, 0, k, shape);
+        check_positions(index, a->shape[k], loc);
+        if (sct_gpu_scatter(g, s[0], index, s[1], v, s[2], index->shape[k], n, shape)) return g;
+        sct_drop(&g->hdr);
+    }
     sct_tensor c = sct_t_to(a, SCT_CPU, loc), r = sct_t_copy(c);
     sct_drop(&c->hdr);
     const void *p = sct_t_data(v), *q = sct_t_data(index);
@@ -1060,6 +1227,14 @@ sct_tensor sct_t_take(sct_tensor a, sct_tensor index, const sct_loc *loc) {
         shape[n++] = a->shape[i];
         row *= a->shape[i];
     }
+    if (a->st->device == SCT_GPU) {
+        int64_t rows[SCT_MAX_DIMS] = {0}, at[SCT_MAX_DIMS] = {0};
+        for (int i = 0; i < index->ndim; i++) at[i] = index->stride[i];
+        for (int i = 1; i < a->ndim; i++) rows[index->ndim + i - 1] = a->stride[i];
+        check_positions(index, a->shape[0], loc);
+        sct_tensor g = sct_gpu_gather(a, rows, a->stride[0], index, at, n, shape);
+        if (g != NULL) return g;
+    }
     sct_tensor from = sct_t_contiguous(a) ? a : sct_t_copy(a);
     sct_tensor r = sct_t_new(a->dtype, n, shape, SCT_CPU);
     const char *p = (const char *)sct_t_data(from);
@@ -1081,6 +1256,21 @@ sct_tensor sct_t_put_add(sct_tensor a, sct_tensor index, sct_tensor v, const sct
     for (int i = 1; i < a->ndim; i++) row *= a->shape[i];
     if (sct_t_numel(v) != row * sct_t_numel(index))
         sct_shape_error("the rows do not fit", a->shape, a->ndim, v->shape, v->ndim, loc);
+    if (a->st->device == SCT_GPU) {
+        /* Count through the items of a row; the positions come last. */
+        int64_t n = sct_t_numel(index), wide[2] = {n, row}, zero[SCT_MAX_DIMS] = {0}, to[SCT_MAX_DIMS];
+        sct_tensor g = sct_t_copy(a), i = sct_t_reshape(index, &n, 1, loc), x = sct_t_reshape(v, wide, 2, loc);
+        int64_t of_v[2] = {x->stride[1], x->stride[0]};
+        zero[1] = i->stride[0];
+        to[0] = 1; /* `g` is contiguous: its rows are one dimension */
+        to[1] = row;
+        check_positions(i, a->shape[0], loc);
+        bool ok = sct_gpu_scatter(g, to, i, zero, x, of_v, n, 1, &row);
+        sct_drop(&i->hdr);
+        sct_drop(&x->hdr);
+        if (ok) return g;
+        sct_drop(&g->hdr);
+    }
     sct_tensor c = sct_t_to(a, SCT_CPU, loc), r = sct_t_copy(c);
     sct_drop(&c->hdr);
     sct_tensor from = sct_t_contiguous(v) ? v : sct_t_copy(v);
@@ -1102,17 +1292,15 @@ sct_tensor sct_t_put_add(sct_tensor a, sct_tensor index, sct_tensor v, const sct
 sct_tensor sct_t_set(sct_tensor a, int64_t i, sct_tensor v, const sct_loc *loc) {
     if (a->ndim == 0) sct_shape_error("no items to set", a->shape, 0, NULL, 0, loc);
     if (i < 0 || i >= a->shape[0]) sct_index_error(loc, i, a->shape[0]);
-    int device = a->st->device;
-    if (device != SCT_CPU || !sct_t_unique(a) || !sct_t_contiguous(a)) {
-        sct_tensor c = sct_t_to(a, SCT_CPU, loc), own = sct_t_copy(c);
-        sct_drop(&c->hdr);
+    if (!sct_t_unique(a) || !sct_t_contiguous(a)) {
+        sct_tensor own = sct_t_copy(a);
         sct_drop(&a->hdr);
         a = own;
     }
     sct_tensor item = sct_t_expand(v, a->shape + 1, a->ndim - 1, loc);
     copy_into(a, a->offset + i * a->stride[0], a->stride + 1, item);
     sct_drop(&item->hdr);
-    return placed(a, device);
+    return a;
 }
 
 /* ---- devices ---- */

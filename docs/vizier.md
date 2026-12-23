@@ -26,10 +26,28 @@ when it would be repeated for every row of a larger one. A kernel has at most se
 
 If an operand is not needed afterwards and nobody else holds it, its memory takes the result.
 
-The back end writes each kernel as a C loop in `kernels.c`; `scepter emit-c` shows it at the end.
+The back end writes each kernel as a C loop in `kernels.c`; `scepter emit-c` shows it at the end. If the program
+chooses a device, the kernel is there a second time, as compute shaders for the GPU ([gpu.md](gpu.md)).
 
 One thing to know: when shapes behind `?` do not fit, the error points at the last operation of the kernel,
 not always at the one where the shapes clash.
+
+## Fused by hand: the operations of a transformer
+
+Fusion joins operations that work item by item. It cannot join a matrix product with what comes after it, and that is
+what a transformer consists of. So a few combinations are operations of the runtime, written by hand (the end of
+`runtime/tensor/sct_kernels.c`). `orb` uses them on the CPU:
+
+| In Orb | Operation | What it saves |
+| --- | --- | --- |
+| `orb.attention`, from 4 heads on | `_attention` | One head per task, 48 rows at a time: the scores stay in the cache, and what the causal mask hides is not computed |
+| `nn.LayerNorm` | `_layer_norm` | Mean, variance and result in one go over each row |
+| `nn.Linear` with a bias | `_linear` | The bias is added to a piece of the product while that is in the cache |
+| `orb.gelu` | `_gelu` | Its gradient is one kernel; also on the GPU |
+
+`ad/rules.rs` has their gradients. The way back through a `LayerNorm` has a gradient itself, so `grad` of a `grad` goes
+through it; through attention and matrix products it does not (E0421). On the GPU the first three are built from smaller
+operations ([gpu.md](gpu.md)). The names with an underscore are not for programs: they may change.
 
 ## `--vizier-report`
 

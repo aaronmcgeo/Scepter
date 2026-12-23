@@ -1,6 +1,7 @@
 # Shows: shifts and bit operations on several widths.
 # Expected output comes from the Python prototype (the reference).
 
+
 def main():
     a: u8 = 0b1010_1010
     b: u8 = 0x0F
@@ -11,6 +12,7 @@ def main():
     print(~d, d - 0)
     e: i64 = 1
     print(e << 62, -e << 3, (-1024) >> 3)
+
 
 # expect: 10 175 165 85 10 240
 # expect: -4 15 112

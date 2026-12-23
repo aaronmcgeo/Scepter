@@ -2,8 +2,10 @@
 from geo.points import Point, origin, describe
 from geo.shapes import Shape, area
 
+
 def area2(s: Shape) -> f64:
     return area(s) * 2.0
+
 
 def main():
     p = origin()
@@ -15,6 +17,7 @@ def main():
             print("circle", r)
         case _:
             print("other")
+
 
 # expect: (0.0, 0.0) (3.0, 4.0)
 # expect: 24.0

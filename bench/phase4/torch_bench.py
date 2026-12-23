@@ -1,7 +1,11 @@
 """The PyTorch half of the Phase 4 benchmarks: the same models, batches and optimizer settings
 as the Scepter programs next to it. Prints one JSON object per line with every timing.
 
-    python bench/phase4/torch_bench.py matmul|mlp|gpt --threads 8 [--steps 30]
+    python bench/phase4/torch_bench.py matmul|mlp|gpt --threads 8 [--steps 30] [--compile]
+
+Attention is `F.scaled_dot_product_attention` with `is_causal=True`: PyTorch's own fused
+implementation, not one written out. --compile: the model goes through `torch.compile` with its
+standard settings, which needs a C++ compiler (on Windows: Microsoft's).
 """
 
 from __future__ import annotations
@@ -78,6 +82,7 @@ def main() -> None:
     ap.add_argument("what", choices=["matmul", "mlp", "gpt"])
     ap.add_argument("--threads", type=int, required=True)
     ap.add_argument("--steps", type=int, default=30)
+    ap.add_argument("--compile", action="store_true")
     args = ap.parse_args()
     torch.set_num_threads(args.threads)
     torch.manual_seed(1)
@@ -102,6 +107,9 @@ def main() -> None:
 
         def loss() -> torch.Tensor:
             return F.cross_entropy(model(x).view(-1, 65), y.view(-1))
+
+    if args.compile:
+        model.compile()
 
     def train() -> float:
         opt.zero_grad(set_to_none=True)

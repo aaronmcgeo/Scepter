@@ -5,62 +5,80 @@ PI: f64 = 3.141592653589793
 E: f64 = 2.718281828459045
 TAU: f64 = 6.283185307179586
 
+
 def square(x: f64) -> f64:
     return x * x
+
 
 def sin(x: f64) -> f64:
     return __sin(x)
 
+
 def cos(x: f64) -> f64:
     return __cos(x)
+
 
 def tan(x: f64) -> f64:
     return __tan(x)
 
+
 def asin(x: f64) -> f64:
     return __asin(x)
+
 
 def acos(x: f64) -> f64:
     return __acos(x)
 
+
 def atan(x: f64) -> f64:
     return __atan(x)
+
 
 def atan2(y: f64, x: f64) -> f64:
     return __atan2(y, x)
 
+
 def exp(x: f64) -> f64:
     return __exp(x)
 
-# Natural logarithm. log(0.0) is -inf and a negative number gives nan (no error).
+
+## Natural logarithm. log(0.0) is -inf and a negative number gives nan (no error).
 def log(x: f64) -> f64:
     return __log(x)
+
 
 def log10(x: f64) -> f64:
     return __log10(x)
 
+
 def log2(x: f64) -> f64:
     return __log(x) / __log(2.0)
+
 
 def pow(x: f64, y: f64) -> f64:
     return x ** y
 
+
 def hypot(x: f64, y: f64) -> f64:
     return sqrt(x * x + y * y)
+
 
 def floor(x: f64) -> f64:
     return __floor(x)
 
+
 def ceil(x: f64) -> f64:
     return __ceil(x)
 
-# Toward zero.
+
+## Toward zero.
 def trunc(x: f64) -> f64:
     if x < 0.0:
         return __ceil(x)
     return __floor(x)
 
-# To the nearest whole number; halves go away from zero (2.5 -> 3.0, -2.5 -> -3.0).
+
+## To the nearest whole number; halves go away from zero (2.5 -> 3.0, -2.5 -> -3.0).
 def round(x: f64) -> f64:
     if x < 0.0:
         return -round(-x)
@@ -69,6 +87,7 @@ def round(x: f64) -> f64:
         return r + 1.0
     return r
 
+
 def clamp(x: f64, lo: f64, hi: f64) -> f64:
     if x < lo:
         return lo
@@ -76,11 +95,14 @@ def clamp(x: f64, lo: f64, hi: f64) -> f64:
         return hi
     return x
 
+
 def is_nan(x: f64) -> bool:
     return x != x
 
+
 def is_inf(x: f64) -> bool:
     return x == x and x - x != x - x
+
 
 def gcd(a: i64, b: i64) -> i64:
     x = abs(a)

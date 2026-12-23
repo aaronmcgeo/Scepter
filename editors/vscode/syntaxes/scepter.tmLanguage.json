@@ -1,0 +1,311 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Scepter",
+  "scopeName": "source.scepter",
+  "fileTypes": ["sct"],
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#import" },
+    { "include": "#function" },
+    { "include": "#type-definition" },
+    { "include": "#expression" }
+  ],
+  "repository": {
+    "expression": {
+      "patterns": [
+        { "include": "#comments" },
+        { "include": "#strings" },
+        { "include": "#numbers" },
+        { "include": "#tensor" },
+        { "include": "#keywords" },
+        { "include": "#constants" },
+        { "include": "#types" },
+        { "include": "#calls" },
+        { "include": "#members" },
+        { "include": "#operators" },
+        { "include": "#punctuation" },
+        { "include": "#names" }
+      ]
+    },
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.documentation.scepter",
+          "match": "(##).*$",
+          "captures": { "1": { "name": "punctuation.definition.comment.scepter" } }
+        },
+        {
+          "name": "comment.line.number-sign.scepter",
+          "match": "(#).*$",
+          "captures": { "1": { "name": "punctuation.definition.comment.scepter" } }
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.raw.scepter",
+          "begin": "\\b(r)(\")",
+          "beginCaptures": {
+            "1": { "name": "storage.type.string.scepter" },
+            "2": { "name": "punctuation.definition.string.begin.scepter" }
+          },
+          "end": "(\")|$",
+          "endCaptures": { "1": { "name": "punctuation.definition.string.end.scepter" } }
+        },
+        {
+          "name": "string.quoted.double.scepter",
+          "begin": "\"",
+          "beginCaptures": { "0": { "name": "punctuation.definition.string.begin.scepter" } },
+          "end": "(\")|$",
+          "endCaptures": { "1": { "name": "punctuation.definition.string.end.scepter" } },
+          "patterns": [
+            { "name": "constant.character.escape.scepter", "match": "\\\\[nt\\\\\"0]" },
+            { "name": "invalid.illegal.escape.scepter", "match": "\\\\." }
+          ]
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "match": "\\b(0x[0-9A-Fa-f]+(?:_[0-9A-Fa-f]+)*)([iu](?:8|16|32|64))?\\b",
+          "captures": {
+            "1": { "name": "constant.numeric.hex.scepter" },
+            "2": { "name": "storage.type.numeric.scepter" }
+          }
+        },
+        {
+          "match": "\\b(0b[01]+(?:_[01]+)*)([iu](?:8|16|32|64))?\\b",
+          "captures": {
+            "1": { "name": "constant.numeric.binary.scepter" },
+            "2": { "name": "storage.type.numeric.scepter" }
+          }
+        },
+        {
+          "match": "\\b(0o[0-7]+(?:_[0-7]+)*)([iu](?:8|16|32|64))?\\b",
+          "captures": {
+            "1": { "name": "constant.numeric.octal.scepter" },
+            "2": { "name": "storage.type.numeric.scepter" }
+          }
+        },
+        {
+          "match": "\\b(\\d+(?:_\\d+)*(?:\\.\\d+(?:_\\d+)*(?:[eE][+-]?\\d+)?|[eE][+-]?\\d+))(f32|f64)?\\b",
+          "captures": {
+            "1": { "name": "constant.numeric.float.scepter" },
+            "2": { "name": "storage.type.numeric.scepter" }
+          }
+        },
+        {
+          "match": "\\b(\\d+(?:_\\d+)*)([iu](?:8|16|32|64)|f32|f64)?\\b",
+          "captures": {
+            "1": { "name": "constant.numeric.integer.scepter" },
+            "2": { "name": "storage.type.numeric.scepter" }
+          }
+        }
+      ]
+    },
+    "import": {
+      "patterns": [
+        {
+          "match": "^\\s*(from)\\s+([A-Za-z_][\\w.]*)(?:\\s+(import)\\b)?",
+          "captures": {
+            "1": { "name": "keyword.control.import.scepter" },
+            "2": { "name": "entity.name.namespace.scepter" },
+            "3": { "name": "keyword.control.import.scepter" }
+          }
+        },
+        {
+          "match": "^\\s*(import)\\s+([A-Za-z_][\\w.]*)",
+          "captures": {
+            "1": { "name": "keyword.control.import.scepter" },
+            "2": { "name": "entity.name.namespace.scepter" }
+          }
+        }
+      ]
+    },
+    "function": {
+      "begin": "^\\s*(def)\\s+([A-Za-z_]\\w*)\\s*(\\()",
+      "beginCaptures": {
+        "1": { "name": "storage.type.function.scepter" },
+        "2": { "name": "entity.name.function.scepter" },
+        "3": { "name": "punctuation.definition.parameters.begin.scepter" }
+      },
+      "end": "(\\))|^(?=\\S)(?!\\))",
+      "endCaptures": { "1": { "name": "punctuation.definition.parameters.end.scepter" } },
+      "patterns": [
+        { "include": "#comments" },
+        { "name": "variable.language.self.scepter", "match": "\\bself\\b" },
+        {
+          "match": "\\b([A-Za-z_]\\w*)\\s*(:)",
+          "captures": {
+            "1": { "name": "variable.parameter.scepter" },
+            "2": { "name": "punctuation.separator.annotation.scepter" }
+          }
+        },
+        { "include": "#tensor" },
+        { "include": "#types" },
+        { "include": "#numbers" },
+        { "include": "#punctuation" },
+        { "include": "#type-names" }
+      ]
+    },
+    "type-definition": {
+      "match": "^\\s*(struct|model|enum)\\s+([A-Za-z_]\\w*)",
+      "captures": {
+        "1": { "name": "storage.type.struct.scepter" },
+        "2": { "name": "entity.name.type.scepter" }
+      }
+    },
+    "tensor": {
+      "name": "meta.type.tensor.scepter",
+      "begin": "\\b(Tensor)(\\[)",
+      "beginCaptures": {
+        "1": { "name": "support.type.tensor.scepter" },
+        "2": { "name": "punctuation.definition.shape.begin.scepter" }
+      },
+      "end": "(\\])|$",
+      "endCaptures": { "1": { "name": "punctuation.definition.shape.end.scepter" } },
+      "patterns": [
+        { "name": "support.type.primitive.scepter", "match": "\\b(?:f32|f64|i32|i64)\\b" },
+        { "name": "constant.numeric.integer.scepter", "match": "\\b\\d+(?:_\\d+)*\\b" },
+        { "name": "constant.language.dimension.scepter", "match": "\\?" },
+        {
+          "match": "(\\*)([A-Za-z_]\\w*)",
+          "captures": {
+            "1": { "name": "keyword.operator.rest.scepter" },
+            "2": { "name": "variable.other.dimension.scepter" }
+          }
+        },
+        { "name": "variable.other.dimension.scepter", "match": "\\b[A-Za-z_]\\w*\\b" },
+        { "include": "#punctuation" }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "match": "\\b(par)\\s+(for)\\b",
+          "captures": {
+            "1": { "name": "keyword.control.parallel.scepter" },
+            "2": { "name": "keyword.control.loop.scepter" }
+          }
+        },
+        {
+          "name": "keyword.control.conditional.scepter",
+          "match": "(?<!\\.)\\b(?:if|elif|else|match|case)\\b"
+        },
+        {
+          "name": "keyword.control.loop.scepter",
+          "match": "(?<!\\.)\\b(?:for|while|break|continue)\\b"
+        },
+        {
+          "name": "keyword.control.flow.scepter",
+          "match": "(?<!\\.)\\b(?:return|pass|with|comptime|par|import|from)\\b"
+        },
+        {
+          "name": "keyword.operator.logical.scepter",
+          "match": "(?<!\\.)\\b(?:and|or|not|in)\\b"
+        },
+        {
+          "name": "storage.type.scepter",
+          "match": "(?<!\\.)\\b(?:def|struct|model|enum)\\b"
+        },
+        {
+          "name": "invalid.illegal.reserved.scepter",
+          "match": "(?<!\\.)\\b(?:as|impl|trait|const|mut|var|let|class|try|except|raise|yield|async|await|global|lambda|del|is|assert|fn|type|unsafe)\\b"
+        }
+      ]
+    },
+    "constants": {
+      "patterns": [
+        {
+          "name": "constant.language.scepter",
+          "match": "(?<!\\.)\\b(?:True|False|None|Nothing)\\b"
+        },
+        { "name": "variable.language.self.scepter", "match": "(?<!\\.)\\bself\\b" }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "name": "support.type.primitive.scepter",
+          "match": "(?<!\\.)\\b(?:i8|i16|i32|i64|u8|u16|u32|u64|f32|f64|bool|str|int|float)\\b"
+        },
+        {
+          "name": "support.type.builtin.scepter",
+          "match": "(?<!\\.)\\b(?:list|dict|set|vec|Option|Result|Tensor)\\b"
+        }
+      ]
+    },
+    "type-names": {
+      "patterns": [
+        { "name": "constant.language.scepter", "match": "\\bNone\\b" },
+        { "name": "entity.name.type.scepter", "match": "\\b[A-Za-z_]\\w*\\b" }
+      ]
+    },
+    "calls": {
+      "patterns": [
+        {
+          "match": "(?<!\\.)\\b(grad|value_and_grad)\\b(?=\\s*\\()",
+          "name": "support.function.gradient.scepter"
+        },
+        {
+          "match": "(?<!\\.)\\b(print|len|abs|min|max|sqrt|range|Some|Ok|Err|vec_load|vec_store|vec_fill|fma|select)\\b(?=\\s*\\()",
+          "name": "support.function.builtin.scepter"
+        },
+        {
+          "match": "(\\.)([A-Za-z_]\\w*)(?=\\s*\\()",
+          "captures": {
+            "1": { "name": "punctuation.accessor.scepter" },
+            "2": { "name": "entity.name.function.member.scepter" }
+          }
+        },
+        {
+          "match": "\\b([A-Z]\\w*)(?=\\s*\\()",
+          "name": "entity.name.type.scepter"
+        },
+        {
+          "match": "\\b([A-Za-z_]\\w*)(?=\\s*\\()",
+          "name": "entity.name.function.call.scepter"
+        }
+      ]
+    },
+    "members": {
+      "match": "(\\.)([A-Za-z_]\\w*)",
+      "captures": {
+        "1": { "name": "punctuation.accessor.scepter" },
+        "2": { "name": "variable.other.property.scepter" }
+      }
+    },
+    "operators": {
+      "patterns": [
+        { "name": "keyword.operator.pipe.scepter", "match": "\\|>" },
+        { "name": "keyword.operator.arrow.scepter", "match": "->" },
+        {
+          "name": "keyword.operator.assignment.compound.scepter",
+          "match": "//=|\\*\\*=|\\+=|-=|\\*=|/=|%="
+        },
+        { "name": "keyword.operator.comparison.scepter", "match": "==|!=|<=|>=|<(?!<)|>(?!>)" },
+        { "name": "keyword.operator.bitwise.scepter", "match": "<<|>>|&|\\||\\^|~" },
+        { "name": "keyword.operator.matmul.scepter", "match": "@" },
+        { "name": "keyword.operator.arithmetic.scepter", "match": "\\*\\*|//|\\+|-|\\*|/|%" },
+        { "name": "keyword.operator.assignment.scepter", "match": "=" }
+      ]
+    },
+    "punctuation": {
+      "patterns": [
+        { "name": "punctuation.separator.comma.scepter", "match": "," },
+        { "name": "punctuation.separator.colon.scepter", "match": ":" },
+        { "name": "punctuation.section.brackets.scepter", "match": "[()\\[\\]]" },
+        { "name": "punctuation.accessor.scepter", "match": "\\." }
+      ]
+    },
+    "names": {
+      "patterns": [
+        { "name": "variable.other.constant.scepter", "match": "\\b[A-Z][A-Z0-9_]+\\b" },
+        { "name": "entity.name.type.scepter", "match": "\\b[A-Z]\\w*[a-z]\\w*\\b" },
+        { "name": "variable.other.scepter", "match": "\\b[A-Za-z_]\\w*\\b" }
+      ]
+    }
+  }
+}

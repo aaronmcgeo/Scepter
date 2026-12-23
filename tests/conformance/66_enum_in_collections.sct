@@ -1,13 +1,16 @@
 # Shows: enums inside structs and lists.
 # Expected output comes from the Python prototype (the reference).
 
+
 enum Kind:
     Plain
     Tagged(str)
 
+
 struct Item:
     kind: Kind
     qty: i64
+
 
 def label(k: Kind) -> str:
     match k:
@@ -15,6 +18,7 @@ def label(k: Kind) -> str:
             return "plain"
         case Tagged(t):
             return "tagged:" + t
+
 
 def main():
     items = [Item(Kind.Plain, 1), Item(Kind.Tagged("x"), 2)]
@@ -24,6 +28,7 @@ def main():
     for it in items:
         kinds.append(it.kind)
     print(kinds)
+
 
 # expect: plain 1
 # expect: tagged:x 2

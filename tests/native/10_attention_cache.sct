@@ -1,0 +1,46 @@
+# Attention that remembers what it has seen gives the same as attention over everything, however the text is cut.
+
+import orb
+from orb import nn
+
+
+def apart(a: Tensor[f32, *S], b: Tensor[f32, *S]) -> bool:
+    return (a - b).abs().max().item() < 0.00001
+
+
+def pieces(m: nn.CausalSelfAttention, x: Tensor[f32, 2, 60, 24], sizes: list[i64]) -> bool:
+    cache = nn.attention_cache()
+    parts: list[Tensor[f32, 2, ?, 24]] = []
+    at = 0
+    for n in sizes:
+        parts.append(m.extend(x.slice(1, at, at + n), cache))
+        at += n
+    print(at, cache.keys.size(2), cache.values.size(2))
+    return apart(orb.concat(parts, 1), m.forward(x))
+
+
+def main():
+    m = nn.causal_self_attention(24, 4, 1)
+    x = orb.randn(5, 2, 60, 24)
+    ones: list[i64] = []
+    for i in range(60):
+        ones.append(1)
+    print(pieces(m, x, [60]))
+    print(pieces(m, x, [50, 10]))
+    print(pieces(m, x, [7, 1, 1, 48, 3]))
+    print(pieces(m, x, ones))
+    # Below four heads the composed version runs: the same again.
+    m = nn.causal_self_attention(24, 1, 1)
+    print(pieces(m, x, [20, 39, 1]))
+
+
+# expect: 60 60 60
+# expect: True
+# expect: 60 60 60
+# expect: True
+# expect: 60 60 60
+# expect: True
+# expect: 60 60 60
+# expect: True
+# expect: 60 60 60
+# expect: True

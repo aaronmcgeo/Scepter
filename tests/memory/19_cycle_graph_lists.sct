@@ -1,9 +1,11 @@
 # Shows: a graph whose nodes keep lists of neighbours, with back edges.
 # Expected output comes from the Python prototype (the reference).
 
+
 struct G:
     id: i64
     out: list[G]
+
 
 def main():
     nodes: list[G] = []
@@ -18,6 +20,7 @@ def main():
     print(edges, nodes[49].out[0].id, nodes[3].out[1].id)
     nodes = []
     print(len(nodes))
+
 
 # expect: 100 0 21
 # expect: 0

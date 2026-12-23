@@ -1,6 +1,7 @@
 # Shows: strings compare by code point.
 # Expected output comes from the Python prototype (the reference).
 
+
 def main():
     print("Z" < "a", "a" < "B", "abc" < "abd", "abc" < "ab", "é" > "z", "10" < "9")
     words = ["pear", "Apple", "apple", "fig", ""]
@@ -8,6 +9,7 @@ def main():
     for w in words:
         smallest = w if w < smallest else smallest
     print(smallest == "", len(smallest))
+
 
 # expect: True False True False True True
 # expect: True 0

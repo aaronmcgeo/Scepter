@@ -2,16 +2,20 @@
 # Tensors are parsed and type-checked only in v0; the output below comes from ordinary code.
 # Spec sections: AI syntax, Expressions, Statements.
 
+
 def square(x: f64) -> f64:
     return x * x
 
+
 def double(x: f64) -> f64:
     return x * 2.0
+
 
 def relu_stub(x: f64) -> f64:
     if x > 0.0:
         return x
     return 0.0
+
 
 model Net:
     w: Tensor[f32, 784, 10]
@@ -20,17 +24,19 @@ model Net:
     def forward(self, x: Tensor[f32, B, 784]) -> Tensor[f32, B, 10]:
         return x @ self.w + self.b
 
+
 def main():
-    y = 3.0 |> square |> double |> relu_stub     # relu_stub(double(square(3.0)))
+    y = 3.0 |> square |> double |> relu_stub  # relu_stub(double(square(3.0)))
     print(y)
-    dsquare = grad(square)                       # same type as square; not run in v0
+    dsquare = grad(square)  # same type as square; not run in v0
     batches = [0, 0, 0]
-    par for i in range(3):                       # iterations run in parallel (DQ-38)
-        batches[i] = i * i                       # each writes only its own item
+    par for i in range(3):  # iterations run in parallel (DQ-38)
+        batches[i] = i * i  # each writes only its own item
     print("batch", batches)
     comptime:
         print("a comptime block runs like any block")
     print("model defined, tensors not executed")
+
 
 # expect: 18.0
 # expect: batch [0, 1, 4]

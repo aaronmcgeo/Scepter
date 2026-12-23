@@ -1,7 +1,9 @@
 # Shows: the entry point, print, a string literal.
 # Spec sections: Program structure, String literals, Built-in functions.
 
+
 def main():
     print("Hello, Scepter!")
+
 
 # expect: Hello, Scepter!

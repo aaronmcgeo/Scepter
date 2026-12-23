@@ -1,14 +1,18 @@
 # Shows: the pipe passes the left value as the first argument.
 # Expected output comes from the Python prototype (the reference).
 
+
 def double(x: f64) -> f64:
     return x * 2.0
+
 
 def add(x: f64, y: f64) -> f64:
     return x + y
 
+
 def clamp(x: f64, lo: f64, hi: f64) -> f64:
     return min(max(x, lo), hi)
+
 
 def main():
     print(3.0 |> double |> double)
@@ -16,6 +20,7 @@ def main():
     print(10.0 |> clamp(0.0, 5.0), -3.0 |> clamp(0.0, 5.0))
     xs = [1.5, 2.5]
     print(xs[0] |> double, len(xs) |> f64 |> double)
+
 
 # expect: 12.0
 # expect: 6.0

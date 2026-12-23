@@ -293,7 +293,7 @@ fn flows(inst: &Inst, f: &Func) -> Vec<(LocalId, LocalId)> {
         } if !FLAT.contains(op) => match *op {
             "where" => to(*d, &args[1..]),
             "sum_to" | "expand_as" | "reshape_as" | "or_zero" | "to_as" | "unslice"
-            | "unselect" => to(*d, &args[..1]),
+            | "unselect" | "part" | "unpart" => to(*d, &args[..1]),
             _ => to(*d, args),
         },
         _ => vec![],

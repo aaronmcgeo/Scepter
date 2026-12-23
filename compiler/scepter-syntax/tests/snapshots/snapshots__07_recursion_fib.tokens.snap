@@ -2,101 +2,101 @@
 source: compiler/scepter-syntax/tests/snapshots.rs
 expression: dump_tokens(&tokens)
 ---
-4:1    DEF        'def'
-4:5    NAME       'fib'
-4:8    LPAREN     '('
-4:9    NAME       'n'
-4:10   COLON      ':'
-4:12   NAME       'i64'
-4:15   RPAREN     ')'
-4:17   ARROW      '->'
-4:20   NAME       'i64'
-4:23   COLON      ':'
-4:24   NEWLINE
-5:1    INDENT
-5:5    IF         'if'
-5:8    NAME       'n'
-5:10   LT         '<'
-5:12   INT        '2'
-5:13   COLON      ':'
-5:14   NEWLINE
+5:1    DEF        'def'
+5:5    NAME       'fib'
+5:8    LPAREN     '('
+5:9    NAME       'n'
+5:10   COLON      ':'
+5:12   NAME       'i64'
+5:15   RPAREN     ')'
+5:17   ARROW      '->'
+5:20   NAME       'i64'
+5:23   COLON      ':'
+5:24   NEWLINE
 6:1    INDENT
-6:9    RETURN     'return'
-6:16   NAME       'n'
-6:17   NEWLINE
-7:1    DEDENT
-7:5    RETURN     'return'
-7:12   NAME       'fib'
-7:15   LPAREN     '('
+6:5    IF         'if'
+6:8    NAME       'n'
+6:10   LT         '<'
+6:12   INT        '2'
+6:13   COLON      ':'
+6:14   NEWLINE
+7:1    INDENT
+7:9    RETURN     'return'
 7:16   NAME       'n'
-7:18   MINUS      '-'
-7:20   INT        '1'
-7:21   RPAREN     ')'
-7:23   PLUS       '+'
-7:25   NAME       'fib'
-7:28   LPAREN     '('
-7:29   NAME       'n'
-7:31   MINUS      '-'
-7:33   INT        '2'
-7:34   RPAREN     ')'
-7:35   NEWLINE
-9:1    DEDENT
-9:1    DEF        'def'
-9:5    NAME       'fact'
-9:9    LPAREN     '('
-9:10   NAME       'n'
-9:11   COLON      ':'
-9:13   NAME       'i64'
-9:16   RPAREN     ')'
-9:18   ARROW      '->'
-9:21   NAME       'i64'
-9:24   COLON      ':'
-9:25   NEWLINE
-10:1    INDENT
-10:5    IF         'if'
-10:8    NAME       'n'
-10:10   LE         '<='
-10:13   INT        '1'
-10:14   COLON      ':'
-10:15   NEWLINE
-11:1    INDENT
-11:9    RETURN     'return'
-11:16   INT        '1'
-11:17   NEWLINE
-12:1    DEDENT
-12:5    RETURN     'return'
-12:12   NAME       'n'
-12:14   STAR       '*'
-12:16   NAME       'fact'
-12:20   LPAREN     '('
-12:21   NAME       'n'
-12:23   MINUS      '-'
-12:25   INT        '1'
-12:26   RPAREN     ')'
-12:27   NEWLINE
+7:17   NEWLINE
+8:1    DEDENT
+8:5    RETURN     'return'
+8:12   NAME       'fib'
+8:15   LPAREN     '('
+8:16   NAME       'n'
+8:18   MINUS      '-'
+8:20   INT        '1'
+8:21   RPAREN     ')'
+8:23   PLUS       '+'
+8:25   NAME       'fib'
+8:28   LPAREN     '('
+8:29   NAME       'n'
+8:31   MINUS      '-'
+8:33   INT        '2'
+8:34   RPAREN     ')'
+8:35   NEWLINE
+11:1    DEDENT
+11:1    DEF        'def'
+11:5    NAME       'fact'
+11:9    LPAREN     '('
+11:10   NAME       'n'
+11:11   COLON      ':'
+11:13   NAME       'i64'
+11:16   RPAREN     ')'
+11:18   ARROW      '->'
+11:21   NAME       'i64'
+11:24   COLON      ':'
+11:25   NEWLINE
+12:1    INDENT
+12:5    IF         'if'
+12:8    NAME       'n'
+12:10   LE         '<='
+12:13   INT        '1'
+12:14   COLON      ':'
+12:15   NEWLINE
+13:1    INDENT
+13:9    RETURN     'return'
+13:16   INT        '1'
+13:17   NEWLINE
 14:1    DEDENT
-14:1    DEF        'def'
-14:5    NAME       'main'
-14:9    LPAREN     '('
-14:10   RPAREN     ')'
-14:11   COLON      ':'
-14:12   NEWLINE
-15:1    INDENT
-15:5    NAME       'print'
-15:10   LPAREN     '('
-15:11   NAME       'fib'
-15:14   LPAREN     '('
-15:15   INT        '25'
-15:17   RPAREN     ')'
-15:18   RPAREN     ')'
-15:19   NEWLINE
-16:5    NAME       'print'
-16:10   LPAREN     '('
-16:11   NAME       'fact'
-16:15   LPAREN     '('
-16:16   INT        '10'
-16:18   RPAREN     ')'
-16:19   RPAREN     ')'
-16:20   NEWLINE
-20:1    DEDENT
-20:1    EOF
+14:5    RETURN     'return'
+14:12   NAME       'n'
+14:14   STAR       '*'
+14:16   NAME       'fact'
+14:20   LPAREN     '('
+14:21   NAME       'n'
+14:23   MINUS      '-'
+14:25   INT        '1'
+14:26   RPAREN     ')'
+14:27   NEWLINE
+17:1    DEDENT
+17:1    DEF        'def'
+17:5    NAME       'main'
+17:9    LPAREN     '('
+17:10   RPAREN     ')'
+17:11   COLON      ':'
+17:12   NEWLINE
+18:1    INDENT
+18:5    NAME       'print'
+18:10   LPAREN     '('
+18:11   NAME       'fib'
+18:14   LPAREN     '('
+18:15   INT        '25'
+18:17   RPAREN     ')'
+18:18   RPAREN     ')'
+18:19   NEWLINE
+19:5    NAME       'print'
+19:10   LPAREN     '('
+19:11   NAME       'fact'
+19:15   LPAREN     '('
+19:16   INT        '10'
+19:18   RPAREN     ')'
+19:19   RPAREN     ')'
+19:20   NEWLINE
+24:1    DEDENT
+24:1    EOF

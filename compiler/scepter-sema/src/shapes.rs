@@ -463,6 +463,9 @@ const CREATE: [&str; 8] = [
     "zeros", "ones", "full", "arange", "rand", "randn", "tensor", "concat",
 ];
 
+/// What `orb` itself is written with: several operations of a transformer in one pass (docs/vizier.md).
+const FUSED: [&str; 4] = ["_gelu", "_linear", "_layer_norm", "_attention"];
+
 pub fn is_primitive(name: &str) -> bool {
     NAMES.contains(&name)
         || matches!(
@@ -477,6 +480,7 @@ pub fn is_primitive(name: &str) -> bool {
                 | "save_tensors"
                 | "load_tensors"
         )
+        || FUSED.contains(&name)
 }
 
 pub fn is_method(name: &str) -> bool {
@@ -486,6 +490,7 @@ pub fn is_method(name: &str) -> bool {
             name,
             "stack" | "where" | "device" | "memory" | "save_tensors" | "load_tensors"
         )
+        && !FUSED.contains(&name)
 }
 
 fn tensor(dtype: Prim, dims: Shape) -> Type {
@@ -547,6 +552,18 @@ impl Call<'_> {
             );
         }
         Ok((i, p, s))
+    }
+
+    fn f32_tensors<const N: usize>(&mut self, names: [&str; N]) -> Res<[(usize, Shape); N]> {
+        let mut out = std::array::from_fn(|_| (0, vec![]));
+        for (o, name) in out.iter_mut().zip(names) {
+            let (i, p, s) = self.tensor(name)?;
+            if p != Prim::F32 {
+                return Err(self.wrong(&format!("`{name}` is {}", self.args[i].ty)));
+            }
+            *o = (i, s);
+        }
+        Ok(out)
     }
 
     /// An integer or bool that must be written as a literal (an axis, `keepdim`).
@@ -643,8 +660,8 @@ fn product(s: &[Dim]) -> Option<u128> {
     })
 }
 
-/// How to call a primitive, for error messages.
-fn usage(name: &str) -> &'static str {
+/// How to call a primitive, for error messages and for editors.
+pub fn usage(name: &str) -> &'static str {
     match name {
         "where" => "orb.where(condition, a, b)",
         "sum" | "mean" | "max" | "min" => "x.sum(), x.sum(axis), x.sum(axis, keepdim=True)",
@@ -1208,6 +1225,36 @@ fn rule(c: &mut Call) -> Res<OpCall> {
                 return call("save_tensors", at, vec![], NONE);
             }
             call("load_tensors", at, vec![], list)
+        }
+        "_gelu" => {
+            let (x, p, s) = c.float_tensor("x")?;
+            call("gelu", vec![x], vec![], tensor(p, s))
+        }
+        "_linear" => {
+            let [x, w, b] = c.f32_tensors(["x", "weight", "bias"])?;
+            let mut turned = w.1;
+            turned.reverse();
+            let dims = matmul(&x.1, &turned)?;
+            call(
+                "linear",
+                vec![x.0, w.0, b.0],
+                vec![],
+                tensor(Prim::F32, dims),
+            )
+        }
+        "_layer_norm" => {
+            let [x, w, b] = c.f32_tensors(["x", "weight", "bias"])?;
+            let eps = c.number("eps")?;
+            let args = vec![x.0, w.0, b.0, eps];
+            call("layer_norm", args, vec![], tensor(Prim::F32, x.1))
+        }
+        "_attention" => {
+            let [q, k, v] = c.f32_tensors(["q", "k", "v"])?;
+            let Some(causal) = c.get("causal") else {
+                return Err(c.wrong("`causal` is missing"));
+            };
+            let args = vec![q.0, k.0, v.0, causal];
+            call("attention", args, vec![], tensor(Prim::F32, q.1))
         }
         "device_of" => {
             let (x, ..) = c.tensor("x")?;

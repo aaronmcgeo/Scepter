@@ -1,6 +1,7 @@
 # The par for speedup measurement (P3-M7): Mandelbrot escape counts, one row per iteration.
 # bench/par/measure.py runs it with SCEPTER_THREADS=1, 2, 4 and the default (all logical cores).
 
+
 def escape(cr: f64, ci: f64, limit: i64) -> i64:
     zr = 0.0
     zi = 0.0
@@ -11,6 +12,7 @@ def escape(cr: f64, ci: f64, limit: i64) -> i64:
         zr = t
         n += 1
     return n
+
 
 def main():
     size = 1200

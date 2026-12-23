@@ -50,9 +50,9 @@ A model is a struct. Its parameters are the f32 tensors inside it, also in struc
 | Function | |
 | --- | --- |
 | `orb.parameters(m)`, `orb.parameter_names(m)` | in the order of the fields; names as in PyTorch |
-| `orb.set_parameters(m, tensors)` | the shapes must stay the same |
+| `orb.set_parameters(m, tensors)` | the shapes must stay the same; every tensor stays on its device, so this is also how a model moves to the GPU |
 | `orb.update(m, grads, opt)` | one step of an optimizer |
-| `orb.save(m, path)`, `orb.load(m, path)` | safetensors files |
+| `orb.save(m, path)`, `orb.load(m, path)` | safetensors files; loaded values go to the device the model is on |
 | `orb.save_tensors(path, names, tensors)`, `orb.load_tensors(path, names)` | loading converts to f32 |
 
 ## orb.nn
@@ -60,6 +60,9 @@ A model is a struct. Its parameters are the f32 tensors inside it, also in struc
 `Linear Embedding LayerNorm RMSNorm Dropout CausalSelfAttention`, made with `linear(inputs, outputs,
 seed)`, `linear_no_bias(...)`, `embedding(count, size, seed)`, `layer_norm(size)`, `rms_norm(size)` and
 `causal_self_attention(size, heads, seed)`. Each has a method `forward`.
+
+To write text one token at a time, `CausalSelfAttention.extend(x, cache)` computes only the new positions; `cache` is an
+`nn.attention_cache()`, one for each layer ([tiny_gpt.sct](../../examples/ai/tiny_gpt.sct) shows it).
 
 ## orb.optim
 

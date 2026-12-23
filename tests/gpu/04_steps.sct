@@ -1,0 +1,32 @@
+# Memory stays flat over many steps on the GPU, and nothing leaks (exit code 71 would say so).
+
+import orb
+from std import env
+
+
+def loss(w: Tensor[f32, N], x: Tensor[f32, B, N], y: Tensor[f32, B, N]) -> Tensor[f32]:
+    d = (x * w).tanh() - y
+    return (d * d).mean()
+
+
+def main():
+    gpu = orb.device(env.args()[0])
+    x = orb.randn(1, 256, 64).to(gpu)
+    goal = (orb.randn(1, 256, 64) * 0.7).tanh().to(gpu)
+    w = orb.zeros(64).to(gpu)
+    first = 0.0
+    used = 0
+    kept = 0
+    for step in range(200):
+        with orb.step():
+            r = value_and_grad(loss)(w, x, goal)
+            w = w - r.grad * 20.0
+            if step == 0:
+                first = f64(r.value.item())
+        if step == 20:
+            used = orb.memory(0)
+            kept = orb.memory(2)
+        if step == 199:
+            print("flat", orb.memory(0) == used, orb.memory(2) == kept, used > 0)
+    print("learned", first > 0.01, f64(loss(w, x, goal).item()) < 0.0001)
+    print("weights", (w.to(orb.device("cpu")) - 0.7).abs().max().item() < 0.01)

@@ -5,8 +5,8 @@ Scepter is a compiled, statically typed language with Python syntax, built to ru
 C, C++, Rust and PyTorch on small machines ("train small, run big"). Solo project by Aaron.
 Apache 2.0. Public from day one. Roadmap: ROADMAP.md. Decisions: docs/decisions.md.
 
-**Current phase: Phase 4 (tensors, `grad`, Orb on the CPU; release v0.3.0), started 2026-12-22; resume point: PROGRESS.md.
-The Vulkan back end is Phase 4.5 (v0.4.0).**
+**Current phase: Phase 4.5 (CPU speed, Vulkan, `scepter fmt`, language server, VS Code; release v0.4.0), started 2026-12-22;
+resume point: PROGRESS.md.** Phase 4 is finished (v0.3.0, 2026-12-22; docs/phase4-report.md, docs/audit-phase4.md).
 Phase 3 is finished (v0.2.0, 2026-12-22; docs/phase3-report.md, docs/audit-phases-1-3.md).
 Phase 2 is finished (v0.1.0, 2026-12-21; docs/phase2-report.md).
 Phase 1 is finished (2026-12-21).
@@ -89,32 +89,52 @@ On since 2026-12-21, at Aaron's instruction ("START PHASE 1 NOW"). Follow these 
    resumes cleanly (usage limits and session ends can happen at any time).
 7. After each milestone post a 3-line status (done / decisions made / next) and continue.
 8. Keep these rules here until Aaron says "back to normal mode".
-
-## Working mode: autonomous (Phase 4)
-On since 2026-12-22, at Aaron's instruction. Replaces the Phase 3 section. Follow until he says "back to
+## Working mode: autonomous (Phase 4.5)
+On since 2026-12-22, at Aaron's instruction. Replaces the Phase 4 section. Follow until he says "back to
 normal mode".
-1. No questions, no checkpoints, no quizzes, no waiting, except the two stops in rule 3. When a choice is
+1. No questions, no checkpoints, no quizzes, no waiting, except the stops in rule 3. When a choice is
    needed, choose the sound engineering default, log it in docs/decisions.md (reason plus "autonomous
    default"), continue.
-2. Claude writes all the code: compiler, Vizier, runtime, Orb, GPU back end, tests, tools, docs, CI and
-   brand assets.
+2. Claude writes all the code: compiler, Vizier, runtime, Orb, GPU back end, language server, VS Code
+   extension, tests, tools, docs and CI.
 3. **Commit rule. STANDING RULE FOR ALL FUTURE PHASES.** During a phase, no `git commit`, `git push`,
-   `git tag` or `gh release`: work in the working tree only. When everything is done, ask exactly once
-   "Shall we commit Phase N?" with the summary. Commit, push, tag and release only after Aaron replies
-   "okay, commit" (or a clear equivalent). If he asks for changes, make them and ask again. The only
-   other stop is the safety stop of the repo move.
-4. Resumable: PROGRESS.md always states the milestone, the last completed task, the next task and the
-   uncommitted work. On "continue Phase 4 from PROGRESS.md", read it and resume exactly there.
-5. Git safety: never force-push, never rewrite pushed history, never delete anything on GitHub, never
-   run `git reset --hard`, `git clean -fdx` or `git checkout -- .` on Aaron's work.
-6. Private prompts: every prompt file lives in `.private/prompts/` (gitignored). Never commit, push, quote
-   or summarise them in public files, commits, docs or devlogs.
-7. Installing software: user-scope only (`winget` user scope, `cargo install`, `pip` inside `.venv`). If
-   something needs admin, log it in docs/phase4-report.md, use the fallback, continue.
-8. Honesty: never fake test results, never skip or weaken a failing test, never claim unmeasured
-   numbers. Anything not done goes under "Not done" in docs/phase4-report.md with the reason.
-9. Environment: native Windows, i3 12th gen (AVX2, FMA, AVX-VNNI, no AVX-512), 8 GB RAM, Intel integrated
-   GPU (Vulkan through the Intel driver). PowerShell. Always quote paths. CI covers Linux and Windows.
+   `git tag`, `gh release` or `vsce publish`: work in the working tree only. When everything is done, ask
+   exactly once "Shall we commit Phase N?" with the summary. Commit, push, tag, release and publish only
+   after Aaron replies "okay, commit" (or a clear equivalent). If he asks for changes, make them and ask
+   again. The other stop is a gate failure that cannot be fixed alone. Publishing to the VS Code
+   Marketplace or Open VSX needs a separate go-ahead, with Aaron's own tokens.
+4. Snapshots instead of commits: after every milestone, copy the repo to
+   `D:\Aaron\T3 Code\Scepter-snapshots\P45-M<N>-<YYYYMMDD-HHMM>\` with
+   `robocopy "D:\Aaron\T3 Code\Scepter" "<snapshot>" /E /COPY:DAT /R:1 /W:1 /XD target .venv .scepter-build node_modules out .vscode-test`.
+   Keep the last 3, delete older snapshots only (never anything in the repo). The latest path goes in
+   PROGRESS.md.
+5. Resumable: PROGRESS.md always states the milestone, the last completed task, the next task, the latest
+   snapshot and the uncommitted work. On "continue Phase 4.5 from PROGRESS.md", read it and resume there.
+6. Git safety: never force-push, never rewrite pushed history, never delete anything on GitHub, never run
+   `git reset --hard`, `git clean -fdx` or `git checkout -- .` on Aaron's work.
+7. Private prompts: every prompt file lives in `.private/prompts/` (gitignored). Never commit, push, quote
+   or summarise them in public files, commits, docs, devlogs or the extension package.
+8. Installing software: user-scope only (`winget` user scope, `cargo install`, `pip` inside `.venv`, `npm`
+   inside `editors/vscode/`). If something needs admin, log it in docs/phase4_5-report.md, use the
+   fallback, continue.
+9. Honesty: never fake test results, never skip or weaken a failing test, never claim unmeasured numbers,
+   never cherry-pick the best run. Anything not done goes under "Not done" in docs/phase4_5-report.md with
+   the reason.
+10. Environment: native Windows, i3-1215U (AVX2, FMA, AVX-VNNI, no AVX-512; 6 cores, 8 threads), 8 GB RAM,
+    Intel integrated GPU (Vulkan through the Intel driver). PowerShell. Always quote paths. CI covers Linux
+    and Windows.
+11. Laptop load: never benchmark while other heavy jobs run. Run PyTorch comparisons and cargo builds one at
+    a time, at most 2 test workers locally, so 8 GB does not swap.
+12. **Performance rule. STANDING RULE FOR ALL FUTURE PHASES.** bench/history.md holds one set of rows per
+    release; old rows are never changed. Every phase reruns the suite, appends a set, and tries to improve
+    the slowest row against PyTorch. `python tasks.py bench-compare` blocks a release when a row is more
+    than 5% slower than the last set, until it is fixed or explained in the phase report. Method: same
+    machine, same thread count on both sides, taking turns, warm-up, at least 15 timed runs, median with
+    min and max, nothing else running, on mains power. Never compare with numbers of another day: `bench-compare`
+    builds the last release again and races it, with a control.
+13. **CI rule.** A green `python tasks.py check` on the laptop is not proof: it runs one operating system
+    with one compiler. Before asking the commit question, think about what only CI covers (Linux, clang,
+    gcc, the sanitizers, release builds) and test what can be tested locally through WSL.
 
 ## Environment
 - Native Windows development. Repo: D:\Aaron\T3 Code\Scepter
@@ -139,6 +159,11 @@ normal mode".
   (`check` includes `proto-test`; `examples` joins `check` at milestone M3)
 - `python tasks.py compiler-test`, `conformance`, `bench`: Phase 2 (compiler unit tests; examples on both
   backends; benchmarks)
+- `python tasks.py gpu-test [--quick] [--device NAME]`: the Vulkan back end against the CPU and PyTorch
+- `python tasks.py lsp-test`, `ext-test`, `vsix [--test]`: the language server; the VS Code extension in a real
+  VS Code; its package
+- `python tasks.py bench-compare [--record NAME]`: race the last release (one to two hours, on mains power, laptop left
+  alone); fails when a row is more than 5% slower
 - `python tasks.py lox --upto 8`: run the Lox suite up to chapter 8
 - Unimplemented Python exercises show as SKIPPED (conftest.py). Rust exercise tests are
   `#[ignore]` until Aaron implements them.
@@ -163,6 +188,8 @@ normal mode".
 
 ## Layout
 - compiler/: the Phase 2 Rust workspace (scepter-syntax, -sema, -ir, -codegen-c, -driver); binary `scepter`
+- editors/vscode/: the VS Code extension (TypeScript; npm only inside this folder)
+- runtime/gpu/: the Vulkan back end; compiler/scepter-vizier/src/gpu/: kernels to SPIR-V
 - runtime/: C runtime embedded into every compiled program (scepter_rt.h, scepter_rt.c)
 - bench/: benchmarks (fib, matmul) with C references; tests/conformance/: focused .sct programs
 - learning/indent-lexer: INDENT/DEDENT lexer (Python)

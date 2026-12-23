@@ -3,15 +3,24 @@
 
 from std.string import split, split_whitespace, join, replace, upper, lower, strip, lstrip, rstrip, repeat
 
+
 def main():
     print(split("a,b,,c", ","), split("abc", ","), split("", ","), split("añb", ""))
     print(split_whitespace("  the quick\tbrown\n fox  "), split_whitespace("   "))
     parts = ["x", "y", "z"]
     print(join(parts, "-"), join(parts, ""), join([], ","), join(split("1 2 3", " "), "+"))
-    print(replace("aXbXc", "X", "--"), replace("aaa", "a", "b"), replace("abc", "", "-"), replace("abc", "d", "e"))
+    print(
+        replace("aXbXc", "X", "--"),
+        replace("aaa", "a", "b"),
+        replace("abc", "", "-"),
+        replace("abc", "d", "e"),
+    )
     print(upper("Hello, Wörld!"), lower("ÀBC Def"))
-    print("[" + strip("  pad  ") + "]", "[" + lstrip("  pad  ") + "]", "[" + rstrip("  pad  ") + "]")
+    print(
+        "[" + strip("  pad  ") + "]", "[" + lstrip("  pad  ") + "]", "[" + rstrip("  pad  ") + "]"
+    )
     print(repeat("ab", 3), repeat("x", 0) == "")
+
 
 # expect: ["a", "b", "", "c"] ["abc"] [""] ["a", "ñ", "b"]
 # expect: ["the", "quick", "brown", "fox"] []

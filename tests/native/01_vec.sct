@@ -1,9 +1,11 @@
 # Shows: SIMD vectors (DQ-37): load, store, fill, arithmetic with vectors and numbers, sum, lanes.
 # Compiler only: the prototype is frozen at v0.2. Expected values worked out by hand.
 
+
 struct Pair:
     a: vec[f64, 2]
     n: i64
+
 
 def dot(x: list[f32], y: list[f32]) -> f32:
     acc: vec[f32, 8] = vec_fill(0.0)
@@ -19,8 +21,10 @@ def dot(x: list[f32], y: list[f32]) -> f32:
         i += 1
     return s
 
+
 def scale(v: vec[f64, 4], k: f64) -> vec[f64, 4]:
     return (v * k + 1.0) / 2.0 - v
+
 
 def main():
     x: list[f32] = []
@@ -39,6 +43,7 @@ def main():
     q = [p.a, p.a * 2.0]
     print(p.a, q[1], len(q))
     w: vec[f64, 2] = vec_load(d, 4)
+
 
 # expect: 342.0
 # expect: vec[2.0, 3.0, 4.0, 5.0] 2.0 5.0 14.0

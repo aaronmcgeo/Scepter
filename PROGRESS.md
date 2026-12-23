@@ -1,17 +1,100 @@
 # Scepter progress
 
-Phase 4 is current (release v0.3.0). Phases 1 to 3 are finished; Phase 0 leftovers are carried forward (below).
+Phase 4.5 is current (release v0.4.0). Phase 4 is finished as v0.3.0; Phase 0 leftovers are carried forward
+(below).
 
-# Phase 3 progress: Atom Economy, standard library, LLVM (v0.2)
+# Phase 4.5 progress: speed, Vulkan GPU and the VS Code extension (v0.4.0)
 
-Plan: PHASE3_PROMPT.md. Started 2026-12-22. Rules: CLAUDE.md "Working mode: autonomous (Phase 3)".
+Plan: .private/prompts/PHASE4_5_PROMPT.md. Started 2026-12-22. Rules: CLAUDE.md "Working mode: autonomous
+(Phase 4.5)".
 
 ## Resume point
 
-**Now:** Phase 4 is finished as v0.3.0. Aaron agreed to the commit on 2026-12-22 ("ok we shall commit phase 4 we can improve it in the next phase").
-**Next phase:** 4.5 (v0.4.0): the Vulkan back end, and the open speed work.
-**Open speed work:** the GPT training step takes 228 ms with 6 threads (target 200, PyTorch 216). With 8 threads it is slower and unsteady (274 ms, 233 to 334; PyTorch 211); the cause is not known. Profile: bench/RESULTS-phase4.md.
-**Design notes for the whole phase:** docs/phase4-design.md.
+**Now:** change of plan by Aaron on 2026-12-23: **no release of v0.4.0 yet.** P45-M0 to M10 are done and are saved on the branch
+`phase-4.5` as work in progress; `main` stays at v0.3.0. No tag, no release, nothing on the Marketplace.
+**Before v0.4.0:** KNOWN_ISSUES.md; CI on the branch (new jobs `gpu`, `extension`, `pytorch`); the `torch.compile` numbers from
+the job `pytorch`; the benchmarks again, with the state after P45-M2 in the race; the whole `check`; then ask Aaron again.
+**M9 in detail:** bench/compare.py (`bench-compare`), bench/history.md, docs/demos.md, docs/study/phase4_5-M9.md. Before
+it, for Aaron: `grad` of `grad` through `LayerNorm` is back; `matmul2d` measured again (laptop 1.41, Linux CI 0.47).
+**Extension for the Marketplace (2026-12-23):** new icon, the server for win32-x64 is in the package
+(`npx vsce package --target win32-x64`, or `python tasks.py vsix`), licenses by cargo-about (`npm run licenses`), tests for
+a package with and without a server. Open: a workflow for the other systems. Aaron uploads by hand, after the push.
+**Before the commit of v0.4.0:** an editor test failed once in `check` ("fixes a misspelled name", cancelled by VS Code), and
+with gcc two LayerNorm comparisons with rows of one number are 1.7 times over the tolerance (clang: none).
+**M10 in detail:** docs/phase4_5-report.md, CHANGELOG 0.4.0, devlog 006 (draft), README, version 0.4.0.
+**M2 in detail:** GPT training 0.70 and inference 0.72 of PyTorch's time (was 1.22 and 1.13). `sct_t_linear`,
+`sct_t_layer_norm`, `sct_t_attention` and their gradients at the end of `runtime/tensor/sct_kernels.c`; `gelu` and
+`gelu_slope` as elementwise operations; `orb._linear` and so on in shapes.rs; `reshape` as a view; the attention cache
+(`nn.attention_cache`, `extend`) in orb.nn and tiny_gpt. `-DSCT_GUARD` (buffers that end at a forbidden page) runs in
+`check`. A crash of v0.3.0 is fixed: `orb.arange(n) + at`. docs/perf/gpt-profile-after.md, bench/RESULTS-phase4_5.md,
+docs/study/phase4_5-M2.md. Not done: GELU and bias inside the product before them, `vec` in the kernels (they are C),
+threads pinned to the fast cores (measured before: nothing to gain), fused versions for the GPU.
+**M4 in detail:** `compiler/scepter-vizier/src/gpu/programs.rs` (place, gather, scatter, argmax, product),
+`runtime/gpu/sct_gpu.c`, tests/gpu/05 to 07, `tools/gpu_report.py`, the setting `scepter.device`. A GPT training step
+leaves nothing to the CPU. Two bugs of M3 are fixed: `orb.set_parameters` moved models back to the CPU (so M3's "GPT on
+the GPU" ran on the CPU), and a barrier was missing between batches (found by reading; no test can show it).
+docs/gpu.md, docs/study/phase4_5-M4.md. Not done: fused attention and normalisation (M2), subgroup reductions
+(cut order), staging for discrete GPUs. Not checked: the validation layer's synchronisation checks (silent even without
+any barrier, so worth nothing); its core checks find nothing.
+**WSL is broken (2026-12-23):** C: was full (9 MB), and Ubuntu's disk went read-only with I/O errors. Do not use it before
+Aaron has made room on C: and restarted it (`wsl --shutdown`). Afterwards: tests/gpu/05 and 06 with ASan and UBSan.
+**Benchmarks rerun after M3 (2026-12-23, nothing recorded in bench/history.md yet, that is M9):** no slowdown
+against v0.3.0. The first run looked up to 15% worse on single rows (mandelbrot, GPT inference), so v0.3.0 was built
+again and raced against the working tree, with the old binary entered twice as a control: GPT training 1.00 and
+inference 1.01 at 6 threads; at 8 threads 1.02 and 1.09, where the old build differs from itself by 0.97 and 1.09.
+**For M9:** `bench-compare` must build the last release and race it, with such a control. Numbers from another day
+differ by more than the 5% limit without any change in the code. (GPT was slower than PyTorch then; M2 changed that.)
+**M3 in detail:** `compiler/scepter-vizier/src/gpu.rs` + `gpu/` (kernels to SPIR-V, own math functions),
+`runtime/gpu/sct_gpu.c` (shared memory, batches, hazard tracking, pipeline cache, fallback), `--gpu-report`,
+`SCEPTER_GPU`, `python tasks.py gpu-test`, tests/gpu/. Tried on the Intel iGPU and on lavapipe in WSL (gcc, ASan and
+UBSan). `spirv-val` and lavapipe are unpacked in WSL in ~/vk/root (no admin). CI job `gpu` has not run yet. Not done:
+staging for discrete GPUs (none to try it on). docs/gpu.md, docs/study/phase4_5-M3.md.
+**M8 in detail:** `editors/vscode` (package 0.4.0, needs VS Code 1.105): grammar, snippets, language client,
+commands, tasks, status bar, walkthrough. `python tasks.py ext-test` (8 unit tests, the grammar test, 16 tests
+in a real VS Code) and `vsix [--test]`. CI job `extension` (not run yet: nothing is pushed). docs/editors.md:
+Neovim tried, Helix only `--health`, Zed not supported. Not done: `scepter.device` (waits for M3/M4), a debug
+configuration (cut order), publishing (needs Aaron's accounts). docs/study/phase4_5-M8.md.
+**M7 in detail:** completion, signature help, rename, quick fixes, inlay hints, semantic tokens, folding.
+`Workspace::trial` (a copy with other texts) is what completion on broken lines and rename are built on.
+`tests/properties.rs`: completion offers all 9,769 used names, 1,788 renames there and back.
+docs/study/phase4_5-M7.md.
+**M6 in detail:** `compiler/scepter-lsp` (binary `scepter-lsp`, also `scepter lsp`): diagnostics, hover with
+shapes and `##` docs, definition, type definition, references, highlights, outline, workspace symbols,
+formatting. Tolerant front end: `lex_tolerant`, `parse_tolerant`, `load_tolerant`, `check_tolerant`.
+`python tasks.py lsp-test` (`--long`: 20,000 fuzz cases and the latency). 18 ms for 1,000 lines (goal 300).
+docs/lsp.md, docs/study/phase4_5-M6.md.
+**M5 in detail:** `compiler/scepter-syntax/src/fmt.rs` (`format(&Source)`, also for the language server),
+`scepter fmt <paths> [--check]` and `scepter fmt -`; 20 tests in `tests/fmt.rs`, among them every program in
+the repository with scrambled white space; every `.sct` file outside tests/corpus is formatted, and
+`tasks.py fmt` / `fmt-check` (part of `check` and CI) cover them. Study note: docs/study/phase4_5-M5.md.
+**Done:** M0 (gate: docs/audit-phase4.md, bench/history.md, DQ-61 to DQ-66, CLAUDE.md rules, spec v0.4
+outline) and M1 (SIMD `vec` extended, the aliasing proof documented and given a negative test).
+**M1 in detail:** whole-number lanes (`vec[i32, 8]`, `vec[i64, 4]`), `fma`, comparisons giving a mask
+(DQ-66), `select`, `& | ^`, `.max()`, `.min()`; `tests/native/09_vec_extended.sct` and the rewritten
+`02_vec_errors.sct`; `tests/memory/27_aliased_lists.sct` (a function given the same list twice);
+docs/simd.md and docs/study/phase4_5-M1.md. The proof itself is from v0.3.0, not new here.
+**Checked after M1:** 173 programs on both back ends, release and LLVM; the whole workspace's unit tests;
+436 Orb comparisons and 61 GPT tensors; rc_fuzz 60; loop_fuzz 40; alias_test (9 vector additions with the
+proof, 0 without).
+**Released on the way:** v0.3.0, tagged at a3be232 with CI green on Linux and Windows.
+**Uncommitted:** the gate documents, M1, M3, M6, M7, M8, M5 (with about 200 reformatted `.sct` files), and from M2: `bench/phase4/ab.py` (one measurement at a
+time, with a control), the pool's `-DSCT_PROFILE` timers, the compiler reading `runtime/` from the repository.
+**Snapshot:** D:/Aaron/T3 Code/Scepter-snapshots/P45-M10-20261223-1915 (M10 done, full `check` green).
+**Next task:** M4: `sct_gpu_matmul` (returns NULL now), then gather, take, scatter_add, put_add and argmax, whole-number
+reductions, `--device` for the demos, measuring when the GPU is worth it. After it: the setting `scepter.device`.
+**Open from M2:** the speed work itself. The diagnosis is done (docs/perf/gpt-profile-before.md, third
+round). The threads are about 90% busy, waking them is cheap, and waiting on the slow cores costs at most
+9%. Equal splits, smaller pieces, a higher one-thread limit, longer waiting and 4, 5 or 8 threads were all
+measured: none beats what the pool does now. (Two claims from 2026-12-22 were wrong and are corrected
+there: the benchmarks behind them had overlapped.)
+**So M2 continues with** less work and fewer passes over memory: fused softmax, LayerNorm and RMSNorm,
+GELU, each with its gradient, then the small products in the heads. **Not written yet.** A safety filter
+stopped the reply that was about to write it (2026-12-23), so Aaron decides how that part gets done.
+**Measuring:** `python bench/phase4/ab.py gpt "now|6|" "other|6|-DFLAG"`. Never two at a time (it refuses).
+Under 5% is noise. A debug compiler now reads `runtime/` from the repository, so no rebuild is needed.
+**Open speed work (M2):** the GPT training step is 228 ms with 6 threads (target 200, PyTorch 216); with 8
+threads it is 274 ms and unsteady (PyTorch 211), cause unknown. Profile: bench/RESULTS-phase4.md.
+**Design notes:** docs/phase4-design.md (Phase 4).
 
 ## Milestones
 

@@ -1,6 +1,7 @@
 # Shows: comptime blocks run like ordinary code; par for writes out[i] (tests/par/ has more).
 # Expected output comes from the Python prototype (the reference).
 
+
 def main():
     parts = [0, 0, 0, 0]
     par for i in range(4):
@@ -16,6 +17,7 @@ def main():
     comptime:
         k = 4
         print(k)
+
 
 # expect: 6
 # expect: block

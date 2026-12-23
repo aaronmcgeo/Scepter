@@ -1,15 +1,17 @@
 # Shows: escapes, raw strings, and quoting inside lists.
 # Expected output comes from the Python prototype (the reference).
 
+
 def main():
     print("tab\there", "quote\"inside", "back\\slash", "nl\nnext")
-    print(r"raw\n stays \t raw", "")
+    print(r"raw\n stays \t raw", "", "|")
     print(["a\tb", "say \"hi\"", "back\\", "new\nline", "nul\0end"])
     s = "x\0y"
     print(len(s), s == "x\0y")
 
+
 # expect: tab	here quote"inside back\slash nl
 # expect: next
-# expect: raw\n stays \t raw 
+# expect: raw\n stays \t raw  |
 # expect: ["a\tb", "say \"hi\"", "back\\", "new\nline", "nul\0end"]
 # expect: 3 True

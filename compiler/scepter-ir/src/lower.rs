@@ -1402,7 +1402,14 @@ impl<'a> FnLower<'a> {
         }
         let l = self.expr(left);
         let r = self.expr(right);
-        let (l, r) = (self.lanes(l, &ty), self.lanes(r, &ty));
+        // A comparison of vectors gives a mask, so what a number fills comes from the operands.
+        let mut lanes = ty.clone();
+        for x in [l, r] {
+            if matches!(self.local_ty(x), Type::Vec(..)) {
+                lanes = self.local_ty(x);
+            }
+        }
+        let (l, r) = (self.lanes(l, &lanes), self.lanes(r, &lanes));
         if self.is_tensor(l) || self.is_tensor(r) {
             return self.tensor_binary(op, l, r, ty, e.span);
         }
@@ -1559,7 +1566,12 @@ impl<'a> FnLower<'a> {
                 };
                 let map = self.expr(obj);
                 if matches!(self.local_ty(map), Type::Vec(..)) {
-                    return self.vec_op("sum", ty, vec![map], e.span);
+                    let op = match method.as_str() {
+                        "max" => "max",
+                        "min" => "min",
+                        _ => "sum",
+                    };
+                    return self.vec_op(op, ty, vec![map], e.span);
                 }
                 let vals: Vec<LocalId> = args.iter().map(|a| self.expr(&a.value)).collect();
                 let dst = self.temp(ty);
@@ -1675,6 +1687,14 @@ impl<'a> FnLower<'a> {
         let (which, vals) = match name {
             "vec_load" => return self.vec_op("load", ty, vals, e.span),
             "vec_fill" => return self.vec_op("fill", ty, vals, e.span),
+            "fma" | "select" => {
+                return self.vec_op(
+                    if name == "fma" { "fma" } else { "select" },
+                    ty,
+                    vals,
+                    e.span,
+                );
+            }
             "vec_store" => {
                 self.emit(Inst::Vec {
                     dst: None,

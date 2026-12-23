@@ -1,10 +1,12 @@
 # Shows: Option and Result, nested, with bindings.
 # Expected output comes from the Python prototype (the reference).
 
+
 def first(xs: list[i64]) -> Option[i64]:
     if len(xs) == 0:
         return Nothing
     return Some(xs[0])
+
 
 def parse(s: str) -> Result[i64, str]:
     if s == "one":
@@ -13,12 +15,14 @@ def parse(s: str) -> Result[i64, str]:
         return Ok(2)
     return Err("unknown: " + s)
 
+
 def nested(n: i64) -> Option[Option[i64]]:
     if n == 0:
         return Nothing
     if n == 1:
         return Some(Nothing)
     return Some(Some(n))
+
 
 def main():
     for xs in [[7, 8], []]:
@@ -43,6 +47,7 @@ def main():
                         print("inner nothing")
             case Nothing:
                 print("outer nothing")
+
 
 # expect: first 7
 # expect: empty

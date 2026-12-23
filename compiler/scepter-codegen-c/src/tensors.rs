@@ -6,6 +6,7 @@ use std::fmt::Write as _;
 
 use scepter_ir::{Func, Inst, KOp, Kernel, LocalId, Program, Reduce};
 use scepter_sema::{Prim, Type};
+use scepter_vizier::gpu::{self, Shaders};
 
 use crate::ctypes::{Types, c_double};
 use crate::emit::Gen;
@@ -172,7 +173,9 @@ impl Gen<'_> {
                 a(1)
             ),
             "exp" | "log" | "sqrt" | "rsqrt" | "sin" | "cos" | "tanh" | "abs" | "floor" | "erf"
-            | "neg" => format!("sct_t_unary(SCT_{}, {}, {l})", op.to_uppercase(), a(0)),
+            | "neg" | "gelu" | "gelu_slope" => {
+                format!("sct_t_unary(SCT_{}, {}, {l})", op.to_uppercase(), a(0))
+            }
             "where" => format!("sct_t_where({}, {}, {}, {l})", a(0), a(1), a(2)),
             "sum" | "mean" | "max" | "min" => format!(
                 "sct_t_reduce(SCT_{}, {}, {}, {}, {l})",
@@ -189,6 +192,19 @@ impl Gen<'_> {
             "matmul_back_a" | "matmul_back_b" => {
                 format!("sct_t_{op}({}, {}, {}, {l})", a(0), a(1), a(2))
             }
+            "linear" => format!("sct_t_linear({}, {}, {}, {l})", a(0), a(1), a(2)),
+            "layer_norm" | "layer_norm_back" | "attention" => {
+                format!("sct_t_{op}({}, {}, {}, {}, {l})", a(0), a(1), a(2), a(3))
+            }
+            "attention_back" => format!(
+                "sct_t_attention_back({}, {}, {}, {}, {}, {l})",
+                a(0),
+                a(1),
+                a(2),
+                a(3),
+                a(4)
+            ),
+            "part" | "unpart" => format!("sct_t_{op}({}, {}, {}, {l})", a(0), a(1), int(0)),
             "reshape" | "expand" => format!("sct_t_{op}({}, {}, {l})", a(0), dims(1)),
             "permute" => format!("sct_t_permute({}, {}, {l})", a(0), axes()),
             "transpose" => format!("sct_t_transpose({}, {}, {}, {l})", a(0), int(0), int(1)),
@@ -361,22 +377,97 @@ fn c_scalar(p: Prim) -> &'static str {
     }
 }
 
+/// Does the program choose a device? Then it is built with the GPU back end.
+pub fn uses_device(p: &Program) -> bool {
+    let blocks = p.funcs.iter().flat_map(|f| &f.blocks);
+    let mut insts = blocks.flat_map(|b| &b.insts);
+    insts.any(|i| matches!(i, Inst::Tensor { op: "device", .. }))
+}
+
 /// `kernels.c`: one function per kernel, and its description for the runtime. None: no kernels.
 pub fn kernels(p: &Program) -> Option<String> {
-    if p.kernels.is_empty() {
+    let gpu = uses_device(p);
+    if p.kernels.is_empty() && !gpu {
         return None;
     }
     let mut out = String::from(
-        "/* The fused kernels, written by Vizier. Do not edit. */\n#include \"sct_kmath.h\"\n\n",
+        "/* The fused kernels, written by Vizier. Do not edit. */\n#include \"sct_kmath.h\"\n#include \"sct_tensor_impl.h\"\n\n",
     );
     for (i, k) in p.kernels.iter().enumerate() {
-        kernel(&mut out, i, k);
+        let shaders = if gpu { gpu::shaders(k) } else { None };
+        let fields = shader_arrays(&mut out, &format!("{i}"), shaders.as_ref());
+        kernel(&mut out, i, k, &fields);
+    }
+    if gpu {
+        own_kernels(&mut out);
     }
     Some(out)
 }
 
-fn kernel(out: &mut String, id: usize, k: &Kernel) {
+/// The shaders of a kernel as arrays. Returns the fields of `sct_kernel` that point to them.
+fn shader_arrays(out: &mut String, name: &str, s: Option<&Shaders>) -> String {
+    let Some(s) = s else {
+        return "NULL, NULL, 0, 0".to_string();
+    };
+    for (what, words) in [("map", &s.map), ("reduce", &s.reduce)] {
+        self::words(out, &format!("sct_{what}_{name}"), words);
+    }
+    let (map, reduce) = (s.map.len(), s.reduce.len());
+    format!("sct_map_{name}, sct_reduce_{name}, {map}, {reduce}")
+}
+
+/// What the runtime itself uses on the GPU: the kernels `same` and `add` for each dtype, and the shaders
+/// that come from no kernel.
+fn own_kernels(out: &mut String) {
+    let mut rows = Vec::new();
+    for (name, make) in [("same", gpu::same as fn(Prim) -> Kernel), ("add", gpu::add)] {
+        for p in [Prim::F32, Prim::F64, Prim::I32, Prim::I64] {
+            let k = make(p);
+            let shaders = gpu::shaders(&k);
+            let fields = shader_arrays(out, &format!("{name}_{}", p.name()), shaders.as_ref());
+            let int64 = shaders.is_some_and(|s| s.int64);
+            rows.push(format!(
+                "    {{{name:?}, NULL, {}, {}, {fields}, 0, {int64}}},",
+                k.inputs.len(),
+                code(p)
+            ));
+        }
+    }
+    let _ = writeln!(
+        out,
+        "extern const sct_kernel sct_gpu_kernels[8];\nconst sct_kernel sct_gpu_kernels[8] = {{\n{}\n}};",
+        rows.join("\n")
+    );
+    let mut rows = Vec::new();
+    for p in gpu::programs::all() {
+        let name = p.name;
+        words(out, &format!("sct_program_{name}"), &p.code);
+        rows.push(format!(
+            "    {{{name:?}, sct_program_{name}, {}, {}, {}}},",
+            p.code.len(),
+            p.local,
+            p.tile
+        ));
+    }
+    let _ = writeln!(
+        out,
+        "extern const sct_shader sct_gpu_shaders[SCT_SHADERS];\nconst sct_shader sct_gpu_shaders[SCT_SHADERS] = {{\n{}\n}};",
+        rows.join("\n")
+    );
+}
+
+fn words(out: &mut String, name: &str, code: &[u32]) {
+    let _ = write!(out, "static const uint32_t {name}[] = {{");
+    for (i, w) in code.iter().enumerate() {
+        let _ = write!(out, "{}{w:#x},", if i % 12 == 0 { "\n    " } else { " " });
+    }
+    out.push_str("\n};\n");
+}
+
+fn kernel(out: &mut String, id: usize, k: &Kernel, shaders: &str) {
     let text = k.text();
+    let is_wide = |p: &Prim| *p == Prim::I64;
+    let int64 = k.inputs.iter().any(is_wide) || k.nodes.iter().any(|n| is_wide(&n.1));
     let _ = writeln!(
         out,
         "/* {text} */\nstatic void sct_kf{id}(int64_t n, void *out, const void *const *in, const double *s) {{\n    (void)in;\n    (void)s;"
@@ -443,11 +534,12 @@ fn kernel(out: &mut String, id: usize, k: &Kernel) {
     }
     let _ = writeln!(
         out,
-        "        o[i] = v{};\n    }}\n}}\nconst sct_kernel sct_k{id} = {{{:?}, sct_kf{id}, {}, {}, NULL, 0}};\n",
+        "        o[i] = v{};\n    }}\n}}\nconst sct_kernel sct_k{id} = {{{:?}, sct_kf{id}, {}, {}, {shaders}, {}, {int64}}};\n",
         k.nodes.len() - 1,
         text,
         k.inputs.len(),
-        code(k.out())
+        code(k.out()),
+        k.scalars
     );
 }
 

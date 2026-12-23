@@ -74,9 +74,9 @@ def shown(example: str, capsys) -> str:
 def test_type_mismatch_message(capsys):
     assert shown("16_error_types.sct", capsys) == (
         "error[E0401]: mismatched types\n"
-        " --> examples/16_error_types.sct:7:21\n"
+        " --> examples/16_error_types.sct:8:21\n"
         "  |\n"
-        '7 |     total = "ten" + count\n'
+        '8 |     total = "ten" + count\n'
         "  |                     ^^^^^ expected str, found i64\n"
         "  |\n"
         "  = help: turn the value into text with `str(x)`\n\n"
@@ -86,9 +86,9 @@ def test_type_mismatch_message(capsys):
 def test_undefined_name_message_suggests_the_close_name(capsys):
     assert shown("17_error_names.sct", capsys) == (
         "error[E0301]: cannot find `totl`\n"
-        " --> examples/17_error_names.sct:7:11\n"
+        " --> examples/17_error_names.sct:8:11\n"
         "  |\n"
-        "7 |     print(totl)\n"
+        "8 |     print(totl)\n"
         "  |           ^^^^ not defined in this scope\n"
         "  |\n"
         "  = help: did you mean `total`?\n\n"
@@ -98,9 +98,9 @@ def test_undefined_name_message_suggests_the_close_name(capsys):
 def test_non_exhaustive_match_message_names_the_missing_case(capsys):
     assert shown("18_error_match.sct", capsys) == (
         "error[E0405]: non-exhaustive match\n"
-        "  --> examples/18_error_match.sct:11:11\n"
+        "  --> examples/18_error_match.sct:13:11\n"
         "   |\n"
-        "11 |     match c:\n"
+        "13 |     match c:\n"
         "   |           ^ missing: Blue\n"
         "   |\n"
         "   = help: add `case Blue:`, or a `case _:`\n\n"

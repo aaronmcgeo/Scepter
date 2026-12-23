@@ -1,8 +1,10 @@
 # Shows: not, and, or and comparisons.
 # Expected output comes from the Python prototype (the reference).
 
+
 def f(x: i64) -> bool:
     return x > 0
+
 
 def main():
     a = True
@@ -11,6 +13,7 @@ def main():
     print((1 < 2) == True, f(1) != f(-1), 1 + 1 == 2 and 2 * 2 == 4)
     x = 5
     print(x > 3 and x < 10, x < 3 or x > 4, not x == 5)
+
 
 # expect: False False True True
 # expect: True True True

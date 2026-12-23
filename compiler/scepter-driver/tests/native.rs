@@ -226,3 +226,117 @@ fn the_version_flag_works() {
     let want = format!("scepter {}", env!("CARGO_PKG_VERSION"));
     assert!(String::from_utf8_lossy(&out.stdout).starts_with(&want));
 }
+
+// ---- scepter fmt ----
+
+/// Run `scepter fmt` with this standard input: exit code and standard output.
+fn fmt(args: &[&str], input: &str) -> (Option<i32>, String) {
+    use std::io::Write;
+    use std::process::Stdio;
+    let mut child = Command::new(SCEPTER)
+        .arg("fmt")
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    stdin.write_all(input.as_bytes()).unwrap();
+    drop(stdin);
+    let out = child.wait_with_output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    (out.status.code(), text)
+}
+
+#[test]
+fn fmt_changes_files_and_check_only_reports_them() {
+    let dir = std::env::temp_dir().join(format!("scepter fmt {}", std::process::id()));
+    fs::create_dir_all(dir.join("inner")).unwrap();
+    let (a, b) = (dir.join("a.sct"), dir.join("inner/b.sct"));
+    let (ugly, good) = (
+        "N :i64=1
+",
+        "N: i64 = 1
+",
+    );
+    fs::write(&a, ugly).unwrap();
+    fs::write(&b, good).unwrap();
+    fs::write(dir.join("notes.txt"), ugly).unwrap();
+    let folder = dir.to_str().unwrap();
+
+    let (code, out) = fmt(&["--check", folder], "");
+    assert_eq!(code, Some(1));
+    assert!(
+        out.trim_end().ends_with("a.sct") && out.lines().count() == 1,
+        "{out}"
+    );
+    assert_eq!(fs::read_to_string(&a).unwrap(), ugly);
+
+    assert_eq!(fmt(&[folder], "").0, Some(0));
+    assert_eq!(fs::read_to_string(&a).unwrap(), good);
+    assert_eq!(fs::read_to_string(dir.join("notes.txt")).unwrap(), ugly);
+    assert_eq!(fmt(&["--check", folder], "").0, Some(0));
+
+    // Windows line ends stay, and a file with an error is not touched.
+    fs::write(
+        &a,
+        "N :i64=1
+",
+    )
+    .unwrap();
+    fs::write(
+        &b, "def f(:
+",
+    )
+    .unwrap();
+    assert_eq!(fmt(&[folder], "").0, Some(65));
+    assert_eq!(
+        fs::read_to_string(&a).unwrap(),
+        "N: i64 = 1
+"
+    );
+    assert_eq!(
+        fs::read_to_string(&b).unwrap(),
+        "def f(:
+"
+    );
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn fmt_reads_stdin_for_editors() {
+    let (code, out) = fmt(
+        &["-"],
+        "N :i64=1
+",
+    );
+    assert_eq!(
+        (code, out.as_str()),
+        (
+            Some(0),
+            "N: i64 = 1
+"
+        )
+    );
+    assert_eq!(
+        fmt(
+            &["--check", "-"],
+            "N :i64=1
+"
+        )
+        .0,
+        Some(1)
+    );
+    assert_eq!(
+        fmt(
+            &["-"],
+            "def f(:
+"
+        )
+        .0,
+        Some(65)
+    );
+    assert_eq!(fmt(&[], "").0, Some(2));
+    assert_eq!(fmt(&["no such file.sct"], "").0, Some(2));
+}

@@ -1,0 +1,54 @@
+# Every function on a million numbers from its whole range, on the GPU and on the CPU. Printed: the largest
+# relative error (absolute below 1). tools/gpu_test.py compares it with the limit.
+
+import orb
+from std import env
+
+
+def off(g: Tensor[f32, *S], c: Tensor[f32, *S]) -> f64:
+    d = (g.to(orb.device("cpu")) - c).abs() / c.abs().maximum(1.0)
+    # Where both are the same infinity the difference is NaN, and equal.
+    same = g.to(orb.device("cpu")) == c
+    return f64(orb.where(same, 0.0, d).max().item())
+
+
+def show(name: str, g: Tensor[f32, *S], c: Tensor[f32, *S]):
+    print(name, off(g, c))
+
+
+def main():
+    gpu = orb.device(env.args()[0])
+    n = 1 << 20
+    u = orb.rand(1, n)
+    v = orb.rand(2, n)
+    wide = u * 200.0 - 100.0
+    unit = u * 8.0 - 4.0
+    plus = (u * 60.0 - 30.0).exp()
+    a = wide.to(gpu)
+    b = unit.to(gpu)
+    p = plus.to(gpu)
+    show("neg", -a, -wide)
+    show("abs", a.abs(), wide.abs())
+    show("floor", a.floor(), wide.floor())
+    show("exp", a.exp(), wide.exp())
+    show("log", p.log(), plus.log())
+    show("sqrt", p.sqrt(), plus.sqrt())
+    show("rsqrt", p.rsqrt(), plus.rsqrt())
+    show("tanh", b.tanh(), unit.tanh())
+    show("erf", b.erf(), unit.erf())
+    show("sin", a.sin(), wide.sin())
+    show("cos", a.cos(), wide.cos())
+    show("sin_far", (a * 80.0).sin(), (wide * 80.0).sin())
+    w = v.to(gpu) * 6.0 - 3.0
+    x = v * 6.0 - 3.0
+    show("pow", (b.abs() + 0.1).pow(w), (unit.abs() + 0.1).pow(x))
+    show("pow_whole", b.pow(w.floor()), unit.pow(x.floor()))
+    show("add", a + w, wide + x)
+    show("mul", a * w, wide * x)
+    show("div", a / (w.abs() + 0.01), wide / (x.abs() + 0.01))
+    show("maximum", a.maximum(w), wide.maximum(x))
+    show("less", (a < w).to_f32(), (wide < x).to_f32())
+    show("where", orb.where(a > w, a, w), orb.where(wide > x, wide, x))
+    show("whole", (a.to_i64() * 3 + 1).to_f32(), (wide.to_i64() * 3 + 1).to_f32())
+    show("half", (a.to_i32() * 3 - 1).to_f32(), (wide.to_i32() * 3 - 1).to_f32())
+    show("back", (b * w).tanh() * a + w.exp(), (unit * x).tanh() * wide + x.exp())

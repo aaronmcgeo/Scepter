@@ -104,7 +104,7 @@ enum {
 };
 enum {
     SCT_NEG, SCT_EXP, SCT_LOG, SCT_SQRT, SCT_RSQRT, SCT_SIN, SCT_COS, SCT_TANH, SCT_ABS, SCT_FLOOR,
-    SCT_ERF
+    SCT_ERF, SCT_GELU, SCT_GELU_SLOPE
 };
 enum { SCT_SUM, SCT_MEAN, SCT_MAX, SCT_MIN };
 
@@ -119,6 +119,12 @@ sct_tensor sct_t_reduce(int kind, sct_tensor a, int keep, int64_t axis, const sc
 sct_tensor sct_t_sum_to(sct_tensor g, sct_tensor like, const sct_loc *loc);
 sct_tensor sct_t_argmax(sct_tensor a, int64_t axis, const sct_loc *loc);
 sct_tensor sct_t_matmul(sct_tensor a, sct_tensor b, const sct_loc *loc);
+/* Several operations in one pass, for f32 (the end of sct_kernels.c).
+ * linear: x @ w^T + bias. layer_norm: every row to mean 0 and variance 1, times w, plus bias. attention:
+ * softmax(q @ k^T / sqrt(d)) @ v for every matrix of the batch; `causal`: a row only sees the ones up to it. */
+sct_tensor sct_t_linear(sct_tensor x, sct_tensor w, sct_tensor bias, const sct_loc *loc);
+sct_tensor sct_t_layer_norm(sct_tensor x, sct_tensor w, sct_tensor bias, double eps, const sct_loc *loc);
+sct_tensor sct_t_attention(sct_tensor q, sct_tensor k, sct_tensor v, bool causal, const sct_loc *loc);
 sct_tensor sct_t_concat(sct_tensor *items, int64_t n, int64_t axis, const sct_loc *loc);
 sct_tensor sct_t_stack(sct_tensor *items, int64_t n, int64_t axis, const sct_loc *loc);
 sct_tensor sct_t_gather(sct_tensor a, sct_tensor index, int64_t axis, const sct_loc *loc);
@@ -140,7 +146,7 @@ sct_tensor sct_t_accumulate(sct_tensor a, sct_tensor b, const sct_loc *loc);
 
 /* ---- models and files (sct_file.c) ---- */
 
-/* `value`, to take the place of `old`: on its device; E0511 unless it has the same shape. */
+/* `value`, to take the place of `old` in a model; E0511 unless it has the same shape. */
 sct_tensor sct_t_replace(sct_tensor value, sct_tensor old, const sct_loc *loc);
 /* The safetensors format (docs/orb/files.md). Loading converts to f32. */
 void sct_t_save(sct_str path, const sct_str *names, int64_t n, sct_tensor *tensors, int64_t count,
@@ -153,6 +159,13 @@ sct_tensor sct_t_or_zero(sct_tensor g, sct_tensor like, const sct_loc *loc);
 sct_tensor sct_t_plus(sct_tensor a, sct_tensor b, const sct_loc *loc);
 sct_tensor sct_t_to_as(sct_tensor g, sct_tensor like, const sct_loc *loc);
 sct_tensor sct_t_fit(sct_tensor g, sct_tensor like, const sct_loc *loc);
+/* The gradients of the three operands of layer_norm and attention in one tensor, and operand `k`'s part. */
+sct_tensor sct_t_layer_norm_back(sct_tensor g, sct_tensor x, sct_tensor w, double eps, const sct_loc *loc);
+sct_tensor sct_t_attention_back(sct_tensor g, sct_tensor q, sct_tensor k, sct_tensor v, bool causal,
+                                const sct_loc *loc);
+sct_tensor sct_t_part(sct_tensor all, sct_tensor like, int64_t k, const sct_loc *loc);
+/* Zeros of the shape of `all`, with `g` as operand `k`'s part. */
+sct_tensor sct_t_unpart(sct_tensor g, sct_tensor all, int64_t k, const sct_loc *loc);
 sct_tensor sct_t_matmul_back_a(sct_tensor g, sct_tensor b, sct_tensor a, const sct_loc *loc);
 sct_tensor sct_t_matmul_back_b(sct_tensor g, sct_tensor a, sct_tensor b, const sct_loc *loc);
 /* `to` (which the caller gives up; NULL is zero) with `g` added where a slice from `start`, or the item
@@ -175,8 +188,12 @@ typedef struct sct_kernel {
     sct_kernel_fn fn;
     int inputs;
     int out;                  /* dtype of the result, before a reduction */
-    const uint32_t *spirv;    /* the same loop as a compute shader, or NULL */
-    size_t spirv_words;
+    /* The same loop as compute shaders (compiler/scepter-vizier/src/gpu.rs), or NULL: one item per
+     * invocation, and folding up to 256 items into one. */
+    const uint32_t *map, *reduce;
+    size_t map_words, reduce_words;
+    int scalars;
+    bool int64;               /* the shaders need 64-bit integers */
 } sct_kernel;
 
 /* Run a kernel over the broadcast shape of its inputs. `reduce`: -1, or SCT_SUM ... with `keep` and

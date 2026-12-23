@@ -1,20 +1,27 @@
 # Shows: what the checker rejects about vectors.
 
+
 def main():
-    a: vec[i64, 8] = vec_fill(1)
     b: vec[f32, 3] = vec_fill(1.0)
+    s: vec[str, 4] = vec_fill("x")
     xs = [1.0, 2.0]
     c = vec_load(xs, 0)
     v: vec[f64, 2] = vec_load(xs, 0)
     w: vec[f64, 4] = vec_fill(0.0)
     print(v + w)
-    print(v < v)
+    i: vec[i32, 8] = vec_fill(1)
+    print(i / i)
+    print(fma(i, i, i))
+    print(select(i < i, v, v))
     zs: list[f32] = []
     vec_store(zs, 0, v)
+
 
 # expect error[E0303]
 # expect error[E0303]
 # expect error[E0406]
 # expect error[E0401]
 # expect error[E0407]
+# expect error[E0402]
+# expect error[E0402]
 # expect error[E0401]

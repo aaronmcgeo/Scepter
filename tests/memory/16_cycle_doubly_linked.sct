@@ -1,11 +1,13 @@
 # Shows: a doubly linked list of 1000 nodes, walked both ways, then dropped.
 # Expected output comes from the Python prototype (the reference).
 
+
 struct N:
     v: i64
     name: str
     next: Option[N]
     prev: Option[N]
+
 
 def main():
     head = N(0, "n0", Nothing, Nothing)
@@ -35,5 +37,6 @@ def main():
             case _:
                 going = False
     print(total, back)
+
 
 # expect: 499500 1000

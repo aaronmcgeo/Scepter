@@ -3,7 +3,8 @@
 import orb
 from std import random
 
-# The numbers 0 .. n - 1 in a random order.
+
+## The numbers 0 .. n - 1 in a random order.
 def shuffled(n: i64, seed: i64) -> Tensor[i64, ?]:
     order: list[i64] = []
     for i in range(n):
@@ -11,14 +12,16 @@ def shuffled(n: i64, seed: i64) -> Tensor[i64, ?]:
     random.rng(seed).shuffle(order)
     return orb.tensor(order)
 
-# Batch number `k` of examples taken in the order `order`: their numbers, for x.take(...).
+
+## Batch number `k` of examples taken in the order `order`: their numbers, for x.take(...).
 def batch(order: Tensor[i64, N], k: i64, size: i64) -> Tensor[i64, ?]:
     return order.slice(0, k * size, min((k + 1) * size, N))
 
-# The different bytes of a text, numbered in order: enough for English text.
+
+## The different bytes of a text, numbered in order: enough for English text.
 struct Chars:
     number: list[i64]  # of each byte, -1 for bytes that do not occur
-    text: list[str]    # of each number
+    text: list[str]  # of each number
 
     def size(self) -> i64:
         return len(self.text)
@@ -34,6 +37,7 @@ struct Chars:
         for i in ids.tolist():
             s += self.text[i]
         return s
+
 
 def chars(text: str) -> Chars:
     where: list[i64] = []
@@ -52,7 +56,8 @@ def chars(text: str) -> Chars:
             out.text.append(__str_slice(text, where[b], where[b] + 1))
     return out
 
-# `count` random windows of `length` tokens, one per row.
+
+## `count` random windows of `length` tokens, one per row.
 def windows(tokens: Tensor[i64, N], rng: random.Rng, count: i64, length: i64) -> Tensor[i64, ?, ?]:
     starts: list[i64] = []
     for i in range(count):

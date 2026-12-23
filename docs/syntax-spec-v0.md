@@ -680,6 +680,62 @@ s = grad(loss, wrt=[0, 1])(w, x, y)  # s.g0, s.g1
 and lists of them have gradients. Inside `f`, input and output are E0420, and `par for` and other
 constructs without a derivative are E0421.
 
+## v0.4: outline (Phase 4.5, in progress)
+
+Planned for this release. Nothing here is implemented until its row says so; the sections above describe
+what works today.
+
+### SIMD vectors, extended (DQ-37, DQ-66)
+
+Lanes may now be `i32` and `i64` as well as `f32` and `f64`, still 2, 4, 8 or 16 of them.
+
+```python
+def clamped_scale(x: list[f32], k: f32) -> f32:
+    total: vec[f32, 8] = vec_fill(0.0)
+    zero: vec[f32, 8] = vec_fill(0.0)
+    i = 0
+    while i + 8 <= len(x):
+        v: vec[f32, 8] = vec_load(x, i)
+        total = fma(select(v < zero, zero, v), vec_fill(k), total)
+        i += 8
+    return total.sum()
+```
+
+- `fma(a, b, c)` is `a * b + c` with one rounding instead of two, on float lanes.
+- A comparison gives a **mask**: whole-number lanes of the same width, every bit set where it holds
+  (so `-1`) and zero elsewhere. `vec[f32, 8] < vec[f32, 8]` gives `vec[i32, 8]`, and f64 gives i64.
+- `select(mask, a, b)` takes `a` where the mask is not zero and `b` elsewhere.
+- `& | ^` work on whole-number lanes. There is no `/` for them: one lane dividing by zero would stop
+  the whole program, so convert to `f32` or `f64` first (E0407).
+- `v.sum()`, `v.max()` and `v.min()` reduce to one number. A NaN lane wins in `max` and `min`.
+
+### Doc comments (DQ-63)
+
+`##` lines directly above a definition are its documentation, shown on hover in an editor. A single `#`
+stays an ordinary comment. Nothing about `##` changes for the compiler; it only reaches the language
+server.
+
+### Formatting (DQ-61)
+
+`scepter fmt <files or folders>` rewrites `.sct` files in the one layout below; `--check` only lists the
+files that would change (exit code 1 if there are any), and `scepter fmt -` reads stdin and writes stdout.
+A file with a syntax error is reported (exit code 65) and left alone.
+
+- Four spaces per block. Two blank lines around top-level definitions, one before a method, one after the
+  imports, none after the line that opens a block, never more than one elsewhere.
+- One space around binary operators (`**` too), after commas and colons; none inside brackets, around the
+  `=` of a keyword argument, or after a sign.
+- Code fits in 100 columns where a bracket allows a break. What is inside moves to a line of its own; when
+  that is still too long, every item gets one, with a comma after the last (not in type arguments and enum
+  payloads, where the grammar has none). A comma after the last item asks for one item per line. An
+  expression in a bracket breaks before its loosest operators. A line without a bracket stays long.
+- Comments keep their place and their text: two spaces before one that follows code, a space after a single
+  `#`, no spaces at the end. They do not count for the 100 columns.
+- Parentheses and the spelling of numbers and strings are never changed.
+
+Formatting never changes what a program means (the formatter compares the tokens and refuses otherwise),
+and running it twice gives the same text as running it once.
+
 ## Known gaps
 
 What v0 deliberately does not have, or does only partly. Each item is either deferred on purpose

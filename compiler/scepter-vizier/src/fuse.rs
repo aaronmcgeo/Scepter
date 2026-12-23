@@ -16,13 +16,36 @@ use scepter_sema::{Dim, Prim, Type};
 const MAX_INPUTS: usize = 7;
 const MAX_NODES: usize = 96;
 
-const UNARY: [&str; 11] = [
-    "neg", "exp", "log", "sqrt", "rsqrt", "sin", "cos", "tanh", "abs", "floor", "erf",
+const UNARY: [&str; 13] = [
+    "neg",
+    "exp",
+    "log",
+    "sqrt",
+    "rsqrt",
+    "sin",
+    "cos",
+    "tanh",
+    "abs",
+    "floor",
+    "erf",
+    "gelu",
+    "gelu_slope",
 ];
 const BINARY: [&str; 13] = [
     "add", "sub", "mul", "div", "pow", "maximum", "minimum", "lt", "le", "gt", "ge", "eq", "ne",
 ];
-const COSTLY: [&str; 8] = ["exp", "log", "sin", "cos", "tanh", "erf", "pow", "rsqrt"];
+const COSTLY: [&str; 10] = [
+    "exp",
+    "log",
+    "sin",
+    "cos",
+    "tanh",
+    "erf",
+    "pow",
+    "rsqrt",
+    "gelu",
+    "gelu_slope",
+];
 
 pub(crate) fn dtype(f: &Func, l: LocalId) -> Option<Prim> {
     match f.ty(l) {
@@ -163,7 +186,8 @@ impl Builder<'_> {
                 return self.input(l);
             };
             let smaller = surely_smaller(self.f.ty(l), shape);
-            if !(smaller && COSTLY.contains(op)) {
+            // `number` did not take this one (an i64 that is not known): its tensor is an input.
+            if *op != "scalar" && !(smaller && COSTLY.contains(op)) {
                 self.budget -= 1;
                 self.used.push(i);
                 self.used.extend(path);

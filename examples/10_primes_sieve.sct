@@ -1,6 +1,7 @@
 # Shows: lists, nested loops, indexing, building a list with append.
 # Spec sections: Lists, Statements.
 
+
 def sieve(limit: i64) -> list[i64]:
     is_prime: list[bool] = []
     for i in range(limit + 1):
@@ -19,11 +20,13 @@ def sieve(limit: i64) -> list[i64]:
             primes.append(i)
     return primes
 
+
 def main():
     primes = sieve(50)
     print(len(primes))
     print(primes)
     print(primes[len(primes) - 1])
+
 
 # expect: 15
 # expect: [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47]

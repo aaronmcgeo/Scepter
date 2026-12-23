@@ -4,6 +4,56 @@ Newest first. Add rows with `/decision`.
 
 | Date | Decision | Reason |
 | --- | --- | --- |
+| 2026-12-23 | The VS Code package for Windows x64 contains the language server (`server/<system>/`); packages are made per system. This replaces the decision of the same day to leave it out | Errors and hover should work right after installing from the Marketplace (Aaron). The compiler stays separate: it needs a C compiler anyway |
+| 2026-12-23 | Order in which the extension looks for the server: setting, build in the open folder, its own, `PATH` | Whoever works on Scepter gets the build they just made; everybody else the version that fits the extension |
+| 2026-12-23 | `bench-compare` builds the last release from its tag and races it, with the release a second time as the control; a row fails above 1.05 beyond what the control shows | Numbers of another day differ by more than 5% without any change in the code |
+| 2026-12-23 | Benchmarks refuse to run on battery | The same C program took up to three times as long |
+| 2026-12-23 | `torch.compile` is measured in Linux CI, not on the laptop | On Windows it needs Microsoft's compiler, which cannot be installed here without an administrator and room on C:; clang-cl and g++ were tried |
+| 2026-12-23 | The way back through `LayerNorm` has a gradient of its own, written with plain operations | `grad` of a `grad` through it worked in v0.3.0; this replaces the decision of the same day to give it up (Aaron) |
+| 2026-12-23 | `gelu`, a linear layer with bias, `LayerNorm` and attention are operations of the runtime on the CPU, behind the same functions of `orb` | Each was several passes over tensors larger than the caches; GPT training takes 0.59 and inference 0.59 of the time; autonomous default |
+| 2026-12-23 | On the GPU they stay composed of smaller operations (only `gelu` is one there too) | The work was on the CPU, where the gap to PyTorch was; the composed versions already run there |
+| 2026-12-23 | The way back through attention computes the weights again instead of keeping them | They fit the cache; kept, they would be the largest tensor of the step. PyTorch does the same |
+| 2026-12-23 | Attention with fewer than 4 heads in all uses the composed version | One head is one task for one thread; with few heads the threads of the matrix product help more |
+| 2026-12-23 | A gradient of a gradient does not go through attention and linear layers | It did not go through matrix products before either |
+| 2026-12-23 | `reshape` shows the same memory whenever strides can express it | It copied every tensor with gaps; a reshape is a view in every other library too |
+| 2026-12-23 | The generator of tiny_gpt keeps keys and values; with a full context it goes on from the last half | A sliding window changes every position, so nothing could be kept |
+| 2026-12-23 | `orb.set_parameters` leaves every tensor on its own device; `orb.load` still follows the model's device | It moved them back, so no model ever reached the GPU, and nothing said so. Every example moves its model this way; autonomous default |
+| 2026-12-23 | Positions for `take`, `gather` and `scatter_add` on the GPU are checked on the CPU first | A shader cannot stop the program, and a wrong position must be the same error on both devices; they nearly always come from the CPU anyway |
+| 2026-12-23 | Adding by position on the GPU: one invocation for everything that may meet in one item | No atomic additions of f32 (an extension that many GPUs lack), and the same result in every run |
+| 2026-12-23 | Matrix products on the GPU in tiles of 32 x 32 with 64 invocations | 64 x 64 was only 4 to 15% faster on large ones and needs more than Vulkan promises |
+| 2026-12-23 | No fused attention or normalisation on the GPU in M4 | They belong to the fused kernels of M2, which are open; Aaron decides |
+| 2026-12-23 | The setting `scepter.device` has the values `auto` and `cpu`, not `cpu` and `gpu` | Only the program can ask for the GPU; the editor can only forbid it (`SCEPTER_GPU=off`) |
+| 2026-12-23 | The Vulkan functions are loaded with a list of 42 names in `sct_gpu.c`, not with volk | One dependency less; volk would do the same; autonomous default |
+| 2026-12-23 | `vulkan_core.h` is cut after the core of the API | The extensions are 60% of it, are not used, and the file is part of the compiler |
+| 2026-12-23 | The GPU computes `exp`, `sin`, `erf` ... with the CPU's polynomials | Vulkan's own `sin` may be off by 0.0005, more than the tests allow; the results agree on every GPU |
+| 2026-12-23 | After `orb.device("gpu")` every tensor is in memory that both sides see; `to` makes a second object for the same buffer | No copies on shared memory, and whatever the GPU cannot do runs on the CPU in place |
+| 2026-12-23 | If the GPU stops while it computes, the program ends with an error instead of falling back to the CPU | The results of the batch are lost; going on would print wrong numbers |
+| 2026-12-23 | A software Vulkan driver is used only when `SCEPTER_GPU` names it | It is slower than the CPU back end; CI names it |
+| 2026-12-23 | No division of whole numbers on the GPU | Dividing by zero does something else on every GPU; the CPU does it |
+| 2026-12-23 | The VS Code extension does not contain the language server; it finds one through its setting, a build in the open folder, or the PATH | One small package for every system; autonomous default |
+| 2026-12-23 | In a folder that the user does not trust, the extension uses no program and no path from that folder | Opening somebody's folder must not run their program; autonomous default |
+| 2026-12-23 | The extension needs VS Code 1.105 | With 1.100 the errors of a task do not reach the Problems panel; 1.105 is the oldest version tried in which everything works |
+| 2026-12-23 | No setting `scepter.device` yet | There is no GPU back end before M3 and M4; a setting that does nothing would be a lie. It comes with them |
+| 2026-12-23 | No launch configuration for a debugger; first in the plan's cut order | docs/editors.md could describe the manual setup later; autonomous default |
+| 2026-12-23 | A rename is tried out on a copy of the program and refused if the compiler finds something new or the number of uses changes | One rule that covers every clash, instead of a list of them; autonomous default |
+| 2026-12-23 | Inlay hints for tensors: the shape when one is stored or returned, not after every operation inside an expression | Every operation would fill the line; hover shows the shape of any part; autonomous default |
+| 2026-12-23 | Completion inserts plain names, without brackets | Signature help opens when the bracket is typed; brackets that are inserted get in the way when they are there already; autonomous default |
+| 2026-12-23 | The language server gets its diagnostics from the functions of `scepter check`, and everything else from tolerant forms of the same front end | The editor must not disagree with the compiler, and hover must work while a line is half written; autonomous default (DQ-62) |
+| 2026-12-23 | In an editor, a file without `main` that another file imports is checked as a module of a program | Otherwise every module would be marked with E0304; the only difference from `scepter check`; autonomous default |
+| 2026-12-23 | The comments above the definitions of the standard library are `##` | DQ-63: hover shows them |
+| 2026-12-23 | One thread in the language server, and a check of the whole file for every edit | 1,000 lines take 18 ms; finer steps would add risk for nothing; autonomous default |
+| 2026-12-23 | M5 (`scepter fmt`) comes before the rest of M2; the fused transformer kernels stay open | Aaron's decision; the formatter does not depend on them |
+| 2026-12-23 | Details of `scepter fmt` (DQ-61): it works on tokens and keeps the user's parentheses; items that fit on one indented line stay together, as in Black; no parentheses are added to break a long line; `**` keeps its spaces; a comment does not count for the width | Comparing tokens proves that the program is the same; autonomous default |
+| 2026-12-23 | `scepter fmt` covers examples, stdlib, bench and tests, but not tests/corpus | The corpus is there for its odd layout and its errors; autonomous default |
+| 2026-12-23 | The thread pool stays as it is: 8 pieces per thread handed out as threads finish, 4,000 looks for work before sleeping, one thread below 32,768 items | Measured against equal splits, smaller pieces, higher limits, longer waiting and 4, 5 and 8 threads; equal splits are 16 to 23% slower and nothing else beats the noise (docs/perf/gpt-profile-before.md) |
+| 2026-12-23 | A debug build of the compiler reads `runtime/` from the repository; a release build uses its embedded copy | The build cache already hashed the runtime text, but the text came from inside `scepter.exe` and could be old |
+| 2026-12-22 | A comparison of SIMD vectors gives a mask of whole-number lanes of the same width (all ones where it holds), and `select(mask, a, b)` picks lane by lane (DQ-66) | What the hardware and C vector extensions already produce, so no conversion is needed; autonomous default |
+| 2026-12-22 | Style of `scepter fmt` (DQ-61): Close to Black: 4 spaces, two blank lines around top-level items, 100 columns, trailing commas in multi-line brackets | autonomous default |
+| 2026-12-22 | Language server architecture (DQ-62): The compiler's own crates, `lsp-server` without async, results cached per file | autonomous default |
+| 2026-12-22 | Doc comments (DQ-63): `##` lines directly above an item are its documentation; `#` stays an ordinary comment | autonomous default |
+| 2026-12-22 | Where compiled GPU kernels are kept (DQ-64): `.scepter-build/gpu/`, by operation, kind of shape and driver version | autonomous default |
+| 2026-12-22 | Benchmark policy (DQ-65): bench/history.md per release; a row more than 5% slower blocks a release until fixed or explained | autonomous default |
+| 2026-12-22 | The questions of Phase 4.5 are numbered from DQ-61, because Phase 4 used DQ-51 to DQ-60 | Old entries keep their meaning; autonomous default |
 | 2026-12-22 | v0.3.0 is released with the GPT training step at 228 ms (target 200 ms); the speed work continues in the next phase | Aaron's decision; the real numbers and the profile are published |
 | 2026-12-22 | Phase 4 releases as v0.3.0: tensors, `grad`, Orb on the CPU, two memory fixes. The Vulkan back end becomes Phase 4.5 (v0.4.0) | Aaron's decision |
 | 2026-12-22 | `from orb import nn` and `from std import math` name a module of the library, used as `nn.linear(...)`. User modules keep `import a.b` | Fully qualified `orb.nn.linear` everywhere is hard to read; the rule is limited to built-in packages; autonomous default |

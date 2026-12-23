@@ -2,11 +2,13 @@
 # A float sum may not be reordered, so compilers keep the plain loop scalar; `vec` asks for it.
 import std.time
 
+
 def dot(x: list[f32], y: list[f32]) -> f32:
     s: f32 = 0.0
     for i in range(len(x)):
         s += x[i] * y[i]
     return s
+
 
 def dot_vec(x: list[f32], y: list[f32]) -> f32:
     a: vec[f32, 8] = vec_fill(0.0)
@@ -19,6 +21,7 @@ def dot_vec(x: list[f32], y: list[f32]) -> f32:
         a += xa * ya
         b += xb * yb
     return (a + b).sum()
+
 
 def main():
     x: list[f32] = []

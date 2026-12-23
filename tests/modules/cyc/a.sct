@@ -1,5 +1,6 @@
 # Part of the import-cycle test.
 import cyc.b
 
+
 def fa() -> i64:
     return 1

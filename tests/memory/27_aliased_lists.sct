@@ -1,0 +1,29 @@
+# Shows: a function given the same list twice. The compiler may only treat two lists as separate when it
+# has proved they are (docs/memory-model.md, "Aliasing"), so these answers must match the prototype's.
+
+
+def add_into(out: list[f64], src: list[f64]):
+    for i in range(len(out)):
+        out[i] = out[i] + src[i]
+
+
+def shift_up(xs: list[f64], ys: list[f64]):
+    # Reads an item its own loop wrote one step earlier, when both names are the same list.
+    for i in range(1, len(xs)):
+        xs[i] = ys[i - 1] * 2.0
+
+
+def main():
+    a = [1.0, 2.0, 3.0, 4.0]
+    b = [10.0, 20.0, 30.0, 40.0]
+    add_into(a, b)
+    print(a)  # expect: [11.0, 22.0, 33.0, 44.0]
+    add_into(a, a)  # the same list: every item doubles
+    print(a)  # expect: [22.0, 44.0, 66.0, 88.0]
+    c = [1.0, 0.0, 0.0, 0.0]
+    shift_up(c, c)
+    print(c)  # expect: [1.0, 2.0, 4.0, 8.0]
+    d = [1.0, 0.0, 0.0, 0.0]
+    e = [5.0, 6.0, 7.0, 8.0]
+    shift_up(d, e)
+    print(d)  # expect: [1.0, 10.0, 12.0, 14.0]

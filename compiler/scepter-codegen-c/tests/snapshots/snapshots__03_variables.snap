@@ -12,9 +12,9 @@ expression: "c_for(&name, &text)"
 
 
 /* ---- where run-time errors point ---- */
-static SCT_UNUSED const sct_loc L0 = {"examples/03_variables.sct", 8, 13, 9, "    count = count + 5         # reassigns it"};
-static SCT_UNUSED const sct_loc L1 = {"examples/03_variables.sct", 9, 5, 10, "    count += 1"};
-static SCT_UNUSED const sct_loc L2 = {"examples/03_variables.sct", 17, 17, 9, "        inner = count * 2     # visible in this block only"};
+static SCT_UNUSED const sct_loc L0 = {"examples/03_variables.sct", 9, 13, 9, "    count = count + 5  # reassigns it"};
+static SCT_UNUSED const sct_loc L1 = {"examples/03_variables.sct", 10, 5, 10, "    count += 1"};
+static SCT_UNUSED const sct_loc L2 = {"examples/03_variables.sct", 18, 17, 9, "        inner = count * 2  # visible in this block only"};
 
 /* ---- constants ---- */
 static SCT_UNUSED const int64_t sct_g_LIMIT = INT64_C(10);

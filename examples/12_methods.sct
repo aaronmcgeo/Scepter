@@ -1,6 +1,7 @@
 # Shows: methods, self, default field values, a method that builds a new struct.
 # Spec sections: Structs and methods.
 
+
 struct Counter:
     count: i64
     step: i64 = 1
@@ -11,6 +12,7 @@ struct Counter:
     def value(self) -> i64:
         return self.count
 
+
 struct Vec2:
     x: f64
     y: f64
@@ -20,6 +22,7 @@ struct Vec2:
 
     def scale(self, k: f64) -> Vec2:
         return Vec2(self.x * k, self.y * k)
+
 
 def main():
     c = Counter(0)
@@ -34,6 +37,7 @@ def main():
     w = v.scale(2.0)
     print(w.x, w.y)
     print(sqrt(w.length_squared()))
+
 
 # expect: 2
 # expect: 15

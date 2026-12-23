@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 scepter-syntax = { path = "../scepter-syntax" }
 scepter-sema = { path = "../scepter-sema" }
+scepter-lsp = { path = "../scepter-lsp" }
 scepter-ir = { path = "../scepter-ir" }
 scepter-vizier = { path = "../scepter-vizier" }
 scepter-codegen-c = { path = "../scepter-codegen-c" }

@@ -1,8 +1,10 @@
 # Shows: a gradient needs a function that only computes, and constructs that have a derivative.
 
+
 def noisy(x: f64) -> f64:
     print(x)
     return x * x
+
 
 def main():
     print(grad(noisy)(2.0))  # expect error[E0420]

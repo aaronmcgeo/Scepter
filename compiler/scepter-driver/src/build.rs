@@ -8,7 +8,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use scepter_codegen_c::{RUNTIME_C, RUNTIME_H, TENSOR_FILES};
+use scepter_codegen_c::{GPU_FILES, RUNTIME_C, RUNTIME_H, TENSOR_FILES, runtime_text};
 
 use crate::cc::{CCompiler, CcKind};
 
@@ -90,6 +90,8 @@ pub fn have_lld() -> bool {
 pub struct Tensors {
     /// `kernels.c`: the program's fused kernels.
     pub kernels: Option<String>,
+    /// The program chooses a device: build it with the GPU back end.
+    pub gpu: bool,
 }
 
 /// Compile the generated sources (with the runtime) to an executable and return its path.
@@ -124,6 +126,19 @@ pub fn build(
         link_flags.push("-fuse-ld=lld".to_string());
     }
     let cc_id = cc.describe();
+    if tensors.is_some_and(|t| t.gpu) {
+        // Programs keep the compiled shaders here between runs, if the folder is there.
+        let _ = fs::create_dir_all(".scepter-build/gpu");
+    }
+    let header = runtime_text("scepter_rt.h", RUNTIME_H);
+    let runtime = runtime_text("scepter_rt.c", RUNTIME_C);
+    let gpu = tensors.is_some_and(|t| t.gpu);
+    let tensor_text: Vec<_> = TENSOR_FILES
+        .iter()
+        .chain(if gpu { GPU_FILES } else { &[] })
+        .map(|&(name, text)| (name, runtime_text(name, text)))
+        .collect();
+    let tensor_files: Vec<(&str, &str)> = tensor_text.iter().map(|(n, t)| (*n, &**t)).collect();
     let mut parts: Vec<&[u8]> = Vec::new();
     for (name, text) in sources {
         parts.push(name.as_bytes());
@@ -131,11 +146,11 @@ pub fn build(
     }
     if let Some(t) = tensors {
         parts.push(t.kernels.as_deref().unwrap_or("").as_bytes());
-        parts.extend(TENSOR_FILES.iter().map(|(_, text)| text.as_bytes()));
+        parts.extend(tensor_files.iter().map(|(_, text)| text.as_bytes()));
     }
     parts.extend([
-        RUNTIME_H.as_bytes(),
-        RUNTIME_C.as_bytes(),
+        header.as_bytes(),
+        runtime.as_bytes(),
         version.as_bytes(),
         cc_id.as_bytes(),
     ]);
@@ -173,18 +188,18 @@ pub fn build(
         .into_iter()
         .chain(flags.iter().map(String::as_str))
         .collect();
-    let rt = ("scepter_rt.h", RUNTIME_H);
+    let rt = ("scepter_rt.h", &*header);
     let mut objects = vec![object(
         cc,
         &cc_id,
-        ("scepter_rt.c", RUNTIME_C),
+        ("scepter_rt.c", &*runtime),
         &[rt],
         &args,
         verbose,
     )?];
     let mut headers = vec![rt];
     if let Some(t) = tensors {
-        headers.extend(TENSOR_FILES.iter().filter(|f| f.0.ends_with(".h")));
+        headers.extend(tensor_files.iter().filter(|f| f.0.ends_with(".h")));
         // The tensor runtime and the kernels are always optimized: a debug build checks the program,
         // not the arithmetic loops.
         let mut fast = args.clone();
@@ -202,7 +217,10 @@ pub fn build(
         if cfg!(windows) && cc.kind == CcKind::Gcc {
             fast.push("-Wa,-muse-unaligned-vector-move");
         }
-        let code = TENSOR_FILES.iter().filter(|f| f.0.ends_with(".c")).copied();
+        if gpu {
+            fast.push("-DSCT_GPU_BACKEND");
+        }
+        let code = tensor_files.iter().filter(|f| f.0.ends_with(".c")).copied();
         for file in code.chain(t.kernels.as_deref().map(|k| ("kernels.c", k))) {
             objects.push(object(cc, &cc_id, file, &headers, &fast, verbose)?);
         }
@@ -236,6 +254,9 @@ pub fn build(
             cmd.arg("-Wl,--stack,67108864");
         } else {
             cmd.arg("-pthread"); // the `par for` thread pool (Windows uses Win32 threads)
+            if gpu {
+                cmd.arg("-ldl"); // the Vulkan driver is loaded at run time
+            }
         }
     }
     if verbose {

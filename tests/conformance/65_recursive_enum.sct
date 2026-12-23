@@ -1,11 +1,13 @@
 # Shows: an enum that contains itself.
 # Expected output comes from the Python prototype (the reference).
 
+
 enum Expr:
     Num(i64)
     Add(Expr, Expr)
     Mul(Expr, Expr)
     Neg(Expr)
+
 
 def eval(e: Expr) -> i64:
     match e:
@@ -18,10 +20,12 @@ def eval(e: Expr) -> i64:
         case Neg(a):
             return -eval(a)
 
+
 def main():
     e = Expr.Add(Expr.Num(2), Expr.Mul(Expr.Num(3), Expr.Neg(Expr.Num(4))))
     print(eval(e))
     print(e)
+
 
 # expect: -10
 # expect: Expr.Add(Expr.Num(2), Expr.Mul(Expr.Num(3), Expr.Neg(Expr.Num(4))))

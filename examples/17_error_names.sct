@@ -2,6 +2,7 @@
 # Spec sections: Variables and scope.
 # expect error[E0301]
 
+
 def main():
     total = 10
     print(totl)

@@ -1,9 +1,11 @@
 # Shows: and / or evaluate the right side only when needed.
 # Expected output comes from the Python prototype (the reference).
 
+
 def noisy(label: str, value: bool) -> bool:
     print("eval", label)
     return value
+
 
 def main():
     print(noisy("a", False) and noisy("b", True))
@@ -11,6 +13,7 @@ def main():
     print(noisy("e", True) and noisy("f", True))
     print(noisy("g", False) or noisy("h", False))
     print(not noisy("i", True) or noisy("j", True) and noisy("k", False))
+
 
 # expect: eval a
 # expect: False

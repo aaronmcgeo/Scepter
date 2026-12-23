@@ -1,9 +1,11 @@
 # Shows: storing a vector into a shared list is a data race in a `par for`.
 
+
 def main():
     xs = [1.0, 2.0, 3.0]
     v: vec[f64, 2] = vec_load(xs, 0)
     par for i in range(2):
         vec_store(xs, i, v)
+
 
 # expect error[E0415]

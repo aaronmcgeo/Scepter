@@ -1,8 +1,10 @@
 # Shows: lists are references too.
 # Expected output comes from the Python prototype (the reference).
 
+
 def push(xs: list[i64], n: i64):
     xs.append(n)
+
 
 def main():
     a = [1, 2]
@@ -19,6 +21,7 @@ def main():
     d.append(d[0])
     d[1].append(8)
     print(d)
+
 
 # expect: [1, 2, 3, 4] [1, 2, 3, 4] 4
 # expect: [100, 2, 3, 4] [100, 2, 3, 4] [[100, 2, 3, 4], [100, 2, 3, 4]]

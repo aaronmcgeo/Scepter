@@ -1,19 +1,23 @@
 # Shows: lists, structs, enums, Option and Result print like Python reprs.
 # Expected output comes from the Python prototype (the reference).
 
+
 struct Point:
     x: f64
     y: f64
+
 
 struct Team:
     name: str
     members: list[str]
     lead: Option[str]
 
+
 enum Shape:
     Circle(f64)
     Rect(f64, f64)
     Empty
+
 
 def main():
     empty: list[i64] = []
@@ -32,11 +36,12 @@ def main():
     print()
     print("a", 1, 2.0, True, "b")
 
+
 # expect: [1, 2, 3] [] [[1], [2, 3], []] ["a", "b"] [True, False] [1.5, 2.0]
 # expect: Point(x=1.0, y=2.5) [Point(x=0.0, y=0.0), Point(x=1.0, y=-1.0)]
 # expect: Team(name="core", members=["ann", "bob"], lead=Some("ann"))
 # expect: Shape.Circle(1.5) Shape.Rect(2.0, 3.0) Shape.Empty [Shape.Empty, Shape.Circle(1.0)]
 # expect: Some(3) Nothing Ok(1) Err("bad") [Some(3), Nothing]
 # expect: Some(Some(2))
-# expect: 
+# expect:
 # expect: a 1 2.0 True b

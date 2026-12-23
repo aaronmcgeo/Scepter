@@ -1,9 +1,11 @@
 # Shows: objects that refer to each other through dicts are freed by the cycle collector.
 # Expected output comes from the Python prototype (the reference).
 
+
 struct Node:
     name: str
     links: dict[str, Node]
+
 
 def main():
     for i in range(3000):
@@ -15,5 +17,6 @@ def main():
     keep = Node("keep", dict())
     keep.links["me"] = keep
     print(len(keep.links), keep.links["me"].name)
+
 
 # expect: 1 keep

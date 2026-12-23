@@ -1,11 +1,13 @@
 # Shows: a shift by 64 or more, or by a negative amount.
 # Expected output comes from the Python prototype (the reference).
 
+
 def main():
     x: i64 = 1
     print(x >> 63, x << 62)
     n: i64 = 64
     print(x << n)
+
 
 # expect: 0 4611686018427387904
 # expect runtime error[E0505]

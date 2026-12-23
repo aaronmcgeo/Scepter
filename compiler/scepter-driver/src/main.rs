@@ -6,6 +6,8 @@
 //! scepter check  "<file.sct>"          [--dump-tokens | --dump-ast | --dump-types | --dump-sir]
 //! scepter emit-c "<file.sct>"
 //! scepter emit-llvm "<file.sct>"
+//! scepter fmt    <files or folders> [--check]     (`-`: from stdin to stdout)
+//! scepter lsp                                    (the language server, for editors)
 //! scepter --version
 //! ```
 //!
@@ -14,13 +16,13 @@
 
 mod build;
 mod cc;
-mod stdlib;
+mod format;
 
 use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, ExitCode};
 
-use scepter_codegen_c::{Options as CodegenOptions, RUNTIME_C, RUNTIME_H, generate};
+use scepter_codegen_c::{Options as CodegenOptions, RUNTIME_C, RUNTIME_H, generate, runtime_text};
 use scepter_syntax::ast::walk_exprs;
 use scepter_syntax::diagnostics::{Diagnostic, render_all};
 use scepter_syntax::dump::{dump_ast, dump_tokens};
@@ -28,6 +30,7 @@ use scepter_syntax::lexer::lex;
 use scepter_syntax::modules::{SourceMap, is_library, load_program, shown_name};
 use scepter_syntax::parser::parse;
 use scepter_syntax::source::Source;
+use scepter_syntax::stdlib;
 
 use build::{Mode, build, exe_suffix};
 use cc::CcKind;
@@ -44,6 +47,8 @@ const STACK_BYTES: usize = 256 * 1024 * 1024;
 
 const USAGE: &str =
     "usage: scepter <run|build|check|emit-c|emit-llvm> \"<file.sct>\" [options] [-- program arguments]
+       scepter fmt <files or folders> [--check]
+       scepter lsp
        scepter --version
 
 options:
@@ -56,6 +61,7 @@ options:
   --no-rc-opt        reference counting without the Atom Economy optimizations (for comparison)
   --no-fuse          run every tensor operation on its own, with the reference code
   --vizier-report    print what Vizier, the optimizer, did to each function
+  --gpu-report       `run`: at the end, say what the GPU did, and how many bytes were copied
   --backend <c|llvm> the code generator (default: llvm when the C compiler is clang, else c;
                      also SCEPTER_BACKEND)
   --verbose, -v      say what is being done
@@ -77,10 +83,14 @@ struct Options {
     no_rc_opt: bool,
     no_fuse: bool,
     vizier_report: bool,
+    gpu_report: bool,
     backend: Option<String>,
     verbose: bool,
     cc: Option<String>,
     output: Option<String>,
+    /// `fmt`: what to format, and whether to only say what would change.
+    paths: Vec<String>,
+    check: bool,
 }
 
 fn parse_args(args: &[String]) -> Result<Options, String> {
@@ -94,6 +104,7 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
                 opts.program_args = args[i + 1..].to_vec();
                 break;
             }
+            "--check" => opts.check = true,
             "--dump-tokens" => opts.dump_tokens = true,
             "--dump-ast" => opts.dump_ast = true,
             "--dump-types" => opts.dump_types = true,
@@ -105,6 +116,7 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
             "--no-rc-opt" => opts.no_rc_opt = true,
             "--no-fuse" => opts.no_fuse = true,
             "--vizier-report" => opts.vizier_report = true,
+            "--gpu-report" => opts.gpu_report = true,
             "--verbose" | "-v" => opts.verbose = true,
             "--backend" => {
                 i += 1;
@@ -133,6 +145,19 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
         }
         i += 1;
     }
+    if let Some((command, paths)) = positional.split_first()
+        && command == "fmt"
+    {
+        if paths.is_empty() {
+            return Err("`fmt` needs files or folders".to_string());
+        }
+        opts.command = command.clone();
+        opts.paths = paths.to_vec();
+        return Ok(opts);
+    }
+    if opts.check {
+        return Err("`--check` belongs to `fmt`".to_string());
+    }
     let [command, file] = positional.as_slice() else {
         return Err("expected a command and a file".to_string());
     };
@@ -160,6 +185,9 @@ fn main() -> ExitCode {
         println!("{USAGE}");
         return ExitCode::from(EXIT_OK);
     }
+    if args.first().is_some_and(|a| a == "lsp") {
+        return ExitCode::from(scepter_lsp::run_stdio());
+    }
     let opts = match parse_args(&args) {
         Ok(o) => o,
         Err(msg) => {
@@ -182,6 +210,9 @@ fn main() -> ExitCode {
 }
 
 fn run(opts: &Options) -> u8 {
+    if opts.command == "fmt" {
+        return format::run(&opts.paths, opts.check);
+    }
     if !matches!(
         opts.command.as_str(),
         "run" | "build" | "check" | "emit-c" | "emit-llvm"
@@ -345,6 +376,7 @@ fn run(opts: &Options) -> u8 {
     let lto = llvm.is_some() && opts.release && !target.contains("msvc") && build::have_lld();
     let tensors = scepter_codegen_c::uses_tensors(&program).then(|| build::Tensors {
         kernels: scepter_codegen_c::kernels(&program),
+        gpu: scepter_codegen_c::uses_device(&program),
     });
     let built = match build(
         &sources,
@@ -366,7 +398,12 @@ fn run(opts: &Options) -> u8 {
         return finish_build(opts, &built, &c_source);
     }
     // `run`
-    match Command::new(&built.exe).args(&opts.program_args).status() {
+    let mut program = Command::new(&built.exe);
+    program.args(&opts.program_args);
+    if opts.gpu_report {
+        program.env("SCEPTER_GPU_REPORT", "1");
+    }
+    match program.status() {
         Ok(status) => status.code().map_or(EXIT_INTERNAL, |c| c as u8),
         Err(e) => {
             eprintln!("error: cannot run {}: {e}", built.exe.display());
@@ -412,8 +449,14 @@ fn finish_build(opts: &Options, built: &build::Built, c_source: &str) -> u8 {
         let dir = c_path.parent().map(PathBuf::from).unwrap_or_default();
         for (path, text) in [
             (c_path.clone(), c_source),
-            (dir.join("scepter_rt.h"), RUNTIME_H),
-            (dir.join("scepter_rt.c"), RUNTIME_C),
+            (
+                dir.join("scepter_rt.h"),
+                &*runtime_text("scepter_rt.h", RUNTIME_H),
+            ),
+            (
+                dir.join("scepter_rt.c"),
+                &*runtime_text("scepter_rt.c", RUNTIME_C),
+            ),
         ] {
             if let Err(e) = fs::write(&path, text) {
                 eprintln!("error: cannot write {}: {e}", path.display());
@@ -463,7 +506,7 @@ fn read_module(path: &[String], main_name: &str) -> Result<(String, String), Str
     }
 }
 
-fn compile_error(diagnostics: &[Diagnostic], source: &Source) -> u8 {
+pub(crate) fn compile_error(diagnostics: &[Diagnostic], source: &Source) -> u8 {
     eprint!("{}", render_all(diagnostics, source));
     EXIT_COMPILE_ERROR
 }

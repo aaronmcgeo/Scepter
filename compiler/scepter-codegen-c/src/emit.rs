@@ -171,14 +171,39 @@ impl<'a> Gen<'a> {
             let tag = box_tag(b);
             let _ = writeln!(out, "typedef struct {tag} {tag};");
         }
+        // Every vector type, and the mask type of each: a comparison of `vec[f32, 8]` gives
+        // `vec[i32, 8]`, so that type is defined even when the program never writes it down.
+        let mut vectors: Vec<(Prim, u32)> = Vec::new();
         for t in all {
             if let Type::Vec(p, n) = t {
-                let _ = writeln!(
-                    out,
-                    "SCT_DEFINE_VEC({}, {}, {n})",
-                    self.ct(t),
-                    self.ct(&Type::Prim(*p))
-                );
+                for lanes in [*p, p.mask()] {
+                    if !vectors.contains(&(lanes, *n)) {
+                        vectors.push((lanes, *n));
+                    }
+                }
+            }
+        }
+        for (p, n) in &vectors {
+            let (ty, lane) = (Type::Vec(*p, *n), Type::Prim(*p));
+            let _ = writeln!(
+                out,
+                "SCT_DEFINE_VEC({}, {}, {n})",
+                self.ct(&ty),
+                self.ct(&lane)
+            );
+        }
+        for (p, n) in &vectors {
+            let (name, mask) = (
+                self.ct(&Type::Vec(*p, *n)),
+                self.ct(&Type::Vec(p.mask(), *n)),
+            );
+            let _ = writeln!(out, "SCT_DEFINE_VEC_CMP({name}, {mask}, {n})");
+            if p.is_int() {
+                let _ = writeln!(out, "SCT_DEFINE_VEC_INT({name})");
+            } else {
+                let fma = if *p == Prim::F32 { "fmaf" } else { "fma" };
+                let lane = self.ct(&Type::Prim(*p));
+                let _ = writeln!(out, "SCT_DEFINE_VEC_FLOAT({name}, {lane}, {n}, {fma})");
             }
         }
         out.push('\n');
@@ -1263,7 +1288,24 @@ impl<'a> Gen<'a> {
                     ("fill", Some(v)) => {
                         vec![format!("{d} = {}_fill({});", self.ct(f.ty(*v)), a(0))]
                     }
-                    ("sum", _) => vec![format!("{d} = {}_sum({});", self.ct(f.ty(args[0])), a(0))],
+                    ("sum" | "max" | "min", _) => {
+                        vec![format!("{d} = {}_{op}({});", self.ct(f.ty(args[0])), a(0))]
+                    }
+                    ("fma", Some(v)) => vec![format!(
+                        "{d} = {}_fma({}, {}, {});",
+                        self.ct(f.ty(*v)),
+                        a(0),
+                        a(1),
+                        a(2)
+                    )],
+                    // The mask comes first, so the vector type is that of the values.
+                    ("select", Some(v)) => vec![format!(
+                        "{d} = {}_select({}, {}, {});",
+                        self.ct(f.ty(*v)),
+                        a(0),
+                        a(1),
+                        a(2)
+                    )],
                     _ => vec![
                         format!("SCT_CHECK_INDEX({}, {}, {l});", a(1), lanes(&args[0])),
                         format!("{d} = {}.v[{}];", a(0), a(1)),
@@ -1726,7 +1768,17 @@ impl<'a> Gen<'a> {
                 BinOp::Add => "add",
                 BinOp::Sub => "sub",
                 BinOp::Mul => "mul",
-                _ => "div",
+                BinOp::Div => "div",
+                BinOp::BitAnd => "and",
+                BinOp::BitOr => "or",
+                BinOp::BitXor => "xor",
+                BinOp::Lt => "lt",
+                BinOp::Le => "le",
+                BinOp::Gt => "gt",
+                BinOp::Ge => "ge",
+                BinOp::Eq => "eq",
+                BinOp::Ne => "ne",
+                _ => return "0 /* operator on a vector */".to_string(),
             };
             return format!("{}_{name}({a}, {b})", self.ct(&t));
         }

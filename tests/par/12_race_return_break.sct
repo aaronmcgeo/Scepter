@@ -1,6 +1,7 @@
 # Shows: the race checker: return and break of the par for itself are E0416 (an inner loop's break is fine).
 # Expected output comes from the Python prototype (the reference).
 
+
 def first_even(xs: list[i64]) -> i64:
     par for i in range(len(xs)):
         for j in range(3):
@@ -12,8 +13,10 @@ def first_even(xs: list[i64]) -> i64:
             break
     return -1
 
+
 def main():
     print(first_even([1, 2]))
+
 
 # expect error[E0416]
 # expect error[E0416]

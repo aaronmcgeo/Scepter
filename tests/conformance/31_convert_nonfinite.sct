@@ -1,11 +1,13 @@
 # Shows: converting infinity to an integer.
 # Expected output comes from the Python prototype (the reference).
 
+
 def main():
     big = 1e308
     inf = big * 10.0
     print(inf, -inf)
     print(i64(inf))
+
 
 # expect: inf -inf
 # expect runtime error[E0503]

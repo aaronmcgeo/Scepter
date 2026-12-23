@@ -8,112 +8,112 @@ expression: dump_tokens(&tokens)
 4:12   ASSIGN     '='
 4:14   INT        '10'
 4:16   NEWLINE
-6:1    DEF        'def'
-6:5    NAME       'main'
-6:9    LPAREN     '('
-6:10   RPAREN     ')'
-6:11   COLON      ':'
-6:12   NEWLINE
-7:1    INDENT
-7:5    NAME       'count'
-7:11   ASSIGN     '='
-7:13   INT        '0'
-7:14   NEWLINE
+7:1    DEF        'def'
+7:5    NAME       'main'
+7:9    LPAREN     '('
+7:10   RPAREN     ')'
+7:11   COLON      ':'
+7:12   NEWLINE
+8:1    INDENT
 8:5    NAME       'count'
 8:11   ASSIGN     '='
-8:13   NAME       'count'
-8:19   PLUS       '+'
-8:21   INT        '5'
-8:22   NEWLINE
+8:13   INT        '0'
+8:14   NEWLINE
 9:5    NAME       'count'
-9:11   PLUSEQ     '+='
-9:14   INT        '1'
-9:15   NEWLINE
-10:5    NAME       'print'
-10:10   LPAREN     '('
-10:11   NAME       'count'
-10:16   RPAREN     ')'
-10:17   NEWLINE
-11:5    NAME       'ratio'
-11:10   COLON      ':'
-11:12   NAME       'f64'
-11:16   ASSIGN     '='
-11:18   INT        '1'
-11:19   NEWLINE
-12:5    NAME       'print'
-12:10   LPAREN     '('
-12:11   NAME       'ratio'
-12:16   RPAREN     ')'
-12:17   NEWLINE
-13:5    NAME       'name'
-13:10   ASSIGN     '='
-13:12   STRING     '"scepter"'
-13:21   NEWLINE
+9:11   ASSIGN     '='
+9:13   NAME       'count'
+9:19   PLUS       '+'
+9:21   INT        '5'
+9:22   NEWLINE
+10:5    NAME       'count'
+10:11   PLUSEQ     '+='
+10:14   INT        '1'
+10:15   NEWLINE
+11:5    NAME       'print'
+11:10   LPAREN     '('
+11:11   NAME       'count'
+11:16   RPAREN     ')'
+11:17   NEWLINE
+12:5    NAME       'ratio'
+12:10   COLON      ':'
+12:12   NAME       'f64'
+12:16   ASSIGN     '='
+12:18   INT        '1'
+12:19   NEWLINE
+13:5    NAME       'print'
+13:10   LPAREN     '('
+13:11   NAME       'ratio'
+13:16   RPAREN     ')'
+13:17   NEWLINE
 14:5    NAME       'name'
 14:10   ASSIGN     '='
-14:12   NAME       'name'
-14:17   PLUS       '+'
-14:19   STRING     '"!"'
-14:22   NEWLINE
-15:5    NAME       'print'
-15:10   LPAREN     '('
-15:11   NAME       'name'
-15:15   RPAREN     ')'
-15:16   NEWLINE
-16:5    IF         'if'
-16:8    NAME       'count'
-16:14   GT         '>'
-16:16   INT        '5'
-16:17   COLON      ':'
-16:18   NEWLINE
-17:1    INDENT
-17:9    NAME       'inner'
-17:15   ASSIGN     '='
-17:17   NAME       'count'
-17:23   STAR       '*'
-17:25   INT        '2'
-17:26   NEWLINE
-18:9    NAME       'count'
+14:12   STRING     '"scepter"'
+14:21   NEWLINE
+15:5    NAME       'name'
+15:10   ASSIGN     '='
+15:12   NAME       'name'
+15:17   PLUS       '+'
+15:19   STRING     '"!"'
+15:22   NEWLINE
+16:5    NAME       'print'
+16:10   LPAREN     '('
+16:11   NAME       'name'
+16:15   RPAREN     ')'
+16:16   NEWLINE
+17:5    IF         'if'
+17:8    NAME       'count'
+17:14   GT         '>'
+17:16   INT        '5'
+17:17   COLON      ':'
+17:18   NEWLINE
+18:1    INDENT
+18:9    NAME       'inner'
 18:15   ASSIGN     '='
-18:17   NAME       'inner'
-18:22   NEWLINE
-19:1    DEDENT
-19:5    NAME       'print'
-19:10   LPAREN     '('
-19:11   NAME       'count'
-19:16   COMMA      ','
-19:18   NAME       'LIMIT'
-19:23   RPAREN     ')'
-19:24   NEWLINE
-20:5    NAME       'small'
-20:10   COLON      ':'
-20:12   NAME       'u8'
-20:15   ASSIGN     '='
-20:17   INT        '200'
-20:20   NEWLINE
-21:5    NAME       'print'
-21:10   LPAREN     '('
-21:11   NAME       'small'
-21:16   RPAREN     ')'
-21:17   NEWLINE
-22:5    NAME       'a'
-22:7    ASSIGN     '='
-22:9    INT        '3'
-22:10   NEWLINE
-23:5    NAME       'b'
+18:17   NAME       'count'
+18:23   STAR       '*'
+18:25   INT        '2'
+18:26   NEWLINE
+19:9    NAME       'count'
+19:15   ASSIGN     '='
+19:17   NAME       'inner'
+19:22   NEWLINE
+20:1    DEDENT
+20:5    NAME       'print'
+20:10   LPAREN     '('
+20:11   NAME       'count'
+20:16   COMMA      ','
+20:18   NAME       'LIMIT'
+20:23   RPAREN     ')'
+20:24   NEWLINE
+21:5    NAME       'small'
+21:10   COLON      ':'
+21:12   NAME       'u8'
+21:15   ASSIGN     '='
+21:17   INT        '200'
+21:20   NEWLINE
+22:5    NAME       'print'
+22:10   LPAREN     '('
+22:11   NAME       'small'
+22:16   RPAREN     ')'
+22:17   NEWLINE
+23:5    NAME       'a'
 23:7    ASSIGN     '='
-23:9    NAME       'a'
+23:9    INT        '3'
 23:10   NEWLINE
-24:5    NAME       'a'
+24:5    NAME       'b'
 24:7    ASSIGN     '='
-24:9    INT        '4'
+24:9    NAME       'a'
 24:10   NEWLINE
-25:5    NAME       'print'
-25:10   LPAREN     '('
-25:11   NAME       'a'
-25:12   COMMA      ','
-25:14   NAME       'b'
-25:15   RPAREN     ')'
-25:16   NEWLINE
-33:1    DEDENT
-33:1    EOF
+25:5    NAME       'a'
+25:7    ASSIGN     '='
+25:9    INT        '4'
+25:10   NEWLINE
+26:5    NAME       'print'
+26:10   LPAREN     '('
+26:11   NAME       'a'
+26:12   COMMA      ','
+26:14   NAME       'b'
+26:15   RPAREN     ')'
+26:16   NEWLINE
+35:1    DEDENT
+35:1    EOF

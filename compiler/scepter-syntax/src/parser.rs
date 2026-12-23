@@ -98,6 +98,17 @@ pub fn parse(tokens: Vec<Token>) -> Result<Module, CompileError> {
 /// Like `parse`, numbering expressions from `first_id` (the files of one program share one
 /// numbering, so ids stay unique after the modules are merged).
 pub fn parse_from(tokens: Vec<Token>, first_id: ExprId) -> Result<Module, CompileError> {
+    let (module, diagnostics) = parse_tolerant(tokens, first_id);
+    if diagnostics.is_empty() {
+        Ok(module)
+    } else {
+        Err(CompileError { diagnostics })
+    }
+}
+
+/// For editors: the errors, and a module of everything that could be understood. A statement or
+/// definition with an error is left out; the ones around it are there.
+pub fn parse_tolerant(tokens: Vec<Token>, first_id: ExprId) -> (Module, Vec<Diagnostic>) {
     let mut parser = Parser::new(tokens);
     parser.next_id = first_id;
     parser.parse_module()
@@ -266,7 +277,7 @@ impl Parser {
 
     // ---- the module and its items ----
 
-    fn parse_module(mut self) -> Result<Module, CompileError> {
+    fn parse_module(mut self) -> (Module, Vec<Diagnostic>) {
         let first = self.peek().span;
         let mut items = Vec::new();
         while !self.at(K::EOF) {
@@ -276,21 +287,17 @@ impl Parser {
                 Err(error) => self.recover(error, before),
             }
         }
-        if !self.errors.is_empty() {
-            return Err(CompileError {
-                diagnostics: self.errors,
-            });
-        }
         let span = if items.is_empty() {
             first
         } else {
             first.join(self.peek().span)
         };
-        Ok(Module {
+        let module = Module {
             span,
             items,
             expr_count: self.next_id,
-        })
+        };
+        (module, self.errors)
     }
 
     fn item(&mut self) -> PResult<Item> {

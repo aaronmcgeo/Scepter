@@ -1,0 +1,86 @@
+{
+  "Main function": {
+    "prefix": "main",
+    "body": ["def main():", "    ${0:pass}"],
+    "description": "The function a program starts with"
+  },
+  "Function": {
+    "prefix": "def",
+    "body": ["def ${1:name}(${2:x: i64}) -> ${3:i64}:", "    ${0:return x}"],
+    "description": "A function"
+  },
+  "Struct": {
+    "prefix": "struct",
+    "body": ["struct ${1:Name}:", "    ${2:field}: ${3:f64}", "    $0"],
+    "description": "A struct with a field"
+  },
+  "Method": {
+    "prefix": "method",
+    "body": ["def ${1:name}(self) -> ${2:f64}:", "    ${0:return self.field}"],
+    "description": "A method of a struct"
+  },
+  "Enum": {
+    "prefix": "enum",
+    "body": ["enum ${1:Shape}:", "    ${2:Circle}(${3:f64})", "    ${4:Empty}", "    $0"],
+    "description": "An enum with a value and an empty case"
+  },
+  "Match": {
+    "prefix": "match",
+    "body": [
+      "match ${1:value}:",
+      "    case ${2:Some(x)}:",
+      "        ${3:pass}",
+      "    case ${4:Nothing}:",
+      "        ${0:pass}"
+    ],
+    "description": "Take an enum, Option or Result apart"
+  },
+  "Model": {
+    "prefix": "model",
+    "body": [
+      "model ${1:Net}:",
+      "    ${2:layer}: nn.Linear",
+      "",
+      "    def forward(self, x: Tensor[f32, B, N]) -> Tensor[f32, B, ?]:",
+      "        return ${0:self.${2:layer}.forward(x)}"
+    ],
+    "description": "A neural network (needs `from orb import nn`)"
+  },
+  "Training loop": {
+    "prefix": "train",
+    "body": [
+      "opt = optim.AdamW(${1:0.001})",
+      "for step in range(${2:100}):",
+      "    with orb.step():",
+      "        r = value_and_grad(${3:loss})(${4:net}, ${5:x}, ${6:y})",
+      "        orb.update(${4:net}, r.grad, opt)",
+      "        ${0:print(step, r.value.item())}"
+    ],
+    "description": "Train a model (needs `import orb` and `from orb import optim`)"
+  },
+  "Parallel loop": {
+    "prefix": "par for",
+    "body": ["par for ${1:i} in range(${2:n}):", "    ${0:out[i] = i}"],
+    "description": "A loop whose rounds run at the same time"
+  },
+  "For loop": {
+    "prefix": "for",
+    "body": ["for ${1:i} in ${2:range(${3:n})}:", "    ${0:pass}"],
+    "description": "A loop over numbers or items"
+  },
+  "While loop": {
+    "prefix": "while",
+    "body": ["while ${1:condition}:", "    ${0:pass}"],
+    "description": "A loop with a condition"
+  },
+  "Import": {
+    "prefix": "import",
+    "body": ["import ${0:orb}"],
+    "description": "Use a module"
+  },
+  "Import from": {
+    "prefix": "from",
+    "body": ["from ${1:orb} import ${0:nn}"],
+    "description": "Use some names of a module"
+  }
+}

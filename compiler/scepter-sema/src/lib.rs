@@ -12,6 +12,7 @@ pub mod suggest;
 pub mod types;
 
 pub use checker::{
-    AttrKind, CallKind, Checked, EnumInfo, FuncSig, NameKind, StructInfo, check, literal_like,
+    AttrKind, CallKind, Checked, EnumInfo, FuncSig, NameKind, StructInfo, check, check_tolerant,
+    is_builtin_function, literal_like,
 };
 pub use types::{Dim, Prim, Type};

@@ -3,26 +3,32 @@
 
 import orb
 
+
 model Linear:
     weight: Tensor[f32, M, N]  # as in PyTorch: one row per output
-    bias: Tensor[f32, M]       # without items when the layer has no bias
+    bias: Tensor[f32, M]  # without items when the layer has no bias
 
     def forward(self, x: Tensor[f32, *S, N]) -> Tensor[f32, *S, ?]:
-        y = x @ self.weight.transpose(0, 1)
-        if self.bias.numel() > 0:
-            y = y + self.bias
-        return y
+        if self.bias.numel() == 0:
+            return x @ self.weight.transpose(0, 1)
+        if orb.device_of(x) == 0:
+            return orb._linear(x, self.weight, self.bias)
+        return x @ self.weight.transpose(0, 1) + self.bias
 
-# Uniform in [-b, b) with b = 1 / sqrt(inputs), like PyTorch.
+
+## Uniform in [-b, b) with b = 1 / sqrt(inputs), like PyTorch.
 def _uniform(seed: i64, rows: i64, columns: i64, inputs: i64) -> Tensor[f32, ?, ?]:
     return (orb.rand(seed, rows, columns) * 2.0 - 1.0) / sqrt(f64(inputs))
+
 
 def linear(inputs: i64, outputs: i64, seed: i64) -> Linear:
     bias = _uniform(seed + 1, 1, outputs, inputs).squeeze(0)
     return Linear(_uniform(seed, outputs, inputs, inputs), bias)
 
+
 def linear_no_bias(inputs: i64, outputs: i64, seed: i64) -> Linear:
     return Linear(_uniform(seed, outputs, inputs, inputs), orb.zeros(0))
+
 
 model Embedding:
     weight: Tensor[f32, N, D]
@@ -30,8 +36,10 @@ model Embedding:
     def forward(self, ids: Tensor[i64, *S]) -> Tensor[f32, *S, ?]:
         return self.weight.take(ids)
 
+
 def embedding(count: i64, size: i64, seed: i64) -> Embedding:
     return Embedding(orb.randn(seed, count, size))
+
 
 model LayerNorm:
     weight: Tensor[f32, D]
@@ -39,12 +47,16 @@ model LayerNorm:
     eps: f64 = 0.00001
 
     def forward(self, x: Tensor[f32, *S, D]) -> Tensor[f32, *S, D]:
+        if orb.device_of(x) == 0:
+            return orb._layer_norm(x, self.weight, self.bias, self.eps)
         d = x - x.mean(-1, keepdim=True)
         scale = ((d * d).mean(-1, keepdim=True) + self.eps).rsqrt()
         return d * scale * self.weight + self.bias
 
+
 def layer_norm(size: i64) -> LayerNorm:
     return LayerNorm(orb.ones(size), orb.zeros(size))
+
 
 model RMSNorm:
     weight: Tensor[f32, D]
@@ -54,8 +66,10 @@ model RMSNorm:
         scale = ((x * x).mean(-1, keepdim=True) + self.eps).rsqrt()
         return x * scale * self.weight
 
+
 def rms_norm(size: i64) -> RMSNorm:
     return RMSNorm(orb.ones(size))
+
 
 model Dropout:
     p: f64
@@ -63,20 +77,56 @@ model Dropout:
     def forward(self, x: Tensor[f32, *S], seed: i64) -> Tensor[f32, *S]:
         return orb.dropout(x, self.p, seed)
 
-# Several attention heads that only look back, as in GPT-2 (and with its names).
+
+## What an attention layer keeps of the text so far, so that every new position costs only itself.
+struct AttentionCache:
+    keys: Tensor[f32, ?, ?, ?, ?]
+    values: Tensor[f32, ?, ?, ?, ?]
+
+
+def attention_cache() -> AttentionCache:
+    return AttentionCache(orb.zeros(0, 0, 0, 0), orb.zeros(0, 0, 0, 0))
+
+
+## Several attention heads that only look back, as in GPT-2 (and with its names).
 model CausalSelfAttention:
     c_attn: Linear
     c_proj: Linear
     heads: i64
 
     def forward(self, x: Tensor[f32, B, T, C]) -> Tensor[f32, B, T, C]:
-        d = C // self.heads
         qkv = self.c_attn.forward(x)
-        q = qkv.slice(-1, 0, C).reshape(B, T, self.heads, d).transpose(1, 2)
-        k = qkv.slice(-1, C, 2 * C).reshape(B, T, self.heads, d).transpose(1, 2)
-        v = qkv.slice(-1, 2 * C, 3 * C).reshape(B, T, self.heads, d).transpose(1, 2)
+        q = self._split(qkv.slice(-1, 0, C))
+        k = self._split(qkv.slice(-1, C, 2 * C))
+        v = self._split(qkv.slice(-1, 2 * C, 3 * C))
         y = orb.attention(q, k, v, True)
         return self.c_proj.forward(y.transpose(1, 2).reshape(B, T, C))
+
+    def _split(self, x: Tensor[f32, B, T, C]) -> Tensor[f32, B, ?, T, ?]:
+        return x.reshape(B, T, self.heads, C // self.heads).transpose(1, 2)
+
+    ## The same for the positions that follow those in the cache, which then holds these too.
+    def extend(self, x: Tensor[f32, B, T, C], cache: AttentionCache) -> Tensor[f32, B, T, C]:
+        qkv = self.c_attn.forward(x)
+        q = self._split(qkv.slice(-1, 0, C))
+        k = self._split(qkv.slice(-1, C, 2 * C))
+        v = self._split(qkv.slice(-1, 2 * C, 3 * C))
+        before = cache.keys.size(2)
+        if before > 0:
+            k = orb.concat([cache.keys, k], 2)
+            v = orb.concat([cache.values, v], 2)
+        cache.keys = k
+        cache.values = v
+        if before == 0:
+            y = orb.attention(q, k, v, True)
+            return self.c_proj.forward(y.transpose(1, 2).reshape(B, T, C))
+        scores = q @ k.transpose(-2, -1) / sqrt(f64(C // self.heads))
+        if T > 1:
+            sees = orb.tril(before + T).slice(0, before, before + T)
+            scores = orb.where(sees.to(orb.device_of(x)), scores, -1.0e30)
+        y = orb.softmax(scores) @ v
+        return self.c_proj.forward(y.transpose(1, 2).reshape(B, T, C))
+
 
 def causal_self_attention(size: i64, heads: i64, seed: i64) -> CausalSelfAttention:
     return CausalSelfAttention(linear(size, 3 * size, seed), linear(size, size, seed + 2), heads)

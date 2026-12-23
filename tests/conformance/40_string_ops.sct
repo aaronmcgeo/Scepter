@@ -1,6 +1,7 @@
 # Shows: concatenation, comparison, len and str().
 # Expected output comes from the Python prototype (the reference).
 
+
 def main():
     a = "apple"
     b = "banana"
@@ -11,6 +12,7 @@ def main():
     for i in range(5):
         s = s + str(i) + ","
     print(s, len(s))
+
 
 # expect: apple banana True True True True True True
 # expect: 5 0 11

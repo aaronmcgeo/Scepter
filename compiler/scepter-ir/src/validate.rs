@@ -311,6 +311,17 @@ impl FuncValidator<'_> {
                 same(self, *lhs, *rhs, "operands of different types");
                 if matches!(op, BinOp::And | BinOp::Or) {
                     self.fail(bi, "`and`/`or` must be lowered to branches");
+                } else if let Type::Vec(p, n) = self.ty(*lhs).clone() {
+                    // Lane by lane: arithmetic keeps the type, a comparison gives a mask (DQ-66).
+                    let want = if op.is_comparison() {
+                        Type::Vec(p.mask(), n)
+                    } else {
+                        Type::Vec(p, n)
+                    };
+                    if *self.ty(*dst) != want {
+                        let msg = format!("`{}` on {} gives {want}", op.symbol(), self.ty(*lhs));
+                        self.fail(bi, msg);
+                    }
                 } else if op.is_comparison() {
                     if *self.ty(*dst) != Type::Prim(Prim::Bool) {
                         self.fail(bi, "a comparison must produce a bool");
@@ -329,7 +340,10 @@ impl FuncValidator<'_> {
                 let ok = match *op {
                     "load" => matches!(self.ty(args[0]), Type::List(_)),
                     "store" => matches!(self.ty(args[0]), Type::List(_)) && vec(&args[2]),
-                    "fill" => self.ty(args[0]).is_float(),
+                    "fill" => self.ty(args[0]).is_numeric(),
+                    "fma" => args.len() == 3 && args.iter().all(vec),
+                    // The mask of `select` comes first, then the two sets of values.
+                    "select" => args.len() == 3 && args.iter().all(vec),
                     _ => vec(&args[0]),
                 };
                 if !ok {

@@ -1,7 +1,9 @@
 # Shows: modules that import each other in a circle are E0307.
 import cyc.a
 
+
 def main():
     print(1)
+
 
 # expect error[E0307]

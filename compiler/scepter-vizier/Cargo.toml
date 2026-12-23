@@ -13,6 +13,7 @@ workspace = true
 scepter-syntax = { path = "../scepter-syntax" }
 scepter-sema = { path = "../scepter-sema" }
 scepter-ir = { path = "../scepter-ir" }
+rspirv = "0.13"
 
 [dev-dependencies]
 insta = "1"

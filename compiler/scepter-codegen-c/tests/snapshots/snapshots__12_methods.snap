@@ -32,20 +32,20 @@ static SCT_UNUSED const sct_type sct_t_s_Counter = {"Counter", NULL, NULL};
 static SCT_UNUSED const sct_type sct_t_s_Vec2 = {"Vec2", NULL, NULL};
 
 /* ---- where run-time errors point ---- */
-static SCT_UNUSED const sct_loc L0 = {"examples/12_methods.sct", 26, 5, 13, "    c.increment()"};
-static SCT_UNUSED const sct_loc L1 = {"examples/12_methods.sct", 27, 5, 13, "    c.increment()"};
-static SCT_UNUSED const sct_loc L2 = {"examples/12_methods.sct", 28, 11, 9, "    print(c.value())"};
-static SCT_UNUSED const sct_loc L3 = {"examples/12_methods.sct", 30, 5, 13, "    d.increment()"};
-static SCT_UNUSED const sct_loc L4 = {"examples/12_methods.sct", 31, 11, 9, "    print(d.value())"};
-static SCT_UNUSED const sct_loc L5 = {"examples/12_methods.sct", 33, 11, 18, "    print(v.length_squared())"};
-static SCT_UNUSED const sct_loc L6 = {"examples/12_methods.sct", 34, 9, 12, "    w = v.scale(2.0)"};
-static SCT_UNUSED const sct_loc L7 = {"examples/12_methods.sct", 36, 16, 18, "    print(sqrt(w.length_squared()))"};
-static SCT_UNUSED const sct_loc L8 = {"examples/12_methods.sct", 9, 9, 23, "        self.count += self.step"};
-static SCT_UNUSED const sct_loc L9 = {"examples/12_methods.sct", 19, 16, 15, "        return self.x * self.x + self.y * self.y"};
-static SCT_UNUSED const sct_loc L10 = {"examples/12_methods.sct", 19, 34, 15, "        return self.x * self.x + self.y * self.y"};
-static SCT_UNUSED const sct_loc L11 = {"examples/12_methods.sct", 19, 16, 33, "        return self.x * self.x + self.y * self.y"};
-static SCT_UNUSED const sct_loc L12 = {"examples/12_methods.sct", 22, 21, 10, "        return Vec2(self.x * k, self.y * k)"};
-static SCT_UNUSED const sct_loc L13 = {"examples/12_methods.sct", 22, 33, 10, "        return Vec2(self.x * k, self.y * k)"};
+static SCT_UNUSED const sct_loc L0 = {"examples/12_methods.sct", 29, 5, 13, "    c.increment()"};
+static SCT_UNUSED const sct_loc L1 = {"examples/12_methods.sct", 30, 5, 13, "    c.increment()"};
+static SCT_UNUSED const sct_loc L2 = {"examples/12_methods.sct", 31, 11, 9, "    print(c.value())"};
+static SCT_UNUSED const sct_loc L3 = {"examples/12_methods.sct", 33, 5, 13, "    d.increment()"};
+static SCT_UNUSED const sct_loc L4 = {"examples/12_methods.sct", 34, 11, 9, "    print(d.value())"};
+static SCT_UNUSED const sct_loc L5 = {"examples/12_methods.sct", 36, 11, 18, "    print(v.length_squared())"};
+static SCT_UNUSED const sct_loc L6 = {"examples/12_methods.sct", 37, 9, 12, "    w = v.scale(2.0)"};
+static SCT_UNUSED const sct_loc L7 = {"examples/12_methods.sct", 39, 16, 18, "    print(sqrt(w.length_squared()))"};
+static SCT_UNUSED const sct_loc L8 = {"examples/12_methods.sct", 10, 9, 23, "        self.count += self.step"};
+static SCT_UNUSED const sct_loc L9 = {"examples/12_methods.sct", 21, 16, 15, "        return self.x * self.x + self.y * self.y"};
+static SCT_UNUSED const sct_loc L10 = {"examples/12_methods.sct", 21, 34, 15, "        return self.x * self.x + self.y * self.y"};
+static SCT_UNUSED const sct_loc L11 = {"examples/12_methods.sct", 21, 16, 33, "        return self.x * self.x + self.y * self.y"};
+static SCT_UNUSED const sct_loc L12 = {"examples/12_methods.sct", 24, 21, 10, "        return Vec2(self.x * k, self.y * k)"};
+static SCT_UNUSED const sct_loc L13 = {"examples/12_methods.sct", 24, 33, 10, "        return Vec2(self.x * k, self.y * k)"};
 
 /* ---- constants ---- */
 

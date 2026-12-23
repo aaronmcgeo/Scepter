@@ -4,6 +4,7 @@
 N: i64 = 256
 REPS: i64 = 10
 
+
 def make(seed: i64) -> list[list[f64]]:
     m: list[list[f64]] = []
     for i in range(N):
@@ -13,6 +14,7 @@ def make(seed: i64) -> list[list[f64]]:
         m.append(row)
     return m
 
+
 def multiply(a: list[list[f64]], b: list[list[f64]], c: list[list[f64]]):
     for i in range(N):
         for j in range(N):
@@ -20,6 +22,7 @@ def multiply(a: list[list[f64]], b: list[list[f64]], c: list[list[f64]]):
             for k in range(N):
                 s += a[i][k] * b[k][j]
             c[i][j] = s
+
 
 def main():
     a = make(1)

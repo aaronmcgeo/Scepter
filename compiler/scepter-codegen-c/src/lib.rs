@@ -4,12 +4,14 @@
 //! `include_str!`, so a `scepter` binary needs nothing next to it: the driver writes both files
 //! beside the generated C and calls the C compiler.
 
+use std::borrow::Cow;
+
 mod ctypes;
 mod emit;
 mod tensors;
 
 pub use emit::{Helpers, Options, generate};
-pub use tensors::{kernels, uses_tensors};
+pub use tensors::{kernels, uses_device, uses_tensors};
 
 /// The runtime header, included by every generated program.
 pub const RUNTIME_H: &str = include_str!("../../../runtime/scepter_rt.h");
@@ -48,3 +50,44 @@ pub const TENSOR_FILES: &[(&str, &str)] = &[
         include_str!("../../../runtime/tensor/sct_grad.c"),
     ),
 ];
+
+/// The Vulkan back end, linked into programs that ask for a device (`runtime/gpu/`).
+pub const GPU_FILES: &[(&str, &str)] = &[
+    (
+        "vk_platform.h",
+        include_str!("../../../runtime/third_party/vulkan/vk_platform.h"),
+    ),
+    (
+        "vulkan_core.h",
+        include_str!("../../../runtime/third_party/vulkan/vulkan_core.h"),
+    ),
+    ("sct_gpu.c", include_str!("../../../runtime/gpu/sct_gpu.c")),
+];
+
+/// A runtime file as a program is built with it: the text embedded above. A debug build of the
+/// compiler prefers the file in the repository it was built from, so that an edit under `runtime/`
+/// reaches programs, and the build cache's hash, without rebuilding the compiler first.
+pub fn runtime_text(name: &str, embedded: &'static str) -> Cow<'static, str> {
+    if cfg!(debug_assertions) {
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../runtime");
+        let folders = ["", "tensor/", "gpu/", "third_party/vulkan/"];
+        let places = folders.map(|f| format!("{root}/{f}{name}"));
+        if let Some(text) = places.iter().find_map(|p| std::fs::read_to_string(p).ok()) {
+            return Cow::Owned(text);
+        }
+    }
+    Cow::Borrowed(embedded)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_debug_build_reads_the_runtime_from_the_repository() {
+        // The embedded text is a decoy here: getting it back would mean the file was not read.
+        assert!(runtime_text("scepter_rt.c", "old").contains("sct_par_for"));
+        assert!(runtime_text("sct_kernels.c", "old").contains("sct_t_matmul"));
+        assert_eq!(runtime_text("no_such_file.c", "old"), "old");
+    }
+}

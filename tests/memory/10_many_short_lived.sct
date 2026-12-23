@@ -1,12 +1,14 @@
 # Shows: many small objects made and freed (exercises the allocator's free lists).
 # Expected output comes from the Python prototype (the reference).
 
+
 struct V:
     x: f64
     y: f64
 
     def add(self, o: V) -> V:
         return V(self.x + o.x, self.y + o.y)
+
 
 def main():
     acc = V(0.0, 0.0)
@@ -18,6 +20,7 @@ def main():
         xs = [i, i, i]
         total += len(xs)
     print(total)
+
 
 # expect: 200000.0 100000.0
 # expect: 60000

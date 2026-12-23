@@ -6,6 +6,7 @@
 SIZE: i64 = 1000
 LIMIT: i64 = 100
 
+
 def main():
     inside = 0
     total = 0

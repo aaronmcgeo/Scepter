@@ -170,6 +170,9 @@ pub struct Checked {
     pub shape_checks: HashMap<u32, Vec<Dim>>,
     /// The record types that `grad` returns: name and fields.
     pub records: Vec<(String, Vec<(String, Type)>)>,
+    /// The types of loop variables and of names bound by patterns, by the start of the span they were
+    /// declared at (they are not expressions, so `types` does not have them).
+    pub bound: HashMap<(usize, String), Type>,
 }
 
 impl Checked {
@@ -219,6 +222,17 @@ fn variants_of(t: &Type, enum_variants: &dyn Fn(&str) -> Option<Variants>) -> Op
 
 /// Check names, scopes and types. Returns `CompileError` with the E03xx and E04xx diagnostics.
 pub fn check(module: &Module) -> Result<Checked, CompileError> {
+    let (checked, diagnostics) = check_tolerant(module);
+    if diagnostics.is_empty() {
+        Ok(checked)
+    } else {
+        Err(CompileError { diagnostics })
+    }
+}
+
+/// For editors: the diagnostics, and what is known about the program in spite of them. An expression
+/// with an error has the type `Type::Error`.
+pub fn check_tolerant(module: &Module) -> (Checked, Vec<Diagnostic>) {
     Checker::new(module).run()
 }
 
@@ -273,7 +287,7 @@ fn map_method(t: &Type, name: &str) -> Option<(Vec<Type>, Type)> {
                 _ => return None,
             }
         }
-        Type::Vec(p, _) if name == "sum" => (vec![], Type::Prim(*p)),
+        Type::Vec(p, _) if matches!(name, "sum" | "max" | "min") => (vec![], Type::Prim(*p)),
         Type::Set(e) => {
             let e = (**e).clone();
             match name {
@@ -466,6 +480,7 @@ struct Checker<'m> {
     par_loops: Vec<crate::race::ParLoop<'m>>,
     shape_checks: HashMap<u32, Vec<Dim>>,
     records: Vec<(String, Vec<(String, Type)>)>,
+    bound: HashMap<(usize, String), Type>,
     grads: Vec<tensors::GradSite>,
     /// Variables of the current function whose tensor shape was written down (it never changes), and
     /// the dimension variables that can be used as numbers.
@@ -492,6 +507,7 @@ impl<'m> Checker<'m> {
             par_loops: Vec::new(),
             shape_checks: HashMap::new(),
             records: Vec::new(),
+            bound: HashMap::new(),
             grads: Vec::new(),
             pinned: HashSet::new(),
             dim_names: HashSet::new(),
@@ -513,7 +529,7 @@ impl<'m> Checker<'m> {
         Type::Error
     }
 
-    fn run(mut self) -> Result<Checked, CompileError> {
+    fn run(mut self) -> (Checked, Vec<Diagnostic>) {
         self.declare_names();
         self.resolve_signatures();
         self.check_bodies();
@@ -522,13 +538,9 @@ impl<'m> Checker<'m> {
             let grads = self.check_grads();
             self.errors.extend(grads);
         }
-        if !self.errors.is_empty() {
-            self.errors.sort_by_key(|d| d.span.start); // stable: ties keep their order
-            return Err(CompileError {
-                diagnostics: self.errors,
-            });
-        }
-        Ok(self.finish())
+        self.errors.sort_by_key(|d| d.span.start); // stable: ties keep their order
+        let errors = std::mem::take(&mut self.errors);
+        (self.finish(), errors)
     }
 
     /// E0415 and E0416 (race.rs), on a program that type-checked.
@@ -603,6 +615,7 @@ impl<'m> Checker<'m> {
             names: self.names,
             shape_checks: self.shape_checks,
             records: self.records,
+            bound: self.bound,
         }
     }
 
@@ -722,7 +735,7 @@ impl<'m> Checker<'m> {
             "Tensor" => return self.resolve_tensor(r),
             "vec" => {
                 if let [TypeArg::Type(t), TypeArg::Int { value, .. }] = &r.args[..]
-                    && let Some(p @ (Prim::F32 | Prim::F64)) = primitive_by_name(&t.name)
+                    && let Some(p) = primitive_by_name(&t.name).filter(Prim::in_vector)
                     && [2, 4, 8, 16].contains(value)
                 {
                     return Type::Vec(p, *value as u32);
@@ -732,7 +745,7 @@ impl<'m> Checker<'m> {
                     "not a vector type",
                     r.span,
                     "",
-                    "write `vec[f32, 8]`: an element type f32 or f64, and 2, 4, 8 or 16 lanes",
+                    "write `vec[f32, 8]`: lanes of f32, f64, i32 or i64, and 2, 4, 8 or 16 of them",
                 );
             }
             "dict" | "set" => {
@@ -1118,6 +1131,7 @@ impl<'m> Checker<'m> {
             );
             return;
         }
+        self.bound.insert((span.start, name.to_string()), t.clone());
         if let Some(scope) = self.scopes.last_mut() {
             scope.insert(name.to_string(), t);
         }
@@ -2040,6 +2054,41 @@ impl<'m> Checker<'m> {
                     ),
                 };
             }
+        } else if matches!(name, "fma" | "select") {
+            let given: Vec<Type> = args.iter().map(|a| self.infer(&a.value, None)).collect();
+            if given.iter().any(Type::is_error) {
+                return Type::Error;
+            }
+            let lanes = |t: &Type| match t {
+                Type::Vec(p, n) => Some((*p, *n)),
+                _ => None,
+            };
+            let picked = lanes(given.first().unwrap_or(&Type::Error));
+            let fits = match (name, given.as_slice()) {
+                // One rounded multiply-and-add per lane: a * b + c.
+                ("fma", [x, y, z]) => picked.is_some_and(|(p, _)| p.is_float()) && y == x && z == x,
+                // Lane by lane: `a` where the mask is not zero, `b` elsewhere.
+                ("select", [m, a, b]) => lanes(m)
+                    .zip(lanes(a))
+                    .is_some_and(|((q, k), (p, n))| q == p.mask() && k == n && a == b),
+                _ => false,
+            };
+            if fits {
+                return given[if name == "fma" { 0 } else { 1 }].clone();
+            }
+            let found: Vec<String> = given.iter().map(ToString::to_string).collect();
+            let help = if name == "fma" {
+                "fma(a, b, c) is a * b + c on float vectors of one type, rounded once"
+            } else {
+                "select(mask, a, b) takes the mask a comparison of a and b gives"
+            };
+            return self.error(
+                "E0402",
+                format!("wrong arguments for `{name}`"),
+                e.span,
+                found.join(", "),
+                help,
+            );
         } else if let Some(Type::Vec(p, n)) = expected {
             let elem = Type::Prim(*p);
             match (name, args) {
@@ -2079,10 +2128,28 @@ impl<'m> Checker<'m> {
 
     /// The result type of `t op t`, or E0407 if the operator is not defined for `t`.
     fn operator_result(&mut self, span: Span, op: BinOp, t: &Type) -> Type {
-        if matches!(t, Type::Vec(..))
-            && matches!(op, BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div)
-        {
-            return t.clone();
+        if let Type::Vec(p, n) = t {
+            // Lane by lane: arithmetic keeps the type, a comparison gives a mask (DQ-66). Whole
+            // numbers have no `/`: one lane dividing by zero would stop the whole program.
+            let arithmetic = match op {
+                BinOp::Add | BinOp::Sub | BinOp::Mul => true,
+                BinOp::Div => p.is_float(),
+                BinOp::BitAnd | BinOp::BitOr | BinOp::BitXor => p.is_int(),
+                _ => false,
+            };
+            if arithmetic {
+                return t.clone();
+            }
+            if op.is_comparison() {
+                return Type::Vec(p.mask(), *n);
+            }
+            let help = if p.is_int() && op == BinOp::Div {
+                "whole-number lanes have no `/`: convert them to f32 or f64 first"
+            } else {
+                "vectors have + - * /, comparisons, and & | ^ on whole numbers"
+            };
+            let title = format!("`{}` is not defined for {t}", op.symbol());
+            return self.error("E0407", title, span, "", help);
         }
         let (ok, result) = if is_equality(op) {
             (t.is_numeric() || *t == BOOL || *t == STR, BOOL)
@@ -2372,7 +2439,10 @@ impl<'m> Checker<'m> {
                 self.calls.insert(e.id, CallKind::Builtin(name.clone()));
                 return self.builtin(e, args, name, expected);
             }
-            if matches!(name.as_str(), "vec_load" | "vec_store" | "vec_fill") {
+            if matches!(
+                name.as_str(),
+                "vec_load" | "vec_store" | "vec_fill" | "fma" | "select"
+            ) {
                 self.calls.insert(e.id, CallKind::Builtin(name.clone()));
                 return self.vec_builtin(e, args, name, expected);
             }

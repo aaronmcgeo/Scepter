@@ -4,6 +4,7 @@
 import orb
 from orb import nn, optim
 
+
 model Net:
     a: nn.Linear
     norm: nn.LayerNorm
@@ -12,8 +13,10 @@ model Net:
     def forward(self, x: Tensor[f32, B, N]) -> Tensor[f32, B, ?]:
         return self.b.forward(orb.gelu(self.norm.forward(self.a.forward(x))))
 
+
 def loss(net: Net, x: Tensor[f32, B, N], y: Tensor[i64, B]) -> Tensor[f32]:
     return orb.cross_entropy(net.forward(x), y)
+
 
 def main():
     net = Net(nn.linear(4, 32, 1), nn.layer_norm(32), nn.linear(32, 2, 3))

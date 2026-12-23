@@ -12,9 +12,11 @@
 pub mod ast;
 pub mod diagnostics;
 pub mod dump;
+pub mod fmt;
 pub mod lexer;
 pub mod modules;
 pub mod parser;
 pub mod pyrepr;
 pub mod source;
+pub mod stdlib;
 pub mod tokens;

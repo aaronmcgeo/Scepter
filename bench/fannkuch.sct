@@ -4,6 +4,7 @@
 
 N: i64 = 10
 
+
 def main():
     perm1: list[i64] = []
     perm: list[i64] = []

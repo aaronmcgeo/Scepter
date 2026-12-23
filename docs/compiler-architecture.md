@@ -1,4 +1,4 @@
-# Compiler architecture (Stage 0, v0.2)
+# Compiler architecture (Stage 0, v0.4)
 
 `scepter` is a Rust program that reads a `.sct` file and the modules it imports, checks them, lowers
 them to an intermediate form (SIR), adds reference counting, writes LLVM IR (or C11), and calls
@@ -15,17 +15,17 @@ source text
   -> check        scepter-sema/checker.rs     types + resolution tables          E03xx, E04xx
   -> lower        scepter-ir/lower.rs         SIR: basic blocks on typed locals
   -> validate     scepter-ir/validate.rs      (after lowering and after every pass)
-  -> passes       scepter-ir/passes.rs        fold, dead blocks, merge, unused
-  -> memory       scepter-ir/rc.rs, rc_opt.rs reference counting + Atom Economy layer 2
+  -> optimize     scepter-vizier              simplify, grad, inline, fuse, reference counting, loops
   -> emit         scepter-codegen-llvm        prog.ll + helpers.c   (--backend llvm, default with clang)
                   scepter-codegen-c           prog.c                (--backend c)
+                  kernels.c                   fused tensor kernels, as C and as SPIR-V for GPUs
   -> cc           scepter-driver/build.rs     clang (LTO in release) / gcc / zig cc, cached by hash
   -> run                                      run-time errors E05xx, exit code 70
 ```
 
 Debug dumps: `scepter check F --dump-tokens | --dump-ast | --dump-types | --dump-sir`,
 `scepter emit-c F` and `scepter emit-llvm F`. The standard library (`stdlib/std/`) is built into the
-driver (`scepter-driver/src/stdlib.rs`).
+compiler (`scepter-syntax/src/stdlib.rs`).
 
 ## The crates
 
@@ -33,9 +33,11 @@ driver (`scepter-driver/src/stdlib.rs`).
 | --- | --- |
 | `scepter-syntax` | `Source` and `Span` (character offsets), `Diagnostic` and its renderer, tokens, the indentation-aware lexer, the Pratt/recursive-descent parser, the AST, and dumps that match the prototype's byte for byte |
 | `scepter-sema` | `Type`, the three-pass checker (declare, resolve, check) with bidirectional inference, match exhaustiveness, "did you mean" (a port of Python's `difflib`), and the `Checked` tables: the type of every expression and how each call, name and attribute resolved |
-| `scepter-ir` | SIR data types and text form, the lowering, the validator (ids, types, definite assignment), the passes |
+| `scepter-ir` | SIR data types and text form, the lowering, the validator (ids, types, definite assignment) |
+| `scepter-vizier` | the optimizer: `grad`, fusion, reference counting, loops, and compute shaders ([vizier.md](vizier.md), [gpu.md](gpu.md)) |
 | `scepter-codegen-c` | C types and layouts, the C emitter, the embedded runtime, and `Helpers` (the C half of an LLVM build) |
 | `scepter-codegen-llvm` | SIR to textual LLVM IR, the layout of values in memory |
+| `scepter-lsp` | the language server: the same front end behind the Language Server Protocol ([lsp.md](lsp.md)) |
 | `scepter-driver` | the `scepter` command, C compiler detection, the build cache, running the program |
 
 ## SIR

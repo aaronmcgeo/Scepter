@@ -14,7 +14,7 @@ Everything marked **done** is compared with PyTorch by `python tasks.py orb-test
 | `cross_entropy mse_loss` | done | 4 | no class weights or label smoothing |
 | `nn.Linear nn.Embedding nn.LayerNorm nn.RMSNorm` | done | 4 | |
 | `nn.Dropout` | partial | 4 | checked by its statistics |
-| `scaled_dot_product_attention` | partial | 4 | causal or none; no other masks |
+| `scaled_dot_product_attention` | partial | 4 | causal or none; no other masks; fused on the CPU from 4 heads on |
 | `optim.SGD optim.AdamW clip_grad_norm_` | done | 4 | no Nesterov, no AMSGrad |
 | `lr_scheduler.CosineAnnealingLR` | partial | 4 | `cosine_lr`, with warmup |
 | safetensors | done | 4 | reads F32, F64, I32, I64, BF16 and U8 |

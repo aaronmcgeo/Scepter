@@ -32,7 +32,7 @@ sct_tensor sct_t_replace(sct_tensor value, sct_tensor old, const sct_loc *loc) {
     for (int i = 0; same && i < old->ndim; i++) same = value->shape[i] == old->shape[i];
     if (!same)
         sct_shape_error("a parameter keeps its shape", old->shape, old->ndim, value->shape, value->ndim, loc);
-    return sct_t_to(value, sct_t_device(old), loc);
+    return sct_t_share(value);
 }
 
 void sct_t_save(sct_str path, const sct_str *names, int64_t n, sct_tensor *tensors, int64_t count,
