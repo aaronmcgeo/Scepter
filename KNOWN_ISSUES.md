@@ -1,6 +1,6 @@
 # Known issues
 
-State of the branch `phase-4.5` on 2026-12-23: work in progress toward v0.4.0, not a release.
+State of `main` on 2026-12-23: work in progress toward v0.4.0. The latest release is v0.3.0.
 
 ## LayerNorm: the gradient for `x` with gcc, for rows of one number
 
@@ -20,7 +20,7 @@ State of the branch `phase-4.5` on 2026-12-23: work in progress toward v0.4.0, n
   in `bench/history.md` and `bench/RESULTS-phase4_5.md` are from 2026-12-23. Since then the extension, tests and documents
   have changed, but not the compiler, the runtime or the library.
 - With 8 threads, products of 256 x 256 and 512 x 512 are not reliably faster than PyTorch's.
-- `torch.compile` is measured only in Linux CI, in one run (`bench/RESULTS-phase4_5.md`): the laptop lacks the compiler it
+- `torch.compile` is measured only in Linux CI, in two runs (`bench/RESULTS-phase4_5.md`): the laptop lacks the compiler it
   needs.
 
 ## Two editor tests that failed once each
