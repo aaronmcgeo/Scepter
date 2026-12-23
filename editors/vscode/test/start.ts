@@ -118,7 +118,12 @@ async function main(): Promise<void> {
         });
         process.exitCode = code;
     } finally {
-        fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+        try {
+            fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+        } catch (error) {
+            // On Windows a process of VS Code may still hold a file. That says nothing about the tests.
+            console.warn(`${base} is left behind: ${error}`);
+        }
     }
 }
 

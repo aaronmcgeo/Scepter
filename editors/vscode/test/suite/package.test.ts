@@ -11,9 +11,9 @@ const folder = vscode.workspace.workspaceFolders![0]!.uri.fsPath;
 const main = vscode.Uri.file(path.join(folder, 'main.sct'));
 const command = vscode.commands.executeCommand;
 
-async function until(what: string, look: () => boolean): Promise<void> {
+async function until(what: string, look: () => boolean | Promise<boolean>): Promise<void> {
     const end = Date.now() + 40_000;
-    while (!look()) {
+    while (!(await look())) {
         assert.ok(Date.now() < end, `waited in vain for ${what}`);
         await new Promise((r) => setTimeout(r, 50));
     }
@@ -24,8 +24,11 @@ describe(`The package, language server ${included ? 'included' : 'missing'}`, ()
     let editor: vscode.TextEditor;
     const extension = vscode.extensions.getExtension<Api>('aaronmcgeo.scepter-lang')!;
 
-    before(async () => {
+    // Two steps with names: this once took longer than a minute, and nothing said which one.
+    before('open the file', async () => {
         editor = await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(main));
+    });
+    before('activate the extension', async () => {
         api = await extension.activate();
     });
 
@@ -42,14 +45,17 @@ describe(`The package, language server ${included ? 'included' : 'missing'}`, ()
     it('offers snippets', async () => {
         await editor.edit((e) => e.insert(new vscode.Position(editor.document.lineCount, 0), '\nmo'));
         const end = editor.document.positionAt(editor.document.getText().length);
-        const list = await command<vscode.CompletionList>(
-            'vscode.executeCompletionItemProvider',
-            main,
-            end,
-        );
-        const snippets = list.items.filter((i) => i.kind === vscode.CompletionItemKind.Snippet);
-        const names = snippets.map((i) => (typeof i.label === 'string' ? i.label : i.label.label));
-        assert.ok(names.includes('model'), names.join());
+        // VS Code reads the file with the snippets on its own; the language server may answer earlier.
+        await until('the snippet for a model', async () => {
+            const list = await command<vscode.CompletionList>(
+                'vscode.executeCompletionItemProvider',
+                main,
+                end,
+            );
+            const snippets = list.items.filter((i) => i.kind === vscode.CompletionItemKind.Snippet);
+            const names = snippets.map((i) => (typeof i.label === 'string' ? i.label : i.label.label));
+            return names.includes('model');
+        });
         await command('workbench.action.files.revert');
     });
 
@@ -82,8 +88,9 @@ describe(`The package, language server ${included ? 'included' : 'missing'}`, ()
             assert.equal(path.basename(file.fsPath), 'geo.sct');
             const all = new vscode.Range(0, 0, editor.document.lineCount, 0);
             await editor.edit((e) => e.replace(all, 'def main():\n    total = 1\n    print(totl)\n'));
-            await until('an error', () => vscode.languages.getDiagnostics(main).length > 0);
-            assert.equal(vscode.languages.getDiagnostics(main)[0]!.code, 'E0301');
+            // Not just any error: the one of `mo` above may still be there, the server waits before it checks.
+            const codes = (): string => vscode.languages.getDiagnostics(main).map((d) => d.code).join();
+            await until('E0301 and nothing else', () => codes() === 'E0301');
             await command('workbench.action.files.revert');
         });
     } else {
