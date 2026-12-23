@@ -35,7 +35,7 @@ fn programs() -> Vec<Vec<u8>> {
         let mut paths: Vec<_> = entries.filter_map(Result::ok).map(|e| e.path()).collect();
         paths.sort();
         for p in paths {
-            if p.extension().is_some_and(|e| e == "sct") {
+            if p.extension().is_some_and(|e| e == "scep") {
                 out.push(fs::read(p).unwrap());
             }
         }
@@ -56,7 +56,7 @@ fn random_byte_flips_never_crash_the_front_end() {
         }
         // The driver refuses invalid UTF-8 before lexing; here we replace bad bytes and carry on.
         let text = String::from_utf8_lossy(&bytes).replace("\r\n", "\n");
-        let source = Source::new("fuzz.sct", &text);
+        let source = Source::new("fuzz.scep", &text);
         if let Ok(tokens) = lex(&source) {
             let _ = parse(tokens); // either Ok or a list of diagnostics; never a panic
         }
@@ -79,7 +79,7 @@ fn deeply_nested_input_is_an_error_not_a_crash() {
                     "(".repeat(depth),
                     ")".repeat(depth)
                 );
-                parse(lex(&Source::new("deep.sct", &text)).unwrap())
+                parse(lex(&Source::new("deep.scep", &text)).unwrap())
             };
             assert!(run(60).is_ok());
             let err = run(150).unwrap_err();

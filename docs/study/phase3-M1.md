@@ -6,7 +6,7 @@ twice), the `import` rules in both parsers, `compiler/scepter-driver/src/stdlib.
 
 ## What it does
 
-`import geo.points` loads `geo/points.sct` next to the main file; `from geo.points import Point` brings
+`import geo.points` loads `geo/points.scep` next to the main file; `from geo.points import Point` brings
 a name in. `std.*` modules come from the standard library, which is built into the compiler.
 
 ## How it works

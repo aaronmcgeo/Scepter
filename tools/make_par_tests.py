@@ -1,5 +1,5 @@
 # ruff: noqa: E501  (the long lines are Scepter test programs inside strings)
-"""Write tests/par/*.sct: `par for` programs (P3-M7) and programs the race checker must reject.
+"""Write tests/par/*.scep: `par for` programs (P3-M7) and programs the race checker must reject.
 
 Expected output comes from the Python prototype, which runs `par for` one iteration after the other;
 the compiled programs run it on the thread pool and must print the same (the race checker is what

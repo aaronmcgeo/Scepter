@@ -65,7 +65,7 @@ const CASES: [(&str, &str); 10] = [
 ];
 
 fn optimized(text: &str) -> Program {
-    let source = Source::new("t.sct", text);
+    let source = Source::new("t.scep", text);
     let module = parse(lex(&source).unwrap()).unwrap();
     let checked = check(&module).unwrap_or_else(|e| panic!("{:?}", e.diagnostics));
     let mut p = lower(&module, &checked);

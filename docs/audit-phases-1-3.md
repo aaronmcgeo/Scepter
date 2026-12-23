@@ -10,8 +10,8 @@ the working tree of this audit (it includes the gaps closed after v0.2.0, see do
 | 1 | The 20 examples pass | `check`, step "examples" | ✅ |
 | 1 | docs/phase2-handoff.md | the file | ✅ |
 | 2 | Tag v0.1.0 and a GitHub release | `git tag`, `gh release list` | ✅ |
-| 2 | The compiler passes all examples | `check`: tools/sct_test.py on both back ends | ✅ |
-| 2 | Differential test, prototype against native | `check`: sct_test.py --backend both, tools/run_diff.py | ✅ |
+| 2 | The compiler passes all examples | `check`: tools/scep_test.py on both back ends | ✅ |
+| 2 | Differential test, prototype against native | `check`: scep_test.py --backend both, tools/run_diff.py | ✅ |
 | 2 | Diagnostics parity | `check`: tools/frontend_diff.py with 150 mutated programs | ✅ |
 | 2 | Measured fib and matmul numbers | bench/RESULTS.md | ✅ |
 | 2 | docs/phase2-report.md | the file | ✅ |

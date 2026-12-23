@@ -64,7 +64,7 @@ fn every_corpus_program() {
         .unwrap()
         .filter_map(Result::ok)
         .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|e| e == "sct"))
+        .filter(|p| p.extension().is_some_and(|e| e == "scep"))
         .collect();
     names.sort();
     for path in names {
@@ -109,7 +109,7 @@ fn examples_give_their_expected_result() {
     let mut seen = 0;
     for entry in fs::read_dir(&dir).unwrap().filter_map(Result::ok) {
         let path = entry.path();
-        if path.extension().is_none_or(|e| e != "sct") {
+        if path.extension().is_none_or(|e| e != "scep") {
             continue;
         }
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
@@ -140,9 +140,9 @@ fn examples_give_their_expected_result() {
 fn the_error_showcase_is_exact() {
     let showcase = fs::read_to_string(root().join("docs/error-showcase.md")).unwrap();
     for name in ["16_error_types", "17_error_names", "18_error_match"] {
-        let path = root().join(format!("examples/{name}.sct"));
+        let path = root().join(format!("examples/{name}.scep"));
         let text = fs::read_to_string(path).unwrap().replace("\r\n", "\n");
-        let (_, out) = run_check(&format!("examples/{name}.sct"), &text);
+        let (_, out) = run_check(&format!("examples/{name}.scep"), &text);
         assert!(
             showcase.contains(out.trim_end()),
             "{name} differs from the showcase:\n{out}"

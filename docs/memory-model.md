@@ -136,7 +136,7 @@ Not done in P3-M3 (see docs/phase3-report.md): compile-time reuse tokens (Perceu
 - A function that only looks at heap values (reads fields and items, compares, calls functions like
   itself) is **quiet**: nothing can be freed while it runs, so none of its locals needs a count. The
   compiler finds these functions over the whole program (`quiet_funcs`). `count` in
-  bench/binary_trees.sct and `advance` in bench/nbody.sct change no count at all.
+  bench/binary_trees.scep and `advance` in bench/nbody.scep change no count at all.
 - `for x in xs` walks over a snapshot of `xs`. When nothing that runs during the loop changes a list of
   that type, the snapshot is `xs` itself (`share_snapshots`).
 - A value is dropped **after its last use**, not at the end of the function (`early_drops`). A block that

@@ -1,6 +1,6 @@
 # A network with two hidden layers learns which of three spiral arms a point lies on. Needs no data.
 #
-#     scepter run --release examples/ai/mlp_synthetic.sct -- [cpu|gpu]
+#     scepter run --release examples/ai/mlp_synthetic.scep -- [cpu|gpu]
 
 import orb
 from orb import data, nn, optim

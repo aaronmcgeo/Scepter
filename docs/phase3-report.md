@@ -38,7 +38,7 @@ and `par for`. Built in autonomous mode; every decision is in docs/decisions.md.
 - P3-M7: `par for` on a thread pool (Win32 threads / pthreads, lazily started, one per logical
   core, `SCEPTER_THREADS`), bodies outlined into functions, atomic reference counts while a loop
   runs, and the race checker in both checkers (E0415, new E0416). tests/par/: 8 correctness and 4
-  rejection programs; backend_diff 314/314 identical. Speedup on `bench/par/mandel_par.sct`
+  rejection programs; backend_diff 314/314 identical. Speedup on `bench/par/mandel_par.scep`
   (1200x1200, release, best of 5, i3-12th gen, 4 cores / 8 threads):
 
   | back end | 1 thread | 2 | 4 | 8 |
@@ -57,7 +57,7 @@ The gaps left at the release were closed at the start of Phase 4 (released with 
 
 - **Aliasing**: loop guards that prove buffers disjoint and indices in range (docs/memory-model.md).
 - **SIMD `vec`**: on a 4096-item dot product 7 to 10 times as fast as the plain loop, which compilers
-  must keep scalar (bench/par/dot_vec.sct).
+  must keep scalar (bench/par/dot_vec.scep).
 - **Atom Economy**: quiet functions, shared `for` snapshots, moves into new containers, drops at the last
   use, in-place growth of long strings.
 - **ThreadSanitizer** on tests/par: found the debug call counter and one flag of the runtime being

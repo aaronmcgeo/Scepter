@@ -56,7 +56,7 @@ pub fn clean(text: &str) -> String {
     text.replace("\r\n", "\n").replace('\r', "\n")
 }
 
-/// The path of a document: `file:///d%3A/a%20b.sct` is `d:/a b.sct`. Something that is not a file (an
+/// The path of a document: `file:///d%3A/a%20b.scep` is `d:/a b.scep`. Something that is not a file (an
 /// unsaved document) keeps its URI as its name.
 pub fn path_of(uri: &Uri) -> String {
     let Some(rest) = uri.as_str().strip_prefix("file://") else {
@@ -117,7 +117,7 @@ pub fn uri_of(path: &str) -> Option<Uri> {
     Uri::from_str(&out).ok()
 }
 
-/// `orb/nn.sct` for a file of the standard library: one in a folder called `stdlib`.
+/// `orb/nn.scep` for a file of the standard library: one in a folder called `stdlib`.
 pub fn library_name(path: &str) -> Option<&'static str> {
     let mut names = stdlib::FILES.iter().map(|(name, _)| *name);
     names.find(|n| path.ends_with(&format!("/stdlib/{n}")))
@@ -150,12 +150,12 @@ mod tests {
 
     #[test]
     fn uris_and_paths() {
-        let uri = Uri::from_str("file:///d%3A/T3%20Code/%C3%A9.sct").unwrap();
-        assert_eq!(path_of(&uri), "d:/T3 Code/é.sct");
-        assert_eq!(uri_of("d:/T3 Code/é.sct").unwrap(), uri);
-        let unix = Uri::from_str("file:///home/a/b.sct").unwrap();
-        assert_eq!(path_of(&unix), "/home/a/b.sct");
-        assert_eq!(uri_of("/home/a/b.sct").unwrap(), unix);
+        let uri = Uri::from_str("file:///d%3A/T3%20Code/%C3%A9.scep").unwrap();
+        assert_eq!(path_of(&uri), "d:/T3 Code/é.scep");
+        assert_eq!(uri_of("d:/T3 Code/é.scep").unwrap(), uri);
+        let unix = Uri::from_str("file:///home/a/b.scep").unwrap();
+        assert_eq!(path_of(&unix), "/home/a/b.scep");
+        assert_eq!(uri_of("/home/a/b.scep").unwrap(), unix);
         let unsaved = Uri::from_str("untitled:Untitled-1").unwrap();
         assert_eq!(uri_of(&path_of(&unsaved)).unwrap(), unsaved);
         assert_eq!(normal(r"D:\a\b"), "d:/a/b");
@@ -163,7 +163,7 @@ mod tests {
 
     #[test]
     fn library_files_are_recognised() {
-        assert_eq!(library_name("d:/x/stdlib/orb/nn.sct"), Some("orb/nn.sct"));
-        assert_eq!(library_name("d:/x/orb/nn.sct"), None);
+        assert_eq!(library_name("d:/x/stdlib/orb/nn.scep"), Some("orb/nn.scep"));
+        assert_eq!(library_name("d:/x/orb/nn.scep"), None);
     }
 }

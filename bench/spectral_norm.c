@@ -1,4 +1,4 @@
-/* Benchmark reference for bench/spectral_norm.sct, written by hand in C. */
+/* Benchmark reference for bench/spectral_norm.scep, written by hand in C. */
 #include <math.h>
 #include <stdio.h>
 

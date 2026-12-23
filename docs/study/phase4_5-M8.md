@@ -10,9 +10,9 @@ The extension understands nothing about Scepter. It has two halves:
   brackets, snippets, buttons, settings, the problem matcher. No code runs for these.
 - **About 500 lines of TypeScript**: start the language server, run the compiler, show the results.
 
-## Step by step: what happens when you open a `.sct` file
+## Step by step: what happens when you open a `.scep` file
 
-1. `package.json` says that `.sct` belongs to the language `scepter`. That wakes up the extension.
+1. `package.json` says that `.scep` belongs to the language `scepter`. That wakes up the extension.
 2. `find` in `tools.ts` looks for `scepter-lsp`: the setting, a build in the open folder, the `PATH`.
 3. `LanguageClient` starts it and translates: every edit becomes a message, every answer becomes an underline,
    a popup or a list.
@@ -41,7 +41,7 @@ The extension understands nothing about Scepter. It has two halves:
 ## Three things to try
 
 1. `python tasks.py vsix`, then `code --install-extension editors/vscode/scepter-lang-win32-x64-0.4.0.vsix`. Open this
-   repository and hover over things in `examples/ai/tiny_gpt.sct`.
+   repository and hover over things in `examples/ai/tiny_gpt.scep`.
 2. Add a snippet for `value_and_grad` to `snippets/scepter.json` and package it again.
 3. In the grammar, give `par for` a scope of its own (`keyword.control.parallel`) for both words, and adapt
-   `test/grammar/language.sct`. `npm run test:grammar` tells you whether you got it right.
+   `test/grammar/language.scep`. `npm run test:grammar` tells you whether you got it right.

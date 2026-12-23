@@ -129,7 +129,7 @@ mod tests {
 
     #[test]
     fn lines_and_columns_count_characters() {
-        let s = Source::new("t.sct", "ab\nçd\r\n\nx");
+        let s = Source::new("t.scep", "ab\nçd\r\n\nx");
         assert_eq!(s.line_count(), 4);
         assert_eq!(s.line_text(1), "ab");
         assert_eq!(s.line_text(2), "çd");
@@ -143,7 +143,7 @@ mod tests {
 
     #[test]
     fn an_offset_after_a_trailing_newline_is_on_a_new_line() {
-        let s = Source::new("t.sct", "x\n");
+        let s = Source::new("t.scep", "x\n");
         let end = s.span(2, 2);
         assert_eq!((end.line, end.col), (2, 1));
     }

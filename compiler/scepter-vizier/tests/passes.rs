@@ -8,7 +8,7 @@ use scepter_syntax::source::Source;
 use scepter_vizier::optimize;
 
 fn lowered(text: &str) -> Program {
-    let module = parse(lex(&Source::new("t.sct", text)).unwrap()).unwrap();
+    let module = parse(lex(&Source::new("t.scep", text)).unwrap()).unwrap();
     let checked = check(&module).unwrap_or_else(|e| panic!("{:?}", e.diagnostics));
     lower(&module, &checked)
 }

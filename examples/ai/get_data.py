@@ -44,7 +44,7 @@ def main() -> int:
         try:
             mnist()
         except Exception as e:  # the demo with made-up data needs no download
-            print(f"MNIST: {e} (mlp_synthetic.sct works without it)", file=sys.stderr)
+            print(f"MNIST: {e} (mlp_synthetic.scep works without it)", file=sys.stderr)
             return 1
     return 0
 

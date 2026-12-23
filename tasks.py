@@ -117,7 +117,7 @@ def check(args: list[str]) -> None:
     test(args)
     if "--quick" in args:
         run("cargo", "build", "-p", "scepter-driver")
-        run(py(), str(ROOT / "tools" / "sct_test.py"), "--backend", "native")
+        run(py(), str(ROOT / "tools" / "scep_test.py"), "--backend", "native")
         orb_test(args)
         print("check --quick: all passed")
         return
@@ -162,8 +162,8 @@ def conformance(args: list[str]) -> None:
     Pass --full to also fuzz running programs (several minutes)."""
     run("cargo", "build", "-p", "scepter-driver")
     run(py(), str(ROOT / "tools" / "frontend_diff.py"), "--fuzz", "150")
-    run(py(), str(ROOT / "tools" / "sct_test.py"), "--backend", "both")
-    run(py(), str(ROOT / "tools" / "sct_test.py"), "--backend", "native", "--release")
+    run(py(), str(ROOT / "tools" / "scep_test.py"), "--backend", "both")
+    run(py(), str(ROOT / "tools" / "scep_test.py"), "--backend", "native", "--release")
     fuzz = ["--fuzz", "300"] if "--full" in args else []
     run(py(), str(ROOT / "tools" / "run_diff.py"), *fuzz)
     memory(args)
@@ -173,7 +173,7 @@ def conformance(args: list[str]) -> None:
     if shutil.which("clang") and (not chosen or "clang" in chosen):
         for backend in ("c", "llvm"):
             os.environ["SCEPTER_BACKEND"] = backend
-            run(py(), str(ROOT / "tools" / "sct_test.py"), "--backend", "native")
+            run(py(), str(ROOT / "tools" / "scep_test.py"), "--backend", "native")
         os.environ.pop("SCEPTER_BACKEND", None)
         if "--full" in args:
             run(py(), str(ROOT / "tools" / "backend_diff.py"))
@@ -258,12 +258,12 @@ def lox(args: list[str]) -> None:
 
 
 def examples(args: list[str]) -> None:
-    run(py(), str(ROOT / "tools" / "sct_test.py"), *args)
+    run(py(), str(ROOT / "tools" / "scep_test.py"), *args)
 
 
-def sct(args: list[str]) -> None:
+def scep(args: list[str]) -> None:
     if len(args) != 1:
-        print('usage: python tasks.py sct "<file.sct>"', file=sys.stderr)
+        print('usage: python tasks.py scep "<file.scep>"', file=sys.stderr)
         sys.exit(2)
     # The prototype is not installed; point Python at it for the child process.
     os.environ["PYTHONPATH"] = str(ROOT / "prototype")
@@ -305,8 +305,9 @@ TASKS: dict[str, tuple[Callable[[list[str]], None], str]] = {
         "race the last release; fails when a row is 5% slower (--record NAME, --only orb|c)",
     ),
     "lox": (lox, "run the Lox suite, e.g. lox --upto 8 (also --only NN, -v)"),
-    "examples": (examples, "run examples/*.sct against their # expect lines (--only NN, -v)"),
-    "sct": (sct, 'run one Scepter file, e.g. sct "examples/01_hello.sct"'),
+    "examples": (examples, "run examples/*.scep against their # expect lines (--only NN, -v)"),
+    "scep": (scep, 'run one Scepter file, e.g. scep "examples/01_hello.scep"'),
+    "sct": (scep, "the old name of scep, until v0.6"),
     "help": (help_, "list the tasks"),
 }
 

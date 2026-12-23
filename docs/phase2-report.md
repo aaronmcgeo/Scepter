@@ -1,7 +1,7 @@
 # Phase 2 report: the Stage 0 compiler (v0.1.0)
 
 Phase 2 ran on 2026-12-21 in autonomous mode (PHASE2_PROMPT.md, CLAUDE.md "Working mode: autonomous
-(Phase 2)"). The goal: `scepter`, a native compiler in Rust that turns `.sct` files into executables by
+(Phase 2)"). The goal: `scepter`, a native compiler in Rust that turns `.scep` files into executables by
 emitting C11, released as v0.1.0.
 
 ## What was built
@@ -13,7 +13,7 @@ emitting C11, released as v0.1.0.
 - **`runtime/`**: a small C11 runtime embedded in the compiler.
 - **Tests**: unit and snapshot tests per crate; 75 conformance programs; a corpus of 348 programs
   harvested from the prototype's tests; three differential testers (`tools/frontend_diff.py`,
-  `tools/sct_test.py --backend both`, `tools/run_diff.py`); a mutation test.
+  `tools/scep_test.py --backend both`, `tools/run_diff.py`); a mutation test.
 - **Benchmarks**: `bench/` with C references and `bench/RESULTS.md`.
 - **Docs**: README quick start, architecture, this report, CHANGELOG, study notes
   `docs/study/phase2-M1.md` to `phase2-M7.md`, devlog 003 (draft).

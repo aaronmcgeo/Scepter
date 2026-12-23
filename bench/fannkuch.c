@@ -1,4 +1,4 @@
-/* Benchmark reference for bench/fannkuch.sct, written by hand in C. */
+/* Benchmark reference for bench/fannkuch.scep, written by hand in C. */
 #include <stdio.h>
 
 #define N 10

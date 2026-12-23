@@ -2,30 +2,39 @@
 //! next to it (and into the language server). The sources live in `stdlib/`; add each new module to `FILES`.
 
 pub const FILES: &[(&str, &str)] = &[
-    ("orb.sct", include_str!("../../../stdlib/orb.sct")),
-    ("orb/data.sct", include_str!("../../../stdlib/orb/data.sct")),
-    ("orb/nn.sct", include_str!("../../../stdlib/orb/nn.sct")),
+    ("orb.scep", include_str!("../../../stdlib/orb.scep")),
     (
-        "orb/optim.sct",
-        include_str!("../../../stdlib/orb/optim.sct"),
+        "orb/data.scep",
+        include_str!("../../../stdlib/orb/data.scep"),
     ),
-    ("std/env.sct", include_str!("../../../stdlib/std/env.sct")),
-    ("std/fmt.sct", include_str!("../../../stdlib/std/fmt.sct")),
-    ("std/fs.sct", include_str!("../../../stdlib/std/fs.sct")),
-    ("std/io.sct", include_str!("../../../stdlib/std/io.sct")),
-    ("std/math.sct", include_str!("../../../stdlib/std/math.sct")),
+    ("orb/nn.scep", include_str!("../../../stdlib/orb/nn.scep")),
     (
-        "std/random.sct",
-        include_str!("../../../stdlib/std/random.sct"),
+        "orb/optim.scep",
+        include_str!("../../../stdlib/orb/optim.scep"),
+    ),
+    ("std/env.scep", include_str!("../../../stdlib/std/env.scep")),
+    ("std/fmt.scep", include_str!("../../../stdlib/std/fmt.scep")),
+    ("std/fs.scep", include_str!("../../../stdlib/std/fs.scep")),
+    ("std/io.scep", include_str!("../../../stdlib/std/io.scep")),
+    (
+        "std/math.scep",
+        include_str!("../../../stdlib/std/math.scep"),
     ),
     (
-        "std/string.sct",
-        include_str!("../../../stdlib/std/string.sct"),
+        "std/random.scep",
+        include_str!("../../../stdlib/std/random.scep"),
     ),
-    ("std/time.sct", include_str!("../../../stdlib/std/time.sct")),
+    (
+        "std/string.scep",
+        include_str!("../../../stdlib/std/string.scep"),
+    ),
+    (
+        "std/time.scep",
+        include_str!("../../../stdlib/std/time.scep"),
+    ),
 ];
 
-/// The source of a standard-library file such as `std/math.sct`.
+/// The source of a standard-library file such as `std/math.scep`.
 pub fn find(name: &str) -> Option<&'static str> {
     FILES
         .iter()

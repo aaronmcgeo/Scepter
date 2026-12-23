@@ -5,7 +5,7 @@ use scepter_syntax::source::Source;
 use scepter_syntax::tokens::{Token, TokenKind as K, TokenValue};
 
 fn tokens(text: &str) -> Vec<Token> {
-    lex(&Source::new("t.sct", text)).expect("lexing should succeed")
+    lex(&Source::new("t.scep", text)).expect("lexing should succeed")
 }
 
 fn kinds(text: &str) -> Vec<K> {
@@ -13,7 +13,7 @@ fn kinds(text: &str) -> Vec<K> {
 }
 
 fn error(text: &str) -> scepter_syntax::diagnostics::Diagnostic {
-    let err = lex(&Source::new("t.sct", text)).expect_err("lexing should fail");
+    let err = lex(&Source::new("t.scep", text)).expect_err("lexing should fail");
     assert_eq!(
         err.diagnostics.len(),
         1,

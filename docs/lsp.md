@@ -11,7 +11,7 @@ compiler's own lexer, parser, checker and formatter, so an editor never disagree
 | Diagnostics while typing | `publishDiagnostics` | sent 200 ms after the last edit; same codes, places and texts as `scepter check` |
 | Hover | `hover` | types, tensor shapes, signatures, `##` comments; the type of any expression |
 | Go to definition, to type definition | `definition`, `typeDefinition` | also into the standard library |
-| Find references | `references` | in every `.sct` file of the workspace, open or not |
+| Find references | `references` | in every `.scep` file of the workspace, open or not |
 | Highlight a name | `documentHighlight` | reads and writes |
 | Outline, search by name | `documentSymbol`, `workspace/symbol` | |
 | Formatting | `formatting`, `rangeFormatting` | `scepter fmt`; only the lines that change |

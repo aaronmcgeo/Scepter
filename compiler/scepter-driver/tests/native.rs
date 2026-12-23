@@ -73,7 +73,7 @@ fn programs() -> Vec<PathBuf> {
             .unwrap()
             .filter_map(Result::ok)
             .map(|e| e.path())
-            .filter(|p| p.extension().is_some_and(|e| e == "sct"))
+            .filter(|p| p.extension().is_some_and(|e| e == "scep"))
             .collect();
         files.sort();
         out.extend(files);
@@ -189,7 +189,7 @@ fn every_program_runs_correctly_in_a_release_build() {
 #[test]
 fn emit_c_prints_a_c_file_without_a_c_compiler() {
     let out = Command::new(SCEPTER)
-        .args(["emit-c", "examples/01_hello.sct"])
+        .args(["emit-c", "examples/01_hello.scep"])
         .current_dir(root())
         .output()
         .unwrap();
@@ -201,7 +201,7 @@ fn emit_c_prints_a_c_file_without_a_c_compiler() {
 #[test]
 fn compile_errors_exit_with_65_and_print_the_diagnostic() {
     let out = Command::new(SCEPTER)
-        .args(["run", "examples/16_error_types.sct"])
+        .args(["run", "examples/16_error_types.scep"])
         .current_dir(root())
         .output()
         .unwrap();
@@ -214,7 +214,7 @@ fn usage_errors_exit_with_2() {
     let out = Command::new(SCEPTER).args(["run"]).output().unwrap();
     assert_eq!(out.status.code(), Some(2));
     let out = Command::new(SCEPTER)
-        .args(["run", "no-such-file.sct"])
+        .args(["run", "no-such-file.scep"])
         .output()
         .unwrap();
     assert_eq!(out.status.code(), Some(2));
@@ -225,6 +225,53 @@ fn the_version_flag_works() {
     let out = Command::new(SCEPTER).arg("--version").output().unwrap();
     let want = format!("scepter {}", env!("CARGO_PKG_VERSION"));
     assert!(String::from_utf8_lossy(&out.stdout).starts_with(&want));
+}
+
+/// DQ-67 of the decision log: `.sct` works until v0.6, with a warning.
+#[test]
+fn the_old_file_extension_still_works_and_warns() {
+    let dir = std::env::temp_dir().join(format!("scepter old {}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let write = |name: &str, text: &str| fs::write(dir.join(name), text).unwrap();
+    let check = |name: &str| {
+        let out = Command::new(SCEPTER)
+            .args(["check", name])
+            .current_dir(&dir)
+            .output()
+            .unwrap();
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+    write(
+        "a.sct",
+        "import geo\n\n\ndef main():\n    print(geo.two())\n",
+    );
+    write("geo.sct", "def two() -> i64:\n    return 2\n");
+    let (code, err) = check("a.sct");
+    assert_eq!(code, Some(0), "{err}");
+    assert_eq!(err.matches("warning[E0309]").count(), 2, "{err}");
+    assert!(
+        err.contains(" --> geo.sct") && err.contains("rename the file to `a.scep`"),
+        "{err}"
+    );
+
+    // With both, the new one counts, and nobody is warned.
+    write(
+        "a.scep",
+        "import geo\n\n\ndef main():\n    print(geo.three())\n",
+    );
+    write("geo.scep", "def three() -> i64:\n    return 3\n");
+    assert_eq!(check("a.scep"), (Some(0), String::new()));
+    // A module that is not there is looked for under its new name.
+    write("b.scep", "import nope\n\n\ndef main():\n    pass\n");
+    let (code, err) = check("b.scep");
+    assert!(
+        code == Some(65) && err.contains("nope.scep") && !err.contains("E0309"),
+        "{err}"
+    );
+    fs::remove_dir_all(&dir).unwrap();
 }
 
 // ---- scepter fmt ----
@@ -253,7 +300,7 @@ fn fmt(args: &[&str], input: &str) -> (Option<i32>, String) {
 fn fmt_changes_files_and_check_only_reports_them() {
     let dir = std::env::temp_dir().join(format!("scepter fmt {}", std::process::id()));
     fs::create_dir_all(dir.join("inner")).unwrap();
-    let (a, b) = (dir.join("a.sct"), dir.join("inner/b.sct"));
+    let (a, b) = (dir.join("a.scep"), dir.join("inner/b.scep"));
     let (ugly, good) = (
         "N :i64=1
 ",
@@ -268,7 +315,7 @@ fn fmt_changes_files_and_check_only_reports_them() {
     let (code, out) = fmt(&["--check", folder], "");
     assert_eq!(code, Some(1));
     assert!(
-        out.trim_end().ends_with("a.sct") && out.lines().count() == 1,
+        out.trim_end().ends_with("a.scep") && out.lines().count() == 1,
         "{out}"
     );
     assert_eq!(fs::read_to_string(&a).unwrap(), ugly);
@@ -338,5 +385,5 @@ fn fmt_reads_stdin_for_editors() {
         Some(65)
     );
     assert_eq!(fmt(&[], "").0, Some(2));
-    assert_eq!(fmt(&["no such file.sct"], "").0, Some(2));
+    assert_eq!(fmt(&["no such file.scep"], "").0, Some(2));
 }

@@ -1,6 +1,6 @@
 """Differential test of the front end: the Rust compiler against the Python prototype.
 
-For every `.sct` file it runs the prototype (in this process) and `scepter check --dump-tokens` /
+For every `.scep` file it runs the prototype (in this process) and `scepter check --dump-tokens` /
 `--dump-ast` and requires the two to agree on stdout, stderr and the exit code. With `--fuzz N` it
 also mutates the example programs (one random byte or line change, seeded) and compares those too:
 that exercises every lexer and parser error path with inputs nobody wrote by hand.
@@ -140,9 +140,9 @@ def main() -> int:
         return 2
     files = [Path(f) for f in args.files] or sorted(
         [
-            *(ROOT / "examples").glob("*.sct"),
-            *(ROOT / "tests" / "conformance").glob("*.sct"),
-            *(ROOT / "tests" / "corpus").glob("*.sct"),
+            *(ROOT / "examples").glob("*.scep"),
+            *(ROOT / "tests" / "conformance").glob("*.scep"),
+            *(ROOT / "tests" / "corpus").glob("*.scep"),
         ]
     )
     rng = random.Random(args.seed)
@@ -161,7 +161,7 @@ def main() -> int:
             mutated = text
             for _ in range(rng.choice([1, 1, 2, 3])):
                 mutated = mutate(mutated, rng)
-            problems += compare(f"fuzz_{n}.sct", mutated, tmp)
+            problems += compare(f"fuzz_{n}.scep", mutated, tmp)
             count += 1
             if problems and len(problems) > 30:
                 break

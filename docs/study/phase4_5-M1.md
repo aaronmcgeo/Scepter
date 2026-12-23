@@ -12,14 +12,14 @@ vector type a program uses.
 - *Masks instead of branches*: a lane cannot branch on its own, so a comparison gives all-ones or zero per
   lane and `select` picks. In C: `r[i] = m[i] ? a[i] : b[i]`, but without a jump.
 - *One rounding*: `fma(a, b, c)` keeps the digits that `a * b` would lose before adding `c`. The test
-  `tests/native/09_vec_extended.sct` shows the two differ.
+  `tests/native/09_vec_extended.scep` shows the two differ.
 - *Proof before speed*: a loop that writes `out[i]` and reads `a[i]` can only be vectorized once the
   compiler knows the two are different lists. Scepter checks that once, in a guard before the loop, and
   keeps a plain copy of the loop for when they are the same.
 
 **Three things to try**
 
-1. In `tests/native/09_vec_extended.sct`, replace `fma(x, y, z)` with `x * y + z` and compare the output.
+1. In `tests/native/09_vec_extended.scep`, replace `fma(x, y, z)` with `x * y + z` and compare the output.
 2. Run `python tools/alias_test.py`, then edit `compiler/scepter-vizier/src/loops.rs` to stop proving
    anything, and run it again.
 3. Write a dot product with `vec[f32, 8]` and compare its time with a plain `for` loop over a list.

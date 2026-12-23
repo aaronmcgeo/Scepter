@@ -1,7 +1,7 @@
 # A small GPT that learns to write like Shakespeare, one character at a time.
 #
 #     python examples/ai/get_data.py          (once: downloads the text)
-#     scepter run --release examples/ai/tiny_gpt.sct -- [--steps 1000] [--device gpu] [--layers 4]
+#     scepter run --release examples/ai/tiny_gpt.scep -- [--steps 1000] [--device gpu] [--layers 4]
 #
 # docs/demos.md explains it and shows a loss curve and a sample.
 

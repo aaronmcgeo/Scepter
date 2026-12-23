@@ -30,7 +30,7 @@ DIRS = [
 ]
 STDIN_LINE = re.compile(r"#\s*stdin: ?(.*)")
 # Programs that expect an overflow or a stack overflow describe the debug build (release builds
-# wrap, and a runaway recursion may become an endless loop): skipped in release, like sct_test.py.
+# wrap, and a runaway recursion may become an endless loop): skipped in release, like scep_test.py.
 DEBUG_ONLY = re.compile(r"#\s*expect runtime error\[(E0503|E0504)\]")
 TIMEOUT_S = 120
 
@@ -81,7 +81,7 @@ def main() -> int:
     ap.add_argument("--release-only", action="store_true")
     ap.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 4)
     args = ap.parse_args()
-    programs = sorted(p for d in DIRS for p in (ROOT / d).glob("*.sct"))
+    programs = sorted(p for d in DIRS for p in (ROOT / d).glob("*.scep"))
     modes = [True] if args.release_only else [False, True]
     jobs = [(p, m) for m in modes for p in programs]
     with ThreadPoolExecutor(args.jobs) as pool:

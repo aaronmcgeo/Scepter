@@ -207,6 +207,11 @@ def record(name: str, text: str) -> None:
     path.write_text(f"{old[:at]}\n## {name}\n\n{text}\n{old[at:]}", encoding="utf-8", newline="\n")
 
 
+def program(home: Path, name: str) -> str:
+    """Releases before v0.5 have `.sct` files."""
+    return next(f for f in (f"{name}.scep", f"{name}.sct") if (home / f).exists())
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", help="a tag; the last release if left out")
@@ -227,11 +232,14 @@ def main() -> int:
     for who, compiler in compilers.items():
         for what in ORB if args.only != "c" else ():
             exes[f"orb {what} {who}"] = build(
-                compiler, homes[who], f"bench/phase4/{what}.sct", f"orb-{what}-{who}"
+                compiler,
+                homes[who],
+                program(homes[who], f"bench/phase4/{what}"),
+                f"orb-{what}-{who}",
             )
         for what in BENCHMARKS if args.only != "orb" else ():
             exes[f"{what} {who}"] = build(
-                compiler, homes[who], f"bench/{what}.sct", f"{what}-{who}"
+                compiler, homes[who], program(homes[who], f"bench/{what}"), f"{what}-{who}"
             )
     if args.only != "orb":
         for what in BENCHMARKS:

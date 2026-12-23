@@ -58,8 +58,8 @@ def main():
 ";
 
 fn geometry(name: &str) -> Editor {
-    let mut e = Editor::new(name, &[("geo.sct", GEO), ("main.sct", MAIN)]);
-    e.open("main.sct", MAIN);
+    let mut e = Editor::new(name, &[("geo.scep", GEO), ("main.scep", MAIN)]);
+    e.open("main.scep", MAIN);
     e
 }
 
@@ -68,8 +68,8 @@ fn geometry(name: &str) -> Editor {
 #[test]
 fn diagnostics_follow_the_typing() {
     let mut e = Editor::new("typing", &[]);
-    e.open("a.sct", "def main():\n    x = 1\n    print(y)\n");
-    let found = e.diagnostics("a.sct");
+    e.open("a.scep", "def main():\n    x = 1\n    print(y)\n");
+    let found = e.diagnostics("a.scep");
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0]["code"], "E0301");
     assert_eq!(
@@ -88,21 +88,21 @@ fn diagnostics_follow_the_typing() {
 
     let y =
         json!({ "start": { "line": 2, "character": 10 }, "end": { "line": 2, "character": 11 } });
-    e.change("a.sct", 2, json!([{ "range": y, "text": "x" }]));
-    assert_eq!(e.diagnostics("a.sct"), Vec::<Value>::new());
+    e.change("a.scep", 2, json!([{ "range": y, "text": "x" }]));
+    assert_eq!(e.diagnostics("a.scep"), Vec::<Value>::new());
 }
 
 #[test]
 fn many_quick_edits_give_one_answer() {
     let mut e = Editor::new("quick", &[]);
-    e.open("a.sct", "def main():\n    pass\n");
-    assert!(e.diagnostics("a.sct").is_empty());
+    e.open("a.scep", "def main():\n    pass\n");
+    assert!(e.diagnostics("a.scep").is_empty());
     let started = Instant::now();
     for i in 0..20 {
         let text = format!("def main():\n    print(nope{i})\n");
-        e.change("a.sct", i + 2, json!([{ "text": text }]));
+        e.change("a.scep", i + 2, json!([{ "text": text }]));
     }
-    let found = e.diagnostics("a.sct");
+    let found = e.diagnostics("a.scep");
     let message = found[0]["message"].as_str().unwrap();
     assert!(
         message.contains("nope19"),
@@ -117,28 +117,38 @@ fn many_quick_edits_give_one_answer() {
 #[test]
 fn an_error_in_a_module_is_shown_there_and_goes_away() {
     let bad = GEO.replace("v * 2.0", "v * oops");
-    let mut e = Editor::new("modules", &[("geo.sct", &bad), ("main.sct", MAIN)]);
-    e.open("main.sct", MAIN);
-    assert!(e.diagnostics("main.sct").is_empty());
-    let found = e.diagnostics("geo.sct");
+    let mut e = Editor::new("modules", &[("geo.scep", &bad), ("main.scep", MAIN)]);
+    e.open("main.scep", MAIN);
+    assert!(e.diagnostics("main.scep").is_empty());
+    let found = e.diagnostics("geo.scep");
     assert_eq!((found.len(), &found[0]["code"]), (1, &json!("E0301")));
     // Open the module: it is checked as a module, so nobody asks it for a `main`.
-    e.open("geo.sct", GEO);
-    assert!(e.diagnostics("geo.sct").is_empty());
+    e.open("geo.scep", GEO);
+    assert!(e.diagnostics("geo.scep").is_empty());
     // An edit in the module reaches the file that imports it.
     let renamed = GEO.replace("def double", "def triple");
-    e.change("geo.sct", 2, json!([{ "text": renamed }]));
-    assert_eq!(e.diagnostics("main.sct")[0]["code"], "E0308");
+    e.change("geo.scep", 2, json!([{ "text": renamed }]));
+    assert_eq!(e.diagnostics("main.scep")[0]["code"], "E0308");
+}
+
+#[test]
+fn files_with_the_old_extension_are_understood() {
+    let mut e = Editor::new("old", &[("geo.sct", GEO), ("main.sct", MAIN)]);
+    e.open("main.sct", MAIN);
+    assert_eq!(e.diagnostics("main.sct"), Vec::<Value>::new());
+    // Not a program without `main`, but the module that main.sct imports.
+    e.open("geo.sct", GEO);
+    assert_eq!(e.diagnostics("geo.sct"), Vec::<Value>::new());
 }
 
 #[test]
 fn a_second_definition_points_to_the_first() {
     let mut e = Editor::new("twice", &[]);
     e.open(
-        "a.sct",
+        "a.scep",
         "def f():\n    pass\n\n\ndef f():\n    pass\n\n\ndef main():\n    f()\n",
     );
-    let found = e.diagnostics("a.sct");
+    let found = e.diagnostics("a.scep");
     assert_eq!(found[0]["code"], "E0302");
     let related = &found[0]["relatedInformation"][0];
     assert_eq!(
@@ -193,7 +203,7 @@ fn shown(d: &Value) -> (String, u64, u64, String) {
 }
 
 fn group_had_errors(text: &str) -> bool {
-    !checked("x/main.sct", text).is_empty()
+    !checked("x/main.scep", text).is_empty()
 }
 
 #[test]
@@ -207,18 +217,18 @@ fn the_editor_says_exactly_what_the_compiler_says() {
                 let files = fs::read_dir(repo().join(dir)).unwrap();
                 paths.extend(files.map(|f| f.unwrap().path()));
             }
-            paths.retain(|p| p.extension().is_some_and(|x| x == "sct"));
+            paths.retain(|p| p.extension().is_some_and(|x| x == "scep"));
             paths.sort();
             let (mut files, mut with_errors) = (0, 0);
             for group in paths.chunks(50) {
                 let text = |p: &PathBuf| fs::read_to_string(p).unwrap().replace("\r\n", "\n");
-                let name = |k: usize| format!("p{k}.sct");
+                let name = |k: usize| format!("p{k}.scep");
                 for (k, p) in group.iter().enumerate() {
                     e.open(&name(k), &text(p));
                 }
                 for (k, p) in group.iter().enumerate() {
                     let mut got: Vec<_> = e.diagnostics(&name(k)).iter().map(shown).collect();
-                    let mut want = checked("x/main.sct", &text(p));
+                    let mut want = checked("x/main.scep", &text(p));
                     // The names of missing files differ: the program is somewhere else.
                     for m in got.iter_mut().chain(&mut want) {
                         if m.0 == "E0306" {
@@ -256,7 +266,7 @@ fn the_editor_says_exactly_what_the_compiler_says() {
 #[test]
 fn hover_shows_types_signatures_and_docs() {
     let mut e = geometry("hover");
-    let mut at = |what: &str| e.hover("main.sct", find(MAIN, what));
+    let mut at = |what: &str| e.hover("main.scep", find(MAIN, what));
     let code = |text: &str| format!("```scepter\n{text}\n```");
     assert_eq!(at("|p = Point"), code("(variable) p: geo.Point"));
     assert_eq!(
@@ -303,8 +313,8 @@ def main():
 #[test]
 fn hover_shows_tensor_shapes() {
     let mut e = Editor::new("shapes", &[]);
-    e.open("net.sct", NET);
-    let mut at = |what: &str| e.hover("net.sct", find(NET, what));
+    e.open("net.scep", NET);
+    let mut at = |what: &str| e.hover("net.scep", find(NET, what));
     assert!(at("|y = x").contains("(variable) y: Tensor[f32, B, 10]"));
     assert!(at("|z = y").contains("(variable) z: Tensor[f32, 10, B]"));
     assert!(at("x |@ w").contains("Tensor[f32, B, 10]"));
@@ -334,11 +344,11 @@ fn a_broken_line_does_not_hide_the_rest() {
             "def f(a: i64) -> i64:\n    return a\n\n\ndef main():\n    p = f(1)\n{broken}\n    r = p + 1\n    print(r)\n\n\ndef g():\n    s = 1.5\n    print(s)\n"
         );
         let mut e = Editor::new("broken", &[]);
-        e.open("a.sct", &text);
-        assert!(!e.diagnostics("a.sct").is_empty(), "{broken}");
-        let hover = e.hover("a.sct", find(&text, "|s = 1.5"));
+        e.open("a.scep", &text);
+        assert!(!e.diagnostics("a.scep").is_empty(), "{broken}");
+        let hover = e.hover("a.scep", find(&text, "|s = 1.5"));
         assert!(hover.contains("s: f64"), "after {broken:?}: {hover}");
-        let hover = e.hover("a.sct", find(&text, "|p = f(1)"));
+        let hover = e.hover("a.scep", find(&text, "|p = f(1)"));
         assert!(hover.contains("p: i64"), "before {broken:?}: {hover}");
     }
 }
@@ -349,24 +359,27 @@ fn a_broken_line_does_not_hide_the_rest() {
 fn go_to_definition_and_type_definition() {
     let mut e = geometry("definition");
     let mut at = |method: &str, what: &str| {
-        let answer = e.at(method, "main.sct", find(MAIN, what));
+        let answer = e.at(method, "main.scep", find(MAIN, what));
         e.places(&answer).join(" ")
     };
-    assert_eq!(at("definition", "+= |double"), "geo.sct:16:4-10");
-    assert_eq!(at("definition", "p.|length"), "geo.sct:6:8-14");
-    assert_eq!(at("definition", "print(|total"), "main.sct:16:4-9");
-    assert_eq!(at("definition", "geo.|Shape)"), "geo.sct:10:5-10");
+    assert_eq!(at("definition", "+= |double"), "geo.scep:16:4-10");
+    assert_eq!(at("definition", "p.|length"), "geo.scep:6:8-14");
+    assert_eq!(at("definition", "print(|total"), "main.scep:16:4-9");
+    assert_eq!(at("definition", "geo.|Shape)"), "geo.scep:10:5-10");
     assert_eq!(
         at("definition", "|geo.Shape)"),
-        "geo.sct:0:0-0",
+        "geo.scep:0:0-0",
         "a module is its file"
     );
-    assert_eq!(at("definition", "import Point, |double"), "geo.sct:16:4-10");
-    assert_eq!(at("definition", "Shape.|Circle(1"), "geo.sct:11:4-10");
-    assert_eq!(at("definition", "return |r *"), "main.sct:8:20-21");
+    assert_eq!(
+        at("definition", "import Point, |double"),
+        "geo.scep:16:4-10"
+    );
+    assert_eq!(at("definition", "Shape.|Circle(1"), "geo.scep:11:4-10");
+    assert_eq!(at("definition", "return |r *"), "main.scep:8:20-21");
     assert_eq!(at("definition", "|print"), "nowhere:null:null-null");
-    assert_eq!(at("typeDefinition", "(|p.length"), "geo.sct:1:7-12");
-    assert_eq!(at("typeDefinition", "match |s"), "geo.sct:10:5-10");
+    assert_eq!(at("typeDefinition", "(|p.length"), "geo.scep:1:7-12");
+    assert_eq!(at("typeDefinition", "match |s"), "geo.scep:10:5-10");
     assert_eq!(
         at("typeDefinition", "print(|total"),
         "nowhere:null:null-null"
@@ -376,10 +389,10 @@ fn go_to_definition_and_type_definition() {
 #[test]
 fn definitions_in_the_standard_library_can_be_opened() {
     let mut e = Editor::new("library", &[]);
-    e.open("net.sct", NET);
-    let answer = e.at("definition", "net.sct", find(NET, "nn.|linear"));
+    e.open("net.scep", NET);
+    let answer = e.at("definition", "net.scep", find(NET, "nn.|linear"));
     let uri = answer["uri"].as_str().unwrap();
-    assert!(uri.ends_with("stdlib/orb/nn.sct"), "{uri}");
+    assert!(uri.ends_with("stdlib/orb/nn.scep"), "{uri}");
     let path = uri
         .trim_start_matches("file:///")
         .replace("%3A", ":")
@@ -398,33 +411,33 @@ fn definitions_in_the_standard_library_can_be_opened() {
 fn references_reach_every_file() {
     let other = "from geo import double\n\n\ndef main():\n    print(double(1.0))\n";
     let files = [
-        ("geo.sct", GEO),
-        ("main.sct", MAIN),
-        ("sub/x.sct", MAIN),
-        ("other.sct", other),
+        ("geo.scep", GEO),
+        ("main.scep", MAIN),
+        ("sub/x.scep", MAIN),
+        ("other.scep", other),
     ];
     let mut e = Editor::new("references", &files);
-    e.open("main.sct", MAIN);
-    let answer = e.at("references", "main.sct", find(MAIN, "+= |double"));
-    // `sub/x.sct` imports `sub/geo.sct`, which does not exist: that is another `double`.
+    e.open("main.scep", MAIN);
+    let answer = e.at("references", "main.scep", find(MAIN, "+= |double"));
+    // `sub/x.scep` imports `sub/geo.scep`, which does not exist: that is another `double`.
     let want = [
-        "geo.sct:16:4-10",
-        "main.sct:18:17-23",
-        "main.sct:1:23-29",
-        "other.sct:0:16-22",
-        "other.sct:4:10-16",
+        "geo.scep:16:4-10",
+        "main.scep:18:17-23",
+        "main.scep:1:23-29",
+        "other.scep:0:16-22",
+        "other.scep:4:10-16",
     ];
     assert_eq!(e.places(&answer), want);
     // From the definition, in a file that is not open yet, and for a field.
-    e.open("geo.sct", GEO);
-    let answer = e.at("references", "geo.sct", find(GEO, "def |double"));
+    e.open("geo.scep", GEO);
+    let answer = e.at("references", "geo.scep", find(GEO, "def |double"));
     assert_eq!(e.places(&answer), want);
-    let answer = e.at("references", "geo.sct", find(GEO, "|x: f64"));
+    let answer = e.at("references", "geo.scep", find(GEO, "|x: f64"));
     let want = [
-        "geo.sct:2:4-5",
-        "geo.sct:7:25-26",
-        "geo.sct:7:34-35",
-        "main.sct:15:14-15",
+        "geo.scep:2:4-5",
+        "geo.scep:7:25-26",
+        "geo.scep:7:34-35",
+        "main.scep:15:14-15",
     ];
     assert_eq!(e.places(&answer), want);
 }
@@ -442,9 +455,9 @@ def main():
         print(x, i)
 ";
     let mut e = Editor::new("scopes", &[]);
-    e.open("a.sct", text);
+    e.open("a.scep", text);
     let mut at = |what: &str| {
-        let found = e.at("documentHighlight", "a.sct", find(text, what));
+        let found = e.at("documentHighlight", "a.scep", find(text, what));
         let found = found.as_array().unwrap().iter();
         let line = |h: &Value| h["range"]["start"]["line"].as_u64().unwrap();
         found.map(|h| (line(h), h["kind"] == 3)).collect::<Vec<_>>()
@@ -459,8 +472,8 @@ def main():
 #[test]
 fn the_outline_has_members_and_whole_ranges() {
     let mut e = geometry("outline");
-    e.open("geo.sct", GEO);
-    let answer = e.about("documentSymbol", "geo.sct");
+    e.open("geo.scep", GEO);
+    let answer = e.about("documentSymbol", "geo.scep");
     let line = |s: &Value| {
         format!(
             "{} {} {} {}-{}",
@@ -510,24 +523,24 @@ fn workspace_symbols_are_found_by_some_of_their_letters() {
 fn formatting_is_scepter_fmt() {
     let ugly = "def main():\n    x=1\n    y = 2\n    print( x,y )\n";
     let mut e = Editor::new("format", &[]);
-    e.open("a.sct", ugly);
-    let edits = e.about("formatting", "a.sct");
+    e.open("a.scep", ugly);
+    let edits = e.about("formatting", "a.scep");
     assert_eq!(
         edits.as_array().unwrap().len(),
         2,
         "only the lines that change"
     );
     let params = json!({
-        "textDocument": { "uri": e.uri("a.sct") },
+        "textDocument": { "uri": e.uri("a.scep") },
         "range": { "start": { "line": 1, "character": 0 }, "end": { "line": 2, "character": 0 } },
         "options": { "tabSize": 4, "insertSpaces": true },
     });
     let edits = e.request("textDocument/rangeFormatting", params);
     assert_eq!(edits.as_array().unwrap().len(), 1);
     assert_eq!(edits[0]["newText"], "    x = 1\n");
-    e.change("a.sct", 2, json!([{ "text": "def main(\n" }]));
+    e.change("a.scep", 2, json!([{ "text": "def main(\n" }]));
     assert_eq!(
-        e.about("formatting", "a.sct"),
+        e.about("formatting", "a.scep"),
         Value::Null,
         "not with an error in it"
     );
@@ -542,7 +555,7 @@ fn unknown_requests_and_files_are_answered() {
     assert_eq!(error["code"], -32601);
     let error = e.ask("textDocument/hover", json!({ "x": 1 })).unwrap_err();
     assert_eq!(error["code"], -32602);
-    assert_eq!(e.at("hover", "not there.sct", (0, 0)), Value::Null);
+    assert_eq!(e.at("hover", "not there.scep", (0, 0)), Value::Null);
     e.notify("$/cancelRequest", json!({ "id": 1 }));
     // A message that makes no sense is logged, and the server goes on.
     e.notify("textDocument/didOpen", json!({ "textDocument": 7 }));
@@ -550,7 +563,7 @@ fn unknown_requests_and_files_are_answered() {
         "textDocument/didChange",
         json!({ "textDocument": { "uri": "::", "version": 1 } }),
     );
-    assert_eq!(e.at("hover", "not there.sct", (0, 0)), Value::Null);
+    assert_eq!(e.at("hover", "not there.scep", (0, 0)), Value::Null);
     assert_eq!(e.log.len(), 2, "{:?}", e.log);
     assert_eq!(e.request("shutdown", Value::Null), Value::Null);
 }
@@ -575,8 +588,8 @@ fn a_long_file_is_checked_quickly() {
     let text = long_program(1000);
     assert!((990..1030).contains(&text.lines().count()));
     let mut e = Editor::new("latency", &[]);
-    e.open("a.sct", &text);
-    assert_eq!(e.diagnostics("a.sct"), Vec::<Value>::new());
+    e.open("a.scep", &text);
+    assert_eq!(e.diagnostics("a.scep"), Vec::<Value>::new());
     let mut times = Vec::new();
     for i in 0..11 {
         // Break and repair the last line; what counts is the time after the pause of 200 ms.
@@ -587,8 +600,8 @@ fn a_long_file_is_checked_quickly() {
         };
         let changed = text.replace("print(1)", new);
         let started = Instant::now();
-        e.change("a.sct", i + 2, json!([{ "text": changed }]));
-        assert_eq!(e.diagnostics("a.sct").len(), usize::from(i % 2 == 0));
+        e.change("a.scep", i + 2, json!([{ "text": changed }]));
+        assert_eq!(e.diagnostics("a.scep").len(), usize::from(i % 2 == 0));
         times.push(started.elapsed().saturating_sub(Duration::from_millis(200)));
     }
     // The slowest question: what follows a dot on a line that does not parse yet.
@@ -597,12 +610,12 @@ fn a_long_file_is_checked_quickly() {
         "s = S3(1.0, [])
     print(s.",
     );
-    e.change("a.sct", 99, json!([{ "text": unfinished }]));
+    e.change("a.scep", 99, json!([{ "text": unfinished }]));
     let at = find(&unfinished, "print(s.|");
     let mut waits = Vec::new();
     for _ in 0..11 {
         let started = Instant::now();
-        let offered = e.at("completion", "a.sct", at);
+        let offered = e.at("completion", "a.scep", at);
         waits.push(started.elapsed());
         assert_eq!(offered.as_array().unwrap().len(), 3);
     }

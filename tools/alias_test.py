@@ -71,7 +71,7 @@ def main() -> int:
     ok = True
     with tempfile.TemporaryDirectory() as t:
         tmp = Path(t)
-        prog = tmp / "mix.sct"
+        prog = tmp / "mix.scep"
         prog.write_text(PROGRAM, encoding="utf-8", newline="\n")
         if with_llvm:
             ir = scepter("emit-llvm", str(prog), "--release")

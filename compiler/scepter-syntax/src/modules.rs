@@ -1,7 +1,7 @@
 //! Modules (DQ-36): load every file a program imports and merge them into one `Module`.
 //! A port of `prototype/scepter_proto/modules.py`.
 //!
-//! A file is a module. `import geometry.shapes` loads `geometry/shapes.sct` next to the main file;
+//! A file is a module. `import geometry.shapes` loads `geometry/shapes.scep` next to the main file;
 //! `std.*` comes from the standard library. Every top-level name of an imported module is renamed
 //! to its qualified form (`geometry.shapes.area`) and every reference to it is rewritten, so the
 //! checker and the rest of the compiler see one ordinary program whose names contain dots.
@@ -161,7 +161,7 @@ pub fn is_library(path: &[String]) -> bool {
 
 /// The name shown for module `path` imported from a main file called `main_name`.
 pub fn shown_name(path: &[String], main_name: &str) -> String {
-    let rel = format!("{}.sct", path.join("/"));
+    let rel = format!("{}.scep", path.join("/"));
     if is_library(path) {
         return rel;
     }
@@ -169,6 +169,22 @@ pub fn shown_name(path: &[String], main_name: &str) -> String {
         Some((dir, _)) if !dir.is_empty() && dir != "." => format!("{dir}/{rel}"),
         _ => rel,
     }
+}
+
+/// The name a file would have with the extension of v0.4 (`.sct`), which works until v0.6 (DQ-67).
+pub fn old_name(shown: &str) -> Option<String> {
+    shown
+        .strip_suffix(".scep")
+        .map(|stem| format!("{stem}.sct"))
+}
+
+/// The warning for a file that still has the old extension.
+pub fn old_extension_warning(name: &str) -> Option<String> {
+    let stem = name.strip_suffix(".sct")?;
+    Some(format!(
+        "warning[E0309]: the file extension `.sct` is out of date\n --> {name}\n  = help: rename the file to \
+         `{stem}.scep`; Scepter 0.6 will no longer accept `.sct`\n"
+    ))
 }
 
 fn defined_names(module: &Module) -> HashSet<String> {

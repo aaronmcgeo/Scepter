@@ -46,5 +46,5 @@ Without step 2 every number would be fetched from the slow memory 32 times.
 1. In `programs.rs` set `TILE` to 64 and `SIDE` to 16 and run a product of 2048 x 2048. Then try 64 x 64. Why does one
    get faster and not the other?
 2. Take the two `s.barrier()` out of `product` and run `python tasks.py gpu-test --quick`. Which sizes go wrong first?
-3. Run `examples/ai/mlp_synthetic.sct` with `--gpu-report -- --device gpu`. How many batches does one step take, and what
+3. Run `examples/ai/mlp_synthetic.scep` with `--gpu-report -- --device gpu`. How many batches does one step take, and what
    makes the CPU wait?

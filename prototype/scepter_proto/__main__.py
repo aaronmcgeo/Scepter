@@ -1,4 +1,4 @@
-"""Command line: python -m scepter_proto <run|check|tokens|ast> "<file.sct>"
+"""Command line: python -m scepter_proto <run|check|tokens|ast> "<file.scep>"
 
 Exit codes (same as pylox): 0 ok, 65 compile error (lex, parse or type), 70 runtime error.
 A stage that is still TODO(human) prints a note and exits with 1.
@@ -16,7 +16,7 @@ from .debug import dump_ast, dump_tokens
 from .diagnostics import CompileError, RuntimeFailure, render
 from .interpreter import interpret
 from .lexer import lex
-from .modules import SourceMap, load_program
+from .modules import SourceMap, load_program, warn_old_extension
 from .parser import parse
 from .source import Source
 
@@ -39,7 +39,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "command", choices=list(COMMANDS), help="; ".join(f"{k}: {v}" for k, v in COMMANDS.items())
     )
-    parser.add_argument("file", help="a .sct source file")
+    parser.add_argument("file", help="a .scep source file")
     argv = sys.argv[1:] if argv is None else argv
     # `run file -- a b c`: everything after `--` goes to the program (std.env.args()).
     if "--" in argv:
@@ -56,6 +56,7 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_USAGE
     # Forward slashes so messages look the same on Windows and Linux (the golden tests rely on it).
     source = Source(path.as_posix(), text)
+    warn_old_extension(source.name)
     smap = SourceMap()
     smap.add(source)  # the loader adds the imported files
 

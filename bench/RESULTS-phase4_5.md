@@ -131,7 +131,7 @@ The fused kernels for transformers are CPU-only for now, so this is not what the
 
 ## `par for`
 
-Mandelbrot (bench/par/mandel_par.sct), best of 5 runs.
+Mandelbrot (bench/par/mandel_par.scep), best of 5 runs.
 
 | back end | threads | time (s) | speedup | output |
 |---|---|---|---|---|

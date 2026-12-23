@@ -16,7 +16,9 @@ use scepter_sema::{Checked, check_tolerant};
 use scepter_syntax::ast::{Item, Module};
 use scepter_syntax::diagnostics::Diagnostic;
 use scepter_syntax::lexer::lex_tolerant;
-use scepter_syntax::modules::{SourceMap, is_library, load_program, load_tolerant, shown_name};
+use scepter_syntax::modules::{
+    SourceMap, is_library, load_program, load_tolerant, old_name, shown_name,
+};
 use scepter_syntax::parser::parse_tolerant;
 use scepter_syntax::source::{Source, Span};
 use scepter_syntax::stdlib;
@@ -53,7 +55,7 @@ pub struct Workspace {
     pub docs: HashMap<String, Doc>,
     pub roots: Vec<String>,
     disk: RefCell<HashMap<String, OnDisk>>,
-    /// Every `.sct` file below the roots, until a file comes or goes.
+    /// Every `.scep` file below the roots, until a file comes or goes.
     files: RefCell<Option<Rc<Vec<String>>>>,
     analyses: RefCell<HashMap<String, Rc<Analysis>>>,
 }
@@ -201,7 +203,13 @@ fn imports(text: &str, name: &str) -> bool {
 }
 
 pub fn module_name(file: &str) -> String {
-    file.trim_end_matches(".sct").replace('/', ".")
+    let stem = file.strip_suffix(".scep").or(file.strip_suffix(".sct"));
+    stem.unwrap_or(file).replace('/', ".")
+}
+
+/// `.sct` is the extension of v0.4 and works until v0.6 (DQ-67).
+fn is_source(name: &str) -> bool {
+    name.ends_with(".scep") || name.ends_with(".sct")
 }
 
 fn collect(dir: &str, depth: usize, out: &mut Vec<String>) {
@@ -218,7 +226,7 @@ fn collect(dir: &str, depth: usize, out: &mut Vec<String>) {
         let skip = name.starts_with('.') || name == "target" || name == "node_modules";
         if kind.is_dir() && depth > 0 && !skip {
             collect(&path, depth - 1, out);
-        } else if kind.is_file() && name.ends_with(".sct") && out.len() < MAX_FILES {
+        } else if kind.is_file() && is_source(&name) && out.len() < MAX_FILES {
             out.push(normal(&path));
         }
     }
@@ -313,10 +321,17 @@ impl Analysis {
                 }
                 _ => shown.clone(),
             };
-            let text = ws.read(&file);
-            read.borrow_mut()
-                .push((file, text.as_ref().map(|t| hash(t))));
-            text.map(|t| (shown.clone(), t.to_string())).ok_or(shown)
+            let look = |file: String| {
+                let text = ws.read(&file);
+                read.borrow_mut()
+                    .push((file, text.as_ref().map(|t| hash(t))));
+                text.map(|t| t.to_string())
+            };
+            if let Some(text) = look(file.clone()) {
+                return Ok((shown, text));
+            }
+            let old = old_name(&shown).zip(old_name(&file).and_then(look));
+            old.ok_or(shown)
         };
         let library = own_library.clone().unwrap_or_else(library_dir);
 

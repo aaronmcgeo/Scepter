@@ -52,7 +52,7 @@ operations ([gpu.md](gpu.md)). The names with an underscore are not for programs
 ## `--vizier-report`
 
 ```text
-> scepter check --vizier-report file.sct
+> scepter check --vizier-report file.scep
   loss
     reference counting: 22 dup/drop -> 3
     kernel of 1 operation(s): add(a, b)

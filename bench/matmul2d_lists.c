@@ -1,4 +1,4 @@
-/* A second C reference for bench/matmul2d.sct: the matrices are built the way Scepter builds a
+/* A second C reference for bench/matmul2d.scep: the matrices are built the way Scepter builds a
  * list[list[f64]] (a header {data, len, cap} per row, rows reached through pointers), so the cost of
  * that layout can be told apart from the cost of Scepter's bounds checks.
  *   cc ...             no checks

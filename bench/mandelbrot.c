@@ -1,4 +1,4 @@
-/* Benchmark reference for bench/mandelbrot.sct, written by hand in C. */
+/* Benchmark reference for bench/mandelbrot.scep, written by hand in C. */
 #include <stdio.h>
 
 #define SIZE 1000

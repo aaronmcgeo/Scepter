@@ -3,7 +3,7 @@
     python tools/gpu_test.py [--quick] [--device NAME]
 
 1. every shader the compiler can write passes `spirv-val`, if that is installed;
-2. tests/gpu/*.sct: each program computes the same on both devices and prints how far apart the
+2. tests/gpu/*.scep: each program computes the same on both devices and prints how far apart the
    results are;
 3. a program without a usable GPU says so and gives the same results on the CPU, and so does one
    whose GPU has too little memory;
@@ -159,16 +159,16 @@ def main() -> int:
     if args.device:
         os.environ["SCEPTER_GPU"] = args.device
     validate_shaders()
-    programs = sorted((ROOT / "tests" / "gpu").glob("*.sct"))
+    programs = sorted((ROOT / "tests" / "gpu").glob("*.scep"))
     for program in programs:
         check(program)
     # As if every operation were too long for one dispatch: products and reductions in small parts.
     for name in ("02_shapes", "05_products"):
         print("in small parts: ", end="")
-        check(ROOT / "tests" / "gpu" / f"{name}.sct", "-DPART_WORK=UINT64_C(2000000)")
+        check(ROOT / "tests" / "gpu" / f"{name}.scep", "-DPART_WORK=UINT64_C(2000000)")
     check_fallback(programs[2])
     for name, megabytes in (("02_shapes", 16), ("06_lookups", 3)):
-        check_full(ROOT / "tests" / "gpu" / f"{name}.sct", megabytes)
+        check_full(ROOT / "tests" / "gpu" / f"{name}.scep", megabytes)
     if not args.quick:
         for script in ("ops.py", "nn.py"):
             cmd = [sys.executable, str(ROOT / "tests" / "orb_vs_torch" / script), "--gpu"]

@@ -8,11 +8,11 @@ tests in `prototype/tests/test_diagnostics.py`. The full list of codes is in
 
 ## 1. A mismatched type, with the fix
 
-`examples/16_error_types.sct`
+`examples/16_error_types.scep`
 
 ```
 error[E0401]: mismatched types
- --> examples/16_error_types.sct:8:21
+ --> examples/16_error_types.scep:8:21
   |
 8 |     total = "ten" + count
   |                     ^^^^^ expected str, found i64
@@ -26,11 +26,11 @@ side as the type the right side must have, and a small table (`conversion_help`)
 
 ## 2. A misspelled name, with "did you mean"
 
-`examples/17_error_names.sct`
+`examples/17_error_names.scep`
 
 ```
 error[E0301]: cannot find `totl`
- --> examples/17_error_names.sct:8:11
+ --> examples/17_error_names.scep:8:11
   |
 8 |     print(totl)
   |           ^^^^ not defined in this scope
@@ -44,11 +44,11 @@ close, there is no help line at all rather than a wrong guess.
 
 ## 3. A `match` that forgets a case
 
-`examples/18_error_match.sct`
+`examples/18_error_match.scep`
 
 ```
 error[E0405]: non-exhaustive match
-  --> examples/18_error_match.sct:13:11
+  --> examples/18_error_match.scep:13:11
    |
 13 |     match c:
    |           ^ missing: Blue

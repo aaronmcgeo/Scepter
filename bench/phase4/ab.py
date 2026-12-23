@@ -86,7 +86,7 @@ def main() -> None:
     for i, variant in enumerate(args.variants):
         name, threads, flags = variant.split("|")
         exe = out / f"ab{i}{SUFFIX}"
-        cmd = [str(EXE), "build", "--release", str(HERE / f"{args.what}.sct"), "-o", str(exe)]
+        cmd = [str(EXE), "build", "--release", str(HERE / f"{args.what}.scep"), "-o", str(exe)]
         subprocess.run(cmd, cwd=ROOT, env=os.environ | {"SCEPTER_CFLAGS": flags}, check=True)
         built.append((name, threads, exe))
     rounds: dict[str, dict[str, list[list[float]]]] = defaultdict(lambda: defaultdict(list))

@@ -2,6 +2,14 @@
 
 All notable changes to Scepter. Versions follow [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+### Changed
+
+- **Source files end in `.scep`.** Rename your `.sct` files. They still compile, as the main file and as modules, with the
+  warning E0309; Scepter 0.6 will no longer accept them (DQ-67).
+- New logo files (docs/brand.md) and an icon for `.scep` files.
+
 ## [0.4.0] - 2026-12-24
 
 A faster Orb, GPUs through Vulkan, a formatter, a language server and an extension for VS Code.

@@ -27,22 +27,22 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 EXE = ROOT / "target" / "debug" / ("scepter.exe" if os.name == "nt" else "scepter")
 PROGRAMS = [
-    "bench/nbody.sct",
-    "bench/spectral_norm.sct",
-    "bench/binary_trees.sct",
-    "bench/fannkuch.sct",
-    "bench/mandelbrot.sct",
-    "bench/word_freq.sct",
-    "bench/fib.sct",
-    "bench/matmul.sct",
-    "bench/matmul2d.sct",
-    "examples/15_matmul_lists.sct",
-    "examples/19_particles.sct",
-    "tests/memory/01_string_building.sct",
-    "tests/memory/05_nested_lists.sct",
-    "tests/memory/07_enum_trees.sct",
-    "tests/memory/10_many_short_lived.sct",
-    "tests/memory/12_huge_list.sct",
+    "bench/nbody.scep",
+    "bench/spectral_norm.scep",
+    "bench/binary_trees.scep",
+    "bench/fannkuch.scep",
+    "bench/mandelbrot.scep",
+    "bench/word_freq.scep",
+    "bench/fib.scep",
+    "bench/matmul.scep",
+    "bench/matmul2d.scep",
+    "examples/15_matmul_lists.scep",
+    "examples/19_particles.scep",
+    "tests/memory/01_string_building.scep",
+    "tests/memory/05_nested_lists.scep",
+    "tests/memory/07_enum_trees.scep",
+    "tests/memory/10_many_short_lived.scep",
+    "tests/memory/12_huge_list.scep",
 ]
 STATS = re.compile(
     r"(\d+) allocations, (\d+) frees, (\d+) reused from a free list, "

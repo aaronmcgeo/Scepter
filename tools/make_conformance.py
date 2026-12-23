@@ -1,4 +1,4 @@
-"""Write tests/conformance/*.sct: small focused programs with `# expect` lines.
+"""Write tests/conformance/*.scep: small focused programs with `# expect` lines.
 
 Each program below is one theme (precedence, integer edges, overflow, float formatting, aliasing,
 evaluation order ...). The expected output is taken from the Python prototype, which is the
@@ -1438,7 +1438,7 @@ def main():
 
 
 def capture(name: str, source: str) -> tuple[int, str, str]:
-    tmp = OUT / f"_tmp_{name}.sct"
+    tmp = OUT / f"_tmp_{name}.scep"
     tmp.write_text(source, encoding="utf-8", newline="\n")
     env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONPATH": str(ROOT / "prototype")}
     try:
@@ -1463,7 +1463,7 @@ def capture(name: str, source: str) -> tuple[int, str, str]:
 
 def main() -> int:
     OUT.mkdir(parents=True, exist_ok=True)
-    for old in OUT.glob("*.sct"):
+    for old in OUT.glob("*.scep"):
         old.unlink()
     bad = 0
     for i, (name, (shows, source)) in enumerate(PROGRAMS.items(), start=1):
@@ -1487,7 +1487,7 @@ def main() -> int:
             bad += 1
             continue
         text = "\n".join(lines + body) + "\n"
-        (OUT / f"{i:02d}_{name}.sct").write_text(text, encoding="utf-8", newline="\n")
+        (OUT / f"{i:02d}_{name}.scep").write_text(text, encoding="utf-8", newline="\n")
     exe = ROOT / "target" / "debug" / ("scepter.exe" if os.name == "nt" else "scepter")
     subprocess.run([str(exe), "fmt", str(OUT)], check=True)  # `python tasks.py check` wants that
     print(f"make_conformance: wrote {len(PROGRAMS) - bad} programs to {OUT.relative_to(ROOT)}")

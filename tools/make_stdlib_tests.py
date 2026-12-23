@@ -1,5 +1,5 @@
 # ruff: noqa: E501  (the long lines are Scepter test programs inside strings)
-"""Write tests/stdlib/*.sct: one or more programs per standard-library module.
+"""Write tests/stdlib/*.scep: one or more programs per standard-library module.
 
 Expected output comes from the Python prototype, like tools/make_conformance.py (whose helpers
 this script reuses); `python tasks.py conformance` then requires the compiled programs to match.

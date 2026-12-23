@@ -1,7 +1,7 @@
 # Where the small GPT spends its time (before)
 
 Measured on 2026-12-22, at the start of Phase 4.5, on the laptop (i3-1215U, 6 threads, release build, the
-machine otherwise idle). The model is the one in `bench/phase4/gpt.sct`: 4 layers, 6 heads, width 192, 128
+machine otherwise idle). The model is the one in `bench/phase4/gpt.scep`: 4 layers, 6 heads, width 192, 128
 positions, batch of 16, 1.8 million parameters.
 
 The numbers come from the runtime's own timers: build with `SCEPTER_CFLAGS=-DSCT_PROFILE` and every kernel

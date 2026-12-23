@@ -29,7 +29,7 @@ Times = dict[str, list[float]]
 
 
 def scepter(what: str, threads: int, steps: int, out: Times) -> None:
-    cmd = [str(EXE), "run", "--release", str(HERE / f"{what}.sct"), "--", "cpu", "x" * steps]
+    cmd = [str(EXE), "run", "--release", str(HERE / f"{what}.scep"), "--", "cpu", "x" * steps]
     env = os.environ | {"SCEPTER_THREADS": str(threads)}
     r = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT, env=env, check=True)
     for line in r.stdout.splitlines():

@@ -12,13 +12,13 @@ Speed doesn't matter here; clarity does.
 From the repo root (quote paths: this one has a space):
 
 ```powershell
-python tasks.py sct "examples/01_hello.sct"                  # run one file
-python -m scepter_proto tokens|ast|check|run "<file.sct>"      # needs PYTHONPATH=prototype
+python tasks.py scep "examples/01_hello.scep"                  # run one file
+python -m scepter_proto tokens|ast|check|run "<file.scep>"      # needs PYTHONPATH=prototype
 python tasks.py proto-test                                    # unit tests
 python tasks.py examples                                      # golden tests for examples/
 ```
 
-`python tasks.py sct` sets `PYTHONPATH` for you. Exit codes: `0` ok, `65` compile error
+`python tasks.py scep` sets `PYTHONPATH` for you. Exit codes: `0` ok, `65` compile error
 (lex, parse or type), `70` runtime error, `1` a stage isn't written yet, `2` bad usage.
 
 ## Who writes what

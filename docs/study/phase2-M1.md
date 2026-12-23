@@ -7,7 +7,7 @@ Tests: `compiler/scepter-syntax/tests/` and `tools/frontend_diff.py`.
 
 ## What it does
 
-It turns a `.sct` file into tokens (`lex`) and then into an AST (`parse`), or into a list of
+It turns a `.scep` file into tokens (`lex`) and then into an AST (`parse`), or into a list of
 diagnostics with codes E01xx and E02xx. Nothing here knows about types.
 
 `scepter check "<file>" --dump-tokens` and `--dump-ast` print both stages as text.

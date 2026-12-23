@@ -93,7 +93,7 @@ jobs:
       # The same programs with the other C compiler on Linux, so the generated C is checked on both.
       - name: Conformance with gcc (Linux)
         if: matrix.os == 'ubuntu-latest'
-        run: python tools/sct_test.py --backend both
+        run: python tools/scep_test.py --backend both
         env:
           SCEPTER_CC: gcc
 
@@ -206,11 +206,11 @@ jobs:
       - name: Build the compiler
         run: cargo build -p scepter-driver
       - name: Examples, conformance, modules and memory tests under ASan, LSan and UBSan
-        run: python tools/sct_test.py --backend native
+        run: python tools/scep_test.py --backend native
         env:
           SCEPTER_BACKEND: c
       - name: The same on the LLVM back end (ASan and LSan; UBSan covers its C helpers)
-        run: python tools/sct_test.py --backend native
+        run: python tools/scep_test.py --backend native
         env:
           SCEPTER_BACKEND: llvm
       - name: RC fuzzing under the sanitizers (300 programs)
@@ -219,7 +219,7 @@ jobs:
           SCEPTER_BACKEND: c
       # setarch -R: ThreadSanitizer needs the address layout without randomization on new kernels.
       - name: par for programs under ThreadSanitizer
-        run: setarch -R python tools/sct_test.py --backend native --dir tests/par
+        run: setarch -R python tools/scep_test.py --backend native --dir tests/par
         env:
           SCEPTER_BACKEND: c
           SCEPTER_THREADS: 4

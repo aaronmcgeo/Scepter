@@ -34,7 +34,7 @@ fn programs() -> Vec<Vec<u8>> {
         let mut paths: Vec<_> = entries.filter_map(Result::ok).map(|e| e.path()).collect();
         paths.sort();
         for p in paths {
-            if p.extension().is_some_and(|e| e == "sct") {
+            if p.extension().is_some_and(|e| e == "scep") {
                 out.push(fs::read(p).unwrap());
             }
         }
@@ -57,7 +57,7 @@ fn random_byte_flips_never_crash_the_checker() {
                     bytes[i] = (rng.next() & 0xff) as u8;
                 }
                 let text = String::from_utf8_lossy(&bytes).replace("\r\n", "\n");
-                let source = Source::new("fuzz.sct", &text);
+                let source = Source::new("fuzz.scep", &text);
                 if let Ok(tokens) = lex(&source)
                     && let Ok(module) = parse(tokens)
                 {

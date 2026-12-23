@@ -19,7 +19,7 @@ fn examples() -> Vec<(String, String)> {
         .unwrap()
         .filter_map(Result::ok)
         .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|e| e == "sct"))
+        .filter(|p| p.extension().is_some_and(|e| e == "scep"))
         .collect();
     files.sort();
     files
@@ -32,7 +32,7 @@ fn examples() -> Vec<(String, String)> {
 }
 
 fn program(name: &str, text: &str) -> scepter_ir::Program {
-    let source = Source::new(&format!("{name}.sct"), text);
+    let source = Source::new(&format!("{name}.scep"), text);
     let module = parse(lex(&source).unwrap()).unwrap();
     let checked = check(&module).unwrap_or_else(|e| panic!("{name}: {:?}", e.diagnostics));
     let mut p = lower(&module, &checked);

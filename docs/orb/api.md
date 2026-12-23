@@ -1,6 +1,6 @@
 # Orb: API
 
-Orb is Scepter's library for neural networks. It is written in Scepter (`stdlib/orb.sct`,
+Orb is Scepter's library for neural networks. It is written in Scepter (`stdlib/orb.scep`,
 `stdlib/orb/`) on top of the tensor operations of the compiler (docs/tensors.md).
 
 ```python
@@ -62,7 +62,7 @@ seed)`, `linear_no_bias(...)`, `embedding(count, size, seed)`, `layer_norm(size)
 `causal_self_attention(size, heads, seed)`. Each has a method `forward`.
 
 To write text one token at a time, `CausalSelfAttention.extend(x, cache)` computes only the new positions; `cache` is an
-`nn.attention_cache()`, one for each layer ([tiny_gpt.sct](../../examples/ai/tiny_gpt.sct) shows it).
+`nn.attention_cache()`, one for each layer ([tiny_gpt.scep](../../examples/ai/tiny_gpt.scep) shows it).
 
 ## orb.optim
 

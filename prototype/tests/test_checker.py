@@ -20,7 +20,7 @@ def program(body: str, defs: str = "") -> str:
 
 
 def front_end(text: str) -> ast.Module:
-    source = Source("t.sct", text)
+    source = Source("t.scep", text)
     module = parse(lex(source), source)
     check(module, source)
     return module

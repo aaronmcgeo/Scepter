@@ -9,7 +9,7 @@ machine, with one C compiler for both sides, and writes the numbers down with th
 
 ## How it works
 
-1. Each benchmark exists as `.sct` and `.c`. Every build must print the same result before it is timed.
+1. Each benchmark exists as `.scep` and `.c`. Every build must print the same result before it is timed.
 2. Variants: C, Scepter `--release`, `--release --unchecked`, and debug (for scale).
 3. The report compares **medians**: on a laptop, background work makes single runs vary by 20%.
 4. When a number looked wrong, the method was: look at the generated C, look at the assembly of the

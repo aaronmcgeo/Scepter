@@ -1,4 +1,4 @@
-/* Benchmark reference for bench/word_freq.sct, written by hand in C (open-addressing hash table). */
+/* Benchmark reference for bench/word_freq.scep, written by hand in C (open-addressing hash table). */
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>

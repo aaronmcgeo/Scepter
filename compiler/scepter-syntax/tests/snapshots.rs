@@ -21,7 +21,7 @@ fn examples() -> Vec<(String, String)> {
         .expect("examples directory")
         .filter_map(Result::ok)
         .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|e| e == "sct"))
+        .filter(|p| p.extension().is_some_and(|e| e == "scep"))
         .collect();
     files.sort();
     files
@@ -42,7 +42,7 @@ fn there_are_twenty_examples() {
 #[test]
 fn token_snapshots_of_every_example() {
     for (name, text) in examples() {
-        let tokens = lex(&Source::new(&format!("{name}.sct"), &text)).expect("lexes");
+        let tokens = lex(&Source::new(&format!("{name}.scep"), &text)).expect("lexes");
         insta::assert_snapshot!(format!("{name}.tokens"), dump_tokens(&tokens));
     }
 }
@@ -50,7 +50,7 @@ fn token_snapshots_of_every_example() {
 #[test]
 fn ast_snapshots_of_every_example() {
     for (name, text) in examples() {
-        let source = Source::new(&format!("{name}.sct"), &text);
+        let source = Source::new(&format!("{name}.scep"), &text);
         // Examples 16 to 18 are *type* errors: they still lex and parse.
         let module = parse(lex(&source).expect("lexes")).expect("parses");
         insta::assert_snapshot!(format!("{name}.ast"), dump_ast(&module));

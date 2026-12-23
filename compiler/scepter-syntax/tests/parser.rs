@@ -8,7 +8,7 @@ use scepter_syntax::parser::parse;
 use scepter_syntax::source::Source;
 
 fn try_module(text: &str) -> Result<Module, Vec<Diagnostic>> {
-    let source = Source::new("t.sct", text);
+    let source = Source::new("t.scep", text);
     let tokens = lex(&source).map_err(|e| e.diagnostics)?;
     parse(tokens).map_err(|e| e.diagnostics)
 }

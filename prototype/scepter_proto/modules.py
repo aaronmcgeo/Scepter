@@ -1,6 +1,6 @@
 """Modules (DQ-36): load every file a program imports and merge them into one Module.
 
-A file is a module. `import geometry.shapes` loads `geometry/shapes.sct` next to the main file;
+A file is a module. `import geometry.shapes` loads `geometry/shapes.scep` next to the main file;
 `std.math` comes from the standard library folder. Every top-level name of an imported module is
 renamed to its qualified form (`geometry.shapes.area`), and every reference to it is rewritten, so
 the checker and the interpreter see one ordinary program whose names happen to contain dots.
@@ -12,6 +12,7 @@ covers every file; a SourceMap turns an offset back into its file for error mess
 from __future__ import annotations
 
 import os
+import sys
 from dataclasses import fields, is_dataclass
 from pathlib import Path
 
@@ -68,11 +69,23 @@ def parse_file(source: Source, base: int) -> ast.Module:
 
 def module_file(path: list[str], main_dir: Path) -> tuple[Path, str]:
     """Where module `path` lives, and the name shown in messages."""
-    rel = "/".join(path) + ".sct"
+    rel = "/".join(path) + ".scep"
     if path[0] == "std":
         return STDLIB / rel, rel
     full = main_dir / rel
     return full, full.as_posix()
+
+
+def warn_old_extension(name: str) -> None:
+    """`.sct` is the extension of v0.4; it works until v0.6 (DQ-67)."""
+    if name.endswith(".sct"):
+        print(
+            "warning[E0309]: the file extension `.sct` is out of date\n"
+            f" --> {name}\n"
+            f"  = help: rename the file to `{name.removesuffix('.sct')}.scep`; "
+            "Scepter 0.6 will no longer accept `.sct`\n",
+            file=sys.stderr,
+        )
 
 
 def defined_names(module: ast.Module) -> set[str]:
@@ -118,6 +131,10 @@ def load_program(main: Source, smap: SourceMap | None = None) -> tuple[ast.Modul
             if name in loaded:
                 continue
             path, shown = module_file(imp.path, main_dir)
+            old = path.with_suffix(".sct")
+            if imp.path[0] != "std" and not path.is_file() and old.is_file():
+                path, shown = old, old.as_posix()
+                warn_old_extension(shown)
             try:
                 text = path.read_text(encoding="utf-8")
             except OSError:

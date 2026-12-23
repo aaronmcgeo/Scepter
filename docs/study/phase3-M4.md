@@ -38,9 +38,9 @@ stopping the whole program to scan memory (it only looks at objects that just lo
 
 ## Three things to try changing
 
-1. Lower `SCT_ROOTS_LIMIT` to 10 and run `tests/memory/17_cycle_many_in_loop.sct` with
+1. Lower `SCT_ROOTS_LIMIT` to 10 and run `tests/memory/17_cycle_many_in_loop.scep` with
    `SCEPTER_STATS=1`: how do the collection count and the time change?
 2. Add a struct with a `list[str]` field only and check with `scepter emit-c` that it gets no
    `sct_ec_` function.
 3. Print each object the collector frees (in `sct_collect_cycles`) and run
-   `tests/memory/20_cycle_through_enum.sct`.
+   `tests/memory/20_cycle_through_enum.scep`.

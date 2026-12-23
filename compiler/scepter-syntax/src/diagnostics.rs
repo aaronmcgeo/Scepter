@@ -47,7 +47,7 @@ pub struct CompileError {
 ///
 /// ```text
 /// error[E0401]: mismatched types
-///  --> examples/16_error_types.sct:7:21
+///  --> examples/16_error_types.scep:7:21
 ///   |
 /// 7 |     total = "ten" + count
 ///   |                     ^^^^^ expected str, found i64
@@ -114,7 +114,7 @@ mod tests {
 
     #[test]
     fn renders_the_documented_shape() {
-        let source = Source::new("t.sct", "    total = \"ten\" + count\n");
+        let source = Source::new("t.scep", "    total = \"ten\" + count\n");
         let diag = Diagnostic::new(
             "E0401",
             "mismatched types",
@@ -125,7 +125,7 @@ mod tests {
         let out = render(&diag, &source);
         let expected = "\
 error[E0401]: mismatched types
- --> t.sct:1:21
+ --> t.scep:1:21
   |
 1 |     total = \"ten\" + count
   |                     ^^^^^ expected str, found i64
@@ -137,11 +137,11 @@ error[E0401]: mismatched types
     #[test]
     fn the_gutter_is_as_wide_as_the_line_number() {
         let text = "\n".repeat(10) + "x\n";
-        let source = Source::new("t.sct", &text);
+        let source = Source::new("t.scep", &text);
         let diag = Diagnostic::new("E0201", "t", source.span(10, 11), "", "");
         let out = render(&diag, &source);
         assert!(
-            out.contains("  --> t.sct:11:1\n   |\n11 | x\n   | ^"),
+            out.contains("  --> t.scep:11:1\n   |\n11 | x\n   | ^"),
             "{out}"
         );
     }

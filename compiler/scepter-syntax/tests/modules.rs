@@ -6,7 +6,7 @@ use scepter_syntax::ast::{ExprKind, Item, StmtKind};
 use scepter_syntax::modules::{SourceMap, load_program, shown_name};
 use scepter_syntax::source::Source;
 
-/// Load `main` with the given other files (`"geo/points.sct" -> text`).
+/// Load `main` with the given other files (`"geo/points.scep" -> text`).
 fn load(
     main: &str,
     files: &[(&str, &str)],
@@ -15,9 +15,9 @@ fn load(
         .iter()
         .map(|(n, t)| (n.to_string(), t.to_string()))
         .collect();
-    let mut smap = SourceMap::new(Source::new("main.sct", main));
+    let mut smap = SourceMap::new(Source::new("main.scep", main));
     let reader = |path: &[String]| {
-        let name = shown_name(path, "main.sct");
+        let name = shown_name(path, "main.scep");
         files
             .get(&name)
             .map(|t| (name.clone(), t.clone()))
@@ -58,7 +58,7 @@ fn a_single_file_is_unchanged() {
 #[test]
 fn imported_names_are_qualified_and_come_first() {
     let main = "import geo.points\n\ndef main():\n    p = geo.points.origin()\n";
-    let (m, smap) = load(main, &[("geo/points.sct", POINTS)]).unwrap();
+    let (m, smap) = load(main, &[("geo/points.scep", POINTS)]).unwrap();
     assert_eq!(names(&m), ["geo.points.Point", "geo.points.origin", "main"]);
     assert_eq!(smap.files.len(), 2);
     // `geo.points.origin()` became a call of the name `geo.points.origin`.
@@ -80,7 +80,7 @@ fn imported_names_are_qualified_and_come_first() {
 #[test]
 fn from_import_brings_names_in_and_locals_win() {
     let main = "from geo.points import origin\n\ndef main():\n    a = origin()\n    origin = 1\n";
-    let (m, _) = load(main, &[("geo/points.sct", POINTS)]).unwrap();
+    let (m, _) = load(main, &[("geo/points.scep", POINTS)]).unwrap();
     let Item::Func(f) = m.items.last().unwrap() else {
         panic!()
     };
@@ -97,18 +97,18 @@ fn from_import_brings_names_in_and_locals_win() {
 #[test]
 fn spans_of_imported_files_are_shifted() {
     let main = "import geo.points\n\ndef main():\n    pass\n";
-    let (m, smap) = load(main, &[("geo/points.sct", POINTS)]).unwrap();
+    let (m, smap) = load(main, &[("geo/points.scep", POINTS)]).unwrap();
     let Item::Struct(s) = &m.items[0] else {
         panic!()
     };
-    assert_eq!(smap.for_span(s.name_span).name, "geo/points.sct");
+    assert_eq!(smap.for_span(s.name_span).name, "geo/points.scep");
     assert_eq!(smap.slice(s.name_span), "Point");
 }
 
 #[test]
 fn expression_ids_stay_unique_across_files() {
     let main = "import geo.points\n\ndef main():\n    p = geo.points.origin()\n";
-    let (m, _) = load(main, &[("geo/points.sct", POINTS)]).unwrap();
+    let (m, _) = load(main, &[("geo/points.scep", POINTS)]).unwrap();
     let mut ids = Vec::new();
     scepter_syntax::ast::walk_exprs(&m, &mut |e| ids.push(e.id));
     let n = ids.len();
@@ -127,7 +127,7 @@ fn module_errors() {
     assert_eq!(
         load(
             "from geo.points import nope\n",
-            &[("geo/points.sct", POINTS)]
+            &[("geo/points.scep", POINTS)]
         )
         .unwrap_err(),
         ["E0308 `nope` is not defined in module `geo.points`"]
@@ -135,13 +135,13 @@ fn module_errors() {
     let a = "import b\ndef fa() -> i64:\n    return 1\n";
     let b = "import a\ndef fb() -> i64:\n    return 2\n";
     assert_eq!(
-        load("import a\n", &[("a.sct", a), ("b.sct", b)]).unwrap_err(),
+        load("import a\n", &[("a.scep", a), ("b.scep", b)]).unwrap_err(),
         ["E0307 import cycle"]
     );
     assert_eq!(
         load(
             "import geo.points\ndef main():\n    print(geo.points.nope)\n",
-            &[("geo/points.sct", POINTS)]
+            &[("geo/points.scep", POINTS)]
         )
         .unwrap_err(),
         ["E0308 `nope` is not defined in module `geo.points`"]
@@ -151,12 +151,12 @@ fn module_errors() {
 #[test]
 fn std_modules_are_shown_without_a_folder() {
     assert_eq!(
-        shown_name(&["std".into(), "math".into()], "dir/main.sct"),
-        "std/math.sct"
+        shown_name(&["std".into(), "math".into()], "dir/main.scep"),
+        "std/math.scep"
     );
     assert_eq!(
-        shown_name(&["geo".into(), "p".into()], "dir/main.sct"),
-        "dir/geo/p.sct"
+        shown_name(&["geo".into(), "p".into()], "dir/main.scep"),
+        "dir/geo/p.scep"
     );
-    assert_eq!(shown_name(&["geo".into()], "main.sct"), "geo.sct");
+    assert_eq!(shown_name(&["geo".into()], "main.scep"), "geo.scep");
 }

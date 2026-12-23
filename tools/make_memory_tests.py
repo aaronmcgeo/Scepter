@@ -1,4 +1,4 @@
-"""Write tests/memory/*.sct: programs that build, share, mutate and drop heap values.
+"""Write tests/memory/*.scep: programs that build, share, mutate and drop heap values.
 
 Every program runs under the debug leak tracker (a leak exits with code 71), so a passing test
 proves both the output and that every object was freed. Expected output comes from the Python

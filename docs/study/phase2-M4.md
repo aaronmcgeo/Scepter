@@ -8,8 +8,8 @@ Tests: `compiler/scepter-codegen-c/tests/` (17 insta snapshots of the generated 
 
 ## What it does
 
-`scepter run "x.sct"` lexes, parses, checks and lowers the program, writes it out as one C file,
-calls a C compiler (clang, gcc or `zig cc`) and runs the result. `scepter emit-c "x.sct"` shows the C.
+`scepter run "x.scep"` lexes, parses, checks and lowers the program, writes it out as one C file,
+calls a C compiler (clang, gcc or `zig cc`) and runs the result. `scepter emit-c "x.scep"` shows the C.
 `--release` compiles with `-O3`.
 
 ## How it works
@@ -38,7 +38,7 @@ calls a C compiler (clang, gcc or `zig cc`) and runs the result. `scepter emit-c
 
 ## How it is tested
 
-- `python tools/sct_test.py --backend both` runs a program on the interpreter and on the compiler and
+- `python tools/scep_test.py --backend both` runs a program on the interpreter and on the compiler and
   requires the same stdout, stderr and exit code. 95 programs (the 20 examples and 75 focused ones in
   `tests/conformance/`), with clang and with gcc, on Windows and under Linux.
 - `tools/run_diff.py` does the same for every runnable program of the prototype's own tests, and for
@@ -58,6 +58,6 @@ calls a C compiler (clang, gcc or `zig cc`) and runs the result. `scepter emit-c
 
 1. Run `scepter emit-c` on example 07 and find `SCT_ADD`. Compile with `--release` and look at what
    `fib` becomes in the C compiler's assembly (`cc -S -O3`); is the call counter gone?
-2. Change `SCT_MAX_DEPTH` in `scepter_rt.h` to 100 and run `tests/conformance/27_recursion_ok.sct`.
+2. Change `SCT_MAX_DEPTH` in `scepter_rt.h` to 100 and run `tests/conformance/27_recursion_ok.scep`.
 3. Make `print` flush after every line (add `fflush(stdout)` to `sct_print_end`). How much slower is a
    program that prints 100,000 lines?

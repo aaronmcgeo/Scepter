@@ -8,7 +8,7 @@ use scepter_syntax::parser::parse;
 use scepter_syntax::source::Source;
 
 fn run(text: &str) -> Result<Checked, Vec<&'static str>> {
-    let module = parse(lex(&Source::new("t.sct", text)).unwrap()).expect("parses");
+    let module = parse(lex(&Source::new("t.scep", text)).unwrap()).expect("parses");
     check(&module).map_err(|e| e.diagnostics.iter().map(|d| d.code).collect())
 }
 
@@ -44,7 +44,7 @@ fn main_ok(body: &str) -> Checked {
 /// The type of the value of the first assignment in `main`.
 fn type_of_first_assignment(body: &str) -> String {
     let text = in_main(body);
-    let module = parse(lex(&Source::new("t.sct", &text)).unwrap()).unwrap();
+    let module = parse(lex(&Source::new("t.scep", &text)).unwrap()).unwrap();
     let checked = check(&module).unwrap_or_else(|e| panic!("{:?}", e.diagnostics));
     let Item::Func(f) = &module.items[0] else {
         panic!()
@@ -102,7 +102,7 @@ fn division_rules() {
 #[test]
 fn undefined_names_get_a_suggestion() {
     let text = in_main("total = 1\nprint(totl)");
-    let module = parse(lex(&Source::new("t.sct", &text)).unwrap()).unwrap();
+    let module = parse(lex(&Source::new("t.scep", &text)).unwrap()).unwrap();
     let err = check(&module).unwrap_err();
     assert_eq!(err.diagnostics[0].code, "E0301");
     assert_eq!(err.diagnostics[0].help, "did you mean `total`?");
@@ -323,7 +323,7 @@ fn a_match_must_cover_every_variant() {
     let src = format!(
         "{SHAPE}def f(s: Shape) -> i64:\n    match s:\n        case Circle(r):\n            return 1\n        case Empty:\n            return 3\ndef main():\n    pass\n"
     );
-    let module = parse(lex(&Source::new("t.sct", &src)).unwrap()).unwrap();
+    let module = parse(lex(&Source::new("t.scep", &src)).unwrap()).unwrap();
     let err = check(&module).unwrap_err();
     assert_eq!(err.diagnostics.len(), 1, "one mistake, one error");
     assert_eq!(err.diagnostics[0].code, "E0405");
@@ -484,7 +484,7 @@ fn the_type_table_records_expression_types() {
 for x in xs:
     y = x * 2",
     );
-    let module = parse(lex(&Source::new("t.sct", &text)).unwrap()).unwrap();
+    let module = parse(lex(&Source::new("t.scep", &text)).unwrap()).unwrap();
     let checked = check(&module).unwrap();
     let mut seen = Vec::new();
     scepter_syntax::ast::walk_exprs(&module, &mut |e| {

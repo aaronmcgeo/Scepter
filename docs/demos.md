@@ -3,9 +3,9 @@
 `python examples/ai/get_data.py` downloads Tiny Shakespeare (1.1 MB, public domain) and MNIST into
 `examples/ai/data/`. The first demo needs no data.
 
-## Three spirals: `mlp_synthetic.sct`
+## Three spirals: `mlp_synthetic.scep`
 
-`scepter run --release examples/ai/mlp_synthetic.sct`
+`scepter run --release examples/ai/mlp_synthetic.scep`
 
 Which arm of a spiral does a point lie on? 3,000 points to learn from, 1,000 others to test.
 
@@ -17,9 +17,9 @@ Which arm of a spiral does a point lie on? 3,000 points to learn from, 1,000 oth
 | 16 | 0.0411 | 0.972 |
 | 20 | 0.0301 | 0.991 |
 
-## Handwritten digits: `mlp_mnist.sct`
+## Handwritten digits: `mlp_mnist.scep`
 
-`scepter run --release examples/ai/mlp_mnist.sct`
+`scepter run --release examples/ai/mlp_mnist.scep`
 
 A network 784-256-128-10 on 60,000 images of digits.
 
@@ -29,9 +29,9 @@ A network 784-256-128-10 on 60,000 images of digits.
 | 2 | 0.1058 | 0.9662 | 0.6 |
 | 3 | 0.0704 | 0.9749 | 0.6 |
 
-## A small GPT: `tiny_gpt.sct`
+## A small GPT: `tiny_gpt.scep`
 
-`scepter run --release examples/ai/tiny_gpt.sct -- --steps 1000`
+`scepter run --release examples/ai/tiny_gpt.scep -- --steps 1000`
 
 It reads Shakespeare one character at a time and learns to guess the next one. 4 layers, 6 heads, size 192,
 128 characters of context: 1,829,376 parameters. One step looks at 16 pieces of text.
@@ -83,7 +83,7 @@ Options: `--steps --layers --size --heads --context --batch --write --text --sav
 
 ## On the GPU
 
-`scepter run --release examples/ai/tiny_gpt.sct -- --device gpu`; for the other two, `-- gpu`. Without a usable GPU they
+`scepter run --release examples/ai/tiny_gpt.scep -- --device gpu`; for the other two, `-- gpu`. Without a usable GPU they
 print a warning and use the CPU. `--gpu-report` shows what ran there.
 
 All three were trained on both devices on 2026-12-23 (Intel UHD Graphics of an i3-1215U):

@@ -1,4 +1,4 @@
-/* The hand-written C reference for bench/matmul.sct: one flat array per matrix, no checks. */
+/* The hand-written C reference for bench/matmul.scep: one flat array per matrix, no checks. */
 #include <stdint.h>
 #include <stdio.h>
 

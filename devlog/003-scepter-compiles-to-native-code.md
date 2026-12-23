@@ -11,8 +11,8 @@ on 2026-12-21. Edit it in your own voice before publishing; nothing here is publ
 ## What I did
 
 Phase 2 built `scepter`, the first real compiler for Scepter. It is written in Rust, about 11,000
-lines in five crates (plus 2,200 lines of tests and an 850-line C runtime), and it turns a `.sct` file into C, which clang or gcc turns into a native
-program. `scepter run examples/19_particles.sct` now runs as a native program instead of going through the
+lines in five crates (plus 2,200 lines of tests and an 850-line C runtime), and it turns a `.scep` file into C, which clang or gcc turns into a native
+program. `scepter run examples/19_particles.scep` now runs as a native program instead of going through the
 Python interpreter.
 
 Like Phase 1, I worked with Claude Code in autonomous mode: I set the goal and the rules, Claude wrote

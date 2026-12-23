@@ -1,4 +1,4 @@
-/* Benchmark reference for bench/nbody.sct: the same simulation, written by hand in C. */
+/* Benchmark reference for bench/nbody.scep: the same simulation, written by hand in C. */
 #include <math.h>
 #include <stdio.h>
 

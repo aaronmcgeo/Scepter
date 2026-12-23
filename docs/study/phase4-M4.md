@@ -15,7 +15,7 @@ runtime (`runtime/tensor/sct_kernels.c`) cuts the work into pieces and hands the
 
 **Three things to try**
 
-1. `scepter check --vizier-report examples/ai/mlp_synthetic.sct`: which operations became one kernel?
+1. `scepter check --vizier-report examples/ai/mlp_synthetic.scep`: which operations became one kernel?
 2. Run a program with `--no-fuse` and compare the time.
-3. `SCEPTER_CFLAGS=-DSCT_PROFILE scepter run --release bench/phase4/mlp.sct -- cpu xxxxx` prints where the
+3. `SCEPTER_CFLAGS=-DSCT_PROFILE scepter run --release bench/phase4/mlp.scep -- cpu xxxxx` prints where the
    time goes. What is first?

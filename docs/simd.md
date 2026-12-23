@@ -64,7 +64,7 @@ So Scepter proves it instead. Before the loop, one guard (`Inst::LoopGuard`) che
 in range **and** that the lists being written are not the same object as the others. If the guard holds, a
 copy of the loop runs with that knowledge; if not, the ordinary checked loop runs. Nothing is assumed: when
 two lists really are the same, the slow path keeps the meaning right
-(`tests/memory/27_aliased_lists.sct`, `tests/par/14_same_list_twice.sct`).
+(`tests/memory/27_aliased_lists.scep`, `tests/par/14_same_list_twice.scep`).
 
 What the back ends then say:
 
@@ -81,7 +81,7 @@ alias_test: vector additions with the proof 9, without it 0
 
 Nine vector additions against zero: the proof is the only reason this loop vectorizes.
 
-`scepter check --vizier-report file.sct` reports what was proved:
+`scepter check --vizier-report file.scep` reports what was proved:
 
 ```text
   mix

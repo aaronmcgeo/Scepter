@@ -38,7 +38,7 @@ eight steps with them, and goes on to the next 48. Same calculation, but the num
 
 ## Three things to try
 
-1. Set `ROWS` to `(MR * 40)` and build `bench/phase4/gpt.sct` again. The results stay the same. What about the time?
+1. Set `ROWS` to `(MR * 40)` and build `bench/phase4/gpt.scep` again. The results stay the same. What about the time?
 2. In `attention_body`, set `w = t` always. That undoes the gift of the mask. How much slower is inference?
-3. Write a text with `tiny_gpt.sct -- --steps 1 --write 100`, then change `extend` back to `forward` over the whole
+3. Write a text with `tiny_gpt.scep -- --steps 1 --write 100`, then change `extend` back to `forward` over the whole
    text. The text stays the same; compare the time per character.

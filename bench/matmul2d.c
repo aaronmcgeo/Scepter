@@ -1,4 +1,4 @@
-/* The hand-written C reference for bench/matmul2d.sct: plain double arrays, the same loop order. */
+/* The hand-written C reference for bench/matmul2d.scep: plain double arrays, the same loop order. */
 #include <stdint.h>
 #include <stdio.h>
 

@@ -1,4 +1,4 @@
-"""Measure the `par for` speedup (P3-M7): bench/par/mandel_par.sct, release build, on 1, 2, 4 and
+"""Measure the `par for` speedup (P3-M7): bench/par/mandel_par.scep, release build, on 1, 2, 4 and
 all threads (SCEPTER_THREADS), best of 5 runs each, for both back ends. Prints a Markdown table.
 
 Usage: python bench/par/measure.py
@@ -14,7 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 EXE = ROOT / "target" / "debug" / ("scepter.exe" if os.name == "nt" else "scepter")
-PROG = "bench/par/mandel_par.sct"
+PROG = "bench/par/mandel_par.scep"
 
 
 def build(backend: str) -> Path:

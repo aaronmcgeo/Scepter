@@ -18,13 +18,13 @@ use scepter_lsp::edits::rename;
 use scepter_lsp::features::apply;
 use scepter_lsp::index::{Kind, Sym, Use};
 
-const PATH: &str = "/nowhere/a.sct";
+const PATH: &str = "/nowhere/a.scep";
 
 /// The program's text as the only file of a workspace.
 fn workspace(text: &str) -> (Workspace, Rc<Analysis>) {
     let mut ws = Workspace::default();
     let doc = Doc {
-        uri: Uri::from_str("file:///nowhere/a.sct").unwrap(),
+        uri: Uri::from_str("file:///nowhere/a.scep").unwrap(),
         path: PATH.to_string(),
         version: 1,
         text: text.into(),
@@ -46,7 +46,7 @@ fn programs() -> Vec<(String, String)> {
         let entries = fs::read_dir(root.join(dir)).unwrap();
         paths.extend(entries.map(|e| e.unwrap().path()));
     }
-    paths.retain(|p| p.extension().is_some_and(|e| e == "sct"));
+    paths.retain(|p| p.extension().is_some_and(|e| e == "scep"));
     paths.sort();
     let mut out = Vec::new();
     for p in paths {

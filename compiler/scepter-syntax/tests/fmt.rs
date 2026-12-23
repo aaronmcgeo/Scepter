@@ -13,7 +13,7 @@ use scepter_syntax::source::Source;
 use scepter_syntax::tokens::TokenKind as K;
 
 fn fmt(text: &str) -> String {
-    match format(&Source::new("t.sct", text)) {
+    match format(&Source::new("t.scep", text)) {
         Ok(out) => out,
         Err(e) => panic!("not formatted: {e:?}\n{text}"),
     }
@@ -220,7 +220,7 @@ fn comments_inside_brackets_stay() {
 
 #[test]
 fn a_file_with_an_error_is_refused() {
-    let broken = format(&Source::new("t.sct", "def f(:\n    pass\n"));
+    let broken = format(&Source::new("t.scep", "def f(:\n    pass\n"));
     assert!(matches!(broken, Err(FmtError::Syntax(_))));
 }
 
@@ -242,7 +242,7 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
     for path in entries.filter_map(Result::ok).map(|e| e.path()) {
         if path.is_dir() {
             collect(&path, out);
-        } else if path.extension().is_some_and(|e| e == "sct") {
+        } else if path.extension().is_some_and(|e| e == "scep") {
             out.push(path);
         }
     }
@@ -258,7 +258,7 @@ fn programs() -> Vec<(String, String)> {
     paths.sort();
     let read = |p: &PathBuf| {
         let text = fs::read_to_string(p).ok()?.replace("\r\n", "\n");
-        let tokens = lex(&Source::new("t.sct", &text)).ok()?;
+        let tokens = lex(&Source::new("t.scep", &text)).ok()?;
         parse(tokens).ok()?;
         Some((p.display().to_string(), text))
     };
@@ -268,7 +268,7 @@ fn programs() -> Vec<(String, String)> {
 }
 
 fn tree(text: &str) -> String {
-    let tokens = lex(&Source::new("t.sct", text)).expect("lexes");
+    let tokens = lex(&Source::new("t.scep", text)).expect("lexes");
     dump_ast(&parse(tokens).expect("parses"))
 }
 
@@ -320,7 +320,7 @@ impl Rng {
 /// The same program with other white space: blocks indented by `width`, more or fewer spaces between
 /// tokens, line breaks inside brackets, and (`notes`) comments there.
 fn scramble(text: &str, width: usize, notes: bool, rng: &mut Rng) -> String {
-    let source = Source::new("t.sct", text);
+    let source = Source::new("t.scep", text);
     let chars = source.chars();
     let (mut out, mut end, mut depth, mut before) = (String::new(), 0, 0, K::NEWLINE);
     for t in lex(&source).expect("lexes") {

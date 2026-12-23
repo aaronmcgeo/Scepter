@@ -1,6 +1,6 @@
 # Compiler architecture (Stage 0, v0.4)
 
-`scepter` is a Rust program that reads a `.sct` file and the modules it imports, checks them, lowers
+`scepter` is a Rust program that reads a `.scep` file and the modules it imports, checks them, lowers
 them to an intermediate form (SIR), adds reference counting, writes LLVM IR (or C11), and calls
 clang (or another C compiler). The Python prototype in `prototype/` is the reference:
 for every program both must print the same bytes and exit with the same code.
@@ -123,7 +123,7 @@ pool runs chunks of the range on one thread per core. See docs/memory-model.md, 
 - Unit and snapshot tests in every crate (tokens, AST, SIR, generated C; insta).
 - `tools/frontend_diff.py`: tokens, AST and checker output against the prototype on all programs and
   hundreds of mutated ones.
-- `tools/sct_test.py --backend both`: all programs (examples and `tests/conformance/`) on both backends,
+- `tools/scep_test.py --backend both`: all programs (examples and `tests/conformance/`) on both backends,
   same stdout, stderr and exit code; also `--release`.
 - `tools/run_diff.py`: every runnable program of the prototype's tests (`tests/corpus/`), plus fuzzing.
 - `tools/rc_fuzz.py`: random programs that share and mutate lists, structs, dicts and cycles;

@@ -3,7 +3,7 @@
 //!
 //! ```
 //! use scepter_syntax::{lexer::lex, parser::parse, source::Source};
-//! let source = Source::new("t.sct", "def main():\n    print(1 + 2)\n");
+//! let source = Source::new("t.scep", "def main():\n    print(1 + 2)\n");
 //! let tokens = lex(&source).unwrap();
 //! let module = parse(tokens).unwrap();
 //! assert_eq!(module.items.len(), 1);

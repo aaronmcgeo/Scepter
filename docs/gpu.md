@@ -14,7 +14,7 @@ def main():
     print(y.mean().item())
 ```
 
-`scepter run file.sct --gpu-report` says at the end what the GPU did:
+`scepter run file.scep --gpu-report` says at the end what the GPU did:
 
 ```text
 GPU: Intel(R) UHD Graphics (shared memory)
@@ -154,14 +154,14 @@ program takes longer; delete the folder whenever you like.
 
 - `spirv-val`, the validator of the SPIR-V project, accepts every shader the compiler can write (where it is
   installed);
-- `tests/gpu/01_functions.sct`: 23 functions on a million numbers each, from their whole range;
-- `02_shapes.sct`: reductions at every size where the number of passes changes, views, broadcasting in six
+- `tests/gpu/01_functions.scep`: 23 functions on a million numbers each, from their whole range;
+- `02_shapes.scep`: reductions at every size where the number of passes changes, views, broadcasting in six
   dimensions, five million items;
-- `03_order.sct`: CPU and GPU take turns on the same memory;
-- `04_steps.sct`: 200 training steps with flat memory and no leaks;
-- `05_products.sct`: 80 sizes around the tiles of 32, turned and cut matrices, batches, vectors, gradients;
-- `06_lookups.sct`: embeddings, `gather`, 63,000 additions onto three rows, joins, writes, sums of `i64` that wrap;
-- `07_train.sct`: a small GPT, 200 steps on both devices; the losses stay together and the memory stays flat;
+- `03_order.scep`: CPU and GPU take turns on the same memory;
+- `04_steps.scep`: 200 training steps with flat memory and no leaks;
+- `05_products.scep`: 80 sizes around the tiles of 32, turned and cut matrices, batches, vectors, gradients;
+- `06_lookups.scep`: embeddings, `gather`, 63,000 additions onto three rows, joins, writes, sums of `i64` that wrap;
+- `07_train.scep`: a small GPT, 200 steps on both devices; the losses stay together and the memory stays flat;
 - products and reductions again, cut into parts a thousand times smaller;
 - without a GPU, and with one that has only 16 or 3 MB, the results are the same;
 - the comparison with PyTorch: 224 operations and gradients, and the 61 tensors of a small GPT.

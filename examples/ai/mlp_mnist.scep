@@ -1,7 +1,7 @@
 # The same kind of network reads handwritten digits.
 #
 #     python examples/ai/get_data.py          (once: downloads MNIST)
-#     scepter run --release examples/ai/mlp_mnist.sct -- [cpu|gpu]
+#     scepter run --release examples/ai/mlp_mnist.scep -- [cpu|gpu]
 
 import orb
 from orb import data, nn, optim

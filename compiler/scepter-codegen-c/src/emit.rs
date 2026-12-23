@@ -24,7 +24,7 @@ use crate::ctypes::{Types, c_double, c_ident, c_int, c_string};
 /// Options for code generation.
 #[derive(Clone, Debug, Default)]
 pub struct Options {
-    /// Emit `#line` directives so debuggers and C warnings point into the `.sct` file.
+    /// Emit `#line` directives so debuggers and C warnings point into the `.scep` file.
     pub debug_lines: bool,
     /// The version of the compiler, for the header comment.
     pub version: String,

@@ -1,7 +1,7 @@
 # The Scepter standard library (v0.2)
 
 Modules are imported like any other module (`import std.string`, `from std.math import PI`). They
-are written in Scepter (`stdlib/std/*.sct`) and built into the compiler, so an installed `scepter`
+are written in Scepter (`stdlib/std/*.scep`) and built into the compiler, so an installed `scepter`
 needs no extra files. The few things Scepter cannot do by itself (system calls, libm, byte access
 to strings) are *intrinsics*: functions named `__something`, listed in `stdlib/intrinsics.txt`.
 They are internal: use the module that wraps them.

@@ -47,12 +47,12 @@ that never changes is used directly, one that is assigned again is copied, and o
 on a list. A block that can be entered from several places remembers which one it was. Cheap elementwise
 results are computed again instead of kept.
 
-`scepter run --dump-sir file.sct` prints the result: look for `fn grad0.loss`.
+`scepter run --dump-sir file.scep` prints the result: look for `fn grad0.loss`.
 
 ## How it is tested
 
 `python tasks.py orb-test` compares every operation with PyTorch, results and gradients, in f32 and f64, with
 sizes the compiler knows and with `?`. In f64 each smooth gradient is also compared with finite differences.
 
-A function that uses `grad` can itself be given to `grad` (tests/native/08_grad_of_grad.sct). A few
+A function that uses `grad` can itself be given to `grad` (tests/native/08_grad_of_grad.scep). A few
 operations have no second derivative yet, slices among them; the compiler says so (E0421).

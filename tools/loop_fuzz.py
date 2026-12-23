@@ -115,7 +115,7 @@ def run(cmd: list[str], env: dict[str, str]) -> tuple[int, str, str]:
 
 def check(seed: int, tmp: Path, backend: list[str]) -> str:
     """'' when all agree, 'type error' for a program the checker rejects, else what differs."""
-    path = tmp / f"loop_{seed}.sct"
+    path = tmp / f"loop_{seed}.scep"
     path.write_text(program(seed), encoding="utf-8", newline="\n")
     env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONPATH": str(ROOT / "prototype")}
     want = run([sys.executable, "-m", "scepter_proto", "run", str(path)], env)

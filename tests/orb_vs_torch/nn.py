@@ -1,6 +1,6 @@
 """orb.nn, orb.optim and the losses against PyTorch, on a small GPT.
 
-PyTorch makes the models and inputs and writes them to safetensors files; nn.sct loads them,
+PyTorch makes the models and inputs and writes them to safetensors files; nn.scep loads them,
 computes the output, the loss, all gradients and a few training steps, and writes its results;
 this script compares.
 
@@ -138,7 +138,7 @@ def main() -> int:
             sgd.step()
         want |= {f"sgd.{n}": p.detach() for n, p in line.named_parameters()}
 
-        cmd = [str(EXE), "run", *flags, str(Path(__file__).with_suffix(".sct")), "--", d]
+        cmd = [str(EXE), "run", *flags, str(Path(__file__).with_suffix(".scep")), "--", d]
         cmd.append("gpu" if args.gpu else "cpu")
         env = os.environ | {"SCEPTER_GPU_REPORT": "1"}
         r = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT, env=env)

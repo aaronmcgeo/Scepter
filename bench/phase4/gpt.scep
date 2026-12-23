@@ -1,4 +1,4 @@
-# The small GPT of examples/ai/tiny_gpt.sct with made-up data: one training step, and one forward pass.
+# The small GPT of examples/ai/tiny_gpt.scep with made-up data: one training step, and one forward pass.
 # Prints one line per timing; bench/phase4/run.py reads them.
 
 import orb

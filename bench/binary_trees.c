@@ -1,4 +1,4 @@
-/* Benchmark reference for bench/binary_trees.sct, written by hand in C (malloc and free). */
+/* Benchmark reference for bench/binary_trees.scep, written by hand in C (malloc and free). */
 #include <stdio.h>
 #include <stdlib.h>
 

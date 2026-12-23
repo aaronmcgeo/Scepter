@@ -44,7 +44,7 @@ def render(diag: Diagnostic, source: Source) -> str:
     """Format one diagnostic like this (the gutter is as wide as the line number):
 
     error[E0201]: mismatched types
-     --> examples/07_types.sct:4:13
+     --> examples/07_types.scep:4:13
       |
     4 |     total = "ten" + count
       |             ^^^^^ expected i64, found str

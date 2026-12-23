@@ -10,7 +10,7 @@ K = TokenKind
 
 
 def tokens(text: str) -> list[Token]:
-    return lex(Source("t.sct", text))
+    return lex(Source("t.scep", text))
 
 
 def kinds(text: str) -> list[TokenKind]:

@@ -73,7 +73,7 @@ Everything below refers to the frozen spec, `docs/syntax-spec-v0.md`, the decisi
 3. **Lexer**, ported test by test from `test_lexer.py`.
 4. **Parser and AST**, from `test_parser.py` and the grammar. Check that all 20 examples parse.
 5. **Checker**, from `test_checker.py`. Check that examples 16 to 18 give their exact codes.
-6. **C backend, in slices**, running `examples/` through `tools/sct_test.py` against the real
+6. **C backend, in slices**, running `examples/` through `tools/scep_test.py` against the real
    binary: first examples 01 to 09 (numbers, control flow, functions, strings), then lists (10, 15),
    then structs and methods (11, 12, 19), then enums and match (13), then Option/Result (14).
 7. **A small runtime library in C**: `print` with Python-style float formatting, string

@@ -43,7 +43,7 @@ reference goes away. Debug builds check at exit that nothing is left and exit wi
 
 ## Three things to try changing
 
-1. Run `SCEPTER_STATS=1 scepter run examples/19_particles.sct` and count the allocations; then guess
+1. Run `SCEPTER_STATS=1 scepter run examples/19_particles.scep` and count the allocations; then guess
    how many M3's reuse should save.
 2. Make `sct_drop` print the type name when an object dies, and watch the order objects are freed.
 3. Delete the `dup` for stored values in `rc.rs` and see which tests fail, and how.

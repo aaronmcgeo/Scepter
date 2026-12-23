@@ -8,7 +8,7 @@ VS Code does not know Scepter, and it should not have to. It starts a program, t
 the two send each other messages (JSON, with the length in front) over stdin and stdout:
 
 ```text
-editor -> server   "the text of a.sct is now ..."
+editor -> server   "the text of a.scep is now ..."
 server -> editor   "line 3, column 10: cannot find `y`"
 editor -> server   "what is at line 1, column 4?"
 server -> editor   "(variable) x: Tensor[f32, B, 10]"

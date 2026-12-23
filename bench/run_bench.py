@@ -178,7 +178,7 @@ def build_all(include_debug: bool) -> dict[str, dict[str, Path]]:
         ]:
             exe = BUILD / f"{name}_{label.replace(' ', '_').replace('-', '')}{EXE_SUFFIX}"
             run(
-                [str(SCEPTER), "build", str(BENCH / f"{name}.sct"), "-o", str(exe), *flags],
+                [str(SCEPTER), "build", str(BENCH / f"{name}.scep"), "-o", str(exe), *flags],
                 env=env,
                 cwd=ROOT,
             )

@@ -6,7 +6,7 @@ end of `compiler/scepter-codegen-c/src/emit.rs`, `--backend` and `emit-llvm` in 
 
 ## What it does
 
-`scepter run prog.sct` now writes LLVM IR (when the C compiler is clang) instead of C, and clang
+`scepter run prog.scep` now writes LLVM IR (when the C compiler is clang) instead of C, and clang
 turns the IR into machine code. Every program prints exactly the same as with the C back end.
 
 ## How it works
@@ -38,9 +38,9 @@ turns the IR into machine code. Every program prints exactly the same as with th
 
 ## Three things to try changing
 
-1. `scepter emit-llvm examples/07_recursion_fib.sct` and read `sct_f_fib`; then run the IR through
+1. `scepter emit-llvm examples/07_recursion_fib.scep` and read `sct_f_fib`; then run the IR through
    `opt -O2 -S` and compare.
 2. Inline `Inst::Convert` from `i64` to `f64` (`sitofp`) instead of calling a helper, and check
    with `tools/backend_diff.py` that nothing changed.
 3. Add `!DILocation` line numbers for each instruction from its SIR span, so a debugger can step
-   through the `.sct` lines.
+   through the `.scep` lines.

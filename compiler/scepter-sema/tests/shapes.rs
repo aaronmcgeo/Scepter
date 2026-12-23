@@ -26,9 +26,9 @@ fn errors(body: &str) -> Vec<String> {
          def noisy(x: Tensor[f32, N]) -> Tensor[f32]:\n    print(x)\n    return x.sum()\n\n\
          def main():\n    pass\n"
     );
-    let source = Source::new("shapes.sct", &text);
+    let source = Source::new("shapes.scep", &text);
     let mut files = SourceMap::new(source);
-    let empty = |_: &[String]| Ok(("orb.sct".to_string(), String::new()));
+    let empty = |_: &[String]| Ok(("orb.scep".to_string(), String::new()));
     let module =
         load_program(&mut files, &empty).unwrap_or_else(|e| panic!("{:?}\n{text}", e.diagnostics));
     match check(&module) {

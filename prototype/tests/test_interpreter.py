@@ -22,7 +22,7 @@ def program(body: str, defs: str = "") -> str:
 
 
 def run_source(text: str) -> str:
-    source = Source("t.sct", text)
+    source = Source("t.scep", text)
     out = io.StringIO()
     interpret(parse(lex(source), source), out)
     return out.getvalue()
@@ -623,7 +623,7 @@ def test_bitwise_not_stays_inside_an_unsigned_type():
     nl = chr(10)
     text = "def main():" + nl + "    a: u8 = 5" + nl + "    print(~a)" + nl + "    b: i8 = 5" + nl
     text += "    print(~b)" + nl + "    c: u64 = 0" + nl + "    print(~c)" + nl
-    source = Source("t.sct", text)
+    source = Source("t.scep", text)
     module = parse(lex(source), source)
     check(module, source)
     out = io.StringIO()

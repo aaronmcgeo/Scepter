@@ -38,14 +38,14 @@ fn marked(text: &str) -> (String, (u32, u32)) {
 }
 
 fn editor(name: &str) -> Editor {
-    Editor::new(name, &[("geo.sct", GEO)])
+    Editor::new(name, &[("geo.scep", GEO)])
 }
 
 /// Ask at the `|` of a text.
 fn ask(e: &mut Editor, method: &str, text: &str) -> Value {
     let (text, at) = marked(text);
-    e.open("a.sct", &text);
-    e.at(method, "a.sct", at)
+    e.open("a.scep", &text);
+    e.at(method, "a.scep", at)
 }
 
 /// The names that are offered at the `|`, in the order in which they are shown.
@@ -299,7 +299,7 @@ def main():
 fn rename(e: &mut Editor, what: &str, new: &str) -> Result<Value, String> {
     let at = find(USER, what);
     let params = json!({
-        "textDocument": { "uri": e.uri("user.sct") },
+        "textDocument": { "uri": e.uri("user.scep") },
         "position": { "line": at.0, "character": at.1 },
         "newName": new,
     });
@@ -309,9 +309,9 @@ fn rename(e: &mut Editor, what: &str, new: &str) -> Result<Value, String> {
 
 #[test]
 fn rename_changes_every_use_and_nothing_else() {
-    let files = [("user.sct", USER), ("geo.sct", GEO)];
+    let files = [("user.scep", USER), ("geo.scep", GEO)];
     let mut e = Editor::new("rename", &files);
-    e.open("user.sct", USER);
+    e.open("user.scep", USER);
     let mut check = |what: &str, new: &str, user: &str, geo: &str| {
         let edit = rename(&mut e, what, new).unwrap_or_else(|why| panic!("{what}: {why}"));
         let got = after(&e, &edit, &files);
@@ -352,8 +352,8 @@ fn rename_changes_every_use_and_nothing_else() {
 
 #[test]
 fn rename_refuses_what_would_break_the_program() {
-    let mut e = Editor::new("refuse", &[("user.sct", USER), ("geo.sct", GEO)]);
-    e.open("user.sct", USER);
+    let mut e = Editor::new("refuse", &[("user.scep", USER), ("geo.scep", GEO)]);
+    e.open("user.scep", USER);
     let mut why = |what: &str, new: &str| rename(&mut e, what, new).unwrap_err();
     assert!(why("total +=", "2x").contains("is not a name"));
     assert!(why("total +=", "match").contains("word of the language"));
@@ -371,7 +371,7 @@ fn rename_refuses_what_would_break_the_program() {
     assert!(why("|return", "x").contains("no name here"));
     // A file that uses the name and does not parse could hide a use.
     let broken = GEO.to_string() + "\n\ndef broken(:\n    double(1.0)\n";
-    e.open("geo.sct", &broken);
+    e.open("geo.scep", &broken);
     let why = rename(&mut e, "double(f64", "twice").unwrap_err();
     assert!(why.contains("fix it first"), "{why}");
     assert!(
@@ -389,11 +389,11 @@ fn rename_never_turns_two_variables_into_one() {
     print(a, b)
 ";
     let mut e = Editor::new("merge", &[]);
-    e.open("a.sct", text);
+    e.open("a.scep", text);
     for (what, new) in [("|a = 1", "b"), ("|b = 2", "a")] {
         let at = find(text, what);
         let params = json!({
-            "textDocument": { "uri": e.uri("a.sct") },
+            "textDocument": { "uri": e.uri("a.scep") },
             "position": { "line": at.0, "character": at.1 },
             "newName": new,
         });
@@ -405,9 +405,9 @@ fn rename_never_turns_two_variables_into_one() {
 
 #[test]
 fn rename_can_be_asked_about_first() {
-    let mut e = Editor::new("prepare", &[("user.sct", USER), ("geo.sct", GEO)]);
-    e.open("user.sct", USER);
-    let answer = e.at("prepareRename", "user.sct", find(USER, "total.leng|th"));
+    let mut e = Editor::new("prepare", &[("user.scep", USER), ("geo.scep", GEO)]);
+    e.open("user.scep", USER);
+    let answer = e.at("prepareRename", "user.scep", find(USER, "total.leng|th"));
     assert_eq!(answer["placeholder"], "length");
     let start = find(USER, "total.|length");
     assert_eq!(
@@ -416,7 +416,7 @@ fn rename_can_be_asked_about_first() {
     );
     let at = find(USER, "|print");
     let params = json!({
-        "textDocument": { "uri": e.uri("user.sct") },
+        "textDocument": { "uri": e.uri("user.scep") },
         "position": { "line": at.0, "character": at.1 },
     });
     assert!(e.ask("textDocument/prepareRename", params).is_err());
@@ -426,11 +426,11 @@ fn rename_can_be_asked_about_first() {
 
 /// Take the first fix whose title starts with `title`, for the first problem, and return the new text.
 fn fix(e: &mut Editor, text: &str, title: &str) -> String {
-    e.open("a.sct", text);
-    let found = e.diagnostics("a.sct");
+    e.open("a.scep", text);
+    let found = e.diagnostics("a.scep");
     assert!(!found.is_empty(), "no problem in\n{text}");
     let params = json!({
-        "textDocument": { "uri": e.uri("a.sct") },
+        "textDocument": { "uri": e.uri("a.scep") },
         "range": found[0]["range"],
         "context": { "diagnostics": [found[0]] },
     });
@@ -446,11 +446,11 @@ fn fix(e: &mut Editor, text: &str, title: &str) -> String {
     let action = &answer[action];
     assert_eq!(action["kind"], "quickfix");
     assert_eq!(action["diagnostics"][0]["code"], found[0]["code"]);
-    let new = after(e, &action["edit"], &[("a.sct", text)]).remove(0);
+    let new = after(e, &action["edit"], &[("a.scep", text)]).remove(0);
     // Whatever was fixed is gone.
-    e.change("a.sct", 2, json!([{ "text": new }]));
-    assert_eq!(e.diagnostics("a.sct"), Vec::<Value>::new(), "{new}");
-    let uri = e.uri("a.sct");
+    e.change("a.scep", 2, json!([{ "text": new }]));
+    assert_eq!(e.diagnostics("a.scep"), Vec::<Value>::new(), "{new}");
+    let uri = e.uri("a.scep");
     e.notify(
         "textDocument/didClose",
         json!({ "textDocument": { "uri": uri } }),
@@ -581,7 +581,7 @@ def main():
 
 fn hints(e: &mut Editor) -> Vec<String> {
     let params = json!({
-        "textDocument": { "uri": e.uri("net.sct") },
+        "textDocument": { "uri": e.uri("net.scep") },
         "range": { "start": { "line": 0, "character": 0 }, "end": { "line": 99, "character": 0 } },
     });
     let answer = e.request("textDocument/inlayHint", params);
@@ -596,7 +596,7 @@ fn hints(e: &mut Editor) -> Vec<String> {
 #[test]
 fn inlay_hints_show_types_and_shapes() {
     let mut e = Editor::new("hints", &[]);
-    e.open("net.sct", NET);
+    e.open("net.scep", NET);
     let shapes = [
         "4:5: Tensor[f32, B, 10]",
         "6:5: Tensor[f32, B, 10]",
@@ -622,7 +622,7 @@ fn inlay_hints_show_types_and_shapes() {
 
 #[test]
 fn semantic_tokens_colour_by_meaning() {
-    let mut e = Editor::new("colours", &[("geo.sct", GEO)]);
+    let mut e = Editor::new("colours", &[("geo.scep", GEO)]);
     let text = "\
 from geo import Point
 
@@ -634,8 +634,8 @@ def f(p: Point, x: Tensor[f32, B]) -> f64:
     print(q, LIMIT, x.sum())
     return q
 ";
-    e.open("a.sct", text);
-    let info = e.about("semanticTokens/full", "a.sct");
+    e.open("a.scep", text);
+    let info = e.about("semanticTokens/full", "a.scep");
     let names = "namespace type struct enum enumMember typeParameter parameter variable property function method keyword";
     let names: Vec<&str> = names.split(' ').collect();
     let lines: Vec<&str> = text.lines().collect();
@@ -668,7 +668,7 @@ sum:method+l q:variable";
 
 #[test]
 fn folding_covers_blocks_brackets_comments_and_imports() {
-    let mut e = Editor::new("folding", &[("geo.sct", GEO)]);
+    let mut e = Editor::new("folding", &[("geo.scep", GEO)]);
     let text = "\
 # One.
 # Two.
@@ -690,8 +690,8 @@ def f():
 def g():
     pass
 ";
-    e.open("a.sct", text);
-    let answer = e.about("foldingRange", "a.sct");
+    e.open("a.scep", text);
+    let answer = e.about("foldingRange", "a.scep");
     let show = |r: &Value| {
         let kind = r["kind"].as_str().unwrap_or("");
         format!("{}-{}{kind}", r["startLine"], r["endLine"])

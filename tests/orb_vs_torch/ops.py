@@ -312,7 +312,7 @@ def in_f64(f: Callable[..., torch.Tensor]) -> Callable[..., torch.Tensor]:
 # this shape.
 ONE_NUMBER = {1: 4.0}
 
-# The functions of orb.sct and the layers of orb.nn (f32 only).
+# The functions of orb.scep and the layers of orb.nn (f32 only).
 ORB = [
     c("relu", [(5, 6)], "orb.relu(a)", F.relu),
     c("sigmoid", [(5, 6)], "orb.sigmoid(a)", torch.sigmoid, low=-8.0, high=8.0),
@@ -548,7 +548,7 @@ def main() -> int:
     def execute(k: int):
         text = "import orb\nfrom orb import nn\n" + WAVE + "".join(m[1] for _, m in parts[k])
         text += "def main():\n" + "\n".join(m[2] for _, m in parts[k]) + "\n"
-        file = folder / f"ops{k}.sct"
+        file = folder / f"ops{k}.scep"
         file.write_text(text, encoding="utf-8")
         run = [str(EXE), "run", *flags, str(file)]
         env = os.environ | {"SCEPTER_GPU_REPORT": "1"}

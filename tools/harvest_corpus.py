@@ -32,7 +32,7 @@ def main() -> int:
     def recording_init(self, name: str, text: str) -> None:  # type: ignore[no-untyped-def]
         original_init(self, name, text)
         # Examples are already in examples/; keep only the programs the tests build themselves.
-        if not name.endswith("_.sct") and len(text) <= MAX_BYTES and text.strip():
+        if not name.endswith("_.scep") and len(text) <= MAX_BYTES and text.strip():
             normalized = text.replace("\r\n", "\n").replace("\r", "\n")
             seen.setdefault(hashlib.sha1(normalized.encode()).hexdigest(), normalized)
 
@@ -49,14 +49,14 @@ def main() -> int:
 
     examples = {
         p.read_text(encoding="utf-8").replace("\r\n", "\n")
-        for p in (ROOT / "examples").glob("*.sct")
+        for p in (ROOT / "examples").glob("*.scep")
     }
     texts = sorted(t for t in seen.values() if t not in examples)
     CORPUS.mkdir(parents=True, exist_ok=True)
-    for old in CORPUS.glob("*.sct"):
+    for old in CORPUS.glob("*.scep"):
         old.unlink()
     for i, text in enumerate(texts, start=1):
-        (CORPUS / f"c{i:04d}.sct").write_bytes(text.encode("utf-8"))
+        (CORPUS / f"c{i:04d}.scep").write_bytes(text.encode("utf-8"))
     write_expected(texts)
     print(f"harvest_corpus: wrote {len(texts)} programs to {CORPUS.relative_to(ROOT)}")
     return 0
@@ -72,7 +72,7 @@ def write_expected(texts: list[str]) -> None:
 
     parts = []
     for i, text in enumerate(texts, start=1):
-        name = f"c{i:04d}.sct"
+        name = f"c{i:04d}.scep"
         code, out, err = frontend_diff.proto(name, text, "check")
         parts.append(f"=== {name} exit {code}\n{out}{err}")
     (CORPUS / "expected_check.txt").write_bytes("".join(parts).encode("utf-8"))

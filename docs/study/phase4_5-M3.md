@@ -40,11 +40,11 @@ another language.
   harder one. A result that is too good deserves the same suspicion as one that is too bad.
 - **Constants rounded by hand.** A script compared the polynomials with the CPU's header: 9 had lost their last
   digits. The error would have been too small for any test.
-- Taking the barriers out makes `03_order.sct` fail, so that test really looks at them.
+- Taking the barriers out makes `03_order.scep` fail, so that test really looks at them.
 
 ## Three things to try
 
-1. Run `scepter run tests/gpu/03_order.sct --gpu-report -- gpu`. Then set `BATCH_OPS` in `sct_gpu.c` to 1 and
+1. Run `scepter run tests/gpu/03_order.scep --gpu-report -- gpu`. Then set `BATCH_OPS` in `sct_gpu.c` to 1 and
    run it again: what happens to the barriers and the batches, and why?
 2. Add `KOp::Unary("tan", x)`... or first look how `cos` uses `sincos`, and write down which places a new
    function would need: the checker, the C loop, the shader, the gradient, the test.

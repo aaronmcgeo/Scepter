@@ -99,7 +99,7 @@ fn programs() -> Vec<String> {
         let entries = fs::read_dir(root.join(dir)).unwrap();
         paths.extend(entries.map(|e| e.unwrap().path()));
     }
-    paths.retain(|p| p.extension().is_some_and(|e| e == "sct"));
+    paths.retain(|p| p.extension().is_some_and(|e| e == "scep"));
     paths.sort();
     let read = |p: &PathBuf| fs::read_to_string(p).unwrap().replace("\r\n", "\n");
     paths.iter().map(read).collect()
@@ -173,7 +173,7 @@ fn every_request_is_answered_whatever_the_text() {
             text.splice(from..to, rng.pick(&PIECES).chars());
         }
         let lines = text.iter().filter(|c| **c == '\n').count() + 3;
-        let uri = format!("file:///fuzz/case{case}.sct");
+        let uri = format!("file:///fuzz/case{case}.scep");
         let text: String = text.into_iter().collect();
         let document = json!({ "uri": uri, "languageId": "scepter", "version": 1, "text": text });
         client.notify("textDocument/didOpen", json!({ "textDocument": document }));

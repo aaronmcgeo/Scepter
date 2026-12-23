@@ -1,4 +1,4 @@
-/* The hand-written C reference for bench/fib.sct. */
+/* The hand-written C reference for bench/fib.scep. */
 #include <stdint.h>
 #include <stdio.h>
 

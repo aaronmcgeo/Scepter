@@ -40,7 +40,7 @@ count changes down to 771, and the program runs about twice as fast.
 ## Three things to try changing
 
 1. Run `scepter check --dump-sir --no-rc-opt` and then without the flag on
-   `tests/memory/08_methods_mutating.sct`, and match each removed `dup` to the rule that removed it.
+   `tests/memory/08_methods_mutating.scep`, and match each removed `dup` to the rule that removed it.
 2. Allow a borrowed read across a call to a function that only reads (no stores, no drops). What
    would you need to know about the callee?
 3. Make the string buffer grow by 2x instead of 1.5x and compare `SCEPTER_STATS` on a loop that

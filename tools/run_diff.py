@@ -121,9 +121,9 @@ def main() -> int:
 
     files = [Path(f) for f in args.files] or sorted(
         [
-            *(ROOT / "examples").glob("*.sct"),
-            *(ROOT / "tests" / "conformance").glob("*.sct"),
-            *(ROOT / "tests" / "corpus").glob("*.sct"),
+            *(ROOT / "examples").glob("*.scep"),
+            *(ROOT / "tests" / "conformance").glob("*.scep"),
+            *(ROOT / "tests" / "corpus").glob("*.scep"),
         ]
     )
     rng = random.Random(args.seed)
@@ -139,7 +139,7 @@ def main() -> int:
         for n in range(args.fuzz):
             name, text = rng.choice(sources)
             mutated = mutate(mutate(text, rng), rng) if rng.random() < 0.3 else mutate(text, rng)
-            p = tmp / f"fuzz_{n}.sct"
+            p = tmp / f"fuzz_{n}.scep"
             p.write_text(mutated.replace("\r\n", "\n"), encoding="utf-8", newline="\n")
             jobs.append(p)
         with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:

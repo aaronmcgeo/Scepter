@@ -47,7 +47,7 @@ prints. The compiler refuses bodies whose iterations could disturb each other (E
 
 ## Things to try
 
-1. Set `SCEPTER_THREADS=1`, `2`, `4` and time `bench/par/mandel_par.sct` with
+1. Set `SCEPTER_THREADS=1`, `2`, `4` and time `bench/par/mandel_par.scep` with
    `scepter build --release`; then make the rows uneven (more iterations at the top) and see the
    chunking keep the threads busy.
 2. Write a body that appends to an outer list and read the E0415 message; then rewrite it with

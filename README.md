@@ -36,12 +36,12 @@ orb.update(net, r.grad, opt)
 ```sh
 # needs Rust (stable) and a C compiler: clang, gcc or `zig cc`
 cargo install --path compiler/scepter-driver
-scepter run "examples/01_hello.sct"
-scepter run "examples/19_particles.sct" --release
+scepter run "examples/01_hello.scep"
+scepter run "examples/19_particles.scep" --release
 ```
 
 `scepter check` type-checks only; `scepter build -o prog` writes an executable; `scepter emit-llvm`
-and `scepter emit-c` show the generated code. `scepter fmt` formats `.sct` files. `scepter --help` lists every option. Start with the 20 programs in `examples/` and the
+and `scepter emit-c` show the generated code. `scepter fmt` formats `.scep` files. `scepter --help` lists every option. Start with the 20 programs in `examples/` and the
 language reference in [docs/syntax-spec-v0.md](docs/syntax-spec-v0.md).
 
 Speed: across nine benchmarks Scepter takes 1.1x the time of hand-written C (geometric mean; from

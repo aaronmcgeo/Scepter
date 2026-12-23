@@ -1,32 +1,32 @@
-=== c0001.sct exit 65
+=== c0001.scep exit 65
 error[E0208]: statement not allowed at the top level
-  --> c0001.sct:10:1
+  --> c0001.scep:10:1
    |
 10 | x = 1
    | ^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
    |
    = help: put the code inside `def main():`
 
-=== c0002.sct exit 65
+=== c0002.scep exit 65
 error[E0401]: mismatched types
- --> c0002.sct:6:15
+ --> c0002.scep:6:15
   |
 6 |     print(a + b)
   |               ^ expected i64, found f64
   |
   = help: convert explicitly, for example `i64(x)`
 
-=== c0003.sct exit 0
+=== c0003.scep exit 0
 ok
-=== c0004.sct exit 65
+=== c0004.scep exit 65
 error[E0301]: cannot find `undefined1`
- --> c0004.sct:4:9
+ --> c0004.scep:4:9
   |
 4 |     a = undefined1
   |         ^^^^^^^^^^ not defined in this scope
 
 error[E0401]: mismatched types
- --> c0004.sct:5:13
+ --> c0004.scep:5:13
   |
 5 |     b = 1 + 2.0
   |             ^^^ expected i64, found f64
@@ -34,1245 +34,1245 @@ error[E0401]: mismatched types
   = help: convert explicitly, for example `i64(x)`
 
 error[E0410]: literal out of range
- --> c0004.sct:6:13
+ --> c0004.scep:6:13
   |
 6 |     c: u8 = 999
   |             ^^^ 999 does not fit in u8 (0 to 255)
 
-error: could not run `c0004.sct` because of 3 errors
-=== c0005.sct exit 0
+error: could not run `c0004.scep` because of 3 errors
+=== c0005.scep exit 0
 ok
-=== c0006.sct exit 0
+=== c0006.scep exit 0
 ok
-=== c0007.sct exit 0
+=== c0007.scep exit 0
 ok
-=== c0008.sct exit 65
+=== c0008.scep exit 65
 error[E0301]: cannot find `missing_name`
- --> c0008.sct:4:11
+ --> c0008.scep:4:11
   |
 4 |     bad = missing_name
   |           ^^^^^^^^^^^^ not defined in this scope
 
-=== c0009.sct exit 65
+=== c0009.scep exit 65
 error[E0305]: `break` outside a loop
- --> c0009.sct:4:5
+ --> c0009.scep:4:5
   |
 4 |     break
   |     ^^^^^ there is no loop here
 
-=== c0010.sct exit 65
+=== c0010.scep exit 65
 error[E0305]: `continue` outside a loop
- --> c0010.sct:4:5
+ --> c0010.scep:4:5
   |
 4 |     continue
   |     ^^^^^^^^ there is no loop here
 
-=== c0011.sct exit 65
+=== c0011.scep exit 65
 error[E0402]: `range` takes 1 to 3 arguments
- --> c0011.sct:4:14
+ --> c0011.scep:4:14
   |
 4 |     for i in range():
   |              ^^^^^^^ range(stop), range(start, stop) or range(start, stop, step)
 
-=== c0012.sct exit 0
+=== c0012.scep exit 0
 ok
-=== c0013.sct exit 0
+=== c0013.scep exit 0
 ok
-=== c0014.sct exit 0
+=== c0014.scep exit 0
 ok
-=== c0015.sct exit 65
+=== c0015.scep exit 65
 error[E0301]: cannot find `i`
- --> c0015.sct:6:11
+ --> c0015.scep:6:11
   |
 6 |     print(i)
   |           ^ not defined in this scope
 
-=== c0016.sct exit 0
+=== c0016.scep exit 0
 ok
-=== c0017.sct exit 0
+=== c0017.scep exit 0
 ok
-=== c0018.sct exit 65
+=== c0018.scep exit 65
 error[E0407]: cannot loop over a value of type i64
- --> c0018.sct:4:14
+ --> c0018.scep:4:14
   |
 4 |     for x in 5:
   |              ^ a `for` loop needs a list, dict, set or `range(...)`
 
-=== c0019.sct exit 65
+=== c0019.scep exit 65
 error[E0401]: `grad` needs a function
- --> c0019.sct:4:14
+ --> c0019.scep:4:14
   |
 4 |     g = grad(5)
   |              ^ found i64
 
-=== c0020.sct exit 65
+=== c0020.scep exit 65
 error[E0302]: `i` is already defined
- --> c0020.sct:5:9
+ --> c0020.scep:5:9
   |
 5 |     for i in range(3):
   |         ^ a name in an inner block cannot reuse an outer name
   |
   = help: choose another name, or assign to the existing variable
 
-=== c0021.sct exit 65
+=== c0021.scep exit 65
 error[E0408]: condition must be a bool
- --> c0021.sct:4:8
+ --> c0021.scep:4:8
   |
 4 |     if 1:
   |        ^ found i64
   |
   = help: compare explicitly, for example `x != 0`
 
-=== c0022.sct exit 65
+=== c0022.scep exit 65
 error[E0301]: cannot find `inner`
- --> c0022.sct:6:11
+ --> c0022.scep:6:11
   |
 6 |     print(inner)
   |           ^^^^^ not defined in this scope
 
-=== c0023.sct exit 65
+=== c0023.scep exit 65
 error[E0412]: pattern does not fit the matched value
- --> c0023.sct:5:14
+ --> c0023.scep:5:14
   |
 5 |         case "a":
   |              ^^^ expected i64, found str
 
-=== c0024.sct exit 65
+=== c0024.scep exit 65
 error[E0405]: non-exhaustive match
- --> c0024.sct:4:11
+ --> c0024.scep:4:11
   |
 4 |     match 5:
   |           ^ matching a i64 needs a final `case _:`
   |
   = help: numbers and strings have too many values to list
 
-=== c0025.sct exit 0
+=== c0025.scep exit 0
 ok
-=== c0026.sct exit 65
+=== c0026.scep exit 65
 error[E0412]: pattern does not fit the matched value
- --> c0026.sct:5:14
+ --> c0026.scep:5:14
   |
 5 |         case Some(x):
   |              ^^^^^^^ a i64 has no variants
 
-=== c0027.sct exit 65
+=== c0027.scep exit 65
 error[E0405]: non-exhaustive match
- --> c0027.sct:4:11
+ --> c0027.scep:4:11
   |
 4 |     match Some(1):
   |           ^^^^^^^ missing: Nothing
   |
   = help: add `case Nothing:`, or a `case _:`
 
-=== c0028.sct exit 0
+=== c0028.scep exit 0
 ok
-=== c0029.sct exit 65
+=== c0029.scep exit 65
 error[E0405]: non-exhaustive match
- --> c0029.sct:4:11
+ --> c0029.scep:4:11
   |
 4 |     match True:
   |           ^^^^ a bool needs both True and False
   |
   = help: add the missing case, or a `case _:`
 
-=== c0030.sct exit 0
+=== c0030.scep exit 0
 ok
-=== c0031.sct exit 0
+=== c0031.scep exit 0
 ok
-=== c0032.sct exit 0
+=== c0032.scep exit 0
 ok
-=== c0033.sct exit 0
+=== c0033.scep exit 0
 ok
-=== c0034.sct exit 0
+=== c0034.scep exit 0
 ok
-=== c0035.sct exit 65
+=== c0035.scep exit 65
 error[E0407]: `-` is not defined for str
- --> c0035.sct:4:11
+ --> c0035.scep:4:11
   |
 4 |     print("a" - "b")
   |           ^^^^^^^^^ operands are str
 
-=== c0036.sct exit 0
+=== c0036.scep exit 0
 ok
-=== c0037.sct exit 0
+=== c0037.scep exit 0
 ok
-=== c0038.sct exit 0
+=== c0038.scep exit 0
 ok
-=== c0039.sct exit 0
+=== c0039.scep exit 0
 ok
-=== c0040.sct exit 0
+=== c0040.scep exit 0
 ok
-=== c0041.sct exit 0
+=== c0041.scep exit 0
 ok
-=== c0042.sct exit 0
+=== c0042.scep exit 0
 ok
-=== c0043.sct exit 0
+=== c0043.scep exit 0
 ok
-=== c0044.sct exit 0
+=== c0044.scep exit 0
 ok
-=== c0045.sct exit 0
+=== c0045.scep exit 0
 ok
-=== c0046.sct exit 0
+=== c0046.scep exit 0
 ok
-=== c0047.sct exit 0
+=== c0047.scep exit 0
 ok
-=== c0048.sct exit 0
+=== c0048.scep exit 0
 ok
-=== c0049.sct exit 65
+=== c0049.scep exit 65
 error[E0407]: `@` is only defined for tensors
- --> c0049.sct:4:11
+ --> c0049.scep:4:11
   |
 4 |     print(1 @ 2)
   |           ^^^^^ found i64
   |
   = help: use loops, or Tensor types
 
-=== c0050.sct exit 65
+=== c0050.scep exit 65
 error[E0408]: `and` needs bool operands
- --> c0050.sct:4:11
+ --> c0050.scep:4:11
   |
 4 |     print(1 and True)
   |           ^ found i64
 
-=== c0051.sct exit 65
+=== c0051.scep exit 65
 error[E0408]: condition must be a bool
- --> c0051.sct:4:16
+ --> c0051.scep:4:16
   |
 4 |     print(1 if "yes" else 2)
   |                ^^^^^ found str
   |
   = help: compare explicitly, for example `x != 0`
 
-=== c0052.sct exit 0
+=== c0052.scep exit 0
 ok
-=== c0053.sct exit 0
+=== c0053.scep exit 0
 ok
-=== c0054.sct exit 65
+=== c0054.scep exit 65
 error[E0407]: `&` is not defined for f64
- --> c0054.sct:4:11
+ --> c0054.scep:4:11
   |
 4 |     print(1.5 & 2.5)
   |           ^^^^^^^^^ operands are f64
 
-=== c0055.sct exit 0
+=== c0055.scep exit 0
 ok
-=== c0056.sct exit 0
+=== c0056.scep exit 0
 ok
-=== c0057.sct exit 0
+=== c0057.scep exit 0
 ok
-=== c0058.sct exit 0
+=== c0058.scep exit 0
 ok
-=== c0059.sct exit 0
+=== c0059.scep exit 0
 ok
-=== c0060.sct exit 65
+=== c0060.scep exit 65
 error[E0410]: literal out of range
- --> c0060.sct:4:11
+ --> c0060.scep:4:11
   |
 4 |     print(300u8)
   |           ^^^^^ 300 does not fit in u8 (0 to 255)
 
-=== c0061.sct exit 0
+=== c0061.scep exit 0
 ok
-=== c0062.sct exit 0
+=== c0062.scep exit 0
 ok
-=== c0063.sct exit 65
+=== c0063.scep exit 65
 error[E0407]: `/` is not defined for i64
- --> c0063.sct:4:11
+ --> c0063.scep:4:11
   |
 4 |     print(7 / 2)
   |           ^^^^^ operands are i64
   |
   = help: use `//` for integer division, or convert with f64(x) first
 
-=== c0064.sct exit 65
+=== c0064.scep exit 65
 error[E0401]: mismatched types
- --> c0064.sct:4:15
+ --> c0064.scep:4:15
   |
 4 |     print(7 / 2.0)
   |               ^^^ expected i64, found f64
   |
   = help: convert explicitly, for example `i64(x)`
 
-=== c0065.sct exit 0
+=== c0065.scep exit 0
 ok
-=== c0066.sct exit 0
+=== c0066.scep exit 0
 ok
-=== c0067.sct exit 65
+=== c0067.scep exit 65
 error[E0410]: literal out of range
- --> c0067.sct:4:11
+ --> c0067.scep:4:11
   |
 4 |     print(9223372036854775808)
   |           ^^^^^^^^^^^^^^^^^^^ 9223372036854775808 does not fit in i64 (-9223372036854775808 to 9223372036854775807)
 
-=== c0068.sct exit 65
+=== c0068.scep exit 65
 error[E0407]: `+` is not defined for bool
- --> c0068.sct:4:11
+ --> c0068.scep:4:11
   |
 4 |     print(True + True)
   |           ^^^^^^^^^^^ operands are bool
 
-=== c0069.sct exit 65
+=== c0069.scep exit 65
 error[E0407]: `<` is not defined for bool
- --> c0069.sct:4:11
+ --> c0069.scep:4:11
   |
 4 |     print(True < False)
   |           ^^^^^^^^^^^^ operands are bool
 
-=== c0070.sct exit 0
+=== c0070.scep exit 0
 ok
-=== c0071.sct exit 0
+=== c0071.scep exit 0
 ok
-=== c0072.sct exit 0
+=== c0072.scep exit 0
 ok
-=== c0073.sct exit 0
+=== c0073.scep exit 0
 ok
-=== c0074.sct exit 65
+=== c0074.scep exit 65
 error[E0402]: `len` takes 1 argument
- --> c0074.sct:4:11
+ --> c0074.scep:4:11
   |
 4 |     print(len())
   |           ^^^^^ 0 given
 
-=== c0075.sct exit 65
+=== c0075.scep exit 65
 error[E0301]: cannot find `nope`
- --> c0075.sct:4:11
+ --> c0075.scep:4:11
   |
 4 |     print(nope(1))
   |           ^^^^ not defined in this scope
 
-=== c0076.sct exit 65
+=== c0076.scep exit 65
 error[E0408]: `not` needs a bool
- --> c0076.sct:4:15
+ --> c0076.scep:4:15
   |
 4 |     print(not 1)
   |               ^ found i64
 
-=== c0077.sct exit 0
+=== c0077.scep exit 0
 ok
-=== c0078.sct exit 65
+=== c0078.scep exit 65
 error[E0409]: `range` can only be used in a `for` loop
- --> c0078.sct:4:11
+ --> c0078.scep:4:11
   |
 4 |     print(range(3))
   |           ^^^^^^^^ write `for i in range(n):`
 
-=== c0079.sct exit 0
+=== c0079.scep exit 0
 ok
-=== c0080.sct exit 0
+=== c0080.scep exit 0
 ok
-=== c0081.sct exit 65
+=== c0081.scep exit 65
 error[E0301]: cannot find `zzzzzz`
- --> c0081.sct:4:11
+ --> c0081.scep:4:11
   |
 4 |     print(zzzzzz)
   |           ^^^^^^ not defined in this scope
 
-=== c0082.sct exit 65
+=== c0082.scep exit 65
 error[E0407]: `~` needs an integer, found f64
- --> c0082.sct:4:12
+ --> c0082.scep:4:12
   |
 4 |     print(~1.5)
   |            ^^^
 
-=== c0083.sct exit 65
+=== c0083.scep exit 65
 error[E0405]: non-exhaustive match
- --> c0083.sct:5:11
+ --> c0083.scep:5:11
   |
 5 |     match r:
   |           ^ missing: Err
   |
   = help: add `case Err(_):`, or a `case _:`
 
-=== c0084.sct exit 65
+=== c0084.scep exit 65
 error[E0301]: cannot find `totl`
- --> c0084.sct:5:11
+ --> c0084.scep:5:11
   |
 5 |     print(totl)
   |           ^^^^ not defined in this scope
   |
   = help: did you mean `total`?
 
-=== c0085.sct exit 65
+=== c0085.scep exit 65
 error[E0408]: condition must be a bool
- --> c0085.sct:4:11
+ --> c0085.scep:4:11
   |
 4 |     while 0:
   |           ^ found i64
   |
   = help: compare explicitly, for example `x != 0`
 
-=== c0086.sct exit 0
+=== c0086.scep exit 0
 ok
-=== c0087.sct exit 65
+=== c0087.scep exit 65
 error[E0302]: `x` is already defined
- --> c0087.sct:6:9
+ --> c0087.scep:6:9
   |
 6 |         x: i64 = 2
   |         ^ a name in an inner block cannot reuse an outer name
   |
   = help: choose another name, or assign to the existing variable
 
-=== c0088.sct exit 65
+=== c0088.scep exit 65
 error[E0409]: a value of type i64 is not callable
- --> c0088.sct:5:11
+ --> c0088.scep:5:11
   |
 5 |     print(x(2))
   |           ^
 
-=== c0089.sct exit 65
+=== c0089.scep exit 65
 error[E0404]: a value of type i64 has no field `foo`
- --> c0089.sct:5:13
+ --> c0089.scep:5:13
   |
 5 |     print(x.foo)
   |             ^^^
 
-=== c0090.sct exit 65
+=== c0090.scep exit 65
 error[E0407]: cannot index a value of type i64
- --> c0090.sct:5:11
+ --> c0090.scep:5:11
   |
 5 |     print(x[0])
   |           ^ only lists have items
 
-=== c0091.sct exit 0
+=== c0091.scep exit 0
 ok
-=== c0092.sct exit 0
+=== c0092.scep exit 0
 ok
-=== c0093.sct exit 0
+=== c0093.scep exit 0
 ok
-=== c0094.sct exit 65
+=== c0094.scep exit 65
 error[E0406]: cannot infer the full type of this `Err(...)`
- --> c0094.sct:4:9
+ --> c0094.scep:4:9
   |
 4 |     x = Err(1)
   |         ^^^^^^ a Result needs both an ok type and an error type
   |
   = help: give the variable or return type a type, for example `Result[i64, str]`
 
-=== c0095.sct exit 65
+=== c0095.scep exit 65
 error[E0406]: cannot infer the type of `Nothing`
- --> c0095.sct:4:9
+ --> c0095.scep:4:9
   |
 4 |     x = Nothing
   |         ^^^^^^^ it could be an Option of anything
   |
   = help: give the variable a type, for example `x: Option[i64] = Nothing`
 
-=== c0096.sct exit 65
+=== c0096.scep exit 65
 error[E0406]: cannot infer the full type of this `Ok(...)`
- --> c0096.sct:4:9
+ --> c0096.scep:4:9
   |
 4 |     x = Ok(1)
   |         ^^^^^ a Result needs both an ok type and an error type
   |
   = help: give the variable or return type a type, for example `Result[i64, str]`
 
-=== c0097.sct exit 65
+=== c0097.scep exit 65
 error[E0401]: `print` is a function, not a value
- --> c0097.sct:4:9
+ --> c0097.scep:4:9
   |
 4 |     x = print
   |         ^^^^^ functions can only be called, piped into or passed to `grad`
   |
   = help: call it: `print(...)`
 
-=== c0098.sct exit 65
+=== c0098.scep exit 65
 error[E0303]: `Result` takes 2 type arguments
- --> c0098.sct:4:8
+ --> c0098.scep:4:8
   |
 4 |     x: Result[i64] = Nothing
   |        ^^^^^^^^^^^ found 1
 
-=== c0099.sct exit 65
+=== c0099.scep exit 65
 error[E0303]: a tensor holds numbers
- --> c0099.sct:4:15
+ --> c0099.scep:4:15
   |
 4 |     x: Tensor[bool, 3] = 1
   |               ^^^^ found bool
 
-=== c0100.sct exit 65
+=== c0100.scep exit 65
 error[E0303]: `Tensor` needs an element type and at least one dimension
- --> c0100.sct:4:8
+ --> c0100.scep:4:8
   |
 4 |     x: Tensor[f32] = 1
   |        ^^^^^^^^^^^ for example Tensor[f32, 3, 784]
 
-=== c0101.sct exit 0
+=== c0101.scep exit 0
 ok
-=== c0102.sct exit 0
+=== c0102.scep exit 0
 ok
-=== c0103.sct exit 0
+=== c0103.scep exit 0
 ok
-=== c0104.sct exit 0
+=== c0104.scep exit 0
 ok
-=== c0105.sct exit 65
+=== c0105.scep exit 65
 error[E0401]: mismatched types
- --> c0105.sct:4:14
+ --> c0105.scep:4:14
   |
 4 |     x: i64 = 1.5
   |              ^^^ expected i64, found f64
   |
   = help: convert explicitly, for example `i64(x)`
 
-=== c0106.sct exit 65
+=== c0106.scep exit 65
 error[E0303]: `i64` takes no type arguments
- --> c0106.sct:4:8
+ --> c0106.scep:4:8
   |
 4 |     x: i64[i64] = 1
   |        ^^^^^^^^
 
-=== c0107.sct exit 65
+=== c0107.scep exit 65
 error[E0410]: literal out of range
- --> c0107.sct:4:14
+ --> c0107.scep:4:14
   |
 4 |     x: i8 = -129
   |              ^^^ -129 does not fit in i8 (-128 to 127)
 
-=== c0108.sct exit 0
+=== c0108.scep exit 0
 ok
-=== c0109.sct exit 65
+=== c0109.scep exit 65
 error[E0303]: `list` takes 1 type argument
- --> c0109.sct:4:8
+ --> c0109.scep:4:8
   |
 4 |     x: list[i64, i64] = []
   |        ^^^^^^^^^^^^^^ found 2
 
-=== c0110.sct exit 65
+=== c0110.scep exit 65
 error[E0303]: unknown type `strng`
- --> c0110.sct:4:8
+ --> c0110.scep:4:8
   |
 4 |     x: strng = 1
   |        ^^^^^ this type does not exist
   |
   = help: did you mean `str`?
 
-=== c0111.sct exit 65
+=== c0111.scep exit 65
 error[E0410]: literal out of range
- --> c0111.sct:4:14
+ --> c0111.scep:4:14
   |
 4 |     x: u8 = -1
   |              ^ -1 does not fit in u8 (0 to 255)
 
-=== c0112.sct exit 65
+=== c0112.scep exit 65
 error[E0407]: cannot negate a value of type u8
- --> c0112.sct:5:12
+ --> c0112.scep:5:12
   |
 5 |     print(-x)
   |            ^ unary `-` needs a signed integer or a float
 
-=== c0113.sct exit 0
+=== c0113.scep exit 0
 ok
-=== c0114.sct exit 0
+=== c0114.scep exit 0
 ok
-=== c0115.sct exit 65
+=== c0115.scep exit 65
 error[E0410]: literal out of range
- --> c0115.sct:4:13
+ --> c0115.scep:4:13
   |
 4 |     x: u8 = 256
   |             ^^^ 256 does not fit in u8 (0 to 255)
 
-=== c0116.sct exit 0
+=== c0116.scep exit 0
 ok
-=== c0117.sct exit 65
+=== c0117.scep exit 65
 error[E0404]: a value of type list[i64] has no method `push`
- --> c0117.sct:5:8
+ --> c0117.scep:5:8
   |
 5 |     xs.push(2)
   |        ^^^^
 
-=== c0118.sct exit 0
+=== c0118.scep exit 0
 ok
-=== c0119.sct exit 0
+=== c0119.scep exit 0
 ok
-=== c0120.sct exit 65
+=== c0120.scep exit 65
 error[E0406]: cannot infer the type of an empty list
- --> c0120.sct:4:10
+ --> c0120.scep:4:10
   |
 4 |     xs = []
   |          ^^ it could hold anything
   |
   = help: give the variable a type, for example `xs: list[i64] = []`
 
-=== c0121.sct exit 0
+=== c0121.scep exit 0
 ok
-=== c0122.sct exit 65
+=== c0122.scep exit 65
 error[E0106]: unexpected character '!'
- --> c0122.sct:1:1
+ --> c0122.scep:1:1
   |
 1 | !x
   | ^ Scepter does not use this character here
 
-=== c0123.sct exit 65
+=== c0123.scep exit 65
 error[E0104]: unknown escape `\q`
- --> c0123.sct:1:3
+ --> c0123.scep:1:3
   |
 1 | "a\qb"
   |   ^^ valid escapes are \n \t \\ \" \0
   |
   = help: use r"..." if you want backslashes kept as they are
 
-=== c0124.sct exit 65
+=== c0124.scep exit 65
 error[E0208]: statement not allowed at the top level
- --> c0124.sct:1:1
+ --> c0124.scep:1:1
   |
 1 | "a\tb\n\"q\"\\\0"
   | ^^^^^^^^^^^^^^^^^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
   |
   = help: put the code inside `def main():`
 
-=== c0125.sct exit 65
+=== c0125.scep exit 65
 error[E0103]: unterminated string
- --> c0125.sct:1:1
+ --> c0125.scep:1:1
   |
 1 | "abc
   | ^^^^ this string has no closing quote on its line
   |
   = help: strings must end on the line where they start
 
-=== c0126.sct exit 65
+=== c0126.scep exit 65
 error[E0208]: statement not allowed at the top level
- --> c0126.sct:1:1
+ --> c0126.scep:1:1
   |
 1 | "item #3"  # real comment
   | ^^^^^^^^^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
   |
   = help: put the code inside `def main():`
 
-=== c0127.sct exit 65
+=== c0127.scep exit 65
 error[E0208]: statement not allowed at the top level
- --> c0127.sct:5:1
+ --> c0127.scep:5:1
   |
 5 | x
   | ^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
   |
   = help: put the code inside `def main():`
 
-=== c0128.sct exit 65
+=== c0128.scep exit 65
 error[E0304]: no `main` function
- --> c0128.sct:1:1
+ --> c0128.scep:1:1
   |
 1 | # only a comment
   | ^ the program has nothing to run
   |
   = help: add `def main():`
 
-=== c0129.sct exit 65
+=== c0129.scep exit 65
 error[E0208]: statement not allowed at the top level
- --> c0129.sct:2:1
+ --> c0129.scep:2:1
   |
 2 | x
   | ^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
   |
   = help: put the code inside `def main():`
 
-=== c0130.sct exit 65
+=== c0130.scep exit 65
 error[E0107]: mismatched ']'
- --> c0130.sct:1:3
+ --> c0130.scep:1:3
   |
 1 | (1]
   |   ^ expected ')' here
 
-=== c0131.sct exit 65
+=== c0131.scep exit 65
 error[E0208]: statement not allowed at the top level
- --> c0131.sct:1:1
+ --> c0131.scep:1:1
   |
 1 | ** **= // //= |> -> == != <= >= << >> += -= *= /= %=
   | ^^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
   |
   = help: put the code inside `def main():`
 
-=== c0132.sct exit 65
+=== c0132.scep exit 65
 error[E0208]: statement not allowed at the top level
- --> c0132.sct:1:1
+ --> c0132.scep:1:1
   |
 1 | 0b1010
   | ^^^^^^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
   |
   = help: put the code inside `def main():`
 
-=== c0133.sct exit 65
+=== c0133.scep exit 65
 error[E0105]: invalid digit '2' in binary literal
- --> c0133.sct:1:1
+ --> c0133.scep:1:1
   |
 1 | 0b102
   | ^^^^^
 
-=== c0134.sct exit 65
+=== c0134.scep exit 65
 error[E0105]: float suffix `f32` on a binary literal
- --> c0134.sct:1:1
+ --> c0134.scep:1:1
   |
 1 | 0b1f32
   | ^^^^^^ float suffixes only follow decimal numbers
 
-=== c0135.sct exit 65
+=== c0135.scep exit 65
 error[E0208]: statement not allowed at the top level
- --> c0135.sct:1:1
+ --> c0135.scep:1:1
   |
 1 | 0o17
   | ^^^^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
   |
   = help: put the code inside `def main():`
 
-=== c0136.sct exit 65
+=== c0136.scep exit 65
 error[E0105]: invalid hexadecimal literal
- --> c0136.sct:1:1
+ --> c0136.scep:1:1
   |
 1 | 0x
   | ^^ expected digits, with single `_` between groups
 
-=== c0137.sct exit 65
+=== c0137.scep exit 65
 error[E0208]: statement not allowed at the top level
- --> c0137.sct:1:1
+ --> c0137.scep:1:1
   |
 1 | 0xDEAD_BEEF
   | ^^^^^^^^^^^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
   |
   = help: put the code inside `def main():`
 
-=== c0138.sct exit 65
+=== c0138.scep exit 65
 error[E0208]: statement not allowed at the top level
- --> c0138.sct:1:1
+ --> c0138.scep:1:1
   |
 1 | 0xFF
   | ^^^^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
   |
   = help: put the code inside `def main():`
 
-=== c0139.sct exit 65
+=== c0139.scep exit 65
 error[E0105]: invalid hexadecimal literal
- --> c0139.sct:1:1
+ --> c0139.scep:1:1
   |
 1 | 0xFFFF_
   | ^^^^^^^ expected digits, with single `_` between groups
 
-=== c0140.sct exit 65
+=== c0140.scep exit 65
 error[E0208]: statement not allowed at the top level
- --> c0140.sct:1:1
+ --> c0140.scep:1:1
   |
 1 | 0xFFu8
   | ^^^^^^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
   |
   = help: put the code inside `def main():`
 
-=== c0141.sct exit 65
+=== c0141.scep exit 65
 error[E0208]: statement not allowed at the top level
- --> c0141.sct:1:1
+ --> c0141.scep:1:1
   |
 1 | 1.0f32
   | ^^^^^^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
   |
   = help: put the code inside `def main():`
 
-=== c0142.sct exit 65
+=== c0142.scep exit 65
 error[E0105]: integer suffix `u8` on a float literal
- --> c0142.sct:1:1
+ --> c0142.scep:1:1
   |
 1 | 1.5u8
   | ^^^^^ a number with a fraction or exponent can only be f32 or f64
 
-=== c0143.sct exit 65
+=== c0143.scep exit 65
 error[E0208]: statement not allowed at the top level
- --> c0143.sct:1:1
+ --> c0143.scep:1:1
   |
 1 | 1.x
   | ^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
   |
   = help: put the code inside `def main():`
 
-=== c0144.sct exit 65
+=== c0144.scep exit 65
 error[E0208]: statement not allowed at the top level
- --> c0144.sct:1:1
+ --> c0144.scep:1:1
   |
 1 | 10u8
   | ^^^^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
   |
   = help: put the code inside `def main():`
 
-=== c0145.sct exit 65
+=== c0145.scep exit 65
 error[E0105]: invalid suffix `u9` on a number
- --> c0145.sct:1:1
+ --> c0145.scep:1:1
   |
 1 | 10u9
   | ^^^^ valid suffixes: i8 i16 i32 i64 u8 u16 u32 u64 f32 f64
 
-=== c0146.sct exit 65
+=== c0146.scep exit 65
 error[E0105]: invalid suffix `abc` on a number
- --> c0146.sct:1:1
+ --> c0146.scep:1:1
   |
 1 | 12abc
   | ^^^^^ valid suffixes: i8 i16 i32 i64 u8 u16 u32 u64 f32 f64
 
-=== c0147.sct exit 65
+=== c0147.scep exit 65
 error[E0105]: invalid number literal
- --> c0147.sct:1:1
+ --> c0147.scep:1:1
   |
 1 | 1_
   | ^^ `_` may only sit between digits, one at a time
 
-=== c0148.sct exit 65
+=== c0148.scep exit 65
 error[E0208]: statement not allowed at the top level
- --> c0148.sct:1:1
+ --> c0148.scep:1:1
   |
 1 | 1_000_000
   | ^^^^^^^^^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
   |
   = help: put the code inside `def main():`
 
-=== c0149.sct exit 65
+=== c0149.scep exit 65
 error[E0105]: invalid number literal
- --> c0149.sct:1:1
+ --> c0149.scep:1:1
   |
 1 | 1__0
   | ^^^^ `_` may only sit between digits, one at a time
 
-=== c0150.sct exit 65
+=== c0150.scep exit 65
 error[E0208]: statement not allowed at the top level
- --> c0150.sct:1:1
+ --> c0150.scep:1:1
   |
 1 | 1e-3
   | ^^^^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
   |
   = help: put the code inside `def main():`
 
-=== c0151.sct exit 65
+=== c0151.scep exit 65
 error[E0208]: statement not allowed at the top level
- --> c0151.sct:1:1
+ --> c0151.scep:1:1
   |
 1 | 1e-3f64
   | ^^^^^^^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
   |
   = help: put the code inside `def main():`
 
-=== c0152.sct exit 65
+=== c0152.scep exit 65
 error[E0105]: integer suffix `i32` on a float literal
- --> c0152.sct:1:1
+ --> c0152.scep:1:1
   |
 1 | 1e5i32
   | ^^^^^^ a number with a fraction or exponent can only be f32 or f64
 
-=== c0153.sct exit 65
+=== c0153.scep exit 65
 error[E0208]: statement not allowed at the top level
- --> c0153.sct:1:1
+ --> c0153.scep:1:1
   |
 1 | 2.5e3
   | ^^^^^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
   |
   = help: put the code inside `def main():`
 
-=== c0154.sct exit 65
+=== c0154.scep exit 65
 error[E0208]: statement not allowed at the top level
- --> c0154.sct:1:1
+ --> c0154.scep:1:1
   |
 1 | 2f32
   | ^^^^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
   |
   = help: put the code inside `def main():`
 
-=== c0155.sct exit 65
+=== c0155.scep exit 65
 error[E0208]: statement not allowed at the top level
- --> c0155.sct:1:1
+ --> c0155.scep:1:1
   |
 1 | 3.14
   | ^^^^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
   |
   = help: put the code inside `def main():`
 
-=== c0156.sct exit 65
+=== c0156.scep exit 65
 error[E0208]: statement not allowed at the top level
- --> c0156.sct:1:1
+ --> c0156.scep:1:1
   |
 1 | 42
   | ^^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
   |
   = help: put the code inside `def main():`
 
-=== c0157.sct exit 65
+=== c0157.scep exit 65
 error[E0208]: statement not allowed at the top level
- --> c0157.sct:1:1
+ --> c0157.scep:1:1
   |
 1 | 5i64
   | ^^^^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
   |
   = help: put the code inside `def main():`
 
-=== c0158.sct exit 65
+=== c0158.scep exit 65
 error[E0413]: cannot assign to the constant `LIMIT`
- --> c0158.sct:4:5
+ --> c0158.scep:4:5
   |
 4 |     LIMIT += 1
   |     ^^^^^
 
-=== c0159.sct exit 65
+=== c0159.scep exit 65
 error[E0413]: cannot assign to the constant `LIMIT`
- --> c0159.sct:4:5
+ --> c0159.scep:4:5
   |
 4 |     LIMIT = 5
   |     ^^^^^ constants cannot be changed
 
-=== c0160.sct exit 0
+=== c0160.scep exit 0
 ok
-=== c0161.sct exit 0
+=== c0161.scep exit 0
 ok
-=== c0162.sct exit 65
+=== c0162.scep exit 65
 error[E0304]: no `main` function
- --> c0162.sct:1:1
+ --> c0162.scep:1:1
   |
 1 | N: i64 = 5
   | ^ the program has nothing to run
   |
   = help: add `def main():`
 
-=== c0163.sct exit 65
+=== c0163.scep exit 65
 error[E0106]: unexpected character '$'
- --> c0163.sct:2:5
+ --> c0163.scep:2:5
   |
 2 | b = $
   |     ^ Scepter does not use this character here
 
-=== c0164.sct exit 65
+=== c0164.scep exit 65
 error[E0101]: tab in indentation
- --> c0164.sct:2:1
+ --> c0164.scep:2:1
   |
 2 | 	b
   | ^ tabs are not allowed here
   |
   = help: indent with spaces
 
-=== c0165.sct exit 65
+=== c0165.scep exit 65
 error[E0102]: unindent does not match any outer indentation level
- --> c0165.sct:3:1
+ --> c0165.scep:3:1
   |
 3 |     c
   | ^^^^ this indentation was never opened
   |
   = help: use the same indentation as an enclosing block
 
-=== c0166.sct exit 65
+=== c0166.scep exit 65
 error[E0206]: expected a type
- --> c0166.sct:1:3
+ --> c0166.scep:1:3
   |
 1 | a:
   |   ^ found end of line
 
-=== c0167.sct exit 65
+=== c0167.scep exit 65
 error[E0206]: expected a type
- --> c0167.sct:1:3
+ --> c0167.scep:1:3
   |
 1 | a:
   |   ^ found end of line
 
-=== c0168.sct exit 65
+=== c0168.scep exit 65
 error[E0206]: expected a type
- --> c0168.sct:1:3
+ --> c0168.scep:1:3
   |
 1 | a:
   |   ^ found end of line
 
-=== c0169.sct exit 65
+=== c0169.scep exit 65
 error[E0206]: expected a type
- --> c0169.sct:1:3
+ --> c0169.scep:1:3
   |
 1 | a:
   |   ^ found end of line
 
 error[E0208]: statement not allowed at the top level
- --> c0169.sct:4:1
+ --> c0169.scep:4:1
   |
 4 | d
   | ^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
   |
   = help: put the code inside `def main():`
 
-error: could not run `c0169.sct` because of 2 errors
-=== c0170.sct exit 65
+error: could not run `c0169.scep` because of 2 errors
+=== c0170.scep exit 65
 error[E0108]: `as` is a reserved word
- --> c0170.sct:1:1
+ --> c0170.scep:1:1
   |
 1 | as = 1
   | ^^ reserved for a future version of Scepter
   |
   = help: choose another name
 
-=== c0171.sct exit 65
+=== c0171.scep exit 65
 error[E0208]: statement not allowed at the top level
- --> c0171.sct:1:1
+ --> c0171.scep:1:1
   |
 1 | bar "x"
   | ^^^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
   |
   = help: put the code inside `def main():`
 
-=== c0172.sct exit 65
+=== c0172.scep exit 65
 error[E0108]: `class` is a reserved word
- --> c0172.sct:1:1
+ --> c0172.scep:1:1
   |
 1 | class = 1
   | ^^^^^ reserved for a future version of Scepter
   |
   = help: choose another name
 
-=== c0173.sct exit 65
+=== c0173.scep exit 65
 error[E0208]: statement not allowed at the top level
- --> c0173.sct:1:1
+ --> c0173.scep:1:1
   |
 1 | count = 3
   | ^^^^^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
   |
   = help: put the code inside `def main():`
 
-=== c0174.sct exit 65
+=== c0174.scep exit 65
 error[E0401]: mismatched types
- --> c0174.sct:5:18
+ --> c0174.scep:5:18
   |
 5 |     print(add(1, "2"))
   |                  ^^^ expected i64, found str
 
-=== c0175.sct exit 65
+=== c0175.scep exit 65
 error[E0402]: `Point` has 2 fields
-  --> c0175.sct:12:25
+  --> c0175.scep:12:25
    |
 12 |     p = Point(1.0, 2.0, 3.0)
    |                         ^^^ this is one value too many
 
-=== c0176.sct exit 65
+=== c0176.scep exit 65
 error[E0402]: `Point.norm2` takes 0 arguments
-  --> c0176.sct:12:11
+  --> c0176.scep:12:11
    |
 12 |     print(Point(1.0, 2.0).norm2(5))
    |           ^^^^^^^^^^^^^^^^^^^^^^^^ 1 given
 
-=== c0177.sct exit 65
+=== c0177.scep exit 65
 error[E0402]: `add` takes 2 arguments
-  --> c0177.sct:12:11
+  --> c0177.scep:12:11
    |
 12 |     print(add(1))
    |           ^^^^^^ 1 given
 
-=== c0178.sct exit 65
+=== c0178.scep exit 65
 error[E0402]: `add` takes 2 arguments
-  --> c0178.sct:12:11
+  --> c0178.scep:12:11
    |
 12 |     print(add(1, 2, 3))
    |           ^^^^^^^^^^^^ 3 given
 
-=== c0179.sct exit 65
+=== c0179.scep exit 65
 error[E0304]: no `main` function
- --> c0179.sct:1:1
+ --> c0179.scep:1:1
   |
 1 | def add(a: i64, b: list[f64]) -> i64:
   | ^ the program has nothing to run
   |
   = help: add `def main():`
 
-=== c0180.sct exit 0
+=== c0180.scep exit 0
 ok
-=== c0181.sct exit 65
+=== c0181.scep exit 65
 error[E0401]: `double` is a function, not a value
- --> c0181.sct:5:9
+ --> c0181.scep:5:9
   |
 5 |     f = double
   |         ^^^^^^ functions can only be called, piped into or passed to `grad`
   |
   = help: call it: `double(...)`
 
-=== c0182.sct exit 65
+=== c0182.scep exit 65
 error[E0301]: cannot find `doubel`
- --> c0182.sct:5:11
+ --> c0182.scep:5:11
   |
 5 |     print(doubel(2))
   |           ^^^^^^ not defined in this scope
   |
   = help: did you mean `double`?
 
-=== c0183.sct exit 65
+=== c0183.scep exit 65
 error[E0401]: mismatched types
-  --> c0183.sct:14:15
+  --> c0183.scep:14:15
    |
 14 |     print(a + b)
    |               ^ expected i64, found f64
    |
    = help: convert explicitly, for example `i64(x)`
 
-=== c0184.sct exit 65
+=== c0184.scep exit 65
 error[E0401]: mismatched types
-  --> c0184.sct:14:15
+  --> c0184.scep:14:15
    |
 14 |     print(a < b)
    |               ^ expected f32, found f64
    |
    = help: convert explicitly, for example `f32(x)`
 
-=== c0185.sct exit 65
+=== c0185.scep exit 65
 error[E0401]: mismatched types
-  --> c0185.sct:14:15
+  --> c0185.scep:14:15
    |
 14 |     print(a + b)
    |               ^ expected i32, found i64
    |
    = help: convert explicitly, for example `i32(x)`
 
-=== c0186.sct exit 65
+=== c0186.scep exit 65
 error[E0401]: mismatched types
-  --> c0186.sct:12:12
+  --> c0186.scep:12:12
    |
 12 |     double(2.5)
    |            ^^^ expected i64, found f64
    |
    = help: convert explicitly, for example `i64(x)`
 
-=== c0187.sct exit 65
+=== c0187.scep exit 65
 error[E0401]: mismatched types
-  --> c0187.sct:12:19
+  --> c0187.scep:12:19
    |
 12 |     print("ten" + 3)
    |                   ^ expected str, found i64
    |
    = help: turn the value into text with `str(x)`
 
-=== c0188.sct exit 65
+=== c0188.scep exit 65
 error[E0401]: mismatched types
-  --> c0188.sct:12:26
+  --> c0188.scep:12:26
    |
 12 |     print(1 if True else 2.5)
    |                          ^^^ expected i64, found f64
    |
    = help: convert explicitly, for example `i64(x)`
 
-=== c0189.sct exit 65
+=== c0189.scep exit 65
 error[E0401]: mismatched types
-  --> c0189.sct:13:9
+  --> c0189.scep:13:9
    |
 13 |     x = "a"
    |         ^^^ expected i64, found str
 
-=== c0190.sct exit 65
+=== c0190.scep exit 65
 error[E0401]: mismatched types
-  --> c0190.sct:12:15
+  --> c0190.scep:12:15
    |
 12 |     x: bool = 1
    |               ^ expected bool, found i64
 
-=== c0191.sct exit 65
+=== c0191.scep exit 65
 error[E0401]: mismatched types
-  --> c0191.sct:12:14
+  --> c0191.scep:12:14
    |
 12 |     x: str = None
    |              ^^^^ expected str, found None
 
-=== c0192.sct exit 65
+=== c0192.scep exit 65
 error[E0401]: mismatched types
-  --> c0192.sct:12:25
+  --> c0192.scep:12:25
    |
 12 |     xs: list[i64] = [1, 2.5]
    |                         ^^^ expected i64, found f64
    |
    = help: convert explicitly, for example `i64(x)`
 
-=== c0193.sct exit 65
+=== c0193.scep exit 65
 error[E0206]: expected a type
- --> c0193.sct:1:12
+ --> c0193.scep:1:12
   |
 1 | def f() -> :
   |            ^ found `:`
 
-=== c0194.sct exit 65
+=== c0194.scep exit 65
 error[E0304]: no `main` function
- --> c0194.sct:1:1
+ --> c0194.scep:1:1
   |
 1 | def f() -> None:
   | ^ the program has nothing to run
   |
   = help: add `def main():`
 
-=== c0195.sct exit 65
+=== c0195.scep exit 65
 error[E0411]: function `f` can reach its end without returning a value
- --> c0195.sct:1:5
+ --> c0195.scep:1:5
   |
 1 | def f() -> i64:
   |     ^ it should return i64 on every path
   |
   = help: add a `return` at the end
 
-=== c0196.sct exit 65
+=== c0196.scep exit 65
 error[E0403]: this `return` needs a value
- --> c0196.sct:2:5
+ --> c0196.scep:2:5
   |
 2 |     return
   |     ^^^^^^ the function returns i64
 
-=== c0197.sct exit 65
+=== c0197.scep exit 65
 error[E0403]: mismatched return type
- --> c0197.sct:2:12
+ --> c0197.scep:2:12
   |
 2 |     return "a"
   |            ^^^ expected i64, found str
 
-=== c0198.sct exit 65
+=== c0198.scep exit 65
 error[E0204]: invalid assignment target
- --> c0198.sct:2:5
+ --> c0198.scep:2:5
   |
 2 |     1 = x
   |     ^ you can only assign to a name, an item `xs[i]` or a field `p.x`
 
-=== c0199.sct exit 65
+=== c0199.scep exit 65
 error[E0204]: invalid assignment target
- --> c0199.sct:2:5
+ --> c0199.scep:2:5
   |
 2 |     1 = x
   |     ^ you can only assign to a name, an item `xs[i]` or a field `p.x`
 
 error[E0201]: expected an expression
- --> c0199.sct:3:12
+ --> c0199.scep:3:12
   |
 3 |     y = 2 +
   |            ^ found end of line
 
-error: could not run `c0199.sct` because of 2 errors
-=== c0200.sct exit 65
+error: could not run `c0199.scep` because of 2 errors
+=== c0200.scep exit 65
 error[E0204]: invalid assignment target
- --> c0200.sct:2:5
+ --> c0200.scep:2:5
   |
 2 |     1 = x
   |     ^ you can only assign to a name, an item `xs[i]` or a field `p.x`
 
 error[E0201]: expected an expression
- --> c0200.sct:3:12
+ --> c0200.scep:3:12
   |
 3 |     y = 2 +
   |            ^ found end of line
 
 error[E0201]: expected `:` and a type (every parameter needs a type)
- --> c0200.sct:6:8
+ --> c0200.scep:6:8
   |
 6 | def g(a):
   |        ^ found `)`
 
-error: could not run `c0200.sct` because of 3 errors
-=== c0201.sct exit 65
+error: could not run `c0200.scep` because of 3 errors
+=== c0201.scep exit 65
 error[E0304]: no `main` function
- --> c0201.sct:1:1
+ --> c0201.scep:1:1
   |
 1 | def f():
   | ^ the program has nothing to run
   |
   = help: add `def main():`
 
-=== c0202.sct exit 65
+=== c0202.scep exit 65
 error[E0209]: nested definitions are not supported yet
- --> c0202.sct:2:5
+ --> c0202.scep:2:5
   |
 2 |     def g():
   |     ^^^ define it at the top level of the file
 
-=== c0203.sct exit 65
+=== c0203.scep exit 65
 error[E0204]: invalid assignment target
- --> c0203.sct:2:5
+ --> c0203.scep:2:5
   |
 2 |     f(x) += 1
   |     ^^^^ you can only assign to a name, an item `xs[i]` or a field `p.x`
 
-=== c0204.sct exit 65
+=== c0204.scep exit 65
 error[E0304]: no `main` function
- --> c0204.sct:1:1
+ --> c0204.scep:1:1
   |
 1 | def f():
   | ^ the program has nothing to run
@@ -1280,22 +1280,22 @@ error[E0304]: no `main` function
   = help: add `def main():`
 
 error[E0301]: cannot find `xs`
- --> c0204.sct:2:14
+ --> c0204.scep:2:14
   |
 2 |     for i in xs:
   |              ^^ not defined in this scope
 
-error: could not run `c0204.sct` because of 2 errors
-=== c0205.sct exit 65
+error: could not run `c0204.scep` because of 2 errors
+=== c0205.scep exit 65
 error[E0201]: expected an expression
- --> c0205.sct:2:8
+ --> c0205.scep:2:8
   |
 2 |     if :
   |        ^ found `:`
 
-=== c0206.sct exit 65
+=== c0206.scep exit 65
 error[E0304]: no `main` function
- --> c0206.sct:1:1
+ --> c0206.scep:1:1
   |
 1 | def f():
   | ^ the program has nothing to run
@@ -1303,28 +1303,28 @@ error[E0304]: no `main` function
   = help: add `def main():`
 
 error[E0301]: cannot find `a`
- --> c0206.sct:2:8
+ --> c0206.scep:2:8
   |
 2 |     if a:
   |        ^ not defined in this scope
 
 error[E0301]: cannot find `b`
- --> c0206.sct:4:10
+ --> c0206.scep:4:10
   |
 4 |     elif b:
   |          ^ not defined in this scope
 
-error: could not run `c0206.sct` because of 3 errors
-=== c0207.sct exit 65
+error: could not run `c0206.scep` because of 3 errors
+=== c0207.scep exit 65
 error[E0209]: imports are only allowed at the top level
- --> c0207.sct:2:5
+ --> c0207.scep:2:5
   |
 2 |     import x
   |     ^^^^^^ move it to the top of the file
 
-=== c0208.sct exit 65
+=== c0208.scep exit 65
 error[E0304]: no `main` function
- --> c0208.sct:1:1
+ --> c0208.scep:1:1
   |
 1 | def f():
   | ^ the program has nothing to run
@@ -1332,24 +1332,24 @@ error[E0304]: no `main` function
   = help: add `def main():`
 
 error[E0301]: cannot find `v`
- --> c0208.sct:2:11
+ --> c0208.scep:2:11
   |
 2 |     match v:
   |           ^ not defined in this scope
 
-error: could not run `c0208.sct` because of 2 errors
-=== c0209.sct exit 65
+error: could not run `c0208.scep` because of 2 errors
+=== c0209.scep exit 65
 error[E0207]: invalid pattern
- --> c0209.sct:3:14
+ --> c0209.scep:3:14
   |
 3 |         case 1.5:
   |              ^^^ found `1.5`
   |
   = help: use `_`, a literal, a name, or a variant like `Circle(r)`
 
-=== c0210.sct exit 65
+=== c0210.scep exit 65
 error[E0304]: no `main` function
- --> c0210.sct:1:1
+ --> c0210.scep:1:1
   |
 1 | def f():
   | ^ the program has nothing to run
@@ -1357,15 +1357,15 @@ error[E0304]: no `main` function
   = help: add `def main():`
 
 error[E0301]: cannot find `p`
- --> c0210.sct:2:5
+ --> c0210.scep:2:5
   |
 2 |     p.x = 1
   |     ^ not defined in this scope
 
-error: could not run `c0210.sct` because of 2 errors
-=== c0211.sct exit 65
+error: could not run `c0210.scep` because of 2 errors
+=== c0211.scep exit 65
 error[E0304]: no `main` function
- --> c0211.sct:1:1
+ --> c0211.scep:1:1
   |
 1 | def f():
   | ^ the program has nothing to run
@@ -1373,31 +1373,31 @@ error[E0304]: no `main` function
   = help: add `def main():`
 
 error[E0301]: cannot find `xs`
- --> c0211.sct:2:18
+ --> c0211.scep:2:18
   |
 2 |     par for i in xs:
   |                  ^^ not defined in this scope
 
-error: could not run `c0211.sct` because of 2 errors
-=== c0212.sct exit 65
+error: could not run `c0211.scep` because of 2 errors
+=== c0212.scep exit 65
 error[E0304]: no `main` function
- --> c0212.sct:1:1
+ --> c0212.scep:1:1
   |
 1 | def f():
   | ^ the program has nothing to run
   |
   = help: add `def main():`
 
-=== c0213.sct exit 65
+=== c0213.scep exit 65
 error[E0302]: `f` is already defined
- --> c0213.sct:4:5
+ --> c0213.scep:4:5
   |
 4 | def f():
   |     ^ this name is used twice
 
-=== c0214.sct exit 65
+=== c0214.scep exit 65
 error[E0304]: no `main` function
- --> c0214.sct:1:1
+ --> c0214.scep:1:1
   |
 1 | def f():
   | ^ the program has nothing to run
@@ -1405,26 +1405,26 @@ error[E0304]: no `main` function
   = help: add `def main():`
 
 error[E0403]: this function returns nothing
- --> c0214.sct:4:12
+ --> c0214.scep:4:12
   |
 4 |     return 1
   |            ^ it has no `->` return type
   |
   = help: add `-> type` to the function, or remove the value
 
-error: could not run `c0214.sct` because of 2 errors
-=== c0215.sct exit 65
+error: could not run `c0214.scep` because of 2 errors
+=== c0215.scep exit 65
 error[E0403]: this function returns nothing
- --> c0215.sct:2:12
+ --> c0215.scep:2:12
   |
 2 |     return 1
   |            ^ it has no `->` return type
   |
   = help: add `-> type` to the function, or remove the value
 
-=== c0216.sct exit 65
+=== c0216.scep exit 65
 error[E0304]: no `main` function
- --> c0216.sct:1:1
+ --> c0216.scep:1:1
   |
 1 | def f():
   | ^ the program has nothing to run
@@ -1432,15 +1432,15 @@ error[E0304]: no `main` function
   = help: add `def main():`
 
 error[E0301]: cannot find `a`
- --> c0216.sct:2:11
+ --> c0216.scep:2:11
   |
 2 |     while a:
   |           ^ not defined in this scope
 
-error: could not run `c0216.sct` because of 2 errors
-=== c0217.sct exit 65
+error: could not run `c0216.scep` because of 2 errors
+=== c0217.scep exit 65
 error[E0304]: no `main` function
- --> c0217.sct:1:1
+ --> c0217.scep:1:1
   |
 1 | def f():
   | ^ the program has nothing to run
@@ -1448,15 +1448,15 @@ error[E0304]: no `main` function
   = help: add `def main():`
 
 error[E0301]: cannot find `x`
- --> c0217.sct:2:5
+ --> c0217.scep:2:5
   |
 2 |     x **= 2
   |     ^ not defined in this scope
 
-error: could not run `c0217.sct` because of 2 errors
-=== c0218.sct exit 65
+error: could not run `c0217.scep` because of 2 errors
+=== c0218.scep exit 65
 error[E0304]: no `main` function
- --> c0218.sct:1:1
+ --> c0218.scep:1:1
   |
 1 | def f():
   | ^ the program has nothing to run
@@ -1464,15 +1464,15 @@ error[E0304]: no `main` function
   = help: add `def main():`
 
 error[E0301]: cannot find `x`
- --> c0218.sct:2:5
+ --> c0218.scep:2:5
   |
 2 |     x += 1
   |     ^ not defined in this scope
 
-error: could not run `c0218.sct` because of 2 errors
-=== c0219.sct exit 65
+error: could not run `c0218.scep` because of 2 errors
+=== c0219.scep exit 65
 error[E0304]: no `main` function
- --> c0219.sct:1:1
+ --> c0219.scep:1:1
   |
 1 | def f():
   | ^ the program has nothing to run
@@ -1480,67 +1480,67 @@ error[E0304]: no `main` function
   = help: add `def main():`
 
 error[E0301]: cannot find `x`
- --> c0219.sct:2:5
+ --> c0219.scep:2:5
   |
 2 |     x //= 2
   |     ^ not defined in this scope
 
-error: could not run `c0219.sct` because of 2 errors
-=== c0220.sct exit 65
+error: could not run `c0219.scep` because of 2 errors
+=== c0220.scep exit 65
 error[E0304]: no `main` function
- --> c0220.sct:1:1
+ --> c0220.scep:1:1
   |
 1 | def f():
   | ^ the program has nothing to run
   |
   = help: add `def main():`
 
-=== c0221.sct exit 65
+=== c0221.scep exit 65
 error[E0210]: nested too deeply
- --> c0221.sct:2:108
+ --> c0221.scep:2:108
   |
 2 |     x = ((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((1))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
   |                                                                                                            ^ more than 100 levels of nesting
   |
   = help: split this into several statements
 
-=== c0222.sct exit 65
+=== c0222.scep exit 65
 error[E0304]: no `main` function
- --> c0222.sct:1:1
+ --> c0222.scep:1:1
   |
 1 | def f():
   | ^ the program has nothing to run
   |
   = help: add `def main():`
 
-=== c0223.sct exit 65
+=== c0223.scep exit 65
 error[E0107]: unclosed '('
- --> c0223.sct:2:9
+ --> c0223.scep:2:9
   |
 2 |     x = (1 +
   |         ^ this bracket is never closed
 
-=== c0224.sct exit 65
+=== c0224.scep exit 65
 error[E0304]: no `main` function
- --> c0224.sct:1:1
+ --> c0224.scep:1:1
   |
 1 | def f():
   | ^ the program has nothing to run
   |
   = help: add `def main():`
 
-=== c0225.sct exit 65
+=== c0225.scep exit 65
 error[E0210]: nested too deeply
- --> c0225.sct:2:108
+ --> c0225.scep:2:108
   |
 2 |     x = --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------1
   |                                                                                                            ^ more than 100 levels of nesting
   |
   = help: split this into several statements
 
-=== c0226.sct exit 65
+=== c0226.scep exit 65
 error[E0304]: no `main` function
- --> c0226.sct:1:1
+ --> c0226.scep:1:1
   |
 1 | def f():
   | ^ the program has nothing to run
@@ -1548,15 +1548,15 @@ error[E0304]: no `main` function
   = help: add `def main():`
 
 error[E0301]: cannot find `a`
- --> c0226.sct:2:11
+ --> c0226.scep:2:11
   |
 2 |     x = --a
   |           ^ not defined in this scope
 
-error: could not run `c0226.sct` because of 2 errors
-=== c0227.sct exit 65
+error: could not run `c0226.scep` because of 2 errors
+=== c0227.scep exit 65
 error[E0304]: no `main` function
- --> c0227.sct:1:1
+ --> c0227.scep:1:1
   |
 1 | def f():
   | ^ the program has nothing to run
@@ -1564,65 +1564,65 @@ error[E0304]: no `main` function
   = help: add `def main():`
 
 error[E0301]: cannot find `a`
- --> c0227.sct:2:10
+ --> c0227.scep:2:10
   |
 2 |     x = -a ** 2
   |          ^ not defined in this scope
 
-error: could not run `c0227.sct` because of 2 errors
-=== c0228.sct exit 65
+error: could not run `c0227.scep` because of 2 errors
+=== c0228.scep exit 65
 error[E0304]: no `main` function
- --> c0228.sct:1:1
+ --> c0228.scep:1:1
   |
 1 | def f():
   | ^ the program has nothing to run
   |
   = help: add `def main():`
 
-=== c0229.sct exit 65
+=== c0229.scep exit 65
 error[E0203]: unexpected indent
- --> c0229.sct:3:1
+ --> c0229.scep:3:1
   |
 3 |         y = 2
   | ^^^^^^^^ this line is indented for no reason
 
-=== c0230.sct exit 65
+=== c0230.scep exit 65
 error[E0201]: expected an expression
- --> c0230.sct:2:12
+ --> c0230.scep:2:12
   |
 2 |     x = 1 +
   |            ^ found end of line
 
-=== c0231.sct exit 65
+=== c0231.scep exit 65
 error[E0304]: no `main` function
- --> c0231.sct:1:1
+ --> c0231.scep:1:1
   |
 1 | def f():
   | ^ the program has nothing to run
   |
   = help: add `def main():`
 
-=== c0232.sct exit 65
+=== c0232.scep exit 65
 error[E0304]: no `main` function
- --> c0232.sct:1:1
+ --> c0232.scep:1:1
   |
 1 | def f():
   | ^ the program has nothing to run
   |
   = help: add `def main():`
 
-=== c0233.sct exit 65
+=== c0233.scep exit 65
 error[E0304]: no `main` function
- --> c0233.sct:1:1
+ --> c0233.scep:1:1
   |
 1 | def f():
   | ^ the program has nothing to run
   |
   = help: add `def main():`
 
-=== c0234.sct exit 65
+=== c0234.scep exit 65
 error[E0304]: no `main` function
- --> c0234.sct:1:1
+ --> c0234.scep:1:1
   |
 1 | def f():
   | ^ the program has nothing to run
@@ -1630,15 +1630,15 @@ error[E0304]: no `main` function
   = help: add `def main():`
 
 error[E0401]: this expression has no value
- --> c0234.sct:2:9
+ --> c0234.scep:2:9
   |
 2 |     x = None
   |         ^^^^ it returns None, so there is nothing to store
 
-error: could not run `c0234.sct` because of 2 errors
-=== c0235.sct exit 65
+error: could not run `c0234.scep` because of 2 errors
+=== c0235.scep exit 65
 error[E0304]: no `main` function
- --> c0235.sct:1:1
+ --> c0235.scep:1:1
   |
 1 | def f():
   | ^ the program has nothing to run
@@ -1646,33 +1646,33 @@ error[E0304]: no `main` function
   = help: add `def main():`
 
 error[E0301]: cannot find `P`
- --> c0235.sct:2:9
+ --> c0235.scep:2:9
   |
 2 |     x = P(1, y=2,)
   |         ^ not defined in this scope
 
-error: could not run `c0235.sct` because of 2 errors
-=== c0236.sct exit 65
+error: could not run `c0235.scep` because of 2 errors
+=== c0236.scep exit 65
 error[E0304]: no `main` function
- --> c0236.sct:1:1
+ --> c0236.scep:1:1
   |
 1 | def f():
   | ^ the program has nothing to run
   |
   = help: add `def main():`
 
-=== c0237.sct exit 65
+=== c0237.scep exit 65
 error[E0304]: no `main` function
- --> c0237.sct:1:1
+ --> c0237.scep:1:1
   |
 1 | def f():
   | ^ the program has nothing to run
   |
   = help: add `def main():`
 
-=== c0238.sct exit 65
+=== c0238.scep exit 65
 error[E0304]: no `main` function
- --> c0238.sct:1:1
+ --> c0238.scep:1:1
   |
 1 | def f():
   | ^ the program has nothing to run
@@ -1680,17 +1680,17 @@ error[E0304]: no `main` function
   = help: add `def main():`
 
 error[E0406]: cannot infer the type of an empty list
- --> c0238.sct:2:9
+ --> c0238.scep:2:9
   |
 2 |     x = []
   |         ^^ it could hold anything
   |
   = help: give the variable a type, for example `xs: list[i64] = []`
 
-error: could not run `c0238.sct` because of 2 errors
-=== c0239.sct exit 65
+error: could not run `c0238.scep` because of 2 errors
+=== c0239.scep exit 65
 error[E0304]: no `main` function
- --> c0239.sct:1:1
+ --> c0239.scep:1:1
   |
 1 | def f():
   | ^ the program has nothing to run
@@ -1698,15 +1698,15 @@ error[E0304]: no `main` function
   = help: add `def main():`
 
 error[E0301]: cannot find `a`
- --> c0239.sct:2:9
+ --> c0239.scep:2:9
   |
 2 |     x = a ** -1
   |         ^ not defined in this scope
 
-error: could not run `c0239.sct` because of 2 errors
-=== c0240.sct exit 65
+error: could not run `c0239.scep` because of 2 errors
+=== c0240.scep exit 65
 error[E0304]: no `main` function
- --> c0240.sct:1:1
+ --> c0240.scep:1:1
   |
 1 | def f():
   | ^ the program has nothing to run
@@ -1714,27 +1714,27 @@ error[E0304]: no `main` function
   = help: add `def main():`
 
 error[E0301]: cannot find `a`
- --> c0240.sct:2:9
+ --> c0240.scep:2:9
   |
 2 |     x = a ** b ** c
   |         ^ not defined in this scope
 
 error[E0301]: cannot find `b`
- --> c0240.sct:2:14
+ --> c0240.scep:2:14
   |
 2 |     x = a ** b ** c
   |              ^ not defined in this scope
 
 error[E0301]: cannot find `c`
- --> c0240.sct:2:19
+ --> c0240.scep:2:19
   |
 2 |     x = a ** b ** c
   |                   ^ not defined in this scope
 
-error: could not run `c0240.sct` because of 4 errors
-=== c0241.sct exit 65
+error: could not run `c0240.scep` because of 4 errors
+=== c0241.scep exit 65
 error[E0304]: no `main` function
- --> c0241.sct:1:1
+ --> c0241.scep:1:1
   |
 1 | def f():
   | ^ the program has nothing to run
@@ -1742,15 +1742,15 @@ error[E0304]: no `main` function
   = help: add `def main():`
 
 error[E0301]: cannot find `g`
- --> c0241.sct:2:23
+ --> c0241.scep:2:23
   |
 2 |     x = a + 1 |> f |> g
   |                       ^ not defined in this scope
 
-error: could not run `c0241.sct` because of 2 errors
-=== c0242.sct exit 65
+error: could not run `c0241.scep` because of 2 errors
+=== c0242.scep exit 65
 error[E0304]: no `main` function
- --> c0242.sct:1:1
+ --> c0242.scep:1:1
   |
 1 | def f():
   | ^ the program has nothing to run
@@ -1758,36 +1758,36 @@ error[E0304]: no `main` function
   = help: add `def main():`
 
 error[E0301]: cannot find `a`
- --> c0242.sct:2:9
+ --> c0242.scep:2:9
   |
 2 |     x = a - b - c
   |         ^ not defined in this scope
 
 error[E0301]: cannot find `b`
- --> c0242.sct:2:13
+ --> c0242.scep:2:13
   |
 2 |     x = a - b - c
   |             ^ not defined in this scope
 
 error[E0301]: cannot find `c`
- --> c0242.sct:2:17
+ --> c0242.scep:2:17
   |
 2 |     x = a - b - c
   |                 ^ not defined in this scope
 
-error: could not run `c0242.sct` because of 4 errors
-=== c0243.sct exit 65
+error: could not run `c0242.scep` because of 4 errors
+=== c0243.scep exit 65
 error[E0205]: comparison operators cannot be chained
- --> c0243.sct:2:15
+ --> c0243.scep:2:15
   |
 2 |     x = a < b < c
   |               ^ compare two values at a time
   |
   = help: use `and`, for example `a < b and b < c`
 
-=== c0244.sct exit 65
+=== c0244.scep exit 65
 error[E0304]: no `main` function
- --> c0244.sct:1:1
+ --> c0244.scep:1:1
   |
 1 | def f():
   | ^ the program has nothing to run
@@ -1795,27 +1795,27 @@ error[E0304]: no `main` function
   = help: add `def main():`
 
 error[E0301]: cannot find `a`
- --> c0244.sct:2:9
+ --> c0244.scep:2:9
   |
 2 |     x = a @ b + c
   |         ^ not defined in this scope
 
 error[E0301]: cannot find `b`
- --> c0244.sct:2:13
+ --> c0244.scep:2:13
   |
 2 |     x = a @ b + c
   |             ^ not defined in this scope
 
 error[E0301]: cannot find `c`
- --> c0244.sct:2:17
+ --> c0244.scep:2:17
   |
 2 |     x = a @ b + c
   |                 ^ not defined in this scope
 
-error: could not run `c0244.sct` because of 4 errors
-=== c0245.sct exit 65
+error: could not run `c0244.scep` because of 4 errors
+=== c0245.scep exit 65
 error[E0304]: no `main` function
- --> c0245.sct:1:1
+ --> c0245.scep:1:1
   |
 1 | def f():
   | ^ the program has nothing to run
@@ -1823,27 +1823,27 @@ error[E0304]: no `main` function
   = help: add `def main():`
 
 error[E0301]: cannot find `a`
- --> c0245.sct:2:9
+ --> c0245.scep:2:9
   |
 2 |     x = a if c else b
   |         ^ not defined in this scope
 
 error[E0301]: cannot find `c`
- --> c0245.sct:2:14
+ --> c0245.scep:2:14
   |
 2 |     x = a if c else b
   |              ^ not defined in this scope
 
 error[E0301]: cannot find `b`
- --> c0245.sct:2:21
+ --> c0245.scep:2:21
   |
 2 |     x = a if c else b
   |                     ^ not defined in this scope
 
-error: could not run `c0245.sct` because of 4 errors
-=== c0246.sct exit 65
+error: could not run `c0245.scep` because of 4 errors
+=== c0246.scep exit 65
 error[E0304]: no `main` function
- --> c0246.sct:1:1
+ --> c0246.scep:1:1
   |
 1 | def f():
   | ^ the program has nothing to run
@@ -1851,39 +1851,39 @@ error[E0304]: no `main` function
   = help: add `def main():`
 
 error[E0301]: cannot find `a`
- --> c0246.sct:2:9
+ --> c0246.scep:2:9
   |
 2 |     x = a if c else b if d else e
   |         ^ not defined in this scope
 
 error[E0301]: cannot find `c`
- --> c0246.sct:2:14
+ --> c0246.scep:2:14
   |
 2 |     x = a if c else b if d else e
   |              ^ not defined in this scope
 
 error[E0301]: cannot find `b`
- --> c0246.sct:2:21
+ --> c0246.scep:2:21
   |
 2 |     x = a if c else b if d else e
   |                     ^ not defined in this scope
 
 error[E0301]: cannot find `d`
- --> c0246.sct:2:26
+ --> c0246.scep:2:26
   |
 2 |     x = a if c else b if d else e
   |                          ^ not defined in this scope
 
 error[E0301]: cannot find `e`
- --> c0246.sct:2:33
+ --> c0246.scep:2:33
   |
 2 |     x = a if c else b if d else e
   |                                 ^ not defined in this scope
 
-error: could not run `c0246.sct` because of 6 errors
-=== c0247.sct exit 65
+error: could not run `c0246.scep` because of 6 errors
+=== c0247.scep exit 65
 error[E0304]: no `main` function
- --> c0247.sct:1:1
+ --> c0247.scep:1:1
   |
 1 | def f():
   | ^ the program has nothing to run
@@ -1891,27 +1891,27 @@ error[E0304]: no `main` function
   = help: add `def main():`
 
 error[E0301]: cannot find `a`
- --> c0247.sct:2:9
+ --> c0247.scep:2:9
   |
 2 |     x = a or b and not c
   |         ^ not defined in this scope
 
 error[E0301]: cannot find `b`
- --> c0247.sct:2:14
+ --> c0247.scep:2:14
   |
 2 |     x = a or b and not c
   |              ^ not defined in this scope
 
 error[E0301]: cannot find `c`
- --> c0247.sct:2:24
+ --> c0247.scep:2:24
   |
 2 |     x = a or b and not c
   |                        ^ not defined in this scope
 
-error: could not run `c0247.sct` because of 4 errors
-=== c0248.sct exit 65
+error: could not run `c0247.scep` because of 4 errors
+=== c0248.scep exit 65
 error[E0304]: no `main` function
- --> c0248.sct:1:1
+ --> c0248.scep:1:1
   |
 1 | def f():
   | ^ the program has nothing to run
@@ -1919,37 +1919,37 @@ error[E0304]: no `main` function
   = help: add `def main():`
 
 error[E0301]: cannot find `a`
- --> c0248.sct:2:9
+ --> c0248.scep:2:9
   |
 2 |     x = a | b ^ c & d << e + f * g
   |         ^ not defined in this scope
 
 error[E0301]: cannot find `b`
- --> c0248.sct:2:13
+ --> c0248.scep:2:13
   |
 2 |     x = a | b ^ c & d << e + f * g
   |             ^ not defined in this scope
 
 error[E0301]: cannot find `c`
- --> c0248.sct:2:17
+ --> c0248.scep:2:17
   |
 2 |     x = a | b ^ c & d << e + f * g
   |                 ^ not defined in this scope
 
 error[E0301]: cannot find `d`
- --> c0248.sct:2:21
+ --> c0248.scep:2:21
   |
 2 |     x = a | b ^ c & d << e + f * g
   |                     ^ not defined in this scope
 
 error[E0301]: cannot find `e`
- --> c0248.sct:2:26
+ --> c0248.scep:2:26
   |
 2 |     x = a | b ^ c & d << e + f * g
   |                          ^ not defined in this scope
 
 error[E0401]: `f` is a function, not a value
- --> c0248.sct:2:30
+ --> c0248.scep:2:30
   |
 2 |     x = a | b ^ c & d << e + f * g
   |                              ^ functions can only be called, piped into or passed to `grad`
@@ -1957,15 +1957,15 @@ error[E0401]: `f` is a function, not a value
   = help: call it: `f(...)`
 
 error[E0301]: cannot find `g`
- --> c0248.sct:2:34
+ --> c0248.scep:2:34
   |
 2 |     x = a | b ^ c & d << e + f * g
   |                                  ^ not defined in this scope
 
-error: could not run `c0248.sct` because of 8 errors
-=== c0249.sct exit 65
+error: could not run `c0248.scep` because of 8 errors
+=== c0249.scep exit 65
 error[E0304]: no `main` function
- --> c0249.sct:1:1
+ --> c0249.scep:1:1
   |
 1 | def f():
   | ^ the program has nothing to run
@@ -1973,15 +1973,15 @@ error[E0304]: no `main` function
   = help: add `def main():`
 
 error[E0301]: cannot find `a`
- --> c0249.sct:2:9
+ --> c0249.scep:2:9
   |
 2 |     x = a.b(1)[2].c
   |         ^ not defined in this scope
 
-error: could not run `c0249.sct` because of 2 errors
-=== c0250.sct exit 65
+error: could not run `c0249.scep` because of 2 errors
+=== c0250.scep exit 65
 error[E0304]: no `main` function
- --> c0250.sct:1:1
+ --> c0250.scep:1:1
   |
 1 | def f():
   | ^ the program has nothing to run
@@ -1989,21 +1989,21 @@ error[E0304]: no `main` function
   = help: add `def main():`
 
 error[E0301]: cannot find `a`
- --> c0250.sct:2:13
+ --> c0250.scep:2:13
   |
 2 |     x = not a < b
   |             ^ not defined in this scope
 
 error[E0301]: cannot find `b`
- --> c0250.sct:2:17
+ --> c0250.scep:2:17
   |
 2 |     x = not a < b
   |                 ^ not defined in this scope
 
-error: could not run `c0250.sct` because of 3 errors
-=== c0251.sct exit 65
+error: could not run `c0250.scep` because of 3 errors
+=== c0251.scep exit 65
 error[E0304]: no `main` function
- --> c0251.sct:1:1
+ --> c0251.scep:1:1
   |
 1 | def f():
   | ^ the program has nothing to run
@@ -2011,27 +2011,27 @@ error[E0304]: no `main` function
   = help: add `def main():`
 
 error[E0301]: cannot find `x`
- --> c0251.sct:2:9
+ --> c0251.scep:2:9
   |
 2 |     x = x |> f
   |         ^ not defined in this scope
 
 error[E0402]: `f` takes 0 arguments
- --> c0251.sct:2:9
+ --> c0251.scep:2:9
   |
 2 |     x = x |> f
   |         ^^^^^^ 1 given
 
 error[E0401]: this expression has no value
- --> c0251.sct:2:9
+ --> c0251.scep:2:9
   |
 2 |     x = x |> f
   |         ^^^^^^ it returns None, so there is nothing to store
 
-error: could not run `c0251.sct` because of 4 errors
-=== c0252.sct exit 65
+error: could not run `c0251.scep` because of 4 errors
+=== c0252.scep exit 65
 error[E0304]: no `main` function
- --> c0252.sct:1:1
+ --> c0252.scep:1:1
   |
 1 | def f():
   | ^ the program has nothing to run
@@ -2039,40 +2039,40 @@ error[E0304]: no `main` function
   = help: add `def main():`
 
 error[E0301]: cannot find `x`
- --> c0252.sct:2:9
+ --> c0252.scep:2:9
   |
 2 |     x = x |> f(y)
   |         ^ not defined in this scope
 
 error[E0402]: `f` takes 0 arguments
- --> c0252.sct:2:9
+ --> c0252.scep:2:9
   |
 2 |     x = x |> f(y)
   |         ^^^^^^^^^ 2 given
 
 error[E0401]: this expression has no value
- --> c0252.sct:2:9
+ --> c0252.scep:2:9
   |
 2 |     x = x |> f(y)
   |         ^^^^^^^^^ it returns None, so there is nothing to store
 
 error[E0301]: cannot find `y`
- --> c0252.sct:2:16
+ --> c0252.scep:2:16
   |
 2 |     x = x |> f(y)
   |                ^ not defined in this scope
 
-error: could not run `c0252.sct` because of 5 errors
-=== c0253.sct exit 65
+error: could not run `c0252.scep` because of 5 errors
+=== c0253.scep exit 65
 error[E0209]: dictionary and set literals are not supported yet
- --> c0253.sct:2:9
+ --> c0253.scep:2:9
   |
 2 |     x = {1: 2}
   |         ^ there is no `{ }` syntax in v0
 
-=== c0254.sct exit 65
+=== c0254.scep exit 65
 error[E0304]: no `main` function
- --> c0254.sct:1:1
+ --> c0254.scep:1:1
   |
 1 | def f():
   | ^ the program has nothing to run
@@ -2080,24 +2080,24 @@ error[E0304]: no `main` function
   = help: add `def main():`
 
 error[E0301]: cannot find `a`
- --> c0254.sct:2:10
+ --> c0254.scep:2:10
   |
 2 |     x = ~a
   |          ^ not defined in this scope
 
-error: could not run `c0254.sct` because of 2 errors
-=== c0255.sct exit 65
+error: could not run `c0254.scep` because of 2 errors
+=== c0255.scep exit 65
 error[E0304]: no `main` function
- --> c0255.sct:1:1
+ --> c0255.scep:1:1
   |
 1 | def f():
   | ^ the program has nothing to run
   |
   = help: add `def main():`
 
-=== c0256.sct exit 65
+=== c0256.scep exit 65
 error[E0304]: no `main` function
- --> c0256.sct:1:1
+ --> c0256.scep:1:1
   |
 1 | def f():
   | ^ the program has nothing to run
@@ -2105,300 +2105,300 @@ error[E0304]: no `main` function
   = help: add `def main():`
 
 error[E0301]: cannot find `xs`
- --> c0256.sct:2:5
+ --> c0256.scep:2:5
   |
 2 |     xs[0] = 1
   |     ^^ not defined in this scope
 
-error: could not run `c0256.sct` because of 2 errors
-=== c0257.sct exit 65
+error: could not run `c0256.scep` because of 2 errors
+=== c0257.scep exit 65
 error[E0202]: expected an indented block
- --> c0257.sct:1:9
+ --> c0257.scep:1:9
   |
 1 | def f():
   |         ^ the block after this `:` is empty or not indented
   |
   = help: indent the body, or write `pass`
 
-=== c0258.sct exit 65
+=== c0258.scep exit 65
 error[E0202]: expected an indented block
- --> c0258.sct:1:10
+ --> c0258.scep:1:10
   |
 1 | def f(): pass
   |          ^^^^ found `pass` on the same line
   |
   = help: put the body on the next line, indented
 
-=== c0259.sct exit 65
+=== c0259.scep exit 65
 error[E0201]: expected `:` and a type (every parameter needs a type)
- --> c0259.sct:1:8
+ --> c0259.scep:1:8
   |
 1 | def f(a):
   |        ^ found `)`
 
-=== c0260.sct exit 65
+=== c0260.scep exit 65
 error[E0206]: expected a type
- --> c0260.sct:1:10
+ --> c0260.scep:1:10
   |
 1 | def f(a: 5):
   |          ^ found `5`
 
-=== c0261.sct exit 65
+=== c0261.scep exit 65
 error[E0401]: tensor shapes do not match for `@`
- --> c0261.sct:2:16
+ --> c0261.scep:2:16
   |
 2 |     return a @ b
   |                ^ inner dimensions are 3 and 4
 
-=== c0262.sct exit 65
+=== c0262.scep exit 65
 error[E0401]: mismatched types
- --> c0262.sct:2:16
+ --> c0262.scep:2:16
   |
 2 |     return a @ b
   |                ^ expected Tensor[f32, 2, 3], found Tensor[f64, 3, 5]
 
-=== c0263.sct exit 65
+=== c0263.scep exit 65
 error[E0402]: `f` does not take keyword arguments
- --> c0263.sct:5:13
+ --> c0263.scep:5:13
   |
 5 |     print(f(a=1))
   |             ^^^ keyword arguments only work when building a struct
 
-=== c0264.sct exit 65
+=== c0264.scep exit 65
 error[E0302]: parameter `a` is defined twice
- --> c0264.sct:1:15
+ --> c0264.scep:1:15
   |
 1 | def f(a: i64, a: i64):
   |               ^^^^^^
 
-=== c0265.sct exit 65
+=== c0265.scep exit 65
 error[E0411]: function `f` can reach its end without returning a value
- --> c0265.sct:1:5
+ --> c0265.scep:1:5
   |
 1 | def f(c: bool) -> i64:
   |     ^ it should return i64 on every path
   |
   = help: add a `return` at the end
 
-=== c0266.sct exit 0
+=== c0266.scep exit 0
 ok
-=== c0267.sct exit 0
+=== c0267.scep exit 0
 ok
-=== c0268.sct exit 65
+=== c0268.scep exit 65
 error[E0411]: function `f` can reach its end without returning a value
- --> c0268.sct:1:5
+ --> c0268.scep:1:5
   |
 1 | def f(xs: list[i64]) -> i64:
   |     ^ it should return i64 on every path
   |
   = help: add a `return` at the end
 
-=== c0269.sct exit 65
+=== c0269.scep exit 65
 error[E0209]: generic functions are not supported yet
- --> c0269.sct:1:6
+ --> c0269.scep:1:6
   |
 1 | def f[T](x: T):
   |      ^ user-defined generics are deferred to Phase 2
   |
   = help: write one function per type for now
 
-=== c0270.sct exit 0
+=== c0270.scep exit 0
 ok
-=== c0271.sct exit 0
+=== c0271.scep exit 0
 ok
-=== c0272.sct exit 0
+=== c0272.scep exit 0
 ok
-=== c0273.sct exit 65
+=== c0273.scep exit 65
 error[E0201]: expected `(`
- --> c0273.sct:1:11
+ --> c0273.scep:1:11
   |
 1 | def foo_1 True None
   |           ^^^^ found `True`
 
-=== c0274.sct exit 0
+=== c0274.scep exit 0
 ok
-=== c0275.sct exit 0
+=== c0275.scep exit 0
 ok
-=== c0276.sct exit 0
+=== c0276.scep exit 0
 ok
-=== c0277.sct exit 65
+=== c0277.scep exit 65
 error[E0304]: no `main` function
- --> c0277.sct:1:1
+ --> c0277.scep:1:1
   |
 1 | def helper():
   | ^ the program has nothing to run
   |
   = help: add `def main():`
 
-=== c0278.sct exit 0
+=== c0278.scep exit 0
 ok
-=== c0279.sct exit 65
+=== c0279.scep exit 65
 error[E0402]: `main` takes no parameters and returns nothing
- --> c0279.sct:1:5
+ --> c0279.scep:1:5
   |
 1 | def main() -> i64:
   |     ^^^^
 
-=== c0280.sct exit 65
+=== c0280.scep exit 65
 error[E0301]: cannot find `nope1`
- --> c0280.sct:2:9
+ --> c0280.scep:2:9
   |
 2 |     a = nope1
   |         ^^^^^ not defined in this scope
 
 error[E0301]: cannot find `nope2`
- --> c0280.sct:3:9
+ --> c0280.scep:3:9
   |
 3 |     b = nope2
   |         ^^^^^ not defined in this scope
 
-error: could not run `c0280.sct` because of 2 errors
-=== c0281.sct exit 0
+error: could not run `c0280.scep` because of 2 errors
+=== c0281.scep exit 0
 ok
-=== c0282.sct exit 0
+=== c0282.scep exit 0
 ok
-=== c0283.sct exit 65
+=== c0283.scep exit 65
 error[E0402]: `main` takes no parameters and returns nothing
- --> c0283.sct:1:5
+ --> c0283.scep:1:5
   |
 1 | def main(x: i64):
   |     ^^^^
 
-=== c0284.sct exit 0
+=== c0284.scep exit 0
 ok
-=== c0285.sct exit 0
+=== c0285.scep exit 0
 ok
-=== c0286.sct exit 0
+=== c0286.scep exit 0
 ok
-=== c0287.sct exit 0
+=== c0287.scep exit 0
 ok
-=== c0288.sct exit 0
+=== c0288.scep exit 0
 ok
-=== c0289.sct exit 65
+=== c0289.scep exit 65
 error[E0401]: this expression has no value
- --> c0289.sct:5:9
+ --> c0289.scep:5:9
   |
 5 |     x = nothing()
   |         ^^^^^^^^^ it returns None, so there is nothing to store
 
-=== c0290.sct exit 65
+=== c0290.scep exit 65
 error[E0302]: `print` is a built-in name
- --> c0290.sct:1:5
+ --> c0290.scep:1:5
   |
 1 | def print():
   |     ^^^^^ choose another name
 
-=== c0291.sct exit 0
+=== c0291.scep exit 0
 ok
-=== c0292.sct exit 65
+=== c0292.scep exit 65
 error[E0302]: variant `A` is defined twice
- --> c0292.sct:3:5
+ --> c0292.scep:3:5
   |
 3 |     A
   |     ^
 
-=== c0293.sct exit 65
+=== c0293.scep exit 65
 error[E0304]: no `main` function
- --> c0293.sct:1:1
+ --> c0293.scep:1:1
   |
 1 | enum S:
   | ^ the program has nothing to run
   |
   = help: add `def main():`
 
-=== c0294.sct exit 0
+=== c0294.scep exit 0
 ok
-=== c0295.sct exit 0
+=== c0295.scep exit 0
 ok
-=== c0296.sct exit 65
+=== c0296.scep exit 65
 error[E0412]: pattern does not fit the matched value
- --> c0296.sct:8:14
+ --> c0296.scep:8:14
   |
 8 |         case Shape.Empty():
   |              ^^^^^^^^^^^^^ a i64 has no variants
 
-=== c0297.sct exit 65
+=== c0297.scep exit 65
 error[E0409]: `Shape` is an enum, not a function
- --> c0297.sct:7:11
+ --> c0297.scep:7:11
   |
 7 |     print(Shape(1.0))
   |           ^^^^^
   |
   = help: build a value with `Shape.Variant(...)`
 
-=== c0298.sct exit 65
+=== c0298.scep exit 65
 error[E0404]: enum `Shape` has no variant `Circel`
- --> c0298.sct:7:17
+ --> c0298.scep:7:17
   |
 7 |     print(Shape.Circel(1.0))
   |                 ^^^^^^
   |
   = help: did you mean `Circle`?
 
-=== c0299.sct exit 0
+=== c0299.scep exit 0
 ok
-=== c0300.sct exit 65
+=== c0300.scep exit 65
 error[E0404]: enum `Shape` has no variant `Square`
- --> c0300.sct:7:17
+ --> c0300.scep:7:17
   |
 7 |     print(Shape.Square)
   |                 ^^^^^^
 
-=== c0301.sct exit 65
+=== c0301.scep exit 65
 error[E0412]: variant `Circle` carries 1 value(s)
- --> c0301.sct:9:14
+ --> c0301.scep:9:14
   |
 9 |         case Circle(a, b):
   |              ^^^^^^^^^^^^ this pattern has 2
 
-=== c0302.sct exit 65
+=== c0302.scep exit 65
 error[E0401]: mismatched types
-  --> c0302.sct:10:22
+  --> c0302.scep:10:22
    |
 10 |             n: i64 = r
    |                      ^ expected i64, found f64
    |
    = help: convert explicitly, for example `i64(x)`
 
-=== c0303.sct exit 65
+=== c0303.scep exit 65
 error[E0412]: variant `Circle` carries 1 value(s)
- --> c0303.sct:9:14
+ --> c0303.scep:9:14
   |
 9 |         case Circle:
   |              ^^^^^^ this pattern ignores them
   |
   = help: write `Circle(_)`
 
-=== c0304.sct exit 65
+=== c0304.scep exit 65
 error[E0412]: pattern does not fit the matched value
- --> c0304.sct:9:14
+ --> c0304.scep:9:14
   |
 9 |         case Other.Empty():
   |              ^^^^^^^^^^^^^ expected Shape, found Other
 
-=== c0305.sct exit 65
+=== c0305.scep exit 65
 error[E0404]: no variant `Circel` in Shape
- --> c0305.sct:9:14
+ --> c0305.scep:9:14
   |
 9 |         case Circel(r):
   |              ^^^^^^^^^
   |
   = help: did you mean `Circle`?
 
-=== c0306.sct exit 0
+=== c0306.scep exit 0
 ok
-=== c0307.sct exit 65
+=== c0307.scep exit 65
 error[E0405]: non-exhaustive match
- --> c0307.sct:8:11
+ --> c0307.scep:8:11
   |
 8 |     match s:
   |           ^ missing: Rect
   |
   = help: add `case Rect(_, _):`, or a `case _:`
 
-=== c0308.sct exit 65
+=== c0308.scep exit 65
 error[E0208]: statement not allowed at the top level
- --> c0308.sct:1:1
+ --> c0308.scep:1:1
   |
 1 | f(
   | ^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
@@ -2406,24 +2406,24 @@ error[E0208]: statement not allowed at the top level
   = help: put the code inside `def main():`
 
 error[E0208]: statement not allowed at the top level
- --> c0308.sct:5:1
+ --> c0308.scep:5:1
   |
 5 | x
   | ^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
   |
   = help: put the code inside `def main():`
 
-error: could not run `c0308.sct` because of 2 errors
-=== c0309.sct exit 65
+error: could not run `c0308.scep` because of 2 errors
+=== c0309.scep exit 65
 error[E0107]: unclosed '('
- --> c0309.sct:1:2
+ --> c0309.scep:1:2
   |
 1 | f(1,
   |  ^ this bracket is never closed
 
-=== c0310.sct exit 65
+=== c0310.scep exit 65
 error[E0208]: statement not allowed at the top level
- --> c0310.sct:1:1
+ --> c0310.scep:1:1
   |
 1 | if a:
   | ^^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
@@ -2431,17 +2431,17 @@ error[E0208]: statement not allowed at the top level
   = help: put the code inside `def main():`
 
 error[E0208]: statement not allowed at the top level
- --> c0310.sct:4:1
+ --> c0310.scep:4:1
   |
 4 | d
   | ^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
   |
   = help: put the code inside `def main():`
 
-error: could not run `c0310.sct` because of 2 errors
-=== c0311.sct exit 65
+error: could not run `c0310.scep` because of 2 errors
+=== c0311.scep exit 65
 error[E0208]: statement not allowed at the top level
- --> c0311.sct:1:1
+ --> c0311.scep:1:1
   |
 1 | if a:
   | ^^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
@@ -2449,17 +2449,17 @@ error[E0208]: statement not allowed at the top level
   = help: put the code inside `def main():`
 
 error[E0208]: statement not allowed at the top level
- --> c0311.sct:4:1
+ --> c0311.scep:4:1
   |
 4 | d
   | ^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
   |
   = help: put the code inside `def main():`
 
-error: could not run `c0311.sct` because of 2 errors
-=== c0312.sct exit 65
+error: could not run `c0311.scep` because of 2 errors
+=== c0312.scep exit 65
 error[E0208]: statement not allowed at the top level
- --> c0312.sct:1:1
+ --> c0312.scep:1:1
   |
 1 | if a:
   | ^^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
@@ -2467,17 +2467,17 @@ error[E0208]: statement not allowed at the top level
   = help: put the code inside `def main():`
 
 error[E0208]: statement not allowed at the top level
- --> c0312.sct:4:1
+ --> c0312.scep:4:1
   |
 4 | d
   | ^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
   |
   = help: put the code inside `def main():`
 
-error: could not run `c0312.sct` because of 2 errors
-=== c0313.sct exit 65
+error: could not run `c0312.scep` because of 2 errors
+=== c0313.scep exit 65
 error[E0208]: statement not allowed at the top level
- --> c0313.sct:1:1
+ --> c0313.scep:1:1
   |
 1 | if a:
   | ^^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
@@ -2485,17 +2485,17 @@ error[E0208]: statement not allowed at the top level
   = help: put the code inside `def main():`
 
 error[E0208]: statement not allowed at the top level
- --> c0313.sct:4:1
+ --> c0313.scep:4:1
   |
 4 | d
   | ^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
   |
   = help: put the code inside `def main():`
 
-error: could not run `c0313.sct` because of 2 errors
-=== c0314.sct exit 65
+error: could not run `c0313.scep` because of 2 errors
+=== c0314.scep exit 65
 error[E0208]: statement not allowed at the top level
- --> c0314.sct:1:1
+ --> c0314.scep:1:1
   |
 1 | if a:
   | ^^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
@@ -2503,26 +2503,26 @@ error[E0208]: statement not allowed at the top level
   = help: put the code inside `def main():`
 
 error[E0208]: statement not allowed at the top level
- --> c0314.sct:4:1
+ --> c0314.scep:4:1
   |
 4 | d
   | ^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
   |
   = help: put the code inside `def main():`
 
-error: could not run `c0314.sct` because of 2 errors
-=== c0315.sct exit 65
+error: could not run `c0314.scep` because of 2 errors
+=== c0315.scep exit 65
 error[E0208]: statement not allowed at the top level
- --> c0315.sct:1:1
+ --> c0315.scep:1:1
   |
 1 | if x:
   | ^^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
   |
   = help: put the code inside `def main():`
 
-=== c0316.sct exit 65
+=== c0316.scep exit 65
 error[E0208]: statement not allowed at the top level
- --> c0316.sct:1:1
+ --> c0316.scep:1:1
   |
 1 | if x:
   | ^^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
@@ -2530,183 +2530,183 @@ error[E0208]: statement not allowed at the top level
   = help: put the code inside `def main():`
 
 error[E0208]: statement not allowed at the top level
- --> c0316.sct:3:1
+ --> c0316.scep:3:1
   |
 3 | z
   | ^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
   |
   = help: put the code inside `def main():`
 
-error: could not run `c0316.sct` because of 2 errors
-=== c0317.sct exit 65
+error: could not run `c0316.scep` because of 2 errors
+=== c0317.scep exit 65
 error[E0306]: module `geo.shapes` not found
- --> c0317.sct:1:1
+ --> c0317.scep:1:1
   |
 1 | import geo.shapes
-  | ^^^^^^^^^^^^^^^^^ there is no file geo/shapes.sct
+  | ^^^^^^^^^^^^^^^^^ there is no file geo/shapes.scep
 
-=== c0318.sct exit 65
+=== c0318.scep exit 65
 error[E0304]: no `main` function
- --> c0318.sct:1:1
+ --> c0318.scep:1:1
   |
 1 | model N:
   | ^ the program has nothing to run
   |
   = help: add `def main():`
 
-=== c0319.sct exit 0
+=== c0319.scep exit 0
 ok
-=== c0320.sct exit 0
+=== c0320.scep exit 0
 ok
-=== c0321.sct exit 65
+=== c0321.scep exit 65
 error[E0208]: statement not allowed at the top level
- --> c0321.sct:1:1
+ --> c0321.scep:1:1
   |
 1 | r"C:\data\x.bin"
   | ^^^^^^^^^^^^^^^^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
   |
   = help: put the code inside `def main():`
 
-=== c0322.sct exit 0
+=== c0322.scep exit 0
 ok
-=== c0323.sct exit 0
+=== c0323.scep exit 0
 ok
-=== c0324.sct exit 0
+=== c0324.scep exit 0
 ok
-=== c0325.sct exit 0
+=== c0325.scep exit 0
 ok
-=== c0326.sct exit 65
+=== c0326.scep exit 65
 error[E0304]: no `main` function
- --> c0326.sct:1:1
+ --> c0326.scep:1:1
   |
 1 | struct P:
   | ^ the program has nothing to run
   |
   = help: add `def main():`
 
-=== c0327.sct exit 65
+=== c0327.scep exit 65
 error[E0414]: missing field in `Point`
- --> c0327.sct:9:9
+ --> c0327.scep:9:9
   |
 9 |     p = Point(1.0)
   |         ^^^^^^^^^^ missing: y
 
-=== c0328.sct exit 65
+=== c0328.scep exit 65
 error[E0404]: `Point` has no field `z`
-  --> c0328.sct:10:7
+  --> c0328.scep:10:7
    |
 10 |     p.z = 1.0
    |       ^
 
-=== c0329.sct exit 65
+=== c0329.scep exit 65
 error[E0404]: `norm2` is a method
-  --> c0329.sct:10:13
+  --> c0329.scep:10:13
    |
 10 |     print(p.norm2)
    |             ^^^^^ methods must be called
    |
    = help: write `.norm2(...)`
 
-=== c0330.sct exit 65
+=== c0330.scep exit 65
 error[E0404]: `Point` has no method `nrom2`
-  --> c0330.sct:10:13
+  --> c0330.scep:10:13
    |
 10 |     print(p.nrom2())
    |             ^^^^^
    |
    = help: did you mean `norm2`?
 
-=== c0331.sct exit 65
+=== c0331.scep exit 65
 error[E0404]: `Point` has no method `x`
-  --> c0331.sct:10:13
+  --> c0331.scep:10:13
    |
 10 |     print(p.x())
    |             ^
    |
    = help: did you mean `x`?
 
-=== c0332.sct exit 65
+=== c0332.scep exit 65
 error[E0404]: `Point` has no field `z`
-  --> c0332.sct:10:13
+  --> c0332.scep:10:13
    |
 10 |     print(p.z)
    |             ^
 
-=== c0333.sct exit 65
+=== c0333.scep exit 65
 error[E0402]: field `x` is given twice
- --> c0333.sct:9:20
+ --> c0333.scep:9:20
   |
 9 |     p = Point(1.0, x=2.0)
   |                    ^^^^^
 
-=== c0334.sct exit 0
+=== c0334.scep exit 0
 ok
-=== c0335.sct exit 65
+=== c0335.scep exit 65
 error[E0404]: `Point` has no field `z`
- --> c0335.sct:9:15
+ --> c0335.scep:9:15
   |
 9 |     p = Point(z=1.0)
   |               ^^^^^
 
-=== c0336.sct exit 0
+=== c0336.scep exit 0
 ok
-=== c0337.sct exit 0
+=== c0337.scep exit 0
 ok
-=== c0338.sct exit 0
+=== c0338.scep exit 0
 ok
-=== c0339.sct exit 0
+=== c0339.scep exit 0
 ok
-=== c0340.sct exit 65
+=== c0340.scep exit 65
 error[E0302]: `S` is already defined
- --> c0340.sct:4:6
+ --> c0340.scep:4:6
   |
 4 | enum S:
   |      ^ this name is used twice
 
-=== c0341.sct exit 65
+=== c0341.scep exit 65
 error[E0302]: field `x` is defined twice
- --> c0341.sct:3:5
+ --> c0341.scep:3:5
   |
 3 |     x: i64
   |     ^^^^^^
 
-=== c0342.sct exit 0
+=== c0342.scep exit 0
 ok
-=== c0343.sct exit 65
+=== c0343.scep exit 65
 error[E0302]: `int` is a built-in name
- --> c0343.sct:1:8
+ --> c0343.scep:1:8
   |
 1 | struct int:
   |        ^^^ choose another name
 
-=== c0344.sct exit 65
+=== c0344.scep exit 65
 error[E0208]: statement not allowed at the top level
- --> c0344.sct:1:1
+ --> c0344.scep:1:1
   |
 1 | true
   | ^^^^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
   |
   = help: put the code inside `def main():`
 
-=== c0345.sct exit 65
+=== c0345.scep exit 65
 error[E0106]: unexpected character '$'
- --> c0345.sct:1:5
+ --> c0345.scep:1:5
   |
 1 | x = $
   |     ^ Scepter does not use this character here
 
-=== c0346.sct exit 65
+=== c0346.scep exit 65
 error[E0208]: statement not allowed at the top level
- --> c0346.sct:1:1
+ --> c0346.scep:1:1
   |
 1 | x = 1
   | ^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
   |
   = help: put the code inside `def main():`
 
-=== c0347.sct exit 65
+=== c0347.scep exit 65
 error[E0208]: statement not allowed at the top level
- --> c0347.sct:1:1
+ --> c0347.scep:1:1
   |
 1 | x = 1
   | ^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
@@ -2714,7 +2714,7 @@ error[E0208]: statement not allowed at the top level
   = help: put the code inside `def main():`
 
 error[E0208]: statement not allowed at the top level
- --> c0347.sct:2:1
+ --> c0347.scep:2:1
   |
 2 | x = 1
   | ^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
@@ -2722,7 +2722,7 @@ error[E0208]: statement not allowed at the top level
   = help: put the code inside `def main():`
 
 error[E0208]: statement not allowed at the top level
- --> c0347.sct:3:1
+ --> c0347.scep:3:1
   |
 3 | x = 1
   | ^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
@@ -2730,7 +2730,7 @@ error[E0208]: statement not allowed at the top level
   = help: put the code inside `def main():`
 
 error[E0208]: statement not allowed at the top level
- --> c0347.sct:4:1
+ --> c0347.scep:4:1
   |
 4 | x = 1
   | ^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
@@ -2738,7 +2738,7 @@ error[E0208]: statement not allowed at the top level
   = help: put the code inside `def main():`
 
 error[E0208]: statement not allowed at the top level
- --> c0347.sct:5:1
+ --> c0347.scep:5:1
   |
 5 | x = 1
   | ^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
@@ -2746,7 +2746,7 @@ error[E0208]: statement not allowed at the top level
   = help: put the code inside `def main():`
 
 error[E0208]: statement not allowed at the top level
- --> c0347.sct:6:1
+ --> c0347.scep:6:1
   |
 6 | x = 1
   | ^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
@@ -2754,7 +2754,7 @@ error[E0208]: statement not allowed at the top level
   = help: put the code inside `def main():`
 
 error[E0208]: statement not allowed at the top level
- --> c0347.sct:7:1
+ --> c0347.scep:7:1
   |
 7 | x = 1
   | ^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
@@ -2762,7 +2762,7 @@ error[E0208]: statement not allowed at the top level
   = help: put the code inside `def main():`
 
 error[E0208]: statement not allowed at the top level
- --> c0347.sct:8:1
+ --> c0347.scep:8:1
   |
 8 | x = 1
   | ^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
@@ -2770,7 +2770,7 @@ error[E0208]: statement not allowed at the top level
   = help: put the code inside `def main():`
 
 error[E0208]: statement not allowed at the top level
- --> c0347.sct:9:1
+ --> c0347.scep:9:1
   |
 9 | x = 1
   | ^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
@@ -2778,7 +2778,7 @@ error[E0208]: statement not allowed at the top level
   = help: put the code inside `def main():`
 
 error[E0208]: statement not allowed at the top level
-  --> c0347.sct:10:1
+  --> c0347.scep:10:1
    |
 10 | x = 1
    | ^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
@@ -2786,7 +2786,7 @@ error[E0208]: statement not allowed at the top level
    = help: put the code inside `def main():`
 
 error[E0208]: statement not allowed at the top level
-  --> c0347.sct:11:1
+  --> c0347.scep:11:1
    |
 11 | x = 1
    | ^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
@@ -2794,7 +2794,7 @@ error[E0208]: statement not allowed at the top level
    = help: put the code inside `def main():`
 
 error[E0208]: statement not allowed at the top level
-  --> c0347.sct:12:1
+  --> c0347.scep:12:1
    |
 12 | x = 1
    | ^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
@@ -2802,7 +2802,7 @@ error[E0208]: statement not allowed at the top level
    = help: put the code inside `def main():`
 
 error[E0208]: statement not allowed at the top level
-  --> c0347.sct:13:1
+  --> c0347.scep:13:1
    |
 13 | x = 1
    | ^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
@@ -2810,7 +2810,7 @@ error[E0208]: statement not allowed at the top level
    = help: put the code inside `def main():`
 
 error[E0208]: statement not allowed at the top level
-  --> c0347.sct:14:1
+  --> c0347.scep:14:1
    |
 14 | x = 1
    | ^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
@@ -2818,7 +2818,7 @@ error[E0208]: statement not allowed at the top level
    = help: put the code inside `def main():`
 
 error[E0208]: statement not allowed at the top level
-  --> c0347.sct:15:1
+  --> c0347.scep:15:1
    |
 15 | x = 1
    | ^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
@@ -2826,7 +2826,7 @@ error[E0208]: statement not allowed at the top level
    = help: put the code inside `def main():`
 
 error[E0208]: statement not allowed at the top level
-  --> c0347.sct:16:1
+  --> c0347.scep:16:1
    |
 16 | x = 1
    | ^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
@@ -2834,7 +2834,7 @@ error[E0208]: statement not allowed at the top level
    = help: put the code inside `def main():`
 
 error[E0208]: statement not allowed at the top level
-  --> c0347.sct:17:1
+  --> c0347.scep:17:1
    |
 17 | x = 1
    | ^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
@@ -2842,7 +2842,7 @@ error[E0208]: statement not allowed at the top level
    = help: put the code inside `def main():`
 
 error[E0208]: statement not allowed at the top level
-  --> c0347.sct:18:1
+  --> c0347.scep:18:1
    |
 18 | x = 1
    | ^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
@@ -2850,7 +2850,7 @@ error[E0208]: statement not allowed at the top level
    = help: put the code inside `def main():`
 
 error[E0208]: statement not allowed at the top level
-  --> c0347.sct:19:1
+  --> c0347.scep:19:1
    |
 19 | x = 1
    | ^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
@@ -2858,33 +2858,33 @@ error[E0208]: statement not allowed at the top level
    = help: put the code inside `def main():`
 
 error[E0208]: statement not allowed at the top level
-  --> c0347.sct:20:1
+  --> c0347.scep:20:1
    |
 20 | x = 1
    | ^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
    |
    = help: put the code inside `def main():`
 
-error: could not run `c0347.sct` because of 20 errors
-=== c0348.sct exit 65
+error: could not run `c0347.scep` because of 20 errors
+=== c0348.scep exit 65
 error[E0208]: statement not allowed at the top level
- --> c0348.sct:1:1
+ --> c0348.scep:1:1
   |
 1 | x = 1  # note
   | ^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
   |
   = help: put the code inside `def main():`
 
-=== c0349.sct exit 65
+=== c0349.scep exit 65
 error[E0106]: unexpected character '\\'
- --> c0349.sct:1:9
+ --> c0349.scep:1:9
   |
 1 | x = 1 + \
   |         ^ Scepter does not use this character here
 
-=== c0350.sct exit 65
+=== c0350.scep exit 65
 error[E0208]: statement not allowed at the top level
- --> c0350.sct:1:1
+ --> c0350.scep:1:1
   |
 1 | x = 12
   | ^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
@@ -2892,24 +2892,24 @@ error[E0208]: statement not allowed at the top level
   = help: put the code inside `def main():`
 
 error[E0208]: statement not allowed at the top level
- --> c0350.sct:3:1
+ --> c0350.scep:3:1
   |
 3 | y
   | ^ only imports, `def`, `struct`, `enum`, `model` and constants may appear here
   |
   = help: put the code inside `def main():`
 
-error: could not run `c0350.sct` because of 2 errors
-=== c0351.sct exit 65
+error: could not run `c0350.scep` because of 2 errors
+=== c0351.scep exit 65
 error[E0106]: unexpected character 'é'
- --> c0351.sct:1:5
+ --> c0351.scep:1:5
   |
 1 | x = é
   |     ^ Scepter does not use this character here
 
-=== c0352.sct exit 65
+=== c0352.scep exit 65
 error[E0107]: unmatched ')'
- --> c0352.sct:1:2
+ --> c0352.scep:1:2
   |
 1 | x)
   |  ^ there is nothing to close

@@ -276,7 +276,7 @@ def run(cmd: list[str]) -> tuple[int, str, str]:
 
 def check(seed: int, workdir: Path, release: bool) -> str | None:
     """None when the program passes, otherwise a one-line reason."""
-    path = workdir / f"fuzz_{seed}.sct"
+    path = workdir / f"fuzz_{seed}.scep"
     path.write_text(Gen(seed).program(), encoding="utf-8", newline="\n")
     pc, pout, perr = run([sys.executable, "-m", "scepter_proto", "run", str(path)])
     if pc != 0:

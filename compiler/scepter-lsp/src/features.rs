@@ -500,7 +500,7 @@ mod tests {
 
     #[test]
     fn only_changed_lines_are_edited() {
-        let source = Source::new("t.sct", "def main():\n    x=1\n    y = 2\n    z=3\n");
+        let source = Source::new("t.scep", "def main():\n    x=1\n    y = 2\n    z=3\n");
         let all = formatting(&source, None).unwrap();
         assert_eq!(all.len(), 2);
         let line = |n| Range::new(Position::new(n, 0), Position::new(n, 3));
@@ -512,10 +512,10 @@ mod tests {
 
     #[test]
     fn a_range_is_not_formatted_when_that_would_change_the_program() {
-        let source = Source::new("t.sct", "def main():\n  x = 1\n\n  y = 2\n");
+        let source = Source::new("t.scep", "def main():\n  x = 1\n\n  y = 2\n");
         let second = Range::new(Position::new(3, 0), Position::new(3, 5));
         assert!(formatting(&source, Some(second)).is_none());
         assert!(formatting(&source, None).is_some());
-        assert!(formatting(&Source::new("t.sct", "def ("), None).is_none());
+        assert!(formatting(&Source::new("t.scep", "def ("), None).is_none());
     }
 }

@@ -1,11 +1,11 @@
 //! The `scepter` command line.
 //!
 //! ```text
-//! scepter run    "<file.sct>" [--release] [-- args]
-//! scepter build  "<file.sct>" [-o out] [--release] [--cc <compiler>] [--keep-c]
-//! scepter check  "<file.sct>"          [--dump-tokens | --dump-ast | --dump-types | --dump-sir]
-//! scepter emit-c "<file.sct>"
-//! scepter emit-llvm "<file.sct>"
+//! scepter run    "<file.scep>" [--release] [-- args]
+//! scepter build  "<file.scep>" [-o out] [--release] [--cc <compiler>] [--keep-c]
+//! scepter check  "<file.scep>"          [--dump-tokens | --dump-ast | --dump-types | --dump-sir]
+//! scepter emit-c "<file.scep>"
+//! scepter emit-llvm "<file.scep>"
 //! scepter fmt    <files or folders> [--check]     (`-`: from stdin to stdout)
 //! scepter lsp                                    (the language server, for editors)
 //! scepter --version
@@ -27,7 +27,9 @@ use scepter_syntax::ast::walk_exprs;
 use scepter_syntax::diagnostics::{Diagnostic, render_all};
 use scepter_syntax::dump::{dump_ast, dump_tokens};
 use scepter_syntax::lexer::lex;
-use scepter_syntax::modules::{SourceMap, is_library, load_program, shown_name};
+use scepter_syntax::modules::{
+    SourceMap, is_library, load_program, old_extension_warning, old_name, shown_name,
+};
 use scepter_syntax::parser::parse;
 use scepter_syntax::source::Source;
 use scepter_syntax::stdlib;
@@ -46,7 +48,7 @@ const EXIT_INTERNAL: u8 = 101;
 const STACK_BYTES: usize = 256 * 1024 * 1024;
 
 const USAGE: &str =
-    "usage: scepter <run|build|check|emit-c|emit-llvm> \"<file.sct>\" [options] [-- program arguments]
+    "usage: scepter <run|build|check|emit-c|emit-llvm> \"<file.scep>\" [options] [-- program arguments]
        scepter fmt <files or folders> [--check]
        scepter lsp
        scepter --version
@@ -57,7 +59,7 @@ options:
   --cc <compiler>    the C compiler (default: SCEPTER_CC, clang, gcc, zig cc)
   -o <file>          where `build` writes the executable
   --keep-c           `build`: also write the generated C next to the executable
-  --debug-lines      put #line directives in the C, so errors point into the .sct file
+  --debug-lines      put #line directives in the C, so errors point into the .scep file
   --no-rc-opt        reference counting without the Atom Economy optimizations (for comparison)
   --no-fuse          run every tensor operation on its own, with the reference code
   --vizier-report    print what Vizier, the optimizer, did to each function
@@ -227,6 +229,8 @@ fn run(opts: &Options) -> u8 {
             return EXIT_USAGE;
         }
     };
+
+    warn_old_extension(&source.name);
 
     let tokens = match lex(&source) {
         Ok(t) => t,
@@ -497,12 +501,22 @@ fn read_module(path: &[String], main_name: &str) -> Result<(String, String), Str
             .map(|text| (shown.clone(), text.to_string()))
             .ok_or(shown);
     }
-    match fs::read(&shown)
-        .ok()
-        .and_then(|b| String::from_utf8(b).ok())
-    {
-        Some(text) => Ok((shown, text)),
+    let text = |name: &str| String::from_utf8(fs::read(name).ok()?).ok();
+    if let Some(text) = text(&shown) {
+        return Ok((shown, text));
+    }
+    match old_name(&shown).and_then(|old| text(&old).map(|t| (old, t))) {
+        Some((old, text)) => {
+            warn_old_extension(&old);
+            Ok((old, text))
+        }
         None => Err(shown),
+    }
+}
+
+fn warn_old_extension(name: &str) {
+    if let Some(warning) = old_extension_warning(name) {
+        eprintln!("{warning}");
     }
 }
 

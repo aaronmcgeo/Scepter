@@ -40,10 +40,10 @@ pub fn run(paths: &[String], check: bool) -> u8 {
     }
 }
 
-/// The `.sct` files at or below `path`. Hidden folders and `target` are skipped.
+/// The `.scep` files at or below `path`. Hidden folders and `target` are skipped.
 fn find(path: &Path, given: bool, out: &mut Vec<PathBuf>) -> io::Result<()> {
     if !fs::metadata(path)?.is_dir() {
-        if given || path.extension().is_some_and(|e| e == "sct") {
+        if given || path.extension().is_some_and(|e| e == "scep" || e == "sct") {
             out.push(path.to_path_buf());
         }
         return Ok(());

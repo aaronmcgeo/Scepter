@@ -10,11 +10,11 @@ from scepter_proto.lexer import lex
 from scepter_proto.parser import parse
 from scepter_proto.source import Source
 
-EXAMPLES = sorted((Path(__file__).resolve().parents[2] / "examples").glob("*.sct"))
+EXAMPLES = sorted((Path(__file__).resolve().parents[2] / "examples").glob("*.scep"))
 
 
 def module(text: str) -> ast.Module:
-    source = Source("t.sct", text)
+    source = Source("t.scep", text)
     return parse(lex(source), source)
 
 

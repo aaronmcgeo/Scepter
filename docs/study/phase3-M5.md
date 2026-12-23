@@ -1,6 +1,6 @@
 # Phase 3, M5: the standard library
 
-Code: `stdlib/std/*.sct` (the modules), `stdlib/intrinsics.txt` (the intrinsic table),
+Code: `stdlib/std/*.scep` (the modules), `stdlib/intrinsics.txt` (the intrinsic table),
 `prototype/scepter_proto/intrinsics.py` and `sct_i_*` in `runtime/scepter_rt.c` (their two
 implementations), `SCT_DEFINE_LIST_METHODS` and `SCT_DEFINE_DICT` in `runtime/scepter_rt.h`. Tests:
 `tests/stdlib/` (made by `tools/make_stdlib_tests.py`). Docs: docs/stdlib/.
@@ -42,5 +42,5 @@ interpreter and in compiled programs.
    `tools/make_stdlib_tests.py`.
 2. Add `dict.pop(k) -> Option[V]`: where do the checker (both), the SIR lowering and the C codegen
    need a line?
-3. Time `tests/stdlib/16_word_count.sct` on a large text file and find the hottest line with a
+3. Time `tests/stdlib/16_word_count.scep` on a large text file and find the hottest line with a
    profiler.
