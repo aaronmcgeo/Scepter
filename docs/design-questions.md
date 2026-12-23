@@ -89,3 +89,10 @@ New questions found during coding get the next ID and go into the right batch.
 | DQ-64 | Where compiled GPU kernels are kept | decided | decisions.md, 2026-12-22 | `.scepter-build/gpu/`, by operation, kind of shape and driver version. |
 | DQ-65 | Benchmark policy | decided | decisions.md, 2026-12-22 | bench/history.md per release; a row more than 5% slower blocks a release until fixed or explained. |
 | DQ-66 | What a comparison of vectors gives | decided | decisions.md, 2026-12-22 | A mask: whole-number lanes of the same width, all ones or zero. |
+| DQ-67 | Source file extension | decided | decisions.md, 2026-12-24 | `.scep`; `.sct` with a warning until v0.6. |
+| DQ-68 | Shape of the model API | decided | decisions.md, 2026-12-24 | `orb.llm.load(path)`, `.generate(...)`, `.chat(...)`. |
+| DQ-69 | Quantized types in the language | decided | decisions.md, 2026-12-24 | Element types for storage; results are `f32`. |
+| DQ-70 | Determinism of sampling | decided | decisions.md, 2026-12-24 | Seeded; greedy is always deterministic. |
+| DQ-71 | References for benchmarks of language models | decided | decisions.md, 2026-12-24 | PyTorch and llama.cpp, versions recorded. |
+| DQ-72 | Early exit | decided | decisions.md, 2026-12-24 | Opt-in, never in headline numbers. |
+| DQ-73 | What speculative decoding guarantees | decided | decisions.md, 2026-12-24 | Greedy: the same text. Sampling: the same distribution. |

@@ -4,6 +4,18 @@ Newest first. Add rows with `/decision`.
 
 | Date | Decision | Reason |
 | --- | --- | --- |
+| 2026-12-24 | Logos are cut out of the design as they are and compared with it pixel by pixel; `tools/brand.py` draws only the page of the file icon | The old script drew the logo again from coordinates, so it could drift from the design. Aaron |
+| 2026-12-24 | The icon is the mark on an ink-black tile; `.scep` files have the ruby alone, on a page. The wordmark with a ruby on the T is gone | The revision of 23 December. Aaron |
+| 2026-12-24 | `favicon.ico` and the small PNG files of the mark use the design's own drawings for small sizes; there are none for dark backgrounds, so there is no small dark mark | Making one up would be redrawing; autonomous default |
+| 2026-12-24 | The icon in the Windows Explorer is an opt-in command of the extension, for the current user only | No administrator, and nobody's file types change unasked; the full registration belongs to an installer; autonomous default |
+| 2026-12-24 | Source files end in `.scep` (DQ-67). `.sct` works until v0.6, with the warning E0309; if both files exist, `.scep` counts | `.sct` says nothing to anybody; one release is enough time to rename. Aaron |
+| 2026-12-24 | `orb.llm.load(path)` gives a model with `.generate(prompt, ...)` and `.chat(messages)`; the architectures are `model` blocks in `stdlib/orb/llm/` (DQ-68) | One call to get started, and the networks stay readable Scepter code; autonomous default |
+| 2026-12-24 | `q8_0`, `q4_0`, `q4_k` and `q6_k` are element types for storage; results are `f32` (DQ-69) | The file is used as it is, so loading takes no time and no second copy; autonomous default |
+| 2026-12-24 | Sampling uses a generator with a seed; greedy decoding is always deterministic; `--deterministic` adds reductions in a fixed order (DQ-70) | Results that can be repeated are results that can be tested; autonomous default |
+| 2026-12-24 | Language models are measured against PyTorch on the CPU and against llama.cpp with the same GGUF file and the same threads; the versions are recorded (DQ-71) | llama.cpp is the fast one on small machines, so that is the honest comparison; autonomous default |
+| 2026-12-24 | Early exit is opt-in and never part of a headline number; its quality is given next to its speed (DQ-72) | It changes the answers; autonomous default |
+| 2026-12-24 | Speculative decoding gives exactly the same text when greedy, and the same distribution when sampling (DQ-73) | It is an optimization, not another model; autonomous default |
+| 2026-12-24 | The questions of Phase 5 are DQ-67 to DQ-73 | DQ-56 to DQ-66 were taken by Phases 4 and 4.5 |
 | 2026-12-24 | The packages of the extension for five systems are each built and tested in CI on a machine of that kind (`extension.yml`); the workflow publishes nothing | A server that was only cross-compiled would never have been started before a user does; Aaron uploads by hand |
 | 2026-12-24 | The language server for Linux is linked statically with musl | It then runs whatever version of the C library a distribution has; autonomous default |
 | 2026-12-23 | The VS Code package for Windows x64 contains the language server (`server/<system>/`); packages are made per system. This replaces the decision of the same day to leave it out | Errors and hover should work right after installing from the Marketplace (Aaron). The compiler stays separate: it needs a C compiler anyway |

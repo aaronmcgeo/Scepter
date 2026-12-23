@@ -5,8 +5,9 @@ Scepter is a compiled, statically typed language with Python syntax, built to ru
 C, C++, Rust and PyTorch on small machines ("train small, run big"). Solo project by Aaron.
 Apache 2.0. Public from day one. Roadmap: ROADMAP.md. Decisions: docs/decisions.md.
 
-**Phase 4.5 is finished (v0.4.0, 2026-12-24; docs/phase4_5-report.md): CPU speed, Vulkan, `scepter fmt`, language server,
-VS Code. Phase 5 has not started; resume point: PROGRESS.md.** Phase 4 is finished (v0.3.0, 2026-12-22; docs/phase4-report.md, docs/audit-phase4.md).
+**Phase 5 (real language models, v0.5.0) is running since 2026-12-24; resume point: PROGRESS.md.**
+Phase 4.5 is finished (v0.4.0, 2026-12-24; docs/phase4_5-report.md, docs/audit-phase4_5.md): CPU speed, Vulkan,
+`scepter fmt`, language server, VS Code. Phase 4 is finished (v0.3.0, 2026-12-22; docs/phase4-report.md, docs/audit-phase4.md).
 Phase 3 is finished (v0.2.0, 2026-12-22; docs/phase3-report.md, docs/audit-phases-1-3.md).
 Phase 2 is finished (v0.1.0, 2026-12-21; docs/phase2-report.md).
 Phase 1 is finished (2026-12-21).
@@ -28,8 +29,8 @@ Phase 1 ownership:
 
 Phase 1 commands:
 - `python tasks.py proto-test`: prototype unit tests
-- `python tasks.py examples`: run every examples/*.sct against its # expect lines
-- `python tasks.py sct "<file>"`: run one Scepter file
+- `python tasks.py examples`: run every examples/*.scep against its # expect lines
+- `python tasks.py scep "<file>"`: run one Scepter file
 - `python -m scepter_proto tokens|ast|check|run "<file>"`
 
 ## Golden rule
@@ -89,52 +90,53 @@ On since 2026-12-21, at Aaron's instruction ("START PHASE 1 NOW"). Follow these 
    resumes cleanly (usage limits and session ends can happen at any time).
 7. After each milestone post a 3-line status (done / decisions made / next) and continue.
 8. Keep these rules here until Aaron says "back to normal mode".
-## Working mode: autonomous (Phase 4.5)
-On since 2026-12-22, at Aaron's instruction. Replaces the Phase 4 section. Follow until he says "back to
+## Working mode: autonomous (Phase 5)
+On since 2026-12-24, at Aaron's instruction. Replaces the Phase 4.5 section. Follow until he says "back to
 normal mode".
-1. No questions, no checkpoints, no quizzes, no waiting, except the stops in rule 3. When a choice is
-   needed, choose the sound engineering default, log it in docs/decisions.md (reason plus "autonomous
-   default"), continue.
-2. Claude writes all the code: compiler, Vizier, runtime, Orb, GPU back end, language server, VS Code
-   extension, tests, tools, docs and CI.
-3. **Commit rule. STANDING RULE FOR ALL FUTURE PHASES.** During a phase, no `git commit`, `git push`,
-   `git tag`, `gh release` or `vsce publish`: work in the working tree only. When everything is done, ask
-   exactly once "Shall we commit Phase N?" with the summary. Commit, push, tag, release and publish only
-   after Aaron replies "okay, commit" (or a clear equivalent). If he asks for changes, make them and ask
-   again. The other stop is a gate failure that cannot be fixed alone. Publishing to the VS Code
-   Marketplace or Open VSX needs a separate go-ahead, with Aaron's own tokens.
-4. Snapshots instead of commits: after every milestone, copy the repo to
-   `D:\Aaron\T3 Code\Scepter-snapshots\P45-M<N>-<YYYYMMDD-HHMM>\` with
-   `robocopy "D:\Aaron\T3 Code\Scepter" "<snapshot>" /E /COPY:DAT /R:1 /W:1 /XD target .venv .scepter-build node_modules out .vscode-test`.
-   Keep the last 3, delete older snapshots only (never anything in the repo). The latest path goes in
-   PROGRESS.md.
+1. No questions, no checkpoints, no quizzes, except the commit stops in rule 3. When a choice is needed, choose
+   the sound engineering default, log it in docs/decisions.md (reason plus "autonomous default"), continue.
+2. Claude writes all the code: compiler, Vizier, runtime, Orb, model loaders, tokenizer, kernels, tests, tools,
+   docs, CI and brand assets.
+3. **Commit rule, per milestone.** At the end of each milestone, with `python tasks.py check` green, stop and ask
+   exactly "Shall we commit P5-M<N>?" with the summary. Only after Aaron's "okay, commit" (or a clear
+   equivalent): commit in logical chunks (Conventional Commits), push to `origin main`, watch CI, report in 3
+   lines, tick PROGRESS.md, go on with the next milestone. If he asks for changes, make them and ask again. If CI
+   fails after a push: new commits; formatting and CI configuration may be pushed directly, a change of behaviour
+   needs a new question. The tag and the release v0.5.0 only in M10.
+   **STANDING RULE FOR ALL PHASES:** never `git commit`, `git push`, `git tag`, `gh release` or `vsce publish`
+   without his okay. Publishing to the VS Code Marketplace or Open VSX needs a separate go-ahead, with Aaron's
+   own tokens; he uploads by hand.
+4. Snapshots: before each milestone, copy the repo to
+   `D:\Aaron\T3 Code\Scepter-snapshots\P5-M<N>-<YYYYMMDD-HHMM>\` with
+   `robocopy "D:\Aaron\T3 Code\Scepter" "<snapshot>" /E /COPY:DAT /R:1 /W:1 /XD target .venv .scepter-build node_modules out models .vscode-test`.
+   Keep the last 3, delete older snapshots only (never anything in the repo).
 5. Resumable: PROGRESS.md always states the milestone, the last completed task, the next task, the latest
-   snapshot and the uncommitted work. On "continue Phase 4.5 from PROGRESS.md", read it and resume there.
+   snapshot and the uncommitted work. On "continue Phase 5 from PROGRESS.md", read it and resume there.
 6. Git safety: never force-push, never rewrite pushed history, never delete anything on GitHub, never run
    `git reset --hard`, `git clean -fdx` or `git checkout -- .` on Aaron's work.
-7. Private prompts: every prompt file lives in `.private/prompts/` (gitignored). Never commit, push, quote
-   or summarise them in public files, commits, docs, devlogs or the extension package.
-8. Installing software: user-scope only (`winget` user scope, `cargo install`, `pip` inside `.venv`, `npm`
-   inside `editors/vscode/`). If something needs admin, log it in docs/phase4_5-report.md, use the
+7. **Private prompts (standing):** every prompt file lives in `.private/prompts/` (gitignored). Never commit, push,
+   quote or summarise them in public files, commits, docs, devlogs, release notes or the extension package.
+8. Model files never go into git. They live in `D:\Aaron\T3 Code\scepter-models\`. A test that needs one that is not
+   there is skipped with a clear message.
+9. Installing software: user-scope only (`winget` user scope, `cargo install`, `pip` inside `.venv`, `npm`
+   inside `editors/vscode/`). If something needs admin, log it in docs/phase5-report.md, use the
    fallback, continue.
-9. Honesty: never fake test results, never skip or weaken a failing test, never claim unmeasured numbers,
-   never cherry-pick the best run. Anything not done goes under "Not done" in docs/phase4_5-report.md with
-   the reason.
-10. Environment: native Windows, i3-1215U (AVX2, FMA, AVX-VNNI, no AVX-512; 6 cores, 8 threads), 8 GB RAM,
-    Intel integrated GPU (Vulkan through the Intel driver). PowerShell. Always quote paths. CI covers Linux
-    and Windows.
-11. Laptop load: never benchmark while other heavy jobs run. Run PyTorch comparisons and cargo builds one at
-    a time, at most 2 test workers locally, so 8 GB does not swap.
-12. **Performance rule. STANDING RULE FOR ALL FUTURE PHASES.** bench/history.md holds one set of rows per
+10. Honesty: never fake results, never skip or weaken a failing test, never claim unmeasured or cherry-picked
+    numbers. Anything not done goes under "Not done" in docs/phase5-report.md with the reason.
+11. Laptop: native Windows, i3-1215U (2 fast and 4 slow cores, 8 threads; AVX2, FMA, AVX-VNNI, no AVX-512), 8 GB
+    RAM, Intel integrated GPU (Vulkan). PowerShell. Always quote paths. Never benchmark while other heavy jobs
+    run; at most 2 test workers and one model in RAM at a time. `python tasks.py check --quick` while
+    developing, the full `check` before every commit question.
+12. **Performance rule (standing).** bench/history.md holds one set of rows per
     release; old rows are never changed. Every phase reruns the suite, appends a set, and tries to improve
     the slowest row against PyTorch. `python tasks.py bench-compare` blocks a release when a row is more
     than 5% slower than the last set, until it is fixed or explained in the phase report. Method: same
     machine, same thread count on both sides, taking turns, warm-up, at least 15 timed runs, median with
     min and max, nothing else running, on mains power. Never compare with numbers of another day: `bench-compare`
     builds the last release again and races it, with a control.
-13. **CI rule.** A green `python tasks.py check` on the laptop is not proof: it runs one operating system
+13. **CI rule (standing).** A green `python tasks.py check` on the laptop is not proof: it runs one operating system
     with one compiler. Before asking the commit question, think about what only CI covers (Linux, clang,
-    gcc, the sanitizers, release builds) and test what can be tested locally through WSL.
+    gcc, the sanitizers, release builds).
 
 ## Environment
 - Native Windows development. Repo: D:\Aaron\T3 Code\Scepter
@@ -155,7 +157,7 @@ normal mode".
 - `python tasks.py setup`: create .venv and install dev tools
 - `python tasks.py check`: format check, lint, all tests (run before every commit)
 - `python tasks.py test`, `python tasks.py lint`, `python tasks.py fmt`
-- `python tasks.py proto-test`, `python tasks.py examples`, `python tasks.py sct "<file>"`: Phase 1
+- `python tasks.py proto-test`, `python tasks.py examples`, `python tasks.py scep "<file>"`: Phase 1
   (`check` includes `proto-test`; `examples` joins `check` at milestone M3)
 - `python tasks.py compiler-test`, `conformance`, `bench`: Phase 2 (compiler unit tests; examples on both
   backends; benchmarks)
@@ -191,12 +193,12 @@ normal mode".
 - editors/vscode/: the VS Code extension (TypeScript; npm only inside this folder)
 - runtime/gpu/: the Vulkan back end; compiler/scepter-vizier/src/gpu/: kernels to SPIR-V
 - runtime/: C runtime embedded into every compiled program (scepter_rt.h, scepter_rt.c)
-- bench/: benchmarks (fib, matmul) with C references; tests/conformance/: focused .sct programs
+- bench/: benchmarks (fib, matmul) with C references; tests/conformance/: focused .scep programs
 - learning/indent-lexer: INDENT/DEDENT lexer (Python)
 - learning/calculator/python and learning/calculator/rust: lexer, parser, AST, evaluator
 - learning/lox: pylox, Crafting Interpreters part 2 in Python; tests in learning/lox/tests
 - learning/micrograd: autograd engine and tiny neural net
 - prototype/scepter_proto: the Phase 1 Python prototype; prototype/tests: its unit tests
-- examples/: the 20 sample programs (.sct) with `# expect` lines
-- tools/lox_test.py, tools/sct_test.py: Lox and Scepter golden test runners
+- examples/: the 20 sample programs (.scep) with `# expect` lines
+- tools/lox_test.py, tools/scep_test.py: Lox and Scepter golden test runners
 - docs/decisions.md, docs/learning-log.md, devlog/, PROGRESS.md

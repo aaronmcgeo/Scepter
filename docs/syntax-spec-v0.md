@@ -529,7 +529,7 @@ par for i in range(n):                  # sequential in v0
 ### Modules (DQ-36)
 
 A file is a module. Its name is its path from the main file's folder, with `/` written as `.` and
-without `.sct`: `geometry/shapes.sct` is `geometry.shapes`. The standard library lives under `std`.
+without `.scep`: `geometry/shapes.scep` is `geometry.shapes`. The standard library lives under `std`.
 
 ```python
 import geometry.shapes  # qualified access: geometry.shapes.area(s)
@@ -717,7 +717,7 @@ server.
 
 ### Formatting (DQ-61)
 
-`scepter fmt <files or folders>` rewrites `.sct` files in the one layout below; `--check` only lists the
+`scepter fmt <files or folders>` rewrites `.scep` files in the one layout below; `--check` only lists the
 files that would change (exit code 1 if there are any), and `scepter fmt -` reads stdin and writes stdout.
 A file with a syntax error is reported (exit code 65) and left alone.
 
@@ -735,6 +735,21 @@ A file with a syntax error is reported (exit code 65) and left alone.
 
 Formatting never changes what a program means (the formatter compares the tokens and refuses otherwise),
 and running it twice gives the same text as running it once.
+
+## v0.5: outline (Phase 5, in progress)
+
+Decisions DQ-67 to DQ-73. Each part gets its rules here when it is built.
+
+### Source files (DQ-67)
+
+A Scepter source file ends in `.scep`. Up to v0.4 it was `.sct`: such files still compile, as the main file and as
+modules, with the warning E0309. If `import geo` finds both `geo.scep` and `geo.sct`, it takes `geo.scep`. Scepter 0.6
+will no longer look for `.sct`.
+
+### Tensors of quantized numbers (DQ-69)
+
+`q8_0`, `q4_0`, `q4_k` and `q6_k` are element types for storage only: such a tensor can be loaded, passed on and multiplied
+with, and the result is `f32`. There is no arithmetic on them and no conversion of a whole file when it is loaded.
 
 ## Known gaps
 
@@ -809,6 +824,7 @@ file (after the 20th it stops).
 | E0306 | module not found | An `import` names a module that has no file. |
 | E0307 | import cycle | Modules import each other in a circle. |
 | E0308 | name not found in module | `from m import x` or `m.x` where `m` has no `x`. |
+| E0309 | old file extension | A warning, not an error: the file is called `.sct`, which works until v0.6. |
 | E0401 | mismatched types | A value has a different type from the one required. |
 | E0402 | wrong number of arguments | A call has too many or too few arguments. |
 | E0403 | wrong return type | A `return` value does not match the declared return type. |

@@ -1,16 +1,39 @@
 # Scepter progress
 
-Phase 4.5 is finished (released as v0.4.0). Phase 4 is finished as v0.3.0; Phase 0 leftovers are carried forward
-(below).
+Phase 5 is running. Phase 4.5 is finished (released as v0.4.0), Phase 4 as v0.3.0; Phase 0 leftovers are
+carried forward (below).
+
+# Phase 5 progress: run real language models (v0.5.0)
+
+Started 2026-12-24. Rules: CLAUDE.md "Working mode: autonomous (Phase 5)".
+
+## Resume point of Phase 5
+
+**Now:** M1, model files. M0 is done and committed (2026-12-24).
+**Next:** snapshot, `tools/download_models.py`, `runtime/mmap.c`, then the readers.
+**Snapshot:** `D:\Aaron\T3 Code\Scepter-snapshots\P5-M0-20261224-0218` (before M0).
+**Not committed:** nothing.
+
+- [x] M0: gate and audit (done), `.scep` (done), decisions DQ-67 to DQ-73 (done), logo and file icon (done)
+- [ ] M1: model files (GGUF, safetensors)
+- [ ] M2: tokenizer
+- [ ] M3: first chat in f32
+- [ ] M4: quantized kernels
+- [ ] M5: speed per CPU
+- [ ] M6: speculative decoding, early exit
+- [ ] M7: sparsity, mixture of experts
+- [ ] M8: profiles and an auto-tuner in Vizier
+- [ ] M9: benchmarks
+- [ ] M10: release v0.5.0
 
 # Phase 4.5 progress: speed, Vulkan GPU and the VS Code extension (v0.4.0)
 
 Plan: .private/prompts/PHASE4_5_PROMPT.md. Started 2026-12-22. Rules: CLAUDE.md "Working mode: autonomous
 (Phase 4.5)".
 
-## Resume point
+## Resume point of Phase 4.5
 
-**Now:** Phase 4.5 is finished and released as **v0.4.0** (2026-12-24), with CI green on Linux and Windows. Phase 5 has not started.
+**Now:** Phase 4.5 is finished and released as **v0.4.0** (2026-12-24), with CI green on Linux and Windows.
 All work is on `main`; the branch `phase-4.5` is deleted. The extension is called `scepter-lang`, because the name `scepter` is
 taken on the Marketplace. Aaron published 0.4.0 there on 2026-12-23, for Windows x64.
 **Extension 0.4.1 (2026-12-24, on `main`, not on the Marketplace yet):** packages for five systems: `.github/workflows/extension.yml`,
@@ -68,19 +91,19 @@ formatting. Tolerant front end: `lex_tolerant`, `parse_tolerant`, `load_tolerant
 docs/lsp.md, docs/study/phase4_5-M6.md.
 **M5 in detail:** `compiler/scepter-syntax/src/fmt.rs` (`format(&Source)`, also for the language server),
 `scepter fmt <paths> [--check]` and `scepter fmt -`; 20 tests in `tests/fmt.rs`, among them every program in
-the repository with scrambled white space; every `.sct` file outside tests/corpus is formatted, and
+the repository with scrambled white space; every `.scep` file outside tests/corpus is formatted, and
 `tasks.py fmt` / `fmt-check` (part of `check` and CI) cover them. Study note: docs/study/phase4_5-M5.md.
 **Done:** M0 (gate: docs/audit-phase4.md, bench/history.md, DQ-61 to DQ-66, CLAUDE.md rules, spec v0.4
 outline) and M1 (SIMD `vec` extended, the aliasing proof documented and given a negative test).
 **M1 in detail:** whole-number lanes (`vec[i32, 8]`, `vec[i64, 4]`), `fma`, comparisons giving a mask
-(DQ-66), `select`, `& | ^`, `.max()`, `.min()`; `tests/native/09_vec_extended.sct` and the rewritten
-`02_vec_errors.sct`; `tests/memory/27_aliased_lists.sct` (a function given the same list twice);
+(DQ-66), `select`, `& | ^`, `.max()`, `.min()`; `tests/native/09_vec_extended.scep` and the rewritten
+`02_vec_errors.scep`; `tests/memory/27_aliased_lists.scep` (a function given the same list twice);
 docs/simd.md and docs/study/phase4_5-M1.md. The proof itself is from v0.3.0, not new here.
 **Checked after M1:** 173 programs on both back ends, release and LLVM; the whole workspace's unit tests;
 436 Orb comparisons and 61 GPT tensors; rc_fuzz 60; loop_fuzz 40; alias_test (9 vector additions with the
 proof, 0 without).
 **Released on the way:** v0.3.0, tagged at a3be232 with CI green on Linux and Windows.
-**Uncommitted:** the gate documents, M1, M3, M6, M7, M8, M5 (with about 200 reformatted `.sct` files), and from M2: `bench/phase4/ab.py` (one measurement at a
+**Uncommitted:** the gate documents, M1, M3, M6, M7, M8, M5 (with about 200 reformatted `.scep` files), and from M2: `bench/phase4/ab.py` (one measurement at a
 time, with a control), the pool's `-DSCT_PROFILE` timers, the compiler reading `runtime/` from the repository.
 **Snapshot:** D:/Aaron/T3 Code/Scepter-snapshots/P45-M10-20261223-1915 (M10 done, full `check` green).
 **Next task:** M4: `sct_gpu_matmul` (returns NULL now), then gather, take, scatter_add, put_add and argmax, whole-number
@@ -181,7 +204,7 @@ Still open from Phase 0 (carried forward, below): pylox, MSVC toolchain, devlog 
 ## Setup steps (Part B)
 
 - [x] Step 0: Phase 0 gate (passed with `start Phase 1 anyway`)
-- [x] Step 1: scaffolding (prototype/, tools/sct_test.py, tasks, CI, docs stubs)
+- [x] Step 1: scaffolding (prototype/, tools/scep_test.py, tasks, CI, docs stubs)
 - [x] Step 2: skills (`design`, `spec`, `example`), CLAUDE.md, progress skill, this section
 - [x] Step 3: design-question queue in docs/design-questions.md, Batch A decided
 
