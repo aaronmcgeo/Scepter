@@ -1,325 +1,513 @@
-"""Generate every file of assets/brand/ from the geometry of the "Scepter logo concepts" design
-(docs/brand.md): SVGs with all text as outlines, PNG exports (resvg), favicon.ico and the two social
-images. Run it again after changing a number here; never edit the outputs by hand.
+"""Make every file of assets/brand/ from the approved design in .private/ (docs/brand.md).
 
-Needs `cargo install resvg`, and fonttools and Pillow in the venv.
+The logos are never drawn here. Each `<svg>` is cut out of the design's HTML as it is; what is added
+around it (a tile, a page, the name) is measured in the same HTML, shown by Chrome. At the end every
+file is compared with the design, pixel by pixel: assets/brand/source/MAPPING.md and compare/.
+
+The design is not in the repository, so this runs on Aaron's machine only. Needs Chrome,
+`cargo install resvg`, and Playwright, fonttools, NumPy and Pillow in the venv.
 
 Usage: python tools/brand.py
 """
 
 from __future__ import annotations
 
+import io
+import re
 import shutil
 import subprocess
 import sys
+from collections.abc import Mapping
+from dataclasses import dataclass
+from html.parser import HTMLParser
 from pathlib import Path
 
+import numpy as np
 from fontTools.pens.svgPathPen import SVGPathPen
 from fontTools.pens.transformPen import TransformPen
 from fontTools.ttLib import TTFont
 from fontTools.varLib import instancer
 from PIL import Image
+from playwright.sync_api import Page, Route, sync_playwright
 
 ROOT = Path(__file__).resolve().parent.parent
+DESIGN = ROOT / ".private" / "brand-dec23"
 OUT = ROOT / "assets" / "brand"
-RUBY, GARNET, EMBER, INK, BONE = "#9B111E", "#C1121F", "#E63946", "#121212", "#F5F1EA"
-HEX = "50,6 88.1,28 88.1,72 50,94 11.9,72 11.9,28"  # the gem's outline, in its 100 x 100 space
-TABLE = "50,28 69.05,39 69.05,61 50,72 30.95,61 30.95,39"
-# Crown facets: (name, outline, gradient from the top left to the bottom right).
-CROWN = [
-    ("f6", "11.9,28 50,6 50,28 30.95,39", "#FF6170", "#E63946"),
-    ("f1", "50,6 88.1,28 69.05,39 50,28", "#F2404F", "#C1121F"),
-    ("f5", "11.9,72 11.9,28 30.95,39 30.95,61", "#C8152A", "#9B111E"),
-    ("f2", "88.1,28 88.1,72 69.05,61 69.05,39", "#B3101D", "#82101A"),
-    ("f3", "88.1,72 50,94 50,72 69.05,61", "#8E0F1B", "#5C0A12"),
-    ("f4", "50,94 11.9,72 30.95,61 50,72", "#6E0B15", "#43060C"),
-]
-LIGHT_CUTS = ["11.9,28 50,28 30.95,39", "50,6 69.05,39 50,28", "11.9,72 30.95,39 30.95,61"]
-DARK_CUTS = ["88.1,28 69.05,61 69.05,39", "88.1,72 50,72 69.05,61", "50,94 30.95,61 50,72"]
-# The six flat facets around (50, 22), for the app icon and the decoration.
-FACETS = [
-    "50,6 63.86,14 50,22",
-    "63.86,14 63.86,30 50,22",
-    "63.86,30 50,38 50,22",
-    "50,38 36.14,30 50,22",
-    "36.14,30 36.14,14 50,22",
-    "36.14,14 50,6 50,22",
-]
-FLAT = [EMBER, GARNET, RUBY, "#7A0D17", RUBY, GARNET]
-BONES = [BONE, "#E2D6C8", "#D4C6B4", "#C4B4A0", "#D4C6B4", "#E2D6C8"]
+SOURCE = OUT / "source"
+FONTS = OUT / "fonts"
+EXTENSION = ROOT / "editors" / "vscode" / "images"
+SIZES = (16, 32, 48, 180, 192, 512, 1024)
+INK, BONE, CARD = "#121212", "#F5F1EA", "#F1EAE0"  # CARD: the light background in the design
+HOST = "http://brand.local/"
+
+# Every logo of the design that is used: (file, label, which one with that label) and its name here.
+LOGOS = {
+    ("Main", "Royal mark on ink", 0): "royal-mark-on-ink",
+    ("Main", "Royal mark on bone", 0): "royal-mark-on-bone",
+    ("Main", "Royal mark app icon", 0): "royal-app-icon",
+    ("Main", "Royal mark at 40 pixels", 0): "royal-mark-40",
+    ("Main", "Royal mark at 28 pixels", 0): "royal-mark-28",
+    ("Main", "Royal mark at 18 pixels", 0): "royal-mark-18",
+    ("Ruby", "Ruby mark on ink", 0): "ruby-on-ink",
+    ("Ruby", "Ruby mark on bone", 0): "ruby-on-bone",
+    ("Ruby", "Ruby mark app icon", 0): "ruby-app-icon",
+    ("Ruby", "Ruby mark at 40 pixels", 0): "ruby-40",
+    ("Ruby", "Ruby mark at 28 pixels", 0): "ruby-28",
+    ("Ruby", "Ruby mark at 18 pixels", 0): "ruby-18",
+    ("Lockups", "Royal mark", 0): "lockup-horizontal-dark",
+    ("Lockups", "Royal mark", 1): "lockup-horizontal-light",
+    ("Lockups", "Royal mark", 2): "lockup-stacked-dark",
+    ("Lockups", "Royal mark", 3): "lockup-stacked-light",
+    ("SocialPreview", "Scepter mark", 0): "social-preview-mark",
+    ("LinkedInBanner", "", 0): "linkedin-banner-background",
+    ("LinkedInBanner", "Scepter mark", 0): "linkedin-banner-mark",
+}
+XMLNS = '<svg xmlns="http://www.w3.org/2000/svg"'
 
 
-def poly(points: str, fill: str, extra: str = "") -> str:
-    return f'<polygon points="{points}" fill="{fill}"{extra}/>'
+MAPPING = """\
+# Where the logos come from
+
+Written by `python tools/brand.py`. The design is "Scepter logo concepts", revision of
+23 December 2026.
+
+## Logos
+
+Each file here is an `<svg>` element of the design, character for character. Only `xmlns` was added,
+which a file of its own needs.
+
+| Design | Label | File |
+| --- | --- | --- |
+{logos}
+
+## Compared with the design
+
+The design shown by Chrome and the shipped file shown by `resvg`, both four times as large, on the
+same background. Colour values go from 0 to 255. Chrome puts every element on a whole pixel, so a
+picture may be moved by one pixel (a quarter of a pixel of the design) before comparing. The name is
+text in the design and outlines here, and Chrome smooths the edges of the two differently. No pixel
+that is not on an edge differs by more than 32. Pictures: `compare/`, the design on the left.
+
+| File | Largest difference | Pixels that differ by more than 32 | Not on an edge | Moved by |
+| --- | --- | --- | --- | --- |
+{compared}
+
+`social/github-social-preview.png` and `social/linkedin-banner.png` are the artboards themselves,
+photographed by Chrome in their own size.
+"""
 
 
-def defs(glow: bool) -> str:
-    def linear(name: str, a: str, b: str) -> str:
-        return (
-            f'<linearGradient id="{name}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" '
-            f'stop-color="{a}"/><stop offset="1" stop-color="{b}"/></linearGradient>'
+# ---- cutting the logos out ----
+
+
+class Finder(HTMLParser):
+    """Where every <svg> element starts and ends in the text of a file."""
+
+    def __init__(self, text: str) -> None:
+        super().__init__(convert_charrefs=False)
+        self.lines = [0]
+        for line in text.splitlines(keepends=True):
+            self.lines.append(self.lines[-1] + len(line))
+        self.found: list[tuple[str, int, int]] = []
+        self.open: tuple[str, int] | None = None
+        self.feed(text)
+
+    def place(self) -> int:
+        line, column = self.getpos()
+        return self.lines[line - 1] + column
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "svg":
+            self.open = (dict(attrs).get("aria-label") or "", self.place())
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "svg" and self.open is not None:
+            self.found.append((*self.open, self.place() + len("</svg>")))
+            self.open = None
+
+
+def cut_out() -> dict[str, str]:
+    logos: dict[str, str] = {}
+    for (file, label, nth), name in LOGOS.items():
+        text = (DESIGN / f"{file}.dc.html").read_text(encoding="utf-8")
+        _, start, end = [f for f in Finder(text).found if f[0] == label][nth]
+        logos[name] = text[start:end]
+        assert logos[name].startswith("<svg ") and logos[name].endswith("</svg>")
+    return logos
+
+
+def standalone(svg: str) -> str:
+    """The element as a file of its own: only the namespace is added."""
+    return svg.replace("<svg", XMLNS, 1) + "\n"
+
+
+def placed(svg: str, x: float, y: float, size: float) -> str:
+    """The element inside another picture: only its place and size are set."""
+    head, rest = svg.split(">", 1)
+    head = re.sub(r' width="[^"]*" height="[^"]*"', "", head)
+    return f'{head} x="{x:g}" y="{y:g}" width="{size:g}" height="{size:g}">{rest}'
+
+
+def picture(box: tuple[float, float, float, float], content: str, scale: float = 1) -> str:
+    x, y, w, h = (round(v, 3) for v in box)
+    size = f'width="{w * scale:g}" height="{h * scale:g}" role="img" aria-label="Scepter"'
+    return f'{XMLNS} viewBox="{x:g} {y:g} {w:g} {h:g}" {size}>{content}</svg>\n'
+
+
+# ---- the design, shown by Chrome ----
+
+
+def font_bytes(name: str, pin: dict[str, float]) -> bytes:
+    """Google Fonts leaves axes that a page does not ask for at their default."""
+    font = instancer.instantiateVariableFont(TTFont(FONTS / f"{name}.ttf"), pin)
+    out = io.BytesIO()
+    font.save(out)
+    return out.getvalue()
+
+
+def serve(page: Page) -> None:
+    """The files of the design, unchanged, with the fonts of the repository instead of the web."""
+    inter = font_bytes("Inter", {"opsz": 14})
+    grotesk = (FONTS / "SpaceGrotesk.ttf").read_bytes()
+    css = "".join(
+        f"@font-face{{font-family:'{family}';font-weight:{weights};src:url({HOST}{file})}}"
+        for family, weights, file in (
+            ("Inter", "100 900", "inter.ttf"),
+            ("Space Grotesk", "300 700", "grotesk.ttf"),
         )
-
-    out = [linear(n, a, b) for n, _, a, b in CROWN]
-    out.append(
-        '<radialGradient id="tb" cx="0.36" cy="0.3" r="0.85">'
-        '<stop offset="0" stop-color="#FF9AA4"/>'
-        '<stop offset="0.45" stop-color="#E63946"/><stop offset="1" stop-color="#A50F1C"/>'
-        "</radialGradient>"
-        '<linearGradient id="hl" x1="0" y1="0" x2="1" y2="0.6"><stop offset="0" '
-        'stop-color="#FFFFFF" stop-opacity="0.75"/>'
-        '<stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>'
-        "</linearGradient>"
-        '<filter id="soft" x="-20%" y="-20%" width="140%" height="140%">'
-        '<feGaussianBlur stdDeviation="0.9"/></filter>'
-    )
-    if glow:
-        out.append(
-            '<filter id="gl" x="-60%" y="-60%" width="220%" height="220%">'
-            '<feGaussianBlur stdDeviation="7"/></filter>'
-        )
-    return f"<defs>{''.join(out)}</defs>"
-
-
-def gem(cx: float, cy: float, scale: float, glow: bool) -> str:
-    """The polished ruby, its centre at (cx, cy). `scale` maps the 100-unit gem space."""
-    parts = [f'<g transform="translate({cx:g} {cy:g}) scale({scale:.5g}) translate(-50 -50)">']
-    if glow:
-        parts.append(poly(HEX, EMBER, ' opacity="0.5" filter="url(#gl)"'))
-    parts += [poly(p, f"url(#{n})") for n, p, _, _ in CROWN]
-    parts.append(poly(TABLE, "url(#tb)"))
-    parts += [poly(p, "#FFFFFF", ' fill-opacity="0.10"') for p in LIGHT_CUTS]
-    parts += [poly(p, "#000000", ' fill-opacity="0.14"') for p in DARK_CUTS]
-    parts.append(poly("14,30 48,9.5 50,15 20,33", "url(#hl)", ' filter="url(#soft)"'))
-    parts.append(
-        '<ellipse cx="42" cy="38" rx="7" ry="2.6" transform="rotate(-30 42 38)" fill="#FFFFFF" '
-        'opacity="0.55" filter="url(#soft)"/>'
-        '<polyline points="11.9,28 50,6 88.1,28" fill="none" stroke="#FFFFFF" '
-        'stroke-opacity="0.35" stroke-width="1"/>'
-    )
-    parts.append(poly(HEX, "none", ' stroke="#FFC2C8" stroke-opacity="0.3" stroke-width="0.7"'))
-    parts.append(poly(TABLE, "none", ' stroke="#FFD5D9" stroke-opacity="0.4" stroke-width="0.7"'))
-    return "".join(parts) + "</g>"
-
-
-def shaft(fill: str, extra: str = "") -> str:
-    return (
-        f'<rect x="40" y="41" width="20" height="5" rx="2.5" fill="{fill}"{extra}/>'
-        + poly("45.5,49 54.5,49 52.5,94 47.5,94", fill, extra)
-        + f'<rect x="43" y="74" width="14" height="4" rx="2" fill="{fill}"{extra}/>'
     )
 
+    def answer(route: Route) -> None:
+        url = route.request.url
+        if url.startswith("https://fonts.googleapis.com/"):
+            route.fulfill(content_type="text/css", body=css)
+        elif url.endswith("inter.ttf") or url.endswith("grotesk.ttf"):
+            route.fulfill(content_type="font/ttf", body=inter if "inter" in url else grotesk)
+        elif url.endswith(".dc.html"):
+            route.fulfill(content_type="text/html", body=(DESIGN / url[len(HOST) :]).read_bytes())
+        else:  # support.js only draws the frame of the design tool
+            route.fulfill(content_type="text/javascript", body="")
 
-def mark(dark: bool) -> str:
-    """The royal mark in its 100 x 100 box."""
-    return gem(50, 22, 0.3636, dark) + shaft(BONE if dark else INK)
+    page.route("**/*", answer)
 
 
-def small_mark(size: int, dark: bool = False) -> str:
-    """40 px and under: a flat hexagon, a thicker shaft, no ring; less and less detail."""
-    fill = BONE if dark else INK
-    if size <= 18:
-        return poly("50,3 65.59,12 65.59,30 50,39 34.41,30 34.41,12", GARNET) + poly(
-            "42,46 58,46 55,98 45,98", fill
-        )
-    hexagon = poly("50,4 64.72,12.5 64.72,29.5 50,38 35.28,29.5 35.28,12.5", GARNET)
-    if size < 40:
-        return hexagon + poly("44,46 56,46 54,96 46,96", fill)
-    return (
-        hexagon
-        + poly("35.28,12.5 50,4 64.72,12.5 50,21", EMBER)
-        + f'<rect x="40" y="41" width="20" height="6" rx="3" fill="{fill}"/>'
-        + poly("44.5,49 55.5,49 53,94 47,94", fill)
+def show(page: Page, file: str) -> None:
+    page.goto(f"{HOST}{file}.dc.html")
+    page.evaluate("document.fonts.ready")
+    used = page.evaluate(
+        "[...document.fonts].filter(f => f.status === 'loaded').map(f => f.family)"
     )
+    assert any("Space Grotesk" in f for f in used), used
 
 
-class Font:
-    """Text as outlines of one instance of a variable font."""
-
-    def __init__(self, file: str, **axes: float) -> None:
-        self.font = instancer.instantiateVariableFont(
-            TTFont(OUT / "fonts" / file), axes, inplace=True
-        )
-        self.em = self.font["head"].unitsPerEm
-        self.glyphs, self.cmap = self.font.getGlyphSet(), self.font.getBestCmap()
-        self.cap = self.font["OS/2"].sCapHeight / self.em
-
-    def text(self, s: str, x: float, y: float, size: float, spacing: float = 0.0) -> str:
-        """The path of `s` with its baseline at y, starting at x."""
-        k, pen = (
-            size / self.em,
-            SVGPathPen(self.glyphs, lambda v: f"{v:.2f}".rstrip("0").rstrip(".")),
-        )
-        for ch in s:
-            name = self.cmap[ord(ch)]
-            self.glyphs[name].draw(TransformPen(pen, (k, 0, 0, -k, x, y)))
-            x += self.glyphs[name].width * k + spacing * size
-        return pen.getCommands()
-
-    def width(self, s: str, size: float, spacing: float = 0.0) -> float:
-        k = size / self.em
-        total = sum(self.glyphs[self.cmap[ord(c)]].width * k + spacing * size for c in s)
-        return total - spacing * size
+def shot(page: Page, box: Mapping[str, float]) -> Image.Image:
+    """Part of the page, cut at the nearest pixel (Chrome's own `clip` rounds to CSS pixels)."""
+    whole = Image.open(io.BytesIO(page.screenshot(animations="disabled"))).convert("RGB")
+    zoom = page.evaluate("devicePixelRatio")
+    x, y, w, h = (round(box[k] * zoom) for k in ("x", "y", "width", "height"))
+    return whole.crop((x, y, x + w, y + h))
 
 
-def wordmark(f: Font, x: float, base: float, size: float, fill: str, ruby: bool, glow: bool) -> str:
-    """SCEPTER with its baseline at `base`; the ruby sits centred above the T."""
-    spacing = 0.04
-    out = f'<path d="{f.text("SCEPTER", x, base, size, spacing)}" fill="{fill}"/>'
-    if ruby:
-        before = f.width("SCEP", size, spacing) + spacing * size
-        middle = x + before + f.width("T", size) / 2
-        cap = f.cap * size
-        height = 0.6 * cap  # the design's 17 px gem on 34 px text; its hexagon is 88% of the box
-        out += gem(middle, base - cap - 0.15 * cap - height / 2, height / 88, glow)
-    return out
+@dataclass
+class Card:
+    """A lockup as Chrome lays it out, in CSS pixels of the page."""
+
+    svg: dict[str, float]
+    letters: list[tuple[str, float]]  # with their left edges
+    baseline: float
+    font_size: float
+    color: str
+    box: dict[str, float]
 
 
-def svg(w: float, h: float, body: str, label: str, glow: bool = False, gems: bool = True) -> str:
-    over = ' overflow="visible"' if gems else ""
-    return (
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w:g} {h:g}" width="{w:g}" '
-        f'height="{h:g}"{over} role="img" aria-label="{label}">'
-        f"{defs(glow) if gems else ''}{body}</svg>\n"
-    )
+MEASURE = """svg => {
+  const rect = e => { const r = e.getBoundingClientRect();
+                      return {x: r.x, y: r.y, width: r.width, height: r.height}; };
+  const p = svg.parentElement.querySelector('p'), text = p.firstChild, letters = [];
+  for (let i = 0; i < text.length; i++) {
+    const r = document.createRange(); r.setStart(text, i); r.setEnd(text, i + 1);
+    letters.push([text.data[i], r.getBoundingClientRect().x]);
+  }
+  const style = getComputedStyle(p), mark = document.createElement('span');
+  mark.style.cssText = 'display:inline-block;width:0;height:0';
+  p.insertBefore(mark, text);
+  const baseline = mark.getBoundingClientRect().bottom;
+  mark.remove();
+  return {svg: rect(svg), letters, baseline, font_size: parseFloat(style.fontSize),
+          color: style.color, box: rect(svg.parentElement)};
+}"""
 
 
-def app_icon() -> str:
-    gem_ = "".join(poly(p, c) for p, c in zip(FACETS, BONES, strict=True))
-    k = 92 / 130  # the mark's share of the square in the design
-    return (
-        f'<rect width="100" height="100" rx="23" fill="{RUBY}"/>'
-        f'<g transform="translate({50 - 50 * k:g} {50 - 50 * k:g}) scale({k:.5g})">'
-        f"{gem_}{shaft(BONE)}</g>"
-    )
+def outlines(font: TTFont, card: Card) -> str:
+    """The letters where Chrome puts them, as paths."""
+    scale = card.font_size / font["head"].unitsPerEm
+    glyphs, names = font.getGlyphSet(), font.getBestCmap()
+    pen = SVGPathPen(glyphs, ntos=lambda v: f"{v:.3f}".rstrip("0").rstrip("."))
+    for letter, x in card.letters:
+        glyphs[names[ord(letter)]].draw(TransformPen(pen, (scale, 0, 0, -scale, x, card.baseline)))
+    r, g, b = (int(v) for v in re.findall(r"\d+", card.color)[:3])
+    return f'<path d="{pen.getCommands()}" fill="#{r:02X}{g:02X}{b:02X}"/>'
 
 
-def social(title: Font, body: Font) -> str:
-    w, h = 1280, 640
-    centre = w / 2
-    out = [f'<rect width="{w}" height="{h}" fill="{INK}"/>']
-    out.append(f'<g transform="translate({centre - 70:g} 100) scale(1.4)">{mark(True)}</g>')
-    size = 64
-    word = title.width("SCEPTER", size, 0.04)
-    out.append(wordmark(title, centre - word / 2, 344, size, BONE, True, True))
-    tag = "A compiled language with Python syntax, built to run AI fast on small machines."
-    lines = [tag] if body.width(tag, 26) <= 1100 else tag.split(", ", 1)
-    for i, line in enumerate(lines):
-        x = centre - body.width(line, 26) / 2
-        out.append(f'<path d="{body.text(line, x, 412 + 36 * i, 26)}" fill="#E9E2D7"/>')
-    a, b = "Open source · Apache 2.0 · ", "github.com/aaronmcgeo/Scepter"
-    x = centre - body.width(a + b, 18) / 2
-    out.append(f'<path d="{body.text(a, x, 472, 18)}" fill="#BDB5AA"/>')
-    x += body.width(a, 18)
-    out.append(f'<path d="{body.text(b, x, 472, 18)}" fill="{EMBER}"/>')
-    return svg(w, h, "".join(out), "Scepter", glow=True)
+# ---- pictures from files ----
 
 
-def banner(title: Font, body: Font) -> str:
-    w, h, left = 1584, 396, 640
-    out = [f'<rect width="{w}" height="{h}" fill="{INK}"/>']
-    faint = "".join(poly(p, c, ' fill-opacity="0.3"') for p, c in zip(FACETS, FLAT, strict=True))
-    faint += poly("45.5,49 54.5,49 52.5,94 47.5,94", BONE, ' fill-opacity="0.06"')
-    faint += (
-        f'<rect x="40" y="41" width="20" height="5" rx="2.5" fill="{BONE}" fill-opacity="0.06"/>'
-    )
-    out.append(f'<g transform="translate(150 -40) scale(4.2)">{faint}</g>')
-    out.append(f'<g transform="translate({left} 106) scale(0.76)">{mark(True)}</g>')
-    out.append(wordmark(title, left + 94, 163, 52, BONE, True, True))
-    tag = "A compiled language with Python syntax, built to run AI fast on small machines."
-    out.append(f'<path d="{body.text(tag, left, 226, 21.5)}" fill="#E9E2D7"/>')
-    x = float(left)
-    labels = ["Python syntax", "Native speed", "AI-first", "Open source", "Building in public"]
-    for label in labels:
-        lw = body.width(label, 15) + 28
-        style = f'fill="{RUBY}"' if label == labels[-1] else 'fill="none" stroke="#4A2A2D"'
-        out.append(f'<rect x="{x:g}" y="256.5" width="{lw:.1f}" height="33" rx="16.5" {style}/>')
-        out.append(f'<path d="{body.text(label, x + 14, 278.5, 15)}" fill="{BONE}"/>')
-        x += lw + 10
-    return svg(w, h, "".join(out), "Scepter banner", glow=True)
-
-
-def render(source: Path, target: Path, width: int, height: int | None = None) -> None:
-    cmd = ["resvg", "--width", str(width), str(source), str(target)]
-    if height is not None:
-        cmd[1:1] = ["--height", str(height)]
+def render(svg: Path, png: Path, width: int, background: str | None = None) -> Image.Image:
+    cmd = ["resvg", "-w", str(width), str(svg), str(png)]
+    if background:
+        cmd[1:1] = ["--background", background]
     subprocess.run(cmd, check=True)
-    with Image.open(target) as im:
-        want = (width, height or im.size[1])
-        if im.size != want:
-            sys.exit(f"brand: {target.name} is {im.size}, expected {want}")
+    return Image.open(png).convert("RGB" if background else "RGBA")
+
+
+def edges(a: np.ndarray) -> np.ndarray:
+    """The pixels with another colour next to them."""
+    around = [np.roll(a, m, (0, 1)) for m in ((-1, 0), (1, 0), (0, -1), (0, 1))]
+    return np.max([np.abs(a - other).max(axis=2) for other in around], axis=0) > 16
+
+
+@dataclass
+class Difference:
+    most: int  # the largest one of a colour value
+    share: float  # of the pixels: those that differ by more than 32
+    inside: int  # such pixels that are not on an edge of the design
+    move: tuple[int, int]
+
+    def row(self, name: str) -> str:
+        x, y = self.move
+        return f"| {name} | {self.most} | {self.share:.3%} | {self.inside} | {x}, {y} |"
+
+
+def difference(design: Image.Image, shipped: Image.Image) -> Difference:
+    """After moving the picture by at most one pixel: Chrome puts each element on a whole pixel."""
+    a, b = (np.asarray(i.convert("RGB"), int) for i in (design, shipped))
+    assert a.shape == b.shape, (a.shape, b.shape)
+    flat, results = ~edges(a), []
+    for move in sorted(((x, y) for x in (-1, 0, 1) for y in (-1, 0, 1)), key=lambda m: m != (0, 0)):
+        d = np.abs(a - np.roll(b, move, (1, 0))).max(axis=2)
+        d[:2], d[-2:], d[:, :2], d[:, -2:] = 0, 0, 0, 0  # what was rolled in
+        far = d > 32
+        results.append(Difference(int(d.max()), float(far.mean()), int((far & flat).sum()), move))
+    return min(results, key=lambda r: (r.share, r.most))
+
+
+def side_by_side(name: str, design: Image.Image, shipped: Image.Image) -> None:
+    gap = 12
+    both = Image.new("RGB", (design.width * 2 + gap, design.height), "#808080")
+    both.paste(design, (0, 0))
+    both.paste(shipped, (design.width + gap, 0))
+    both.save(SOURCE / "compare" / f"{name}.png", optimize=True)
+
+
+# ---- the icon of .scep files ----
+
+PAGE = "M22,3 H61 L83,25 V93 Q83,97 79,97 H22 Q18,97 18,93 V7 Q18,3 22,3 Z"
+FOLD = "M61,3 V21 Q61,25 65,25 H83"
+
+
+def file_icon(ruby: str, paper: str, line: str, width: float, box: tuple[float, ...]) -> str:
+    """The ruby of the design on a page. The page is the only thing that is drawn here."""
+    stroke = f'stroke="{line}" stroke-width="{width:g}" stroke-linejoin="round"'
+    page = f'<path d="{PAGE}" fill="{paper}" {stroke}/><path d="{FOLD}" fill="none" {stroke}/>'
+    return picture((0, 0, 100, 100), page + placed(ruby, *box))
 
 
 def main() -> int:
-    if shutil.which("resvg") is None:
-        sys.exit("brand: resvg is missing (cargo install resvg)")
-    title = Font("SpaceGrotesk.ttf", wght=700)
-    body = Font("Inter.ttf", wght=400, opsz=18)
+    if not DESIGN.is_dir():
+        sys.exit(f"error: the design is not there: {DESIGN}")
+    for old in (OUT / "png", OUT / "social", SOURCE):
+        shutil.rmtree(old, ignore_errors=True)
+    for old in OUT.glob("*.*"):
+        old.unlink()
+    for folder in (OUT / "png", OUT / "social", SOURCE / "compare"):
+        folder.mkdir(parents=True)
+    work = ROOT / ".scepter-build" / "brand"
+    work.mkdir(parents=True, exist_ok=True)
+
+    logos = cut_out()
+    for name, svg in logos.items():
+        (SOURCE / f"{name}.svg").write_text(standalone(svg), encoding="utf-8", newline="\n")
+
     files: dict[str, str] = {
-        "scepter-mark.svg": svg(100, 100, mark(False), "Scepter"),
-        "scepter-mark-dark.svg": svg(100, 100, mark(True), "Scepter", glow=True),
-        "scepter-mark-small.svg": svg(100, 100, small_mark(40), "Scepter", gems=False),
-        "scepter-app-icon.svg": svg(100, 100, app_icon(), "Scepter", gems=False),
+        "scepter-mark-40": standalone(logos["royal-mark-40"]),
+        "scepter-mark-28": standalone(logos["royal-mark-28"]),
+        "scepter-mark-18": standalone(logos["royal-mark-18"]),
+        # The glow needs room around the 100 x 100 of the logo.
+        "scepter-mark-dark": picture(
+            (-10, -10, 120, 120), placed(logos["royal-mark-on-ink"], 0, 0, 100)
+        ),
+        "scepter-mark": picture(
+            (-10, -10, 120, 120), placed(logos["royal-mark-on-bone"], 0, 0, 100)
+        ),
+        "scepter-ruby-dark": picture((-25, -25, 150, 150), placed(logos["ruby-on-ink"], 0, 0, 100)),
+        "scepter-ruby": picture((-25, -25, 150, 150), placed(logos["ruby-on-bone"], 0, 0, 100)),
+        # On the light page of the design's own card; on a dark one the ruby keeps its glow.
+        "scep-file": file_icon(logos["ruby-on-bone"], "#FFFFFF", "#5C5650", 2, (25, 33, 50)),
+        "scep-file-dark": file_icon(logos["ruby-on-ink"], INK, "#BDB5AA", 2, (25, 33, 50)),
+        "scep-file-48": file_icon(logos["ruby-40"], "#FFFFFF", "#5C5650", 4, (24, 32, 52)),
+        "scep-file-32": file_icon(logos["ruby-28"], "#FFFFFF", "#5C5650", 5, (24, 32, 52)),
+        "scep-file-16": file_icon(logos["ruby-18"], "#FFFFFF", "#5C5650", 7, (23, 30, 55)),
+        "scep-file-16-dark": file_icon(logos["ruby-18"], "none", "#BDB5AA", 7, (23, 30, 55)),
     }
-    size, pad = 100.0, 12.0
-    cap = title.cap * size
-    word = title.width("SCEPTER", size, 0.04)
-    crown = 0.75 * cap  # the ruby and its gap, above the letters
-    for name, dark in (("", False), ("-dark", True)):
-        fill = BONE if dark else INK
-        body_ = wordmark(title, pad, pad + crown + cap, size, fill, True, dark)
-        files[f"scepter-wordmark{name}.svg"] = svg(
-            word + 2 * pad, crown + cap + 2 * pad, body_, "Scepter", glow=dark
-        )
-        # Horizontal: the design's 76 px mark, 18 px gap and 52 px text, scaled to 100 px text.
-        m, gap = 146.0, 34.0
-        base = pad + m / 2 + cap / 2 + 4
-        body_ = f'<g transform="translate({pad:g} {pad:g}) scale({m / 100:g})">{mark(dark)}</g>'
-        body_ += wordmark(title, pad + m + gap, base, size, fill, True, dark)
-        files[f"scepter-lockup-horizontal{name}.svg"] = svg(
-            m + gap + word + 2 * pad, m + 2 * pad, body_, "Scepter", glow=dark
-        )
-        # Stacked: the design's 140 px mark over 64 px text; no ruby on the T under the mark.
-        m, gap = 219.0, 34.0
-        w = max(word, m) + 2 * pad
-        body_ = f'<g transform="translate({w / 2 - m / 2:g} {pad:g}) scale({m / 100:g})">'
-        body_ += f"{mark(dark)}</g>"
-        body_ += wordmark(title, w / 2 - word / 2, pad + m + gap + cap, size, fill, False, dark)
-        files[f"scepter-lockup-stacked{name}.svg"] = svg(
-            w, m + gap + cap + 2 * pad, body_, "Scepter", glow=dark
-        )
-    for name, text in files.items():
-        (OUT / name).write_text(text, encoding="utf-8", newline="\n")
-    # Marks as PNG: the small variants up to 40 px, the polished gem from 48 px.
-    png = OUT / "png"
-    png.mkdir(exist_ok=True)
-    (OUT / "social").mkdir(exist_ok=True)
-    tmp = png / "_tmp.svg"
-    for px in (16, 32, 48, 180, 192, 512, 1024):
-        for name, dark in (("", False), ("-dark", True)):
-            if px <= 40:
-                tmp.write_text(svg(100, 100, small_mark(px, dark), "Scepter", gems=False), "utf-8")
-                source = tmp
-            else:
-                source = OUT / f"scepter-mark{name}.svg"
-            render(source, png / f"scepter-mark{name}-{px}.png", px, px)
-        render(OUT / "scepter-app-icon.svg", png / f"scepter-app-icon-{px}.png", px, px)
-    tmp.unlink()
-    for name in files:
-        if "wordmark" in name or "lockup" in name:
-            render(OUT / name, png / name.replace(".svg", "-1024.png"), 1024)
-    icons = [Image.open(png / f"scepter-mark-{px}.png") for px in (16, 32, 48)]
-    icons[2].save(
-        OUT / "favicon.ico", append_images=icons[:2], sizes=[(16, 16), (32, 32), (48, 48)]
+    # The tile of the app icon, as the design's CSS says: 130 px, radius 30, a line of 1 px inside.
+    main_page = (DESIGN / "Main.dc.html").read_text(encoding="utf-8")
+    tile = (
+        "width: 130px; height: 130px; border-radius: 30px; background: #121212; "
+        "box-shadow: inset 0 0 0 1px rgba(230,57,70,0.35); display: flex; align-items: center; "
+        "justify-content: center"
     )
-    for name, text, w, h in (
-        ("github-social-preview", social(title, body), 1280, 640),
-        ("linkedin-banner", banner(title, body), 1584, 396),
-    ):
-        source = OUT / "social" / f"{name}.svg"
-        source.write_text(text, encoding="utf-8", newline="\n")
-        render(source, OUT / "social" / f"{name}.png", w, h)
-    print(f"brand: wrote {len(files)} SVGs, the PNG exports, favicon.ico and 2 social images")
+    assert tile in main_page
+    files["scepter-app-icon"] = picture(
+        (0, 0, 130, 130),
+        f'<rect width="130" height="130" rx="30" fill="{INK}"/><rect x="0.5" y="0.5" width="129" '
+        'height="129" rx="29.5" fill="none" stroke="#E63946" stroke-opacity="0.35"/>'
+        + placed(logos["royal-app-icon"], 19, 19, 92),
+    )
+
+    rows: list[str] = []
+    grotesk = instancer.instantiateVariableFont(TTFont(FONTS / "SpaceGrotesk.ttf"), {"wght": 700})
+    with sync_playwright() as p:
+        # A real scale of 4: with an emulated one, Chrome moves every logo to a whole CSS pixel.
+        args = ["--disable-lcd-text", "--force-device-scale-factor=4", "--window-size=1600,900"]
+        browser = p.chromium.launch(channel="chrome", args=args)
+        page = browser.new_page(no_viewport=True)
+        serve(page)
+
+        def compare(name: str, design: Image.Image, background: str, split: int = 0) -> None:
+            """`split`: where the name begins in a lockup, for a row of its own."""
+            shipped = render(OUT / f"{name}.svg", work / f"{name}.png", design.width, background)
+            side_by_side(name, design, shipped)
+            w, h = design.size
+            parts = {"": (0, 0, w, h)}
+            if split:
+                wide = w > 2 * h
+                parts = {
+                    ", the mark": (0, 0, split, h) if wide else (0, 0, w, split),
+                    ", the name": (split, 0, w, h) if wide else (0, split, w, h),
+                }
+            for part, area in parts.items():
+                found = difference(design.crop(area), shipped.crop(area))
+                assert found.inside == 0, (name, part, found)
+                rows.append(found.row(f"`{name}.svg`{part}"))
+                print(rows[-1])
+
+        # Lockups: the mark as it is, the name as outlines.
+        show(page, "Lockups")
+        boxes: dict[str, dict[str, float]] = {}
+        splits: dict[str, int] = {}  # in the gap between mark and name, in pixels of the picture
+        order = ("horizontal-dark", "horizontal", "stacked-dark", "stacked")
+        cut = ("horizontal-dark", "horizontal-light", "stacked-dark", "stacked-light")
+        for i, (name, source) in enumerate(zip(order, cut, strict=True)):
+            card = Card(**page.locator("svg").nth(i).evaluate(MEASURE))
+            # Chrome paints logos and lines of text on whole pixels, here quarters of a CSS pixel.
+            card.svg["x"], card.svg["y"] = (round(card.svg[k] * 4) / 4 for k in ("x", "y"))
+            card.baseline = round(card.baseline * 4) / 4
+            right = card.letters[-1][1] + grotesk["hmtx"]["R"][0] * card.font_size / 1000
+            left = min(card.svg["x"], card.letters[0][1])
+            right = max(card.svg["x"] + card.svg["width"], right)
+            bottom = max(card.svg["y"] + card.svg["height"], card.baseline)
+            # Whole pixels, so that both renderings share one grid.
+            x, y = int(left) - 8, int(card.svg["y"]) - 8
+            box = (x, y, int(right) + 9 - x, int(bottom) + 9 - y)
+            mark = placed(
+                logos[f"lockup-{source}"], card.svg["x"], card.svg["y"], card.svg["width"]
+            )
+            files[f"scepter-lockup-{name}"] = picture(box, mark + outlines(grotesk, card), 4)
+            end = card.svg["x"] + card.svg["width"] - x, card.svg["y"] + card.svg["height"] - y
+            splits[name] = round((end[0] + 6 if "horizontal" in name else end[1] + 6) * 4)
+            boxes[name] = dict(zip(("x", "y", "width", "height"), map(float, box), strict=True))
+
+        for name, svg in files.items():
+            (OUT / f"{name}.svg").write_text(svg, encoding="utf-8", newline="\n")
+        for name, box in boxes.items():
+            compare(
+                f"scepter-lockup-{name}",
+                shot(page, box),
+                INK if "dark" in name else CARD,
+                splits[name],
+            )
+
+        # The single logos, on the background they have in the design.
+        single = {
+            "Main": ["scepter-mark-dark", "scepter-mark", "scepter-app-icon"],
+            "Ruby": ["scepter-ruby-dark", "scepter-ruby"],
+        }
+        for file, names in single.items():
+            show(page, file)
+            page.add_style_tag(content="p { visibility: hidden }")  # the captions below the logos
+            for i, name in enumerate(names):
+                svg = page.locator("svg").nth(i)
+                box = svg.bounding_box()
+                assert box is not None
+                room = {"scepter-app-icon": 19 / 92, "scepter-mark": 0.1, "scepter-mark-dark": 0.1}
+                more = room.get(name, 0.25) * box["width"]
+                box = {
+                    "x": box["x"] - more,
+                    "y": box["y"] - more,
+                    "width": box["width"] + 2 * more,
+                    "height": box["height"] + 2 * more,
+                }
+                compare(name, shot(page, box), INK if "dark" in name else CARD)
+            for i, size in enumerate((40, 28, 18), 3):
+                if file == "Main":
+                    box = page.locator("svg").nth(i).bounding_box()
+                    assert box is not None
+                    compare(f"scepter-mark-{size}", shot(page, box), CARD)
+
+        browser.close()
+
+        # The two social pictures are the design itself, at its own size.
+        browser = p.chromium.launch(channel="chrome", args=["--disable-lcd-text"])
+        page = browser.new_page(viewport={"width": 1600, "height": 700}, device_scale_factor=1)
+        serve(page)
+        for file, name, w, h in (
+            ("SocialPreview", "github-social-preview", 1280, 640),
+            ("LinkedInBanner", "linkedin-banner", 1584, 396),
+        ):
+            show(page, file)
+            box = page.locator("x-dc > div").bounding_box()
+            assert box is not None and (box["width"], box["height"]) == (w, h), box
+            shot(page, box).save(OUT / "social" / f"{name}.png", optimize=True)
+        browser.close()
+
+    # PNG files. The small sizes come from the small drawings of the design.
+    small = {16: "-18", 32: "-28", 48: "-40"}
+    for size in SIZES:
+        for name in ("scepter-app-icon", "scepter-mark", "scepter-mark-dark"):
+            if name == "scepter-mark-dark" and size in small:
+                continue  # the design has no small drawings for dark backgrounds
+            svg = name + (small.get(size, "") if name == "scepter-mark" else "")
+            render(OUT / f"{svg}.svg", OUT / "png" / f"{name}-{size}.png", size)
+    for name in ("horizontal", "horizontal-dark", "stacked", "stacked-dark"):
+        svg = f"scepter-lockup-{name}"
+        render(OUT / f"{svg}.svg", OUT / "png" / f"{svg}-1024.png", 1024)
+    for name in ("scep-file", "scep-file-dark"):
+        render(OUT / f"{name}.svg", OUT / "png" / f"{name}-256.png", 256)
+
+    def ico(to: Path, pictures: list[tuple[str, int]]) -> None:
+        images = [render(OUT / f"{n}.svg", work / f"ico-{n}-{s}.png", s) for n, s in pictures]
+        images[-1].save(
+            to, sizes=[(s, s) for _, s in pictures], append_images=images[:-1], bitmap_format="png"
+        )
+
+    ico(
+        OUT / "favicon.ico",
+        [("scepter-mark-18", 16), ("scepter-mark-28", 32), ("scepter-mark-40", 48)],
+    )
+    pages = [("scep-file-16", 16), ("scep-file-32", 32), ("scep-file-48", 48), ("scep-file", 256)]
+    ico(OUT / "scep-file.ico", pages)
+
+    render(OUT / "scepter-app-icon.svg", EXTENSION / "icon.png", 128)
+    shutil.copyfile(OUT / "scep-file-16.svg", EXTENSION / "file-light.svg")
+    shutil.copyfile(OUT / "scep-file-16-dark.svg", EXTENSION / "file-dark.svg")
+    shutil.copyfile(OUT / "scep-file.ico", EXTENSION / "scep-file.ico")
+
+    table = []
+    for (file, label, nth), name in LOGOS.items():
+        which = f"{label} ({nth + 1})" if file == "Lockups" else label or "(background, no label)"
+        table.append(f"| `{file}.dc.html` | {which} | `{name}.svg` |")
+    text = MAPPING.format(logos="\n".join(table), compared="\n".join(rows))
+    (SOURCE / "MAPPING.md").write_text(text, encoding="utf-8", newline="\n")
     return 0
 
 

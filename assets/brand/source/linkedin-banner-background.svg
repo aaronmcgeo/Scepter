@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="420" height="420" aria-hidden="true" style="position: absolute; left: 150px; top: -40px">
+    <polygon points="50,6 63.86,14 50,22" fill="#E63946" fill-opacity="0.3"></polygon><polygon points="63.86,14 63.86,30 50,22" fill="#C1121F" fill-opacity="0.3"></polygon><polygon points="63.86,30 50,38 50,22" fill="#9B111E" fill-opacity="0.3"></polygon><polygon points="50,38 36.14,30 50,22" fill="#7A0D17" fill-opacity="0.3"></polygon><polygon points="36.14,30 36.14,14 50,22" fill="#9B111E" fill-opacity="0.3"></polygon><polygon points="36.14,14 50,6 50,22" fill="#C1121F" fill-opacity="0.3"></polygon>
+    <polygon points="45.5,49 54.5,49 52.5,94 47.5,94" fill="#F5F1EA" fill-opacity="0.06"></polygon>
+    <rect x="40" y="41" width="20" height="5" rx="2.5" fill="#F5F1EA" fill-opacity="0.06"></rect>
+  </svg>
