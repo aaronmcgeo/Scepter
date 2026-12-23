@@ -1,6 +1,7 @@
 // The extension in a real VS Code, with the real language server and the real compiler.
 
 import * as assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
@@ -271,7 +272,18 @@ describe('Scepter', () => {
             });
         };
         assert.match(await shown('scepter.emitC', 'main.c'), /int main\(int argc, char \*\*argv\)/);
-        assert.match(await shown('scepter.emitLlvm', 'main.ll'), /^define /m);
+        // LLVM IR needs clang. With another C compiler: a clear error, and the command still ends.
+        const compiler = vscode.workspace.getConfiguration('scepter').get<string>('compilerPath')!;
+        const direct = spawnSync(compiler, ['emit-llvm', 'main.sct'], { cwd: folder, encoding: 'utf8' });
+        if (direct.status === 0) {
+            assert.match(await shown('scepter.emitLlvm', 'main.ll'), /^define /m);
+        } else {
+            assert.match(direct.stderr, /the LLVM back end needs clang/);
+            await open('main.sct');
+            await command('scepter.emitLlvm');
+            const made = vscode.workspace.textDocuments.map((d) => d.uri.path);
+            assert.ok(!made.includes('/main.ll'), 'nothing is shown');
+        }
         const report = await shown('scepter.showVizierReport', 'main (Vizier report).txt');
         assert.match(report, /main/);
     });

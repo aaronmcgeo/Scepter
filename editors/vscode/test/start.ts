@@ -94,8 +94,11 @@ async function main(): Promise<void> {
             throw new Error('the package was not installed');
         }
         if (bare === 'missing') {
-            for (const name of fs.readdirSync(installed)) {
-                fs.rmSync(path.join(installed, name, 'server'), { recursive: true, force: true });
+            for (const entry of fs.readdirSync(installed, { withFileTypes: true })) {
+                if (entry.isDirectory()) {
+                    const server = path.join(installed, entry.name, 'server');
+                    fs.rmSync(server, { recursive: true, force: true });
+                }
             }
         }
     }

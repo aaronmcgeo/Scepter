@@ -97,10 +97,12 @@ async function show(
     const { code, stdout, stderr } = await output(compiler.path, [...args, file], folderOf(file));
     if (code !== 0) {
         const first = stderr.trim().split('\n')[0] ?? '';
-        const answer = await vscode.window.showErrorMessage(first, 'Show problems');
-        if (answer !== undefined) {
-            await vscode.commands.executeCommand('workbench.actions.view.problems');
-        }
+        // Not awaited: the command is done, however long the message stays.
+        void vscode.window.showErrorMessage(first, 'Show problems').then((answer) => {
+            if (answer !== undefined) {
+                void vscode.commands.executeCommand('workbench.actions.view.problems');
+            }
+        });
         return;
     }
     // The report goes to stderr, code to stdout.
