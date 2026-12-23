@@ -33,7 +33,7 @@ To build it yourself, on any system (source: [editors/vscode](../editors/vscode)
 
 ```sh
 python tasks.py vsix
-code --install-extension editors/vscode/scepter-lang-win32-x64-0.4.1.vsix   # the name contains your system
+code --install-extension editors/vscode/scepter-lang-win32-x64-0.5.0.vsix   # the name contains your system
 ```
 
 This needs Rust and Node.js 22 or newer. The package contains the language server for the system it was made
@@ -43,6 +43,21 @@ and macOS (Intel, Apple silicon); they are attached to its runs.
 In this repository the extension prefers the server in `target/release` or `target/debug`.
 
 Settings, commands and tasks: [editors/vscode/README.md](../editors/vscode/README.md).
+
+### The icon in the Windows Explorer
+
+The command *Scepter: Register .scep File Icon in Windows* gives `.scep` files their icon in the Explorer and opens them with
+VS Code. It asks first, changes only your own user account and needs no administrator. If Windows asks which program to
+use the next time you open a file, choose VS Code.
+
+It writes two keys and copies the icon to the storage folder of the extension. To undo it, in PowerShell:
+
+```powershell
+Remove-Item -Recurse "HKCU:\Software\Classes\.scep", "HKCU:\Software\Classes\Scepter.SourceFile"
+```
+
+To do it by hand: right-click a `.scep` file, *Open with*, *Choose another app*, VS Code, *Always*. That sets the program, but
+not the icon. An installer for Scepter itself is planned for v1.0.
 
 Visual Studio (not VS Code) is not supported. It has a client for language servers, so it could be.
 
@@ -65,7 +80,7 @@ return {
 `init.lua`:
 
 ```lua
-vim.filetype.add({ extension = { sct = "scepter" } })
+vim.filetype.add({ extension = { scep = "scepter" } })
 vim.api.nvim_create_autocmd("FileType", {
   pattern = "scepter",
   callback = function()
@@ -96,7 +111,7 @@ config = { inlayHints = { types = true, shapes = true } }
 [[language]]
 name = "scepter"
 scope = "source.scepter"
-file-types = ["sct"]
+file-types = ["scep"]
 roots = [".git"]
 comment-token = "#"
 indent = { tab-width = 4, unit = "    " }
@@ -113,7 +128,7 @@ grammar first. **Not supported at the moment.**
 ## Another editor
 
 - Start `scepter-lsp` (no arguments) and talk to it over stdin and stdout.
-- Files end in `.sct`; the language is called `scepter`.
+- Files end in `.scep`; the language is called `scepter`.
 - Settings are optional: [lsp.md](lsp.md), "Settings".
 
 ## Planned

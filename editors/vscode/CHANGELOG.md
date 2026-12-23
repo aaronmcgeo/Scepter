@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0 (not released yet)
+
+- Scepter files are now called `.scep`. `.sct` is still understood until Scepter 0.6.
+- New icons, for the extension and for `.scep` files.
+- *Register .scep File Icon in Windows*: the icon in the Windows Explorer.
+
 ## 0.4.1
 
 - Packages for Linux (x64, arm64) and macOS (Intel, Apple silicon), each with its own language server.

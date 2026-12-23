@@ -8,7 +8,7 @@ import type { Api } from '../../src/extension';
 
 const included = process.env['SCEPTER_TEST_SERVER'] === 'included';
 const folder = vscode.workspace.workspaceFolders![0]!.uri.fsPath;
-const main = vscode.Uri.file(path.join(folder, 'main.sct'));
+const main = vscode.Uri.file(path.join(folder, 'main.scep'));
 const command = vscode.commands.executeCommand;
 
 async function until(what: string, look: () => boolean | Promise<boolean>): Promise<void> {
@@ -85,7 +85,7 @@ describe(`The package, language server ${included ? 'included' : 'missing'}`, ()
             );
             const target = found[0]!;
             const file = 'targetUri' in target ? target.targetUri : target.uri;
-            assert.equal(path.basename(file.fsPath), 'geo.sct');
+            assert.equal(path.basename(file.fsPath), 'geo.scep');
             const all = new vscode.Range(0, 0, editor.document.lineCount, 0);
             await editor.edit((e) => e.replace(all, 'def main():\n    total = 1\n    print(totl)\n'));
             // Not just any error: the one of `mo` above may still be there, the server waits before it checks.

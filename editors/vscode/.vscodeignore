@@ -9,6 +9,7 @@
 !dist/extension.js
 !images/file-*.svg
 !images/icon.png
+!images/scep-file.ico
 !snippets/*.json
 !syntaxes/*.json
 !walkthrough/*.md

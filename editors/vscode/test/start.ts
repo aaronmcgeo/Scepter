@@ -56,9 +56,9 @@ async function main(): Promise<void> {
     const base = fs.mkdtempSync(path.join(os.tmpdir(), 'scepter vscode '));
     const folder = path.join(base, 'my programs');
     fs.mkdirSync(path.join(folder, '.vscode'), { recursive: true });
-    fs.writeFileSync(path.join(folder, 'geo.sct'), GEO);
-    fs.writeFileSync(path.join(folder, 'main.sct'), MAIN);
-    fs.writeFileSync(path.join(folder, 'crash.sct'), 'def main():\n    print([1][5])\n');
+    fs.writeFileSync(path.join(folder, 'geo.scep'), GEO);
+    fs.writeFileSync(path.join(folder, 'main.scep'), MAIN);
+    fs.writeFileSync(path.join(folder, 'crash.scep'), 'def main():\n    print([1][5])\n');
     const bare = process.argv[3]; // `included` or `missing`
     const settings =
         bare !== undefined

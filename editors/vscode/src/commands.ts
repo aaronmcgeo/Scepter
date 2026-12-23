@@ -2,6 +2,7 @@
 
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { registerFileIcon } from './explorer';
 import { type ScepterTask, backendArgs, folderOf, taskFor } from './tasks';
 import { find, output, reportMissing, version } from './tools';
 
@@ -9,7 +10,7 @@ import { find, output, reportMissing, version } from './tools';
 async function currentFile(): Promise<string | undefined> {
     let document = vscode.window.activeTextEditor?.document;
     if (document?.languageId !== 'scepter') {
-        void vscode.window.showInformationMessage('Open a Scepter file (.sct) first.');
+        void vscode.window.showInformationMessage('Open a Scepter file (.scep) first.');
         return undefined;
     }
     if (document.isDirty || document.isUntitled) {
@@ -107,7 +108,7 @@ async function show(
     }
     // The report goes to stderr, code to stdout.
     const text = stdout.trim() === 'ok' || stdout.trim() === '' ? stderr : stdout;
-    await generated.show(path.basename(file, '.sct') + suffix, language, text);
+    await generated.show(path.basename(file, '.scep') + suffix, language, text);
 }
 
 // ---- the rest ----
@@ -146,7 +147,7 @@ export async function showVersion(): Promise<void> {
     void vscode.window.showInformationMessage(lines.join('  •  '));
 }
 
-const EXAMPLE = `# Save this file (example.sct), then press the play button above.
+const EXAMPLE = `# Save this file (example.scep), then press the play button above.
 
 struct Point:
     x: f64
@@ -191,4 +192,5 @@ export function register(context: vscode.ExtensionContext): void {
     add('selectBackend', selectBackend);
     add('showVersion', showVersion);
     add('openExample', openExample);
+    add('registerFileIcon', () => registerFileIcon(context));
 }

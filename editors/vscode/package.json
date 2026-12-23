@@ -2,7 +2,7 @@
   "name": "scepter-lang",
   "displayName": "Scepter",
   "description": "Scepter language support: syntax highlighting, snippets, and a language server for live errors, tensor shapes on hover, go to definition and formatting.",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "publisher": "aaronmcgeo",
   "license": "Apache-2.0",
   "private": true,
@@ -60,6 +60,7 @@
           "scepter"
         ],
         "extensions": [
+          ".scep",
           ".sct"
         ],
         "configuration": "./language-configuration.json",
@@ -158,6 +159,12 @@
         "command": "scepter.openExample",
         "title": "Open an Example",
         "category": "Scepter"
+      },
+      {
+        "command": "scepter.registerFileIcon",
+        "title": "Register .scep File Icon in Windows",
+        "category": "Scepter",
+        "enablement": "isWindows"
       }
     ],
     "menus": {
@@ -206,6 +213,10 @@
         {
           "command": "scepter.format",
           "when": "editorLangId == scepter"
+        },
+        {
+          "command": "scepter.registerFileIcon",
+          "when": "isWindows"
         }
       ]
     },
@@ -294,7 +305,7 @@
           },
           "file": {
             "type": "string",
-            "description": "The program, for example ${file} or main.sct."
+            "description": "The program, for example ${file} or main.scep."
           },
           "release": {
             "type": "boolean",
@@ -393,7 +404,7 @@
     "check": "tsc --noEmit",
     "bundle": "node esbuild.mjs",
     "vscode:prepublish": "npm run check && node esbuild.mjs --production",
-    "test:grammar": "node -r ./test/grammar/no-early-exit.cjs node_modules/vscode-tmgrammar-test/dist/unit.js -g syntaxes/scepter.tmLanguage.json \"test/grammar/*.sct\"",
+    "test:grammar": "node -r ./test/grammar/no-early-exit.cjs node_modules/vscode-tmgrammar-test/dist/unit.js -g syntaxes/scepter.tmLanguage.json \"test/grammar/*.scep\"",
     "test:unit": "npm run bundle && node --test out/test/unit/unit.test.js",
     "test:editor": "npm run bundle && node out/test/start.js",
     "test:package": "node test/package.mjs",

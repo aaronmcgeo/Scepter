@@ -2,10 +2,12 @@
 // and that the grammar knows every word of the compiler.
 
 import * as assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { after, beforeEach, test } from 'node:test';
+import { register, system } from '../../src/explorer';
 import { commandLine, deviceEnv } from '../../src/tasks';
 import { PLATFORM, copyForRunning, find, installedIn, whyMissing } from '../../src/tools';
 import { state } from './vscode';
@@ -108,14 +110,14 @@ test('a server from the folder runs as a copy, and old copies go away', () => {
 });
 
 test('command lines', () => {
-    const task = { type: 'scepter', file: 'a b.sct' } as const;
-    assert.deepEqual(commandLine({ ...task, command: 'run' }, 'a b.sct'), ['run', 'a b.sct']);
+    const task = { type: 'scepter', file: 'a b.scep' } as const;
+    assert.deepEqual(commandLine({ ...task, command: 'run' }, 'a b.scep'), ['run', 'a b.scep']);
     state.settings = { backend: 'c' };
     assert.deepEqual(
-        commandLine({ ...task, command: 'run', release: true, args: ['x', '--y'] }, 'a b.sct'),
-        ['run', 'a b.sct', '--backend', 'c', '--release', '--', 'x', '--y'],
+        commandLine({ ...task, command: 'run', release: true, args: ['x', '--y'] }, 'a b.scep'),
+        ['run', 'a b.scep', '--backend', 'c', '--release', '--', 'x', '--y'],
     );
-    assert.deepEqual(commandLine({ ...task, command: 'check' }, 'a.sct'), ['check', 'a.sct']);
+    assert.deepEqual(commandLine({ ...task, command: 'check' }, 'a.scep'), ['check', 'a.scep']);
 });
 
 test('the device is part of the environment', () => {
@@ -142,9 +144,9 @@ test('the problem matcher reads what the compiler prints', () => {
         return b ? [`${a[1]} ${b[1]}:${b[2]}:${b[3]} ${a[2]}`] : [];
     });
     assert.deepEqual(found, [
-        'E0401 examples/16_error_types.sct:8:21 mismatched types',
-        'E0301 examples/17_error_names.sct:8:11 cannot find `totl`',
-        'E0405 examples/18_error_match.sct:13:11 non-exhaustive match',
+        'E0401 examples/16_error_types.scep:8:21 mismatched types',
+        'E0301 examples/17_error_names.scep:8:11 cannot find `totl`',
+        'E0405 examples/18_error_match.scep:13:11 non-exhaustive match',
     ]);
 });
 
@@ -158,5 +160,26 @@ test('the grammar and the snippets know the words of the compiler', () => {
     const grammar = read('editors/vscode/syntaxes/scepter.tmLanguage.json');
     for (const word of [...keywords, ...reserved]) {
         assert.ok(new RegExp(`[(|:]${word}[|)]`).test(grammar), `${word} is missing`);
+    }
+});
+
+test('the Windows Explorer gets the icon', { skip: process.platform !== 'win32' }, async () => {
+    // A key of its own: the file types of whoever runs the tests stay as they are.
+    const classes = `HKCU\\Software\\ScepterTest${process.pid}`;
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'scepter icon '));
+    const read = (key: string): string =>
+        execFileSync(system('reg.exe'), ['query', `${classes}\\${key}`, '/ve'], { encoding: 'utf8' });
+    try {
+        const editor = 'C:\\Program Files\\VS Code\\Code.exe';
+        await register(classes, 'images/scep-file.ico', path.join(folder, 'new'), editor);
+        const icon = path.join(folder, 'new', 'scep-file.ico');
+        assert.deepEqual(fs.readFileSync(icon), fs.readFileSync('images/scep-file.ico'));
+        assert.ok(read('.scep').includes('Scepter.SourceFile'));
+        assert.ok(read('Scepter.SourceFile\\DefaultIcon').includes(icon));
+        const open = read('Scepter.SourceFile\\shell\\open\\command');
+        assert.ok(open.includes(`"${editor}" "%1"`), open);
+    } finally {
+        execFileSync(system('reg.exe'), ['delete', classes, '/f']);
+        fs.rmSync(folder, { recursive: true });
     }
 });

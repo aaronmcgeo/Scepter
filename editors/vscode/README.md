@@ -38,6 +38,7 @@ None of the editor features need the compiler. It is not part of this package:
 | Scepter: Format Document | |
 | Scepter: Select Back End | C or LLVM; also a click on the status bar |
 | Scepter: Restart Language Server, Show Version, Open an Example | |
+| Scepter: Register .scep File Icon in Windows | the icon in the Explorer, for your user account |
 
 ## Settings
 
@@ -57,7 +58,7 @@ None of the editor features need the compiler. It is not part of this package:
 {
     "type": "scepter",
     "command": "run",
-    "file": "main.sct",
+    "file": "main.scep",
     "release": true,
     "args": ["--steps", "100"]
 }

@@ -64,7 +64,7 @@ describe('Scepter', () => {
     before(async () => {
         const extension = vscode.extensions.getExtension<Api>('aaronmcgeo.scepter-lang');
         assert.ok(extension);
-        await open('main.sct');
+        await open('main.scep');
         api = await extension.activate();
         await until('the server', () => api.isRunning());
     });
@@ -73,8 +73,8 @@ describe('Scepter', () => {
         await command('workbench.action.files.revert');
     });
 
-    it('knows .sct files', async () => {
-        const editor = await open('main.sct');
+    it('knows .scep files', async () => {
+        const editor = await open('main.scep');
         assert.equal(editor.document.languageId, 'scepter');
         assert.equal(editor.options.tabSize, 4);
     });
@@ -88,26 +88,26 @@ describe('Scepter', () => {
     });
 
     it('shows errors while typing, and takes them away', async () => {
-        const editor = await open('main.sct');
+        const editor = await open('main.scep');
         await write(editor, 'def main():\n    total = 1\n    print(totl)\n');
         const found = await until('an error', () => {
-            const all = problems('main.sct');
+            const all = problems('main.scep');
             return all.length > 0 ? all : undefined;
         });
         assert.equal(found[0]!.code, 'E0301');
         assert.match(found[0]!.message, /did you mean `total`/);
         await command('workbench.action.files.revert');
-        await until('no errors', () => problems('main.sct').length === 0);
+        await until('no errors', () => problems('main.scep').length === 0);
     });
 
     it('fixes a misspelled name', async () => {
-        const editor = await open('main.sct');
+        const editor = await open('main.scep');
         await write(editor, 'def main():\n    total = 1\n    print(totl)\n');
-        await until('an error', () => problems('main.sct').length > 0);
+        await until('an error', () => problems('main.scep').length > 0);
         const actions = await command<vscode.CodeAction[]>(
             'vscode.executeCodeActionProvider',
             editor.document.uri,
-            problems('main.sct')[0]!.range,
+            problems('main.scep')[0]!.range,
         );
         const fix = actions.find((a) => a.title === 'Change to `total`');
         assert.ok(fix?.edit, actions.map((a) => a.title).join());
@@ -116,7 +116,7 @@ describe('Scepter', () => {
     });
 
     it('shows shapes and documentation on hover', async () => {
-        const { document } = await open('main.sct');
+        const { document } = await open('main.scep');
         const hover = async (piece: string): Promise<string> => {
             const found = await command<vscode.Hover[]>(
                 'vscode.executeHoverProvider',
@@ -131,7 +131,7 @@ describe('Scepter', () => {
     });
 
     it('completes after a dot on an unfinished line', async () => {
-        const editor = await open('main.sct');
+        const editor = await open('main.scep');
         const text = editor.document.getText().replace('print(p.length(), x.size(1))', 'print(p.');
         await write(editor, text);
         const { document } = editor;
@@ -146,7 +146,7 @@ describe('Scepter', () => {
     });
 
     it('goes to a definition in another file and renames it', async () => {
-        const { document } = await open('main.sct');
+        const { document } = await open('main.scep');
         const where = at(document, 'p.|length');
         const found = await command<(vscode.Location | vscode.LocationLink)[]>(
             'vscode.executeDefinitionProvider',
@@ -155,7 +155,7 @@ describe('Scepter', () => {
         );
         const target = found[0]!;
         const file = 'targetUri' in target ? target.targetUri : target.uri;
-        assert.equal(path.basename(file.fsPath), 'geo.sct');
+        assert.equal(path.basename(file.fsPath), 'geo.scep');
         const edit = await command<vscode.WorkspaceEdit>(
             'vscode.executeDocumentRenameProvider',
             document.uri,
@@ -163,18 +163,18 @@ describe('Scepter', () => {
             'size',
         );
         const files = edit.entries().map(([u]) => path.basename(u.fsPath));
-        assert.deepEqual(files.sort(), ['geo.sct', 'main.sct']);
+        assert.deepEqual(files.sort(), ['geo.scep', 'main.scep']);
     });
 
     it('formats', async () => {
-        const editor = await open('main.sct');
+        const editor = await open('main.scep');
         await write(editor, 'def main():\n  x=1\n  print( x )\n');
         await command('scepter.format');
         assert.equal(editor.document.getText(), 'def main():\n    x = 1\n    print(x)\n');
     });
 
     it('shows inlay hints until they are turned off', async () => {
-        const { document } = await open('main.sct');
+        const { document } = await open('main.scep');
         const all = new vscode.Range(0, 0, document.lineCount, 0);
         const hints = async (): Promise<string[]> => {
             const found = await command<vscode.InlayHint[]>(
@@ -192,23 +192,23 @@ describe('Scepter', () => {
     });
 
     it('runs, checks and builds the file', async () => {
-        await open('main.sct');
-        assert.deepEqual(await task('scepter.run'), { code: 0, name: 'run main.sct' });
-        assert.deepEqual(await task('scepter.check'), { code: 0, name: 'check main.sct' });
-        await open('crash.sct');
+        await open('main.scep');
+        assert.deepEqual(await task('scepter.run'), { code: 0, name: 'run main.scep' });
+        assert.deepEqual(await task('scepter.check'), { code: 0, name: 'check main.scep' });
+        await open('crash.scep');
         assert.equal((await task('scepter.run')).code, 70, 'an error while it runs');
-        await open('main.sct');
+        await open('main.scep');
         const built = task('scepter.build');
         await new Promise((r) => setTimeout(r, 1000)); // until the choice is there
         await command('workbench.action.quickOpenSelectNext');
         await command('workbench.action.acceptSelectedQuickOpenItem');
-        assert.deepEqual(await built, { code: 0, name: 'build main.sct (release)' });
+        assert.deepEqual(await built, { code: 0, name: 'build main.scep (release)' });
         const suffix = process.platform === 'win32' ? '.exe' : '';
         assert.ok(fs.existsSync(path.join(folder, `main${suffix}`)));
     });
 
     it('saves before it runs', async () => {
-        const editor = await open('crash.sct');
+        const editor = await open('crash.scep');
         const old = editor.document.getText();
         await write(editor, 'def main():\n    print(1)\n');
         assert.equal((await task('scepter.run')).code, 0);
@@ -217,13 +217,13 @@ describe('Scepter', () => {
     });
 
     it('offers tasks, and understands tasks.json', async () => {
-        await open('main.sct');
+        await open('main.scep');
         const offered = await vscode.tasks.fetchTasks({ type: 'scepter' });
         const names = offered.map((t) => t.name);
-        assert.ok(names.includes('build main.sct (release)'), names.join());
+        assert.ok(names.includes('build main.scep (release)'), names.join());
         const written = {
             version: '2.0.0',
-            tasks: [{ type: 'scepter', command: 'check', file: 'crash.sct', label: 'mine' }],
+            tasks: [{ type: 'scepter', command: 'check', file: 'crash.scep', label: 'mine' }],
         };
         fs.writeFileSync(path.join(folder, '.vscode', 'tasks.json'), JSON.stringify(written));
         const mine = await until('the task from tasks.json', async () => {
@@ -238,22 +238,22 @@ describe('Scepter', () => {
     });
 
     it('puts the errors of a task into the Problems panel, for files that are not open', async () => {
-        fs.writeFileSync(path.join(folder, 'broken.sct'), 'def main():\n    print(nope)\n');
+        fs.writeFileSync(path.join(folder, 'broken.scep'), 'def main():\n    print(nope)\n');
         const check = new vscode.Task(
-            { type: 'scepter', command: 'check', file: 'broken.sct' },
+            { type: 'scepter', command: 'check', file: 'broken.scep' },
             vscode.workspace.workspaceFolders![0]!,
             'check broken',
             'scepter',
             new vscode.ProcessExecution(
                 vscode.workspace.getConfiguration('scepter').get<string>('compilerPath')!,
-                ['check', 'broken.sct'],
+                ['check', 'broken.scep'],
                 { cwd: folder },
             ),
             '$scepter',
         );
         await vscode.tasks.executeTask(check);
         const [found] = await until('the problem', () => {
-            const all = problems('broken.sct');
+            const all = problems('broken.scep');
             return all.length > 0 ? all : undefined;
         });
         assert.equal(found!.message, 'cannot find `nope`');
@@ -263,7 +263,7 @@ describe('Scepter', () => {
 
     it('shows the generated code and the report', async () => {
         const shown = async (id: string, name: string): Promise<string> => {
-            await open('main.sct');
+            await open('main.scep');
             await command(id);
             return until(name, () => {
                 const all = vscode.workspace.textDocuments;
@@ -274,12 +274,12 @@ describe('Scepter', () => {
         assert.match(await shown('scepter.emitC', 'main.c'), /int main\(int argc, char \*\*argv\)/);
         // LLVM IR needs clang. With another C compiler: a clear error, and the command still ends.
         const compiler = vscode.workspace.getConfiguration('scepter').get<string>('compilerPath')!;
-        const direct = spawnSync(compiler, ['emit-llvm', 'main.sct'], { cwd: folder, encoding: 'utf8' });
+        const direct = spawnSync(compiler, ['emit-llvm', 'main.scep'], { cwd: folder, encoding: 'utf8' });
         if (direct.status === 0) {
             assert.match(await shown('scepter.emitLlvm', 'main.ll'), /^define /m);
         } else {
             assert.match(direct.stderr, /the LLVM back end needs clang/);
-            await open('main.sct');
+            await open('main.scep');
             await command('scepter.emitLlvm');
             const made = vscode.workspace.textDocuments.map((d) => d.uri.path);
             assert.ok(!made.includes('/main.ll'), 'nothing is shown');
@@ -289,7 +289,7 @@ describe('Scepter', () => {
     });
 
     it('shows the version and the back end in the status bar', async () => {
-        await open('main.sct');
+        await open('main.scep');
         await until('the status', () => /^Scepter \d+\.\d+\.\d+ \(auto\)$/.test(api.status.text));
         const settings = vscode.workspace.getConfiguration('scepter');
         await settings.update('backend', 'c', vscode.ConfigurationTarget.Workspace);
@@ -304,7 +304,7 @@ describe('Scepter', () => {
     it('starts the server again', async () => {
         await command('scepter.restartServer');
         assert.ok(api.isRunning());
-        const { document } = await open('main.sct');
+        const { document } = await open('main.scep');
         const symbols = await command<vscode.DocumentSymbol[]>(
             'vscode.executeDocumentSymbolProvider',
             document.uri,
