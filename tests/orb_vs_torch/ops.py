@@ -47,6 +47,7 @@ class Case:
     grad: bool = True
     steps: bool = True  # compare with finite differences
     body: str = ""  # statements before the expression
+    allow: dict[int, float] | None = None  # number of a result: times the usual tolerance
 
 
 def c(name: str, shapes: list[Shape], code: str, ref: Callable, **kw) -> Case:
@@ -303,6 +304,14 @@ def in_f64(f: Callable[..., torch.Tensor]) -> Callable[..., torch.Tensor]:
     return lambda *xs: f(*(x.double() for x in xs)).float()
 
 
+# LayerNorm of rows with one number. The variance is 0, so the gradient for x (result 1) is exactly
+# 0. It is computed as a difference times 1 / sqrt(eps) = 316. If the C compiler joins a
+# multiplication and an addition into one instruction (gcc does, clang does not here), the
+# difference is the rounding error of numbers around 1. Two such errors: 2 * 2**-24 * 316 = 3.8e-5,
+# so 4e-5 is allowed instead of 1e-5. PyTorch's own f32 is off by 3.05e-5. Only this gradient, only
+# this shape.
+ONE_NUMBER = {1: 4.0}
+
 # The functions of orb.sct and the layers of orb.nn (f32 only).
 ORB = [
     c("relu", [(5, 6)], "orb.relu(a)", F.relu),
@@ -331,6 +340,7 @@ ORB = [
             [x, *rest],
             f"nn.{layer}.forward(a)",
             ref,
+            allow=ONE_NUMBER if name == "layer_norm" and x[-1] == 1 else None,
         )
         for name, layer, ref, shapes in [
             (
@@ -528,6 +538,7 @@ def main() -> int:
     flags = [f for f, on in (("--release", args.release), ("--no-fuse", args.no_fuse)) if on]
     if args.backend:
         flags += ["--backend", args.backend]
+    allow = {case.name: case.allow for case in CASES + ORB}
     folder = Path(tempfile.mkdtemp(prefix="orb-ops-"))
     bad = 0
     worst = 0.0
@@ -555,11 +566,13 @@ def main() -> int:
             continue
         at = 0
         for dtype, (name, _, _, want) in part:
+            allowed = allow.get(name.rsplit("_", 2)[0]) or {}
             for k, w in enumerate(want):
                 got_name, _, items = lines[at].partition(" ")
                 at += 1
                 got = [float(x) for x in items.strip("[]").split(", ") if x]
                 error = close(got, w, dtype, args.gpu) if got_name == name else float("inf")
+                error /= allowed.get(k, 1.0)
                 worst = max(worst, error)
                 if not error <= 1:
                     bad += 1
