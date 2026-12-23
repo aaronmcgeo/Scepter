@@ -10,8 +10,7 @@ before; "against itself" shows how much of that can be noise. 60 timings a row, 
 - **PyTorch's attention is its own fused one**, `F.scaled_dot_product_attention(..., is_causal=True)`, not one written
   out by hand. It runs in its normal mode (eager), with the same number of threads.
 - **¹ `torch.compile`** needs Microsoft's C++ compiler on Windows, and this laptop does not have it (clang-cl and g++ were
-  tried). So the numbers here say nothing about PyTorch with `torch.compile`. The CI job `pytorch` measures it on Linux,
-  from the first push of this phase on.
+  tried). So the laptop's numbers say nothing about PyTorch with `torch.compile`. Linux CI has measured it: see below.
 - **6 threads was measured twice.** During the first time somebody used the laptop: PyTorch's own times were up to three
   times as long. What stands here is all of the second time.
 - **`matmul_256` with 8 threads** failed the 5% rule (1.93 against v0.3.0). It takes about 0.12 or about 0.32 ms, with
@@ -55,6 +54,22 @@ before; "against itself" shows how much of that can be noise. 60 timings a row, 
 | mlp_infer | 0.66 (0.64 to 2.60) | 0.98 (0.88 to 1.34) | 0.67 | 0.98 | 1.00 | 180 | - | - |
 | gpt_train | 149.79 (138.53 to 203.64) | 216.03 (201.19 to 241.96) | 0.69 | 0.61 | 1.03 | 60 | not possible here ¹ | - |
 | gpt_infer | 44.39 (39.17 to 53.55) | 65.49 (59.29 to 72.93) | 0.68 | 0.61 | 1.01 | 60 | not possible here ¹ | - |
+
+## `torch.compile` (Linux CI, not the laptop)
+
+CI job `pytorch`, run 51379886604 of 2026-12-23 at da80666: a GitHub runner with 4 logical cores, 4 threads, PyTorch
+2.16.0+cpu, 3 rounds of 10 timings each. A shared server, one run: a first impression, not to be mixed with the numbers of
+the laptop. PyTorch's attention is `F.scaled_dot_product_attention(..., is_causal=True)` in both columns.
+
+| | Scepter, ms | PyTorch, ms | Ratio | torch.compile, ms | Ratio |
+| --- | --- | --- | --- | --- | --- |
+| matmul_256 | 0.14 (0.13 to 0.15) | 0.18 (0.17 to 0.18) | 0.78 | - | - |
+| matmul_512 | 1.04 (1.04 to 1.08) | 1.38 (1.34 to 1.39) | 0.76 | - | - |
+| matmul_1024 | 8.60 (8.29 to 8.74) | 10.83 (10.54 to 10.88) | 0.79 | - | - |
+| mlp_train | 2.02 (1.98 to 2.05) | 4.12 (3.81 to 4.17) | 0.49 | - | - |
+| mlp_infer | 0.80 (0.77 to 0.81) | 0.97 (0.96 to 0.98) | 0.82 | - | - |
+| gpt_train | 111.46 (110.03 to 113.77) | 172.74 (167.99 to 190.68) | 0.65 | 162.31 (154.41 to 176.52) | 0.69 |
+| gpt_infer | 35.24 (34.88 to 35.84) | 46.46 (45.85 to 49.29) | 0.76 | 46.79 (45.59 to 47.53) | 0.75 |
 
 ## Against C
 

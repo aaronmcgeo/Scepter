@@ -11,7 +11,8 @@ State of the branch `phase-4.5` on 2026-12-23: work in progress toward v0.4.0, n
 - **Why:** rounding. The variance is 0, so the gradient is multiplied by 1 / sqrt(eps), about 316, and so is the rounding
   error of a fused multiply-add. Without that instruction (`-mno-fma`) gcc gives exactly 0. PyTorch's own f32 is off by
   0.00003 in the same place.
-- **State:** nothing is changed; a tolerance for this one case is proposed.
+- **State:** the code is unchanged. The test allows 0.00004 for this one gradient: two roundings of f32 numbers around 1,
+  times 316.
 
 ## Benchmarks
 
@@ -19,7 +20,8 @@ State of the branch `phase-4.5` on 2026-12-23: work in progress toward v0.4.0, n
   in `bench/history.md` and `bench/RESULTS-phase4_5.md` are from 2026-12-23. Since then the extension, tests and documents
   have changed, but not the compiler, the runtime or the library.
 - With 8 threads, products of 256 x 256 and 512 x 512 are not reliably faster than PyTorch's.
-- `torch.compile` has not been measured: it needs a compiler that the laptop does not have. The CI job `pytorch` does it.
+- `torch.compile` is measured only in Linux CI, in one run (`bench/RESULTS-phase4_5.md`): the laptop lacks the compiler it
+  needs.
 
 ## Two editor tests that failed once each
 
