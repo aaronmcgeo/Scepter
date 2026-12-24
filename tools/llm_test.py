@@ -1,0 +1,502 @@
+"""Tests of language models (tests/llm/) against the reference implementations.
+
+1. small: files made here, with every format and every kind of metadata, against the readers of the
+   `gguf` and `safetensors` packages. Every number of every tensor is compared.
+2. fuzz: damaged copies of those files. Each has to load or give an error E06xx, in 2 seconds.
+3. real: the models of tools/download_models.py that are there.
+
+Usage: python tools/llm_test.py [--fuzz N] [--seed N] [--only small|fuzz|real] [--release]
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import random
+import re
+import struct
+import subprocess
+import sys
+import tempfile
+from collections import Counter
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import gguf
+import numpy as np
+from gguf import GGMLQuantizationType as Q
+from gguf import GGUFReader, GGUFValueType
+from safetensors.numpy import load_file, save_file
+
+ROOT = Path(__file__).resolve().parent.parent
+MODELS = Path(os.environ.get("SCEPTER_MODELS", ROOT.parent / "scepter-models"))
+EXE = ".exe" if os.name == "nt" else ""
+FORMATS = {
+    Q.F32: "f32",
+    Q.F16: "f16",
+    Q.BF16: "bf16",
+    Q.Q8_0: "q8_0",
+    Q.Q4_0: "q4_0",
+    Q.Q4_K: "q4_k",
+    Q.Q6_K: "q6_k",
+    Q.Q4_1: "q4_1",
+    Q.Q5_0: "q5_0",
+    Q.Q5_1: "q5_1",
+}
+failed: list[str] = []
+
+
+def check(ok: bool, what: str) -> None:
+    if not ok:
+        failed.append(what)
+        print(f"FAIL  {what}")
+
+
+def build(name: str, release: bool) -> Path:
+    out = ROOT / ".scepter-build" / "llm" / f"{name}{EXE}"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    compiler = ROOT / "target" / "debug" / f"scepter{EXE}"
+    cmd = [str(compiler), "build", f"tests/llm/{name}.scep", "-o", str(out)]
+    subprocess.run([*cmd, *(["--release"] if release else [])], cwd=ROOT, check=True)
+    return out
+
+
+# ---- files made here ----
+
+
+def blocks(rng: np.random.Generator, kind: Q, rows: int, row: int) -> np.ndarray:
+    """Random bytes that are a valid tensor of this format, with scales of a sensible size."""
+    numbers, size = gguf.GGML_QUANT_SIZES[kind]
+    data = rng.integers(0, 256, (rows, row // numbers, size), dtype=np.uint8)
+    two = (Q.Q4_K, Q.Q4_1, Q.Q5_1)
+    scales = [208] if kind == Q.Q6_K else [0, 2] if kind in two else [0]
+    for at in scales:
+        halves = rng.normal(0, 0.01, (rows, row // numbers)).astype("<f2")
+        data[..., at : at + 2] = halves[..., None].view(np.uint8)
+    data[0, 0] = 0  # a block of zeros
+    return data.reshape(rows, -1)
+
+
+def small_gguf(path: Path, seed: int = 1) -> None:
+    rng = np.random.default_rng(seed)
+    w = gguf.GGUFWriter(path, "llama")
+    w.add_uint8("t.u8", 200)
+    w.add_int8("t.i8", -100)
+    w.add_uint16("t.u16", 60000)
+    w.add_int16("t.i16", -30000)
+    w.add_uint32("t.u32", 4000000000)
+    w.add_int32("t.i32", -2000000000)
+    w.add_uint64("t.u64", 1 << 62)
+    w.add_int64("t.i64", -(1 << 62))
+    w.add_float32("t.f32", 0.1)
+    w.add_float64("t.f64", 0.1)
+    w.add_bool("t.yes", True)
+    w.add_string("t.text", "é, 世界, 🙂\n\ttab")
+    w.add_string("t.empty", "x")
+    w.add_array("t.words", ["a", "", "längere Wörter", "🙂"] * 5)
+    w.add_array("t.ints", [1, -2, 3])
+    w.add_array("t.floats", [0.5, -1.25, 3e10])
+    w.add_array("t.flags", [True, False])
+    w.add_array("t.nested", [[1, 2], [3], [4, 5, 6]])
+    w.add_embedding_length(64)
+    w.add_block_count(2)
+    w.add_head_count(4)
+    w.add_head_count_kv(2)
+    w.add_context_length(128)
+    w.add_feed_forward_length(128)
+    w.add_layer_norm_rms_eps(1e-5)
+    w.add_token_list(["<s>", "a", "b"])
+    w.add_tensor("token_embd.weight", rng.normal(size=(3, 64)).astype(np.float32))
+    special = [0.0, -0.0, 1.0, 65504.0, 6e-8, 6.1e-5, np.inf, -np.inf]
+    w.add_tensor("half", np.array(special, dtype=np.float16))
+    brain = rng.normal(size=(2, 6)).astype("<f4").view("<u2")[:, 1::2]
+    w.add_tensor("brain", brain.copy().view(np.uint8), raw_dtype=Q.BF16)
+    w.add_tensor("cube", rng.normal(size=(2, 3, 5)).astype(np.float16))
+    for kind in list(FORMATS)[3:]:
+        w.add_tensor(kind.name.lower(), blocks(rng, kind, 3, 512), raw_dtype=kind)
+    w.write_header_to_file()
+    w.write_kv_data_to_file()
+    w.write_tensors_to_file()
+    w.close()
+
+
+def small_safetensors(path: Path) -> None:
+    rng = np.random.default_rng(2)
+    save_file(
+        {
+            "a.weight": rng.normal(size=(5, 7)).astype(np.float32),
+            "b": rng.normal(size=(4,)).astype(np.float16),
+            "c.d.e": rng.normal(size=(2, 3, 4)).astype(np.float32),
+            "scalar": np.array(2.5, dtype=np.float32),
+            "nothing": np.zeros((0, 3), dtype=np.float32),
+        },
+        path,
+        metadata={"format": "pt", "note": 'a "quoted" \\ text'},
+    )
+
+
+# ---- comparing ----
+
+
+def records(path: Path) -> list[list[str]]:
+    text = path.read_bytes().decode("utf-8")
+    return [r.split("\x01") for r in text.split("\x02")[:-1]]
+
+
+def run(exe: Path, *args: object, timeout: float = 600) -> str:
+    cmd = [str(exe), *map(str, args)]
+    r = subprocess.run(cmd, capture_output=True, timeout=timeout, cwd=ROOT)
+    out = r.stdout.decode("utf-8", "replace") + r.stderr.decode("utf-8", "replace")
+    if r.returncode != 0:
+        raise RuntimeError(f"exit code {r.returncode}: {out[-500:]}")
+    return out
+
+
+def fields_of(reader: GGUFReader, key: str) -> list[str] | None:
+    """What files.scep has to write for a metadata entry."""
+    f = reader.fields[key]
+    kind = f.types[0]
+    if kind == GGUFValueType.ARRAY:
+        if len(f.types) > 2:  # a list of lists: only its size
+            return None
+        inner, values = f.types[1], f.contents()
+        out = ["array", str(int(inner)), str(len(values))]
+        if inner == GGUFValueType.BOOL:
+            return [*out, *(str(int(v)) for v in values)]
+        return [*out, *(v if isinstance(v, str) else str(v) for v in values)]
+    v = f.contents()
+    if kind == GGUFValueType.STRING:
+        return ["text", v]
+    if kind == GGUFValueType.BOOL:
+        return ["bool", str(v)]
+    return ["float" if isinstance(v, float) else "int", str(v)]
+
+
+def same_fields(have: list[str], want: list[str]) -> bool:
+    if have == want:
+        return True
+    is_float = want[0] == "float" or want[:2] in (["array", "6"], ["array", "12"])
+    return (
+        is_float
+        and len(have) == len(want)
+        and all(
+            a == b or re.match(r"[-\d.]", a) is not None and float(a) == float(b)
+            for a, b in zip(have, want, strict=True)
+        )
+    )
+
+
+def compare_gguf(exe: Path, path: Path, tmp: Path, every: bool) -> str:
+    out, values = tmp / "out.txt", tmp / "out.safetensors"
+    reader = GGUFReader(path)
+    known = [t for t in reader.tensors if t.tensor_type in FORMATS]
+    if len(known) < len(reader.tensors):
+        first = next(t for t in reader.tensors if t.tensor_type not in FORMATS)
+        got = run(exe, path, out)
+        want = f"E0604: unsupported tensor type {first.tensor_type.name}"
+        check(got.startswith(want) and first.name in got, f"{path.name}: {got.strip()}")
+        return f"has {first.tensor_type.name} tensors: {got.strip()}"
+    chosen = known if every else []
+    for kind in FORMATS if not every else ():  # the smallest and one in the middle of each format
+        of = sorted((t for t in known if t.tensor_type == kind), key=lambda t: int(t.n_elements))
+        chosen += {t.name: t for t in (of[0], of[len(of) // 2])}.values() if of else []
+    said = run(exe, path, out, values, *(t.name for t in chosen))
+    if said:
+        check(False, f"{path.name}: {said.strip()}")
+        return said.strip()
+    found = records(out)
+    meta = {r[0]: r[1:] for r in found if r[0] not in ("tensor", "version", "config")}
+    keys = [k for k in reader.fields if not k.startswith("GGUF.")]
+    check(list(meta) == keys, f"{path.name}: the keys of the metadata")
+    for key in keys:
+        want = fields_of(reader, key)
+        have = meta.get(key, [])
+        ok = have[:1] == ["array"] if want is None else same_fields(have, want)
+        check(ok, f"{path.name}: {key}: {str(have)[:100]} instead of {str(want)[:100]}")
+    version = int(reader.fields["GGUF.version"].contents())
+    check(["version", str(version)] in found, f"{path.name}: version {version}")
+    tensors = [r[1:] for r in found if r[0] == "tensor"]
+    want_tensors = [
+        [
+            t.name,
+            str([int(d) for d in reversed(t.shape)]),
+            FORMATS[t.tensor_type],
+            str(int(t.data_offset)),
+            str(int(t.n_bytes)),
+        ]
+        for t in reader.tensors
+    ]
+    check(tensors == want_tensors, f"{path.name}: the list of tensors")
+    ours = load_file(values)
+    numbers = 0
+    for t in chosen:
+        want = gguf.quants.dequantize(t.data, t.tensor_type).reshape(ours[t.name].shape)
+        have = ours[t.name]
+        numbers += want.size
+        with np.errstate(invalid="ignore"):
+            far = np.nan_to_num(np.abs(have - want), nan=0.0, posinf=0.0)
+            scale = max(float(np.nanmax(np.where(np.isfinite(want), np.abs(want), 0))), 1e-30)
+        same_kind = np.array_equal(np.isfinite(have), np.isfinite(want))
+        ok = same_kind and float(far.max()) <= 3e-7 * scale
+        check(ok, f"{path.name}: the numbers of {t.name} ({t.tensor_type.name}), {far.max()}")
+    return f"{len(keys)} entries, {len(tensors)} tensors, {numbers:,} numbers of {len(chosen)}"
+
+
+def compare_safetensors(exe: Path, path: Path, tmp: Path, every: bool) -> str:
+    out, values = tmp / "out.txt", tmp / "out.safetensors"
+    with path.open("rb") as f:
+        length = struct.unpack("<Q", f.read(8))[0]
+        header = json.loads(f.read(length))
+    header.pop("__metadata__", None)
+    names = list(header)
+    chosen = names if every else sorted(names, key=lambda n: np.prod(header[n]["shape"]))[:3]
+    said = run(exe, path, out, values, *chosen)
+    check(said == "", f"{path.name}: {said}")
+    want = [
+        [
+            n,
+            str(e["shape"]),
+            e["dtype"].lower(),
+            str(8 + length + e["data_offsets"][0]),
+            str(e["data_offsets"][1] - e["data_offsets"][0]),
+        ]
+        for n, e in header.items()
+    ]
+    check([r[1:] for r in records(out)] == want, f"{path.name}: the list of tensors")
+    ours = load_file(values)
+    if all(header[n]["dtype"] != "BF16" for n in names):
+        theirs = load_file(path)
+        for n in chosen:
+            same = np.array_equal(theirs[n].astype(np.float32), ours[n])
+            check(same, f"{path.name}: the numbers of {n}")
+        return f"{len(names)} tensors, the numbers of {len(chosen)}"
+    import torch  # NumPy has no bfloat16
+    from safetensors import safe_open
+
+    with safe_open(path, "pt") as f:
+        for n in chosen:
+            same = torch.equal(f.get_tensor(n).float(), torch.from_numpy(ours[n]))
+            check(same, f"{path.name}: the numbers of {n}")
+    return f"{len(names)} tensors, the numbers of {len(chosen)}"
+
+
+def small(exe: Path, tmp: Path) -> None:
+    print("small.gguf:", compare_gguf(exe, tmp / "small.gguf", tmp, True))
+    small_safetensors(tmp / "small.safetensors")
+    print("small.safetensors:", compare_safetensors(exe, tmp / "small.safetensors", tmp, True))
+    # The same tensors in two files with an index.
+    all_ = load_file(tmp / "small.safetensors")
+    names = list(all_)
+    parts = {"part-1.safetensors": names[:2], "part-2.safetensors": names[2:]}
+    for part, ns in parts.items():
+        save_file({n: all_[n] for n in ns}, tmp / part)
+    index = {"weight_map": {n: part for part, ns in parts.items() for n in ns}}
+    (tmp / "model.safetensors.index.json").write_text(json.dumps(index), encoding="utf-8")
+    run(exe, tmp / "model.safetensors.index.json", tmp / "o.txt", tmp / "o.safetensors", *names)
+    ours = load_file(tmp / "o.safetensors")
+    ok = set(ours) == set(names) and all(np.array_equal(ours[n], all_[n]) for n in names)
+    check(ok, "a model in two files")
+    # Files that are not models.
+    for name, data, want in (
+        ("none.gguf", None, "E0601"),
+        ("empty.gguf", b"", "E0601"),
+        ("text.gguf", b"hello, world", "E0602"),
+        ("big.gguf", b"GGUF\x00\x00\x00\x03" + bytes(16), "E0602"),
+        ("old.gguf", b"GGUF\x01\x00\x00\x00" + bytes(16), "E0602"),
+        ("text.safetensors", b"hello, world, this is no model", "E0602"),
+        ("list.safetensors", struct.pack("<Q", 2) + b"[]", "E0603"),
+    ):
+        if data is not None:
+            (tmp / name).write_bytes(data)
+        said = run(exe, tmp / name, "touch")
+        check(said.startswith(want), f"{name}: {said.strip()} instead of {want}")
+
+
+# ---- damaged files ----
+
+
+def damage(data: bytes, rng: random.Random) -> bytes:
+    b = bytearray(data)
+    numbers = (0, 1, 7, 255, 1 << 16, 1 << 31, (1 << 32) - 1, 1 << 40, 1 << 62, (1 << 63) - 1)
+    for _ in range(rng.choice((1, 1, 1, 2, 5))):
+        kind = rng.randrange(6)
+        # Most of what can go wrong is before the data.
+        at = rng.randrange(min(len(b), rng.choice((64, 2500, len(b)))))
+        if kind == 0:
+            del b[at:]
+        elif kind == 1:
+            b[at] ^= 1 << rng.randrange(8)
+        elif kind == 2:
+            v = rng.choice((*numbers, (1 << 64) - 1, (1 << 64) - 32))
+            b[at : at + 8] = struct.pack("<Q", v)
+        elif kind == 3:
+            b[at : at + 4] = struct.pack("<I", rng.choice((*range(16), 0xFFFFFFFF, 0x7FFFFFFF)))
+        elif kind == 4:  # a piece twice, or somewhere else
+            piece = b[at : at + rng.randrange(1, 200)]
+            to = rng.randrange(len(b))
+            b[to : to + (len(piece) if rng.random() < 0.5 else 0)] = piece
+        else:
+            b[at : at + rng.randrange(1, 40)] = b""
+        if not b:
+            break
+    return bytes(b)
+
+
+def deep(depth: int) -> bytes:
+    """A list in a list in a list ..."""
+    head = b"GGUF" + struct.pack("<IQQ", 3, 0, 1) + struct.pack("<Q", 1) + b"k"
+    return head + struct.pack("<I", 9) + struct.pack("<IQ", 9, 1) * depth + bytes(64)
+
+
+def fuzz(exe: Path, tmp: Path, count: int, seed: int) -> None:
+    small_gguf(tmp / "good.gguf")
+    small_safetensors(tmp / "good.safetensors")
+    good = {s: (tmp / f"good.{s}").read_bytes() for s in ("gguf", "safetensors")}
+    said: Counter[str] = Counter()
+
+    def one(i: int) -> tuple[str, str]:
+        rng = random.Random(seed * 1000003 + i)
+        suffix = "safetensors" if i % 4 == 3 else "gguf"
+        data = damage(good[suffix], rng) if i >= 3 else deep((10, 1000, 100000)[i])
+        path = tmp / f"bad{i}.{suffix if i >= 3 else 'gguf'}"
+        path.write_bytes(data)
+        try:
+            out = run(exe, path, "touch", timeout=2)
+        except subprocess.TimeoutExpired:
+            out = "more than 2 seconds"
+        except RuntimeError as e:
+            out = str(e)
+        if re.match(r"(E06\d\d: .|ok )", out):
+            path.unlink()
+            return out[:5], ""
+        keep = ROOT / ".scepter-build" / "llm" / path.name
+        keep.write_bytes(data)
+        return "bad", f"damaged file {i} (seed {seed}), kept as {keep}: {out[:300]}"
+
+    with ThreadPoolExecutor(2) as pool:
+        for code, problem in pool.map(one, range(count)):
+            said[code.strip()] += 1
+            check(problem == "", problem)
+    print(f"fuzz: {count} damaged files:", ", ".join(f"{k} {n}" for k, n in sorted(said.items())))
+
+
+# ---- the models that are there ----
+
+
+def config_of(text: str) -> dict[str, str]:
+    """The fields of a printed LlmConfig."""
+    return dict(re.findall(r"(\w+)=(\"[^\"]*\"|[^,)]+)", text))
+
+
+def compare_config(exe: Path, folder: Path, files: list[Path], tmp: Path) -> None:
+    """config.json as `transformers` reads it, and the metadata of the same model's GGUF files."""
+    from transformers import AutoConfig
+
+    c = AutoConfig.from_pretrained(folder)
+    rope = dict(c.rope_parameters)
+    kind = rope["rope_type"]
+    want = {
+        "arch": f'"{c.model_type}"',
+        "vocab": c.vocab_size,
+        "context": c.max_position_embeddings,
+        "width": c.hidden_size,
+        "layers": c.num_hidden_layers,
+        "heads": c.num_attention_heads,
+        "kv_heads": c.num_key_value_heads,
+        "head_size": getattr(c, "head_dim", None) or c.hidden_size // c.num_attention_heads,
+        "hidden": c.intermediate_size,
+        "norm_eps": c.rms_norm_eps,
+        "rope_base": rope["rope_theta"],
+        "rope_scaling": '""' if kind == "default" else f'"{kind}"',
+        "tied": c.tie_word_embeddings,
+    }
+
+    def same(have: dict[str, str], what: str) -> None:
+        for key, v in want.items():
+            h = have.get(key, "nothing")
+            number = key in ("norm_eps", "rope_base")
+            ok = abs(float(h) - v) <= 1e-6 * abs(v) if number else h == str(v)
+            check(ok, f"{what}: {key} is {h} instead of {v}")
+
+    same(config_of(run(exe, folder / "config.json", "config")), f"{folder.name}/config.json")
+    for f in files:
+        run(exe, f, tmp / "c.txt")
+        found = records(tmp / "c.txt")
+        text = next(r[1] for r in found if r[0] == "config")
+        # A file may have a matrix of its own for the output, although the model shares it.
+        want["tied"] = ["tensor", "output.weight"] not in [r[:2] for r in found]
+        same(config_of(text), f"{f.name}, its config")
+    print(f"{folder.name}: the configuration, in config.json and {len(files)} GGUF files")
+
+
+def opening(exe: Path, path: Path) -> tuple[float, float]:
+    """Milliseconds to open a model, and the most megabytes of memory the program had."""
+    import psutil
+
+    p = subprocess.Popen(
+        [str(exe), str(path), "time"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    assert p.stdin is not None and p.stderr is not None
+    ms = float(p.stderr.readline())
+    info = psutil.Process(p.pid).memory_info()
+    p.stdin.write("\n")
+    p.stdin.close()
+    p.wait()
+    # Pages of the file that were looked at count as well.
+    return ms, getattr(info, "peak_wset", info.rss) / 1e6
+
+
+def real(exe: Path, tmp: Path) -> None:
+    files = sorted(MODELS.glob("*/*.gguf")) + sorted(MODELS.glob("*/*.safetensors"))
+    if not files:
+        print(f"skipped: no models in {MODELS} (python tools/download_models.py)")
+    for path in files:
+        compare: Callable[[Path, Path, Path, bool], str] = (
+            compare_gguf if path.suffix == ".gguf" else compare_safetensors
+        )
+        print(f"{path.parent.name}/{path.name}:", compare(exe, path, tmp, False), flush=True)
+    for folder in sorted({p.parent for p in files if p.suffix == ".safetensors"}):
+        same_model = sorted((MODELS / f"{folder.name}-gguf").glob("*.gguf"))
+        compare_config(exe, folder, same_model, tmp)
+    if files:
+        nothing = opening(exe, tmp / "small.gguf")[1]
+        print("opening a file: best of 5, and memory more than for a file of 13 KB")
+    for path in files:
+        times, memory = zip(*(opening(exe, path) for _ in range(5)), strict=True)
+        more = min(memory) - nothing
+        size = path.stat().st_size / 1e6
+        print(f"  {path.name:<44} {size:>5.0f} MB  {min(times):6.1f} ms  {more:5.1f} MB more")
+        check(min(times) < 1000, f"{path.name}: {min(times):.0f} ms to open")
+        check(more < 30, f"{path.name}: {more:.0f} MB more memory")
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--fuzz", type=int, default=1000)
+    ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--only", choices=["small", "fuzz", "real"])
+    ap.add_argument("--release", action="store_true")
+    args = ap.parse_args()
+    sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
+    exe = build("files", args.release)
+    with tempfile.TemporaryDirectory(prefix="scepter llm ") as d:
+        tmp = Path(d)
+        small_gguf(tmp / "small.gguf")
+        if args.only in (None, "small"):
+            small(exe, tmp)
+        if args.only in (None, "fuzz"):
+            fuzz(exe, tmp, args.fuzz, args.seed)
+        if args.only in (None, "real"):
+            real(exe, tmp)
+    print("llm_test:", f"{len(failed)} failed" if failed else "all passed")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

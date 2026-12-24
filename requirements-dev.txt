@@ -3,6 +3,12 @@ ruff==0.17.8
 # Tests and benchmarks of tensors and Orb (torch: CPU build, see tasks.py setup).
 numpy
 safetensors
+# Language models (tools/llm_test.py, tools/download_models.py): the reference implementations.
+gguf
+huggingface_hub
+psutil
+tokenizers
+transformers
 # Brand assets (tools/brand.py; it also needs `pip install playwright`, and Chrome).
 fonttools
 pillow

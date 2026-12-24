@@ -1,0 +1,133 @@
+# Reads a model file and writes down everything that is in it, for tools/llm_test.py to compare with the readers of
+# the `gguf` and `safetensors` packages. Fields end with the character 1 and records with the character 2, because names
+# can contain anything else.
+#
+#     files <model> <out.txt> [<out.safetensors> <tensor> ...]     the tensors named are written as f32
+#     files <model> touch                                          read every byte, and say nothing about it
+#     files <model> time                                           how long opening it takes, in ms; then it waits
+#                                                                  for a line, so that its memory can be measured
+#     files <config.json> config                                   the configuration
+
+import orb
+from orb.io import config, gguf, safetensors
+from std import env, fs, io, time
+from std.string import ends_with, join
+
+
+def _record(fields: list[str]) -> str:
+    return join(fields, __str_char(1)) + __str_char(2)
+
+
+def _value(g: gguf.Gguf, key: str) -> list[str]:
+    out = [key]
+    match g.meta[key]:
+        case Int(x):
+            out.extend(["int", str(x)])
+        case Float(x):
+            out.extend(["float", str(x)])
+        case Flag(x):
+            out.extend(["bool", str(x)])
+        case Text(x):
+            out.extend(["text", x])
+        case Array(a):
+            out.extend(["array", str(a.kind), str(a.count)])
+            out.extend(g.texts(key))
+            for x in g.ints(key):
+                out.append(str(x))
+            for x in g.floats(key):
+                out.append(str(x))
+    return out
+
+
+def _write(file: str, tensors: list[Tensor[f32, *S]], names: list[str]):
+    orb.save_tensors(file, names, tensors)
+
+
+def _gguf(g: gguf.Gguf, args: list[str]):
+    if args[1] == "touch":
+        total = 0
+        for key in g.meta.keys():
+            total += len(_value(g, key))
+        for t in g.tensors:
+            total += g.tensor(t.name).to_f32().numel()
+        print("ok", total)
+        return
+    out = [_record(["version", str(g.version)])]
+    for key in g.meta.keys():
+        out.append(_record(_value(g, key)))
+    for t in g.tensors:
+        out.append(_record(["tensor", t.name, str(t.shape), t.format, str(t.at), str(t.bytes)]))
+    match config.from_gguf(g):
+        case Ok(c):
+            out.append(_record(["config", str(c)]))
+        case Err(e):
+            out.append(_record(["config", e]))
+    fs.write_text(args[1], join(out, ""))
+    if len(args) > 2:
+        values: list[Tensor[f32, *S]] = []
+        names: list[str] = []
+        for i in range(3, len(args)):
+            names.append(args[i])
+            values.append(g.tensor(args[i]).to_f32())
+        _write(args[2], values, names)
+
+
+def _safetensors(w: safetensors.Weights, args: list[str]):
+    if args[1] == "touch":
+        total = 0
+        for t in w.tensors:
+            total += w.tensor(t.name).to_f32().numel()
+        print("ok", total)
+        return
+    out: list[str] = []
+    for t in w.tensors:
+        out.append(_record(["tensor", t.name, str(t.shape), t.format, str(t.at), str(t.bytes)]))
+    fs.write_text(args[1], join(out, ""))
+    if len(args) > 2:
+        values: list[Tensor[f32, *S]] = []
+        names: list[str] = []
+        for i in range(3, len(args)):
+            names.append(args[i])
+            values.append(w.tensor(args[i]).to_f32())
+        _write(args[2], values, names)
+
+
+def _wait(start: i64):
+    io.eprint(str(f64(time.now_ns() - start) / 1000000.0))
+    io.read_line()
+
+
+def main():
+    args = env.args()
+    if args[1] == "config":
+        match fs.read_text(args[0]):
+            case Ok(text):
+                match config.from_json(text):
+                    case Ok(c):
+                        print(c)
+                    case Err(e):
+                        print(e)
+            case Err(e):
+                print(e)
+        return
+    start = time.now_ns()
+    if ends_with(args[0], ".safetensors") or ends_with(args[0], ".json"):
+        match safetensors.read(args[0]):
+            case Err(e):
+                print(e)
+            case Ok(w):
+                if args[1] == "time":
+                    _wait(start)
+                    print(len(w.tensors))  # still open while it waits
+                else:
+                    _safetensors(w, args)
+        return
+    match gguf.read(args[0]):
+        case Err(e):
+            print(e)
+        case Ok(g):
+            if args[1] == "time":
+                _wait(start)
+                print(len(g.tensors))
+            else:
+                _gguf(g, args)

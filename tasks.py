@@ -70,7 +70,7 @@ SCT_DIRS = [
     "bench",
     *(
         f"tests/{d}"
-        for d in "conformance gpu memory modules native orb_vs_torch par stdlib".split()
+        for d in "conformance gpu llm memory modules native orb_vs_torch par stdlib".split()
     ),
 ]
 
@@ -109,6 +109,13 @@ def orb_test(args: list[str]) -> None:
             run(py(), str(ROOT / "tests" / "orb_vs_torch" / script), *mode)
 
 
+def llm_test(args: list[str]) -> None:
+    """Model files against the reference readers, and damaged files. With the models of
+    tools/download_models.py if they are there. --only small|fuzz|real, --fuzz N, --release."""
+    run("cargo", "build", "-p", "scepter-driver")
+    run(py(), str(ROOT / "tools" / "llm_test.py"), *args)
+
+
 def check(args: list[str]) -> None:
     """Everything that must pass before a commit. --quick: skip the slow comparisons (the prototype
     and both back ends on every program, and all but one mode against PyTorch)."""
@@ -119,9 +126,11 @@ def check(args: list[str]) -> None:
         run("cargo", "build", "-p", "scepter-driver")
         run(py(), str(ROOT / "tools" / "scep_test.py"), "--backend", "native")
         orb_test(args)
+        llm_test(["--fuzz", "200"])
         print("check --quick: all passed")
         return
     orb_test(args)
+    llm_test([])
     proto_test(args)
     examples([])  # all 20 examples pass since the type checker (M5)
     conformance([])  # the Rust compiler against the prototype (Phase 2)
@@ -294,6 +303,7 @@ TASKS: dict[str, tuple[Callable[[list[str]], None], str]] = {
         "the Rust compiler against the prototype (front end now; more per milestone)",
     ),
     "memory": (memory, "RC fuzzing: random programs must be leak-free and match the prototype"),
+    "llm-test": (llm_test, "model files and language models (--only small|fuzz|real)"),
     "gpu-test": (gpu_test, "the Vulkan back end (--quick, --device NAME)"),
     "lsp-test": (lsp_test, "the language server (--long: optimized, more fuzzing, latency)"),
     "ext-test": (ext_test, "the VS Code extension, in a real VS Code (needs Node.js)"),

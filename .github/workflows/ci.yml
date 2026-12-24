@@ -186,6 +186,31 @@ jobs:
           python tasks.py ext-test
           python tasks.py vsix --test
 
+  # A real language model, kept in the cache between runs (tools/download_models.py).
+  llm:
+    name: language models (ubuntu-latest)
+    runs-on: ubuntu-latest
+    env:
+      SCEPTER_CC: clang
+      SCEPTER_MODELS: ${{ github.workspace }}/../scepter-models
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/cache@v5
+        with:
+          path: ${{ github.workspace }}/../scepter-models
+          key: models-${{ hashFiles('tools/download_models.py') }}
+      - name: Reference implementations and models
+        run: |
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -r requirements-dev.txt
+          python tools/download_models.py
+      - run: python tasks.py llm-test
+
   # Compiled programs under AddressSanitizer, LeakSanitizer and UndefinedBehaviorSanitizer (Linux,
   # clang). SCT_NO_POOL turns off the free lists so every object goes back to malloc/free, where
   # ASan sees use-after-free and LSan sees leaks.
@@ -215,6 +240,14 @@ jobs:
           SCEPTER_BACKEND: llvm
       - name: RC fuzzing under the sanitizers (300 programs)
         run: python tools/rc_fuzz.py --count 300
+        env:
+          SCEPTER_BACKEND: c
+      # Damaged model files must not make a program read outside of the file.
+      - name: Model files, whole and damaged, under the sanitizers
+        run: |
+          python -m pip install gguf numpy safetensors
+          python tools/llm_test.py --only small
+          python tools/llm_test.py --only fuzz --fuzz 1000
         env:
           SCEPTER_BACKEND: c
       # setarch -R: ThreadSanitizer needs the address layout without randomization on new kernels.
