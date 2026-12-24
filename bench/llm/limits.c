@@ -87,7 +87,8 @@ int main(int argc, char **argv) {
     memory = (char *)malloc((size_t)SIZE + 64);
     if (memory == NULL) return 1;
     memory += 64 - (uintptr_t)memory % 64;
-    memset(memory, 1, (size_t)SIZE);
+    /* Different everywhere: the system can merge pages with the same contents, and then they fit the cache. */
+    for (int64_t i = 0; i < SIZE / 8; i++) ((int64_t *)(void *)memory)[i] = i * 0x9E3779B97F4A7C1;
     for (int threads = 1; threads <= most; threads++) {
         reading = 1, pieces = SIZE / PIECE;
         double gb = (double)SIZE / best(threads) / 1e9;
