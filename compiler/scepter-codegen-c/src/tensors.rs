@@ -193,7 +193,17 @@ impl Gen<'_> {
             "matmul_back_a" | "matmul_back_b" => {
                 format!("sct_t_{op}({}, {}, {}, {l})", a(0), a(1), a(2))
             }
-            "linear" | "project" => format!("sct_t_{op}({}, {}, {}, {l})", a(0), a(1), a(2)),
+            "project_normed" => format!(
+                "sct_t_project_normed({}, {}, {}, {3}->data, {3}->len, {4}->data, {4}->len, {l})",
+                a(0),
+                a(1),
+                a(2),
+                a(3),
+                a(4)
+            ),
+            "linear" | "project" | "project_gated" => {
+                format!("sct_t_{op}({}, {}, {}, {l})", a(0), a(1), a(2))
+            }
             "rows" => format!("sct_t_rows({}, {}, {l})", a(0), a(1)),
             "layer_norm" | "layer_norm_back" | "attention" | "attend" => {
                 format!("sct_t_{op}({}, {}, {}, {}, {l})", a(0), a(1), a(2), a(3))

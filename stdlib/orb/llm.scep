@@ -110,18 +110,20 @@ struct Session:
             part: list[i64] = []
             for i in range(at, end):
                 part.append(tokens[i])
-            self._step(part)
+            self._step(part, end == len(tokens))
             at = end
         self.read_tokens += len(tokens) - first - same
         self.read_ms += watch.elapsed_ms()
 
-    def _step(self, tokens: list[i64]):
+    ## `last`: what follows is asked for; between the parts of a long text nobody looks at it.
+    def _step(self, tokens: list[i64], last: bool):
         n = len(tokens)
         threads = self.llm.write_threads if n == 1 else self.llm.read_threads
         if threads > 0:
             env.set_threads(threads)
         x = self.llm.network.forward(orb.tensor(tokens), self.cache)
-        self.logits = self.llm.network.logits(x.slice(0, n - 1, n))[0]
+        if last:
+            self.logits = self.llm.network.logits(x.slice(0, n - 1, n))[0]
         self.tokens.extend(tokens)
 
     def full(self) -> bool:
@@ -159,7 +161,7 @@ struct Writer:
             self.end = "context"
         else:
             if self.last >= 0:
-                s._step([self.last])
+                s._step([self.last], True)
             token = self.sampler.pick(s.logits, s.tokens)
             if s.llm.ends.contains(token):
                 self.end = "end"

@@ -91,25 +91,29 @@ struct Loader:
 
     def block(self, i: i64) -> llama.Block:
         c = self.c
-        attention = llama.Attention(
-            self.linear(i, "query", c.width, c.heads * c.head_size, c.attention_bias),
-            self.linear(i, "key", c.width, c.kv_heads * c.head_size, c.attention_bias),
-            self.linear(i, "value", c.width, c.kv_heads * c.head_size, c.attention_bias),
-            self.linear(i, "out", c.heads * c.head_size, c.width, False),
-            c.heads,
-            c.kv_heads,
-            c.head_size,
-        )
-        feed_forward = llama.FeedForward(
+        heads = c.heads * c.head_size
+        groups = c.kv_heads * c.head_size
+        three = [
+            self.linear(i, "query", c.width, heads, c.attention_bias),
+            self.linear(i, "key", c.width, groups, c.attention_bias),
+            self.linear(i, "value", c.width, groups, c.attention_bias),
+        ]
+        two = [
             self.linear(i, "gate", c.width, c.hidden, False),
             self.linear(i, "up", c.width, c.hidden, False),
-            self.linear(i, "down", c.hidden, c.width, False),
-        )
+        ]
         return llama.Block(
-            self.norm(self._name(i, "attention norm") + ".weight"),
-            attention,
-            self.norm(self._name(i, "feed-forward norm") + ".weight"),
-            feed_forward,
+            llama.Attention(
+                llama.normed(self.norm(self._name(i, "attention norm") + ".weight"), three),
+                self.linear(i, "out", heads, c.width, False),
+                c.heads,
+                c.kv_heads,
+                c.head_size,
+            ),
+            llama.FeedForward(
+                llama.normed(self.norm(self._name(i, "feed-forward norm") + ".weight"), two),
+                self.linear(i, "down", c.hidden, c.width, False),
+            ),
         )
 
 
@@ -173,7 +177,7 @@ def network(files: Files, c: config.LlmConfig) -> Result[llama.Llama, str]:
         loader.fits("rope_freqs.weight", [c.head_size // 2])
     if loader.error != "":
         return Err(loader.error)
-    return Ok(llama.Llama(words, blocks, last, out))
+    return Ok(llama.Llama(words, blocks, llama.normed(last, [out])))
 
 
 ## Loads the file into memory now, on all threads. Otherwise the first question would do it, piece by piece.

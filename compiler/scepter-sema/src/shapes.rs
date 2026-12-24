@@ -466,7 +466,7 @@ const CREATE: [&str; 8] = [
 ];
 
 /// What `orb` itself is written with: several operations of a transformer in one pass (docs/vizier.md).
-const FUSED: [&str; 8] = [
+const FUSED: [&str; 10] = [
     "_gelu",
     "_linear",
     "_layer_norm",
@@ -474,6 +474,8 @@ const FUSED: [&str; 8] = [
     "_attend",
     "_turn",
     "_project",
+    "_project_normed",
+    "_project_gated",
     "_rows",
 ];
 
@@ -487,8 +489,16 @@ const FILES: [&str; 6] = [
     "_touch",
 ];
 /// The operations that take a packed tensor.
-const PACKED: [&str; 7] = [
-    "to_f32", "size", "ndim", "numel", "format", "_project", "_rows",
+const PACKED: [&str; 9] = [
+    "to_f32",
+    "size",
+    "ndim",
+    "numel",
+    "format",
+    "_project",
+    "_rows",
+    "_project_normed",
+    "_project_gated",
 ];
 
 pub fn is_packed(t: &Type) -> bool {
@@ -1382,6 +1392,30 @@ fn rule(c: &mut Call) -> Res<OpCall> {
             };
             let args = vec![q.0, k.0, v.0, causal];
             call("attention", args, vec![], tensor(Prim::F32, q.1))
+        }
+        "_project_normed" => {
+            let [x, norm] = c.f32_tensors(["x", "norm"])?;
+            let eps = c.number("eps")?;
+            let packed = Type::list(tensor(Prim::Packed, vec![Dim::Dyn, Dim::Dyn]));
+            let floats = Type::list(tensor(Prim::F32, vec![Dim::Dyn]));
+            let (w, bias) = (c.typed("weights", &packed)?, c.typed("biases", &floats)?);
+            let mut dims = x.1;
+            if let Some(d) = dims.last_mut() {
+                *d = Dim::Dyn;
+            }
+            let args = vec![x.0, norm.0, eps, w, bias];
+            call("project_normed", args, vec![], tensor(Prim::F32, dims))
+        }
+        "_project_gated" => {
+            let [x] = c.f32_tensors(["x"])?;
+            let (w, s) = c.packed_shape("weight")?;
+            let [bias] = c.f32_tensors(["bias"])?;
+            let mut dims = x.1;
+            if let (Some(d), Some(n)) = (dims.last_mut(), s.first()) {
+                *d = n.clone();
+            }
+            let args = vec![x.0, w, bias.0];
+            call("project_gated", args, vec![], tensor(Prim::F32, dims))
         }
         "_project" => {
             let [x] = c.f32_tensors(["x"])?;

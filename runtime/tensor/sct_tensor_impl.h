@@ -31,6 +31,27 @@ void sct_unmap(void *data, size_t size);
 /* n numbers of a packed format (whole blocks) as f32, and how many bytes they have. */
 void sct_unpack_row(int type, const void *from, int64_t n, float *out);
 int64_t sct_packed_bytes(int type, int64_t n);
+
+/* ---- products with quantized weights (sct_quant.c) ----
+ * A row as whole numbers: x = s * q for every 32 numbers. `a` is |q|, `u` is q + 128, `sum` the sum of the 32
+ * values. */
+typedef struct sct_row8 {
+    int8_t *q;
+    uint8_t *a, *u;
+    float *s, *sum;
+} sct_row8;
+size_t sct_row8_bytes(int64_t k);
+sct_row8 sct_row8_make(const float *x, int64_t k, void *room);
+/* Is there a fast kernel for this format on this processor? */
+bool sct_dot8_known(int type);
+/* One row of weights times x, and the same in the plain way. */
+float sct_dot8(int type, const void *row, int64_t k, const sct_row8 *x);
+float sct_dot8_plain(int type, const void *row, int64_t k, const sct_row8 *x);
+/* 16 rows of weights next to each other, and up to 6 rows of x times all of them. */
+bool sct_tiles_known(int type);
+size_t sct_strip8_bytes(int64_t k);
+void sct_strip8(int type, const void *w, int64_t bytes, int rows, int64_t k, void *strip);
+void sct_tiles8(int type, const void *strip, int64_t k, const sct_row8 *x, int m, float *y, int64_t ldy);
 /* The first item, only to read it: does not wait for a GPU that reads it as well. */
 const void *sct_t_read(sct_tensor t);
 SCT_NORETURN void sct_shape_error(const char *what, const int64_t *a, int na, const int64_t *b, int nb,

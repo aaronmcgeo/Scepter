@@ -46,7 +46,10 @@ static void print_profile(void) {
         int top = 0;
         for (int i = 1; i < PROFILED; i++)
             if (profile[i].ns > profile[top].ns) top = i;
-        if (profile[top].ns * 200 < all || profile[top].ns == 0) return;
+#ifndef SCT_PROFILE_FROM
+#define SCT_PROFILE_FROM 200 /* leave out what took less than this part of the time */
+#endif
+        if (profile[top].ns * SCT_PROFILE_FROM < all || profile[top].ns == 0) return;
         fprintf(stderr, "%10.1f %6.1f %8lld %12lld %8.2f  %.90s\n", (double)profile[top].ns / 1e6,
                 100.0 * (double)profile[top].ns / (double)all, (long long)profile[top].calls,
                 (long long)(profile[top].items / profile[top].calls),
@@ -684,6 +687,7 @@ typedef struct few {
     float *c;
     int64_t m, k, n, a_row, b_bytes; /* from one row of b to the next */
     int type;                        /* of b: SCT_F32 or a packed format */
+    int64_t c_row;
 } few;
 #define FEW_ROWS 16 /* rows of the matrix that one task takes */
 
@@ -701,11 +705,11 @@ static void few_body(void *const *env, int64_t lo, int64_t hi) {
         for (; !direct && i + 4 <= f->m; i += 4) {
             float r[4];
             dots(f->a + i * f->a_row, f->a_row, row, f->k, r);
-            for (int q = 0; q < 4; q++) f->c[(i + q) * f->n + j] = add + r[q];
+            for (int q = 0; q < 4; q++) f->c[(i + q) * f->c_row + j] = add + r[q];
         }
         for (; i < f->m; i++) {
             const float *x = f->a + i * f->a_row;
-            f->c[i * f->n + j] = add + (direct ? dot_bf16(x, b, f->k) : dot(x, row, f->k));
+            f->c[i * f->c_row + j] = add + (direct ? dot_bf16(x, b, f->k) : dot(x, row, f->k));
         }
     }
     if (wide != NULL) sct_buffer_free(wide);
@@ -771,7 +775,7 @@ static sct_tensor matmul(sct_tensor a, sct_tensor b, sct_tensor bias, const sct_
     int64_t work = p.m * p.n * p.k;
     if (a->dtype == SCT_F32 && p.batches == 1 && are_few(p.m, p.n * p.k) && p.a_col == 1 && p.b_row == 1 &&
         work > 4096) {
-        few f = {(const float *)q.a, q.bias, q.b, (float *)q.c, p.m, p.k, p.n, p.a_row, 4 * p.b_col, SCT_F32};
+        few f = {(const float *)q.a, q.bias, q.b, (float *)q.c, p.m, p.k, p.n, p.a_row, 4 * p.b_col, SCT_F32, p.n};
         void *few_env[] = {&f};
         run_tasks(few_body, few_env, (p.n + FEW_ROWS - 1) / FEW_ROWS, work / 8);
         return on_device(r, device);
@@ -1197,18 +1201,26 @@ typedef struct attend {
     float *out, *scores;
 } attend;
 
-/* y = sum over j < n of s[j] * (row j of v) */
+/* y = sum over j < n of s[j] * (row j of v). 64 columns at a time stay in registers for all rows. */
 static void mix_rows(const float *restrict s, strided v, int64_t n, int64_t d, float *restrict y) {
-    memset(y, 0, (size_t)d * sizeof(float));
-    int64_t j = 0;
-    for (; j + 4 <= n; j += 4) {
-        const float *restrict a = v.p + j * v.row, *restrict b = a + v.row, *restrict c = b + v.row, *restrict e = c + v.row;
-        const float s0 = s[j], s1 = s[j + 1], s2 = s[j + 2], s3 = s[j + 3];
-        for (int64_t i = 0; i < d; i++) y[i] += s0 * a[i] + s1 * b[i] + s2 * c[i] + s3 * e[i];
+    int64_t c = 0;
+    for (; c + 8 * LANES <= d; c += 8 * LANES) {
+        vec_f32 a[8];
+        memset(a, 0, sizeof a);
+        for (int64_t j = 0; j < n; j++) {
+            const float *x = v.p + j * v.row + c;
+            _Pragma("GCC unroll 8") for (int i = 0; i < 8; i++) a[i] += s[j] * load(x + i * LANES);
+        }
+        for (int i = 0; i < 8; i++) *(vec_f32 *)(y + c + i * LANES) = a[i];
     }
-    for (; j < n; j++) {
-        const float *restrict a = v.p + j * v.row;
-        for (int64_t i = 0; i < d; i++) y[i] += s[j] * a[i];
+    for (; c + LANES <= d; c += LANES) {
+        vec_f32 a = {0};
+        for (int64_t j = 0; j < n; j++) a += s[j] * load(v.p + j * v.row + c);
+        *(vec_f32 *)(y + c) = a;
+    }
+    for (; c < d; c++) {
+        y[c] = 0;
+        for (int64_t j = 0; j < n; j++) y[c] += s[j] * v.p[j * v.row + c];
     }
 }
 
@@ -1228,7 +1240,10 @@ static void attend_body(void *const *env, int64_t lo, int64_t hi) {
             for (int64_t r = 0; r < h->t; r++) {
                 const int64_t sees = h->at + r + 1;
                 const float *x = q.p + r * q.row;
-                for (int64_t j = 0; j < sees; j++) s[j] = dot(x, k.p + j * k.row, d);
+                /* The rows are short: four keys at a time. */
+                int64_t j = 0;
+                for (; j + 4 <= sees; j += 4) dots(k.p + j * k.row, k.row, x, d, s + j);
+                for (; j < sees; j++) s[j] = dot(x, k.p + j * k.row, d);
                 softmax_row(s, sees, scale);
                 mix_rows(s, v, sees, d, y + r * row);
             }
@@ -1336,6 +1351,7 @@ typedef struct project {
     float *y;
     int64_t m, k, n, bytes, block; /* `block`: rows of w that a task unpacks */
     int type;
+    int64_t y_row;
 } project;
 
 #ifndef SCT_BLOCK
@@ -1375,6 +1391,52 @@ static void pack_bf16(const char *w, int64_t bytes, int64_t k, float *restrict o
         for (int i = 0; i < 16; i++) sct_unpack_row(SCT_BF16, w + i * bytes + 2 * p, 1, out + p * 16 + i);
 }
 
+/* Quantized weights: x as whole numbers of 8 bits (sct_quant.c), and every row of w read once. */
+typedef struct whole {
+    const float *bias;
+    const char *w;
+    float *y;
+    const sct_row8 *rows;
+    int64_t m, k, n, bytes, y_row;
+    int type;
+    bool plain;
+} whole;
+
+static void whole_body(void *const *env, int64_t lo, int64_t hi) {
+    const whole *g = (const whole *)env[0];
+    const int64_t end = hi * FEW_ROWS < g->n ? hi * FEW_ROWS : g->n;
+    for (int64_t j = lo * FEW_ROWS; j < end; j++) {
+        const char *w = g->w + j * g->bytes;
+        const float add = g->bias != NULL ? g->bias[j] : 0;
+        for (int64_t i = 0; i < g->m; i++)
+            g->y[i * g->y_row + j] = add + (g->plain ? sct_dot8_plain : sct_dot8)(g->type, w, g->k, &g->rows[i]);
+    }
+}
+
+/* The same for many rows of x: a task lays 16 rows of w side by side and multiplies them with all of x. */
+#ifndef SCT_TILES_FROM
+#define SCT_TILES_FROM 3 /* rows of x; fewer do not pay for laying out w */
+#endif
+static void tiles_body(void *const *env, int64_t lo, int64_t hi) {
+    const whole *g = (const whole *)env[0];
+    void *strip = sct_buffer_new(sct_strip8_bytes(g->k));
+    for (int64_t t = lo; t < hi; t++) {
+        const int64_t j = 16 * t, n = g->n - j < 16 ? g->n - j : 16;
+        sct_strip8(g->type, g->w + j * g->bytes, g->bytes, (int)n, g->k, strip);
+        for (int64_t i = 0; i < g->m; i += 6) {
+            const int m = g->m - i < 6 ? (int)(g->m - i) : 6;
+            float last[6 * 16], *y = n == 16 ? g->y + i * g->y_row + j : last;
+            const int64_t ldy = n == 16 ? g->y_row : 16;
+            sct_tiles8(g->type, strip, g->k, &g->rows[i], m, y, ldy);
+            for (int r = 0; r < m; r++) {
+                float *to = g->y + (i + r) * g->y_row + j;
+                for (int64_t c = 0; c < n; c++) to[c] = y[r * ldy + c] + (g->bias != NULL ? g->bias[j + c] : 0);
+            }
+        }
+    }
+    sct_buffer_free(strip);
+}
+
 static void project_left(void *const *env, int64_t lo, int64_t hi) {
     const project *g = (const project *)env[0];
     const int64_t end = hi * MR < g->m ? hi * MR : g->m;
@@ -1392,25 +1454,94 @@ static void project_body(void *const *env, int64_t lo, int64_t hi) {
             for (; i + 16 <= n; i += 16) pack_bf16(g->w + (j + i) * g->bytes, g->bytes, g->k, right + i * g->k);
         for (int64_t q = i; q < n; q++) sct_unpack_row(g->type, g->w + (j + q) * g->bytes, g->k, rows + q * g->k);
         pack_right(right + i * g->k, (strided){rows + i * g->k, 1, g->k}, g->k, n - i);
-        product_packed(g->m, g->k, n, g->left, right, g->k, g->y + j, g->n, false);
+        product_packed(g->m, g->k, n, g->left, right, g->k, g->y + j, g->y_row, false);
         if (g->bias == NULL) continue;
         for (int64_t i = 0; i < g->m; i++)
-            for (int64_t c = 0; c < n; c++) g->y[i * g->n + j + c] += g->bias[j + c];
+            for (int64_t c = 0; c < n; c++) g->y[i * g->y_row + j + c] += g->bias[j + c];
     }
     sct_buffer_free(rows);
 }
 
-sct_tensor sct_t_project(sct_tensor x, sct_tensor w, sct_tensor bias, const sct_loc *loc) {
-    need_f32(x, loc), need_f32(bias, loc);
-    if (x->ndim == 0 || w->ndim != 2 || w->shape[1] != x->shape[x->ndim - 1])
-        sct_shape_error("the weights do not fit", x->shape, x->ndim, w->shape, w->ndim, loc);
-    const int64_t n = w->shape[0], k = w->shape[1], m = k > 0 ? sct_t_numel(x) / k : 0;
-    const bool biased = sct_t_numel(bias) > 0;
-    if (biased && (bias->ndim != 1 || bias->shape[0] != n))
-        sct_shape_error("a bias needs one item per output", w->shape, w->ndim, bias->shape, bias->ndim, loc);
+/* What happens to a row of x before it is multiplied. */
+enum { AS_IT_IS, NORMED, GATED };
+
+typedef struct prepare {
+    const float *x, *norm;
+    float eps, *to; /* NULL: the row stays as it is */
+    char *room;     /* for whole numbers, or NULL */
+    sct_row8 *rows;
+    int64_t from, k, each; /* numbers of a row before and after; bytes of `room` for a row */
+    int how;
+} prepare;
+
+static void prepare_body(void *const *env, int64_t lo, int64_t hi) {
+    const prepare *g = (const prepare *)env[0];
+    for (int64_t i = lo; i < hi; i++) {
+        const float *restrict x = g->x + i * g->from;
+        const float *row = x;
+        if (g->how == NORMED) { /* RMSNorm: x * norm / sqrt(mean(x * x) + eps) */
+            float *restrict y = g->to + i * g->k;
+            const float *restrict w = g->norm;
+            const float scale = 1.0f / sqrtf(dot(x, x, g->k) / (float)g->k + g->eps);
+            for (int64_t j = 0; j < g->k; j++) y[j] = x[j] * scale * w[j];
+            row = y;
+        } else if (g->how == GATED) { /* silu(first half) * second half */
+            float *restrict y = g->to + i * g->k;
+            const float *restrict u = x + g->k;
+            SCT_LOOP
+            for (int64_t j = 0; j < g->k; j++) y[j] = x[j] / (1.0f + sct_k_exp_f32(-x[j])) * u[j];
+            row = y;
+        }
+        if (g->room != NULL) g->rows[i] = sct_row8_make(row, g->k, g->room + i * g->each);
+    }
+}
+
+/* Several loops as one: threads are woken and waited for once. */
+#define MOST_PARTS 4
+typedef struct part {
+    sct_par_body body;
+    void *env[1];
+    int64_t tasks;
+    union {
+        few f;
+        whole w;
+        project p;
+    } as;
+} part;
+
+static void parts_body(void *const *env, int64_t lo, int64_t hi) {
+    const part *p = (const part *)env[0];
+    for (int64_t first = 0; first < hi; first += p->tasks, p++) {
+        const int64_t a = lo > first ? lo - first : 0, b = hi - first < p->tasks ? hi - first : p->tasks;
+        if (a < b) p->body(p->env, a, b);
+    }
+}
+
+/* Each row of x, prepared once, times every matrix: their results stand next to each other. */
+static sct_tensor project_all(sct_tensor x, int how, sct_tensor norm, double eps, sct_tensor *w, int64_t count,
+                              sct_tensor *bias, const sct_loc *loc) {
+    need_f32(x, loc);
+    if (count < 1 || count > MOST_PARTS) sct_shape_error("one to four matrices at once", &count, 1, NULL, 0, loc);
+    const int64_t k = w[0]->ndim == 2 ? w[0]->shape[1] : -1, from = how == GATED ? 2 * k : k;
+    int64_t n = 0;
+    for (int64_t i = 0; i < count; i++) {
+        if (x->ndim == 0 || w[i]->ndim != 2 || w[i]->shape[1] != k || x->shape[x->ndim - 1] != from)
+            sct_shape_error("the weights do not fit", x->shape, x->ndim, w[i]->shape, w[i]->ndim, loc);
+        need_f32(bias[i], loc);
+        if (sct_t_numel(bias[i]) > 0 && (bias[i]->ndim != 1 || bias[i]->shape[0] != w[i]->shape[0]))
+            sct_shape_error("a bias needs one item per output", w[i]->shape, w[i]->ndim, bias[i]->shape, bias[i]->ndim, loc);
+        n += w[i]->shape[0];
+    }
+    if (how == NORMED) {
+        need_f32(norm, loc);
+        if (norm->ndim != 1 || norm->shape[0] != k)
+            sct_shape_error("the norm does not fit", x->shape, x->ndim, norm->shape, norm->ndim, loc);
+    }
+    const int64_t m = k > 0 ? sct_t_numel(x) / from : 0;
 #ifdef SCT_PROFILE
     char label[64];
-    snprintf(label, sizeof label, "project [%lld, %lld] by [%lld, %lld]", (long long)m, (long long)k, (long long)n, (long long)k);
+    snprintf(label, sizeof label, "project [%lld, %lld] by %lld: [%lld, %lld]", (long long)m, (long long)k,
+             (long long)count, (long long)n, (long long)k);
 #endif
     SCT_TIME(label, m * n * k);
     int64_t shape[SCT_MAX_DIMS];
@@ -1421,24 +1552,81 @@ sct_tensor sct_t_project(sct_tensor x, sct_tensor w, sct_tensor bias, const sct_
         memset(r->st->ptr, 0, r->st->bytes);
         return r;
     }
-    sct_tensor from = flat(x), b = flat(bias);
-    const float *add = biased ? (const float *)sct_t_read(b) : NULL;
-    const char *p = (const char *)w->st->ptr + w->offset;
-    const int64_t bytes = sct_packed_bytes(w->dtype, k);
-    const int type = w->dtype == SCT_PACKED_F32 && (uintptr_t)p % 4 == 0 ? SCT_F32 : w->dtype;
-    if (m <= SCT_FEW_PACKED) {
-        few f = {(const float *)sct_t_read(from), add, p, (float *)r->st->ptr, m, k, n, k, bytes, type};
-        void *env[] = {&f};
-        run_tasks(few_body, env, (n + FEW_ROWS - 1) / FEW_ROWS, m * n * k / 8);
-    } else {
-        float *left = (float *)sct_buffer_new((size_t)(up(m, MR) * k) * sizeof(float));
-        project g = {(const float *)sct_t_read(from), left, add, p, (float *)r->st->ptr, m, k, n, bytes, block_rows(k), w->dtype};
-        void *env[] = {&g};
-        run_tasks(project_left, env, (m + MR - 1) / MR, m * k);
-        run_tasks(project_body, env, (n + g.block - 1) / g.block, m * n * k / 8);
-        sct_buffer_free(left);
+    part parts[MOST_PARTS];
+    sct_tensor flat_x = flat(x), flat_norm = how == NORMED ? flat(norm) : NULL, flat_bias[MOST_PARTS];
+    int types[MOST_PARTS];
+    bool whole_numbers = false, others = false;
+    for (int64_t i = 0; i < count; i++) {
+        const char *p = (const char *)w[i]->st->ptr + w[i]->offset;
+        types[i] = w[i]->dtype == SCT_PACKED_F32 && (uintptr_t)p % 4 == 0 ? SCT_F32 : w[i]->dtype;
+        if (sct_dot8_known(types[i])) whole_numbers = true;
+        else others = true;
+        flat_bias[i] = flat(bias[i]);
     }
-    sct_drop(&from->hdr);
-    sct_drop(&b->hdr);
+
+    /* 1. The rows of x. */
+    const int64_t each = whole_numbers ? (int64_t)(sct_row8_bytes(k) + 63) / 64 * 64 : 0;
+    const int64_t floats = how == AS_IT_IS ? 0 : m * k * (int64_t)sizeof(float);
+    char *buffer = (char *)sct_buffer_new((size_t)(floats + m * (each + (int64_t)sizeof(sct_row8))));
+    prepare g = {(const float *)sct_t_read(flat_x), flat_norm != NULL ? (const float *)sct_t_read(flat_norm) : NULL, (float)eps,
+                 how == AS_IT_IS ? NULL : (float *)(void *)buffer, whole_numbers ? buffer + floats : NULL,
+                 (sct_row8 *)(void *)(buffer + floats + m * each), from, k, each, how};
+    void *env[] = {&g};
+    if (how != AS_IT_IS || whole_numbers) run_tasks(prepare_body, env, m, m * k);
+    const float *rows = how == AS_IT_IS ? g.x : g.to;
+    float *left = NULL;
+    if (others && m > SCT_FEW_PACKED) {
+        left = (float *)sct_buffer_new((size_t)(up(m, MR) * k) * sizeof(float));
+        project q = {.x = rows, .left = left, .m = m, .k = k};
+        void *left_env[] = {&q};
+        run_tasks(project_left, left_env, (m + MR - 1) / MR, m * k);
+    }
+
+    /* 2. All matrices, in one loop. */
+    int64_t at = 0, tasks = 0;
+    for (int64_t i = 0; i < count; i++) {
+        part *q = &parts[i];
+        const int64_t outputs = w[i]->shape[0], bytes = sct_packed_bytes(w[i]->dtype, k);
+        const float *add = sct_t_numel(bias[i]) > 0 ? (const float *)sct_t_read(flat_bias[i]) : NULL;
+        const char *p = (const char *)w[i]->st->ptr + w[i]->offset;
+        float *y = (float *)r->st->ptr + at;
+        q->env[0] = &q->as;
+        q->tasks = (outputs + FEW_ROWS - 1) / FEW_ROWS;
+        if (sct_dot8_known(types[i])) {
+            q->as.w = (whole){add, p, y, g.rows, m, k, outputs, bytes, n, types[i], use_reference()};
+            q->body = m >= SCT_TILES_FROM && sct_tiles_known(types[i]) && !use_reference() ? tiles_body : whole_body;
+        } else if (left == NULL) {
+            q->as.f = (few){rows, add, p, y, m, k, outputs, k, bytes, types[i], n};
+            q->body = few_body;
+        } else {
+            q->as.p = (project){rows, left, add, p, y, m, k, outputs, bytes, block_rows(k), w[i]->dtype, n};
+            q->body = project_body;
+            q->tasks = (outputs + q->as.p.block - 1) / q->as.p.block;
+        }
+        at += outputs;
+        tasks += q->tasks;
+    }
+    void *all[] = {parts};
+    run_tasks(parts_body, all, tasks, m * n * k / 8);
+
+    if (left != NULL) sct_buffer_free(left);
+    sct_buffer_free(buffer);
+    for (int64_t i = 0; i < count; i++) sct_drop(&flat_bias[i]->hdr);
+    if (flat_norm != NULL) sct_drop(&flat_norm->hdr);
+    sct_drop(&flat_x->hdr);
     return on_device(r, x->st->device);
+}
+
+sct_tensor sct_t_project(sct_tensor x, sct_tensor w, sct_tensor bias, const sct_loc *loc) {
+    return project_all(x, AS_IT_IS, NULL, 0, &w, 1, &bias, loc);
+}
+
+sct_tensor sct_t_project_gated(sct_tensor x, sct_tensor w, sct_tensor bias, const sct_loc *loc) {
+    return project_all(x, GATED, NULL, 0, &w, 1, &bias, loc);
+}
+
+sct_tensor sct_t_project_normed(sct_tensor x, sct_tensor norm, double eps, sct_tensor *w, int64_t count,
+                                sct_tensor *bias, int64_t biases, const sct_loc *loc) {
+    if (biases != count) sct_shape_error("every matrix needs a bias, if only an empty one", &count, 1, &biases, 1, loc);
+    return project_all(x, NORMED, norm, eps, w, count, bias, loc);
 }

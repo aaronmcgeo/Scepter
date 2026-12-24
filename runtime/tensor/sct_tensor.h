@@ -184,6 +184,11 @@ sct_tensor sct_t_unpack(sct_tensor t);
  * is none (sct_kernels.c). */
 sct_tensor sct_t_rows(sct_tensor w, sct_tensor index, const sct_loc *loc);
 sct_tensor sct_t_project(sct_tensor x, sct_tensor w, sct_tensor bias, const sct_loc *loc);
+/* The same after an RMSNorm of x, with up to four matrices in one pass (their results stand next to each other);
+ * and for silu(first half of x) * second half. */
+sct_tensor sct_t_project_normed(sct_tensor x, sct_tensor norm, double eps, sct_tensor *w, int64_t count,
+                                sct_tensor *bias, int64_t biases, const sct_loc *loc);
+sct_tensor sct_t_project_gated(sct_tensor x, sct_tensor w, sct_tensor bias, const sct_loc *loc);
 
 /* ---- for gradients (sct_grad.c); NULL stands for zero ---- */
 

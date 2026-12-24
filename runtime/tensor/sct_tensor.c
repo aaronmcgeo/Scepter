@@ -991,6 +991,15 @@ sct_tensor sct_t_argmax(sct_tensor a, int64_t axis, const sct_loc *loc) {
     for (int64_t i = 0; w.left > 0; i++, walk_next(&w)) {
         int64_t best = 0;
         double top = get(p, a->dtype, w.at[0]);
+        if (a->dtype == SCT_F32 && a->stride[k] == 1 && top == top) {
+            /* First the largest item, many at a time; then where it is. */
+            const float *x = (const float *)p + w.at[0];
+            float most = x[0];
+            for (int64_t j = 1; j < a->shape[k]; j++) most = x[j] > most ? x[j] : most;
+            while (x[best] != most) best++;
+            ((int64_t *)r->st->ptr)[i] = best;
+            continue;
+        }
         for (int64_t j = 1; j < a->shape[k]; j++) {
             double x = get(p, a->dtype, w.at[0] + j * a->stride[k]);
             if (x > top) {
