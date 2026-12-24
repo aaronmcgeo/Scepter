@@ -3,16 +3,18 @@
 1. small: files made here, with every format and every kind of metadata, against the readers of the
    `gguf` and `safetensors` packages. Every number of every tensor is compared.
 2. fuzz: damaged copies of those files. Each has to load or give an error E06xx, in 2 seconds.
-3. real: the models of tools/download_models.py that are there.
+3. tokens: the tokenizer against `tokenizers` (tools/llm_tokens.py), with small tokenizers made
+   here, damaged ones, and those of the models that are there.
+4. real: the models of tools/download_models.py that are there.
 
-Usage: python tools/llm_test.py [--fuzz N] [--seed N] [--only small|fuzz|real] [--release]
+Usage: python tools/llm_test.py [--fuzz N] [--seed N] [--only small|fuzz|tokens|real] [--release]
+                                [--speed]     (--speed: with --release, against `tokenizers`)
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import os
 import random
 import re
 import struct
@@ -25,14 +27,13 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import gguf
+import llm_tokens
 import numpy as np
 from gguf import GGMLQuantizationType as Q
 from gguf import GGUFReader, GGUFValueType
+from llm_common import MODELS, ROOT, build, check, failed, run
 from safetensors.numpy import load_file, save_file
 
-ROOT = Path(__file__).resolve().parent.parent
-MODELS = Path(os.environ.get("SCEPTER_MODELS", ROOT.parent / "scepter-models"))
-EXE = ".exe" if os.name == "nt" else ""
 FORMATS = {
     Q.F32: "f32",
     Q.F16: "f16",
@@ -45,22 +46,6 @@ FORMATS = {
     Q.Q5_0: "q5_0",
     Q.Q5_1: "q5_1",
 }
-failed: list[str] = []
-
-
-def check(ok: bool, what: str) -> None:
-    if not ok:
-        failed.append(what)
-        print(f"FAIL  {what}")
-
-
-def build(name: str, release: bool) -> Path:
-    out = ROOT / ".scepter-build" / "llm" / f"{name}{EXE}"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    compiler = ROOT / "target" / "debug" / f"scepter{EXE}"
-    cmd = [str(compiler), "build", f"tests/llm/{name}.scep", "-o", str(out)]
-    subprocess.run([*cmd, *(["--release"] if release else [])], cwd=ROOT, check=True)
-    return out
 
 
 # ---- files made here ----
@@ -143,15 +128,6 @@ def small_safetensors(path: Path) -> None:
 def records(path: Path) -> list[list[str]]:
     text = path.read_bytes().decode("utf-8")
     return [r.split("\x01") for r in text.split("\x02")[:-1]]
-
-
-def run(exe: Path, *args: object, timeout: float = 600) -> str:
-    cmd = [str(exe), *map(str, args)]
-    r = subprocess.run(cmd, capture_output=True, timeout=timeout, cwd=ROOT)
-    out = r.stdout.decode("utf-8", "replace") + r.stderr.decode("utf-8", "replace")
-    if r.returncode != 0:
-        raise RuntimeError(f"exit code {r.returncode}: {out[-500:]}")
-    return out
 
 
 def fields_of(reader: GGUFReader, key: str) -> list[str] | None:
@@ -461,7 +437,7 @@ def real(exe: Path, tmp: Path) -> None:
             compare_gguf if path.suffix == ".gguf" else compare_safetensors
         )
         print(f"{path.parent.name}/{path.name}:", compare(exe, path, tmp, False), flush=True)
-    for folder in sorted({p.parent for p in files if p.suffix == ".safetensors"}):
+    for folder in sorted(p.parent for p in MODELS.glob("*/config.json")):
         same_model = sorted((MODELS / f"{folder.name}-gguf").glob("*.gguf"))
         compare_config(exe, folder, same_model, tmp)
     if files:
@@ -480,11 +456,14 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--fuzz", type=int, default=1000)
     ap.add_argument("--seed", type=int, default=1)
-    ap.add_argument("--only", choices=["small", "fuzz", "real"])
+    ap.add_argument("--only", choices=["small", "fuzz", "tokens", "real"])
+    ap.add_argument("--speed", action="store_true")
+    ap.add_argument("--no-models", action="store_true", help="tokens: only what is made here")
     ap.add_argument("--release", action="store_true")
     args = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
     exe = build("files", args.release)
+    tokens = build("tokens", args.release)
     with tempfile.TemporaryDirectory(prefix="scepter llm ") as d:
         tmp = Path(d)
         small_gguf(tmp / "small.gguf")
@@ -492,6 +471,11 @@ def main() -> int:
             small(exe, tmp)
         if args.only in (None, "fuzz"):
             fuzz(exe, tmp, args.fuzz, args.seed)
+        if args.only in (None, "tokens"):
+            llm_tokens.small(tokens, tmp)
+            llm_tokens.fuzz(tokens, tmp, max(args.fuzz // 4, 1), args.seed, damage)
+            if not args.no_models:
+                llm_tokens.real(tokens, tmp, args.speed)
         if args.only in (None, "real"):
             real(exe, tmp)
     print("llm_test:", f"{len(failed)} failed" if failed else "all passed")

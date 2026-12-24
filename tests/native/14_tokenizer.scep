@@ -1,0 +1,70 @@
+# Shows: words, the normal form NFC, a tokenizer from JSON, text that arrives in pieces, and chat templates.
+# The comparison with other tokenizers is in tools/llm_tokens.py.
+
+from orb.text import bpe, chat_template, pretokenize, unicode
+
+
+def words(rules: i64, text: str) -> list[str]:
+    s = pretokenize.Splitter(rules, unicode.kinds())
+    out: list[str] = []
+    i = 0
+    n = __str_byte_len(text)
+    while i < n:
+        end = s.next(text, i, n)
+        out.append(__str_slice(text, i, end))
+        i = end
+    return out
+
+
+## A tokenizer with a few tokens. `Ġ` is a space, `Ã` and `©` are the two bytes of `é`.
+def tiny() -> str:
+    text = "{\"added_tokens\": [{\"id\": 9, \"content\": \"<|end|>\", \"special\": true}], \"normalizer\": null, "
+    text += "\"pre_tokenizer\": {\"pretokenizers\": [{\"type\": \"Digits\", \"individual_digits\": true}, "
+    text += "{\"type\": \"ByteLevel\", \"add_prefix_space\": false, \"use_regex\": true}]}, \"model\": {\"type\": \"BPE\", "
+    text += "\"vocab\": {\"a\": 0, \"b\": 1, \"c\": 2, \"Ġ\": 3, \"Ã\": 4, \"©\": 5, \"bc\": 6, \"ab\": 7, \"Ġa\": 8}, "
+    text += "\"merges\": [\"b c\", [\"a\", \"b\"], \"Ġ a\"]}}"
+    return text
+
+
+def main():
+    print(words(pretokenize.SMOLLM, "it's  12 x"))  # expect: ["it", "'s", "  ", "1", "2", " x"]
+    print(words(pretokenize.LLAMA3, "IT'S  1234 x!\n\n y"))  # expect: ["IT", "'S", " ", " ", "123", "4", " x", "!\n\n", " y"]
+    print(words(pretokenize.QWEN2, "12 (x)  "))  # expect: ["1", "2", " (", "x", ")", "  "]
+
+    f = unicode.nfc()
+    marks = "e" + __str_char(769) + " " + __str_char(4370) + __str_char(4449) + __str_char(4523)
+    print(len(marks), f.normalize(marks))  # expect: 6 é 한
+
+    match bpe.from_json(tiny()):
+        case Err(e):
+            print(e)
+        case Ok(t):
+            # `b c` was learned before `a b`, so `abc` is not `ab c`.
+            print(t.encode("abc ab<|end|>aé"))  # expect: [0, 6, 3, 7, 9, 0, 4, 5]
+            print(t.encode_plain("a<|end|>"))  # expect: [0]
+            print(t.decode([0, 6, 3, 4, 5, 9, 4]))  # expect: abc é<|end|>�
+            s = t.stream()
+            print(
+                "[" + s.put(4) + "]",
+                "[" + s.put(5) + "]",
+                "[" + s.put(4) + "]",
+                "[" + s.finish() + "]",
+            )  # expect: [] [é] [] [�]
+    match bpe.from_json("{}"):
+        case Err(e):
+            print(e)  # expect: E0607: unsupported tokenizer: only those of Llama 3, Qwen2 and SmolLM2 are
+        case Ok(_):
+            print("loaded")
+
+    c = chat_template.ChatTemplate(True, "")
+    print(c.render([chat_template.Message("user", "  hi ")], True, "24 Dec 2026"))
+    # expect: <|start_header_id|>system<|end_header_id|>
+    # expect:
+    # expect: Cutting Knowledge Date: December 2023
+    # expect: Today Date: 24 Dec 2026
+    # expect:
+    # expect: <|eot_id|><|start_header_id|>user<|end_header_id|>
+    # expect:
+    # expect: hi<|eot_id|><|start_header_id|>assistant<|end_header_id|>
+    # expect:
+    # expect:

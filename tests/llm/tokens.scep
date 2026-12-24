@@ -1,0 +1,140 @@
+# The tokenizer, for tools/llm_test.py to compare with Hugging Face `tokenizers`.
+#
+#     tokens <model.gguf or tokenizer.json> cases <texts> <out>    the tokens of every text, and whether decoding gives
+#                                                                  it back. Texts end with the character 2.
+#     tokens <model> words <texts> <out>                           the words that the texts are cut into
+#     tokens <model> chat <conversations> <out>                    conversations as the chat template writes them
+#     tokens <model> speed <text>                                  how fast it is
+#     tokens <model> touch <file>                                  encode and decode a file that may be damaged
+
+from orb.io import gguf
+from orb.text import bpe, chat_template
+from std import env, fs, time
+from std.string import ends_with, join, split
+
+
+def _read(path: str) -> str:
+    match fs.read_text(path):
+        case Ok(text):
+            return text
+        case Err(e):
+            print(e)
+            env.exit(1)
+            return ""
+
+
+def _write(path: str, text: str):
+    match fs.write_text(path, text):
+        case Ok(_):
+            pass
+        case Err(e):
+            print(e)
+            env.exit(1)
+
+
+def _load(path: str) -> Result[bpe.Tokenizer, str]:
+    if ends_with(path, ".json"):
+        return bpe.from_json(_read(path))
+    match gguf.read(path):
+        case Ok(g):
+            return bpe.from_gguf(g)
+        case Err(e):
+            return Err(e)
+
+
+def _numbers(tokens: list[i64]) -> str:
+    out: list[str] = []
+    for t in tokens:
+        out.append(str(t))
+    return join(out, " ")
+
+
+## One token at a time gives the same text as all at once.
+def _streamed(t: bpe.Tokenizer, tokens: list[i64]) -> str:
+    s = t.stream()
+    out = ""
+    for x in tokens:
+        out += s.put(x)
+    return out + s.finish()
+
+
+def _cases(t: bpe.Tokenizer, texts: list[str]) -> str:
+    out = ["start " + str(t.bos) + " " + str(t.eos) + " " + str(t.add_bos) + " " + str(t.add_eos)]
+    for text in texts:
+        tokens = t.encode(text)
+        back = t.decode(tokens)
+        same = "same" if _streamed(t, tokens) == back else "different"
+        out.append(
+            join([_numbers(tokens), _numbers(t.encode_plain(text)), back, same], __str_char(1))
+        )
+    return join(out, __str_char(2))
+
+
+def _words(t: bpe.Tokenizer, texts: list[str]) -> str:
+    out: list[str] = []
+    for text in texts:
+        words: list[str] = []
+        i = 0
+        n = __str_byte_len(text)
+        while i < n:
+            end = t.splitter.next(text, i, n)
+            words.append(__str_slice(text, i, end))
+            i = end
+        out.append(join(words, __str_char(1)))
+    return join(out, __str_char(2))
+
+
+## Conversations: role, 1, content, 1, role, 1, content ... The first field says whether an answer comes next.
+def _chat(template: str, conversations: list[str]) -> str:
+    match chat_template.recognize(template):
+        case Some(c):
+            out: list[str] = []
+            for text in conversations:
+                fields = split(text, __str_char(1))
+                messages: list[chat_template.Message] = []
+                for i in range(1, len(fields) - 1, 2):
+                    messages.append(chat_template.Message(fields[i], fields[i + 1]))
+                out.append(c.render(messages, fields[0] == "answer", "24 Dec 2026"))
+            return join(out, __str_char(2))
+        case Nothing:
+            return "unknown template"
+
+
+def _speed(t: bpe.Tokenizer, text: str):
+    count = 0
+    best = 1.0e30
+    for _ in range(5):
+        t.recent.clear()
+        t.older.clear()
+        w = time.stopwatch()
+        count = len(t.encode(text))
+        best = min(best, w.elapsed_ms())
+    tokens = t.encode(text)
+    w = time.stopwatch()
+    n = len(t.decode(tokens))
+    print(best, w.elapsed_ms(), count, n)
+
+
+def main():
+    args = env.args()
+    w = time.stopwatch()
+    match _load(args[0]):
+        case Err(e):
+            print(e)
+        case Ok(t):
+            if args[1] == "speed":
+                print(w.elapsed_ms())
+                _speed(t, _read(args[2]))
+            elif args[1] == "cases":
+                _write(args[3], _cases(t, split(_read(args[2]), __str_char(2))))
+            elif args[1] == "words":
+                _write(args[3], _words(t, split(_read(args[2]), __str_char(2))))
+            elif args[1] == "chat":
+                match gguf.read(args[0]):
+                    case Ok(g):
+                        texts = split(_read(args[2]), __str_char(2))
+                        _write(args[3], _chat(g.text("tokenizer.chat_template", ""), texts))
+                    case Err(e):
+                        print(e)
+            else:
+                print("ok", len(t.decode(t.encode(_read(args[2])))))

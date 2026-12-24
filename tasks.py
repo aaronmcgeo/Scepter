@@ -110,8 +110,8 @@ def orb_test(args: list[str]) -> None:
 
 
 def llm_test(args: list[str]) -> None:
-    """Model files against the reference readers, and damaged files. With the models of
-    tools/download_models.py if they are there. --only small|fuzz|real, --fuzz N, --release."""
+    """Model files and tokenizers against the reference ones, and damaged files. With the models of
+    tools/download_models.py if they are there. --only small|fuzz|tokens|real, --fuzz N."""
     run("cargo", "build", "-p", "scepter-driver")
     run(py(), str(ROOT / "tools" / "llm_test.py"), *args)
 
@@ -303,7 +303,7 @@ TASKS: dict[str, tuple[Callable[[list[str]], None], str]] = {
         "the Rust compiler against the prototype (front end now; more per milestone)",
     ),
     "memory": (memory, "RC fuzzing: random programs must be leak-free and match the prototype"),
-    "llm-test": (llm_test, "model files and language models (--only small|fuzz|real)"),
+    "llm-test": (llm_test, "model files and language models (--only small|fuzz|tokens|real)"),
     "gpu-test": (gpu_test, "the Vulkan back end (--quick, --device NAME)"),
     "lsp-test": (lsp_test, "the language server (--long: optimized, more fuzzing, latency)"),
     "ext-test": (ext_test, "the VS Code extension, in a real VS Code (needs Node.js)"),

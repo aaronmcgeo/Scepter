@@ -6,7 +6,7 @@ SHA-256 is right is not fetched again, and a download that was interrupted goes 
 stopped.
 
 Usage: python tools/download_models.py [--list] [--docs] [name ...]
-       Without names: the models of the tests (`small`).
+       Without names: the files that the tests in CI use (`small`).
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ class Model:
     revision: str
     license: str
     files: tuple[str, ...]
-    small: bool = False
+    small: tuple[str, ...] = ()  # the files that the tests in CI use
 
 
 SMOL, QWEN, LLAMA = "SmolLM2-135M-Instruct", "Qwen2.5-0.5B-Instruct", "Llama-3.2-1B-Instruct"
@@ -45,7 +45,7 @@ SET = [
         "12fd25f773",
         "Apache-2.0",
         ("model.safetensors", *JSON),
-        small=True,
+        small=("model.safetensors", *JSON),
     ),
     Model(
         "smollm2-135m-gguf",
@@ -54,7 +54,7 @@ SET = [
         "09816acd5d",
         "Apache-2.0",
         (f"{SMOL}-Q8_0.gguf", f"{SMOL}-Q4_0.gguf", f"{SMOL}-Q4_K_M.gguf"),
-        small=True,
+        small=(f"{SMOL}-Q8_0.gguf", f"{SMOL}-Q4_0.gguf", f"{SMOL}-Q4_K_M.gguf"),
     ),
     Model(
         "qwen2.5-0.5b",
@@ -63,6 +63,7 @@ SET = [
         "7ae557604a",
         "Apache-2.0",
         ("model.safetensors", *JSON),
+        small=JSON,
     ),
     Model(
         "qwen2.5-0.5b-gguf",
@@ -71,6 +72,15 @@ SET = [
         "9217f5db79",
         "Apache-2.0",
         (f"{QWEN.lower()}-q4_k_m.gguf",),
+    ),
+    Model(
+        "llama-3.2-1b",
+        "the tokenizer and configuration of the main target",
+        f"unsloth/{LLAMA}",
+        "5a8abab4a5",
+        "Llama 3.2 Community License",
+        JSON,
+        small=JSON,
     ),
     Model(
         "llama-3.2-1b-gguf",
@@ -91,14 +101,14 @@ def digest(path: Path) -> str:
     return h.hexdigest()
 
 
-def fetch(model: Model) -> list[tuple[str, int, str]]:
+def fetch(model: Model, files: tuple[str, ...]) -> list[tuple[str, int, str]]:
     """The files of a model with their size and hash, after making sure that they are there."""
     from huggingface_hub import HfApi, hf_hub_download
 
     info = HfApi().model_info(model.repo, revision=model.revision, files_metadata=True)
     there = {s.rfilename: s for s in info.siblings or []}
     rows = []
-    for name in (*model.files, *(c for c in CHAT if c in there)):
+    for name in (*files, *(c for c in CHAT if c in there)):
         about, path = there[name], MODELS / model.name / name
         want = about.lfs.sha256 if about.lfs else None
         if not path.is_file() or path.stat().st_size != about.size:
@@ -151,7 +161,8 @@ def main() -> int:
     # Nothing in the user's profile: the system disk may be small.
     os.environ.setdefault("HF_HOME", str(MODELS / ".cache"))
     os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
-    found = {m.name: fetch(m) for m in chosen}
+    every = args.docs or bool(args.names)
+    found = {m.name: fetch(m, m.files if every else m.small) for m in chosen}
     for name, rows in found.items():
         print(f"{name}: {len(rows)} files, {sum(r[1] for r in rows) / 1e6:.0f} MB, all as expected")
     if args.docs:

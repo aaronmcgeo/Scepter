@@ -7,7 +7,7 @@ safetensors
 gguf
 huggingface_hub
 psutil
-tokenizers
+tokenizers==0.23.3  # stdlib/orb/text/unicode_data.scep is made from its answers (tools/unicode_tables.py)
 transformers
 # Brand assets (tools/brand.py; it also needs `pip install playwright`, and Chrome).
 fonttools
