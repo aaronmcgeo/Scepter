@@ -21,6 +21,7 @@
 #include <psapi.h>
 #else
 #include <pthread.h>
+#include <sched.h>
 #include <signal.h>
 #include <sys/resource.h>
 #include <unistd.h>
@@ -1440,7 +1441,20 @@ static void pool_signal_all(pthread_cond_t *c) { pthread_cond_broadcast(c); }
 #ifndef SCT_SPLIT
 #define SCT_SPLIT 8
 #endif
-static inline void spin_pause(void) {
+/* A laptop on battery parks most of its cores, and other programs use some: then there can be more threads than cores.
+ * A thread that waits must not keep the core from the one it waits for, so it offers it every SCT_OFFER turns. */
+#ifndef SCT_OFFER
+#define SCT_OFFER 8
+#endif
+static inline void spin_pause(int turn) {
+    if (turn % SCT_OFFER == SCT_OFFER - 1) {
+#ifdef _WIN32
+        SwitchToThread();
+#else
+        sched_yield();
+#endif
+        return;
+    }
 #if defined(__x86_64__) || defined(__i386__)
     __builtin_ia32_pause();
 #elif defined(__aarch64__)
@@ -1577,7 +1591,7 @@ static void worker_loop(int me) {
 #endif
     for (;;) {
         int spins = 0;
-        while (__atomic_load_n(&job.round, __ATOMIC_ACQUIRE) == seen && spins++ < SPINS) spin_pause();
+        while (__atomic_load_n(&job.round, __ATOMIC_ACQUIRE) == seen && spins++ < SPINS) spin_pause(spins);
         if (__atomic_load_n(&job.round, __ATOMIC_ACQUIRE) == seen) {
             pool_lock();
             while (__atomic_load_n(&job.round, __ATOMIC_ACQUIRE) == seen) pool_wait(&pool_wake);
@@ -1616,6 +1630,8 @@ static void *worker_main(void *me) {
 static int logical_cores(void) {
 #ifdef _WIN32
     DWORD n = GetActiveProcessorCount(ALL_PROCESSOR_GROUPS);
+    DWORD_PTR mine = 0, all = 0; /* the program can be restricted to some of them */
+    if (n <= 64 && GetProcessAffinityMask(GetCurrentProcess(), &mine, &all) && mine != 0) n = (DWORD)__builtin_popcountll(mine);
     return n > 0 ? (int)n : 1;
 #else
     long n = sysconf(_SC_NPROCESSORS_ONLN);
@@ -1695,7 +1711,7 @@ void sct_par_for(sct_par_body body, void *const *env, int64_t lo, int64_t hi) {
     pool_unlock();
     run_chunks();
     int spins = 0;
-    while (__atomic_load_n(&job.busy, __ATOMIC_ACQUIRE) > 0 && spins++ < SPINS) spin_pause();
+    while (__atomic_load_n(&job.busy, __ATOMIC_ACQUIRE) > 0 && spins++ < SPINS) spin_pause(spins);
     if (__atomic_load_n(&job.busy, __ATOMIC_ACQUIRE) > 0) {
         pool_lock();
         while (__atomic_load_n(&job.busy, __ATOMIC_ACQUIRE) > 0) pool_wait(&pool_done);
