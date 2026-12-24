@@ -45,6 +45,16 @@ def append_text(path: str, text: str) -> Result[i64, str]:
     return Ok(len(text))
 
 
+## The folder a file is in, with the slash at its end; "" for a name without a folder.
+def folder(path: str) -> str:
+    end = 0
+    for i in range(__str_byte_len(path)):
+        c = __str_byte(path, i)
+        if c == 47 or c == 92:
+            end = i + 1
+    return __str_slice(path, 0, end)
+
+
 def exists(path: str) -> bool:
     return __file_exists(path)
 

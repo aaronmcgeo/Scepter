@@ -8,6 +8,7 @@
 //! scepter emit-llvm "<file.scep>"
 //! scepter fmt    <files or folders> [--check]     (`-`: from stdin to stdout)
 //! scepter lsp                                    (the language server, for editors)
+//! scepter model-info <model file>                (what is in a GGUF or safetensors file)
 //! scepter --version
 //! ```
 //!
@@ -39,6 +40,12 @@ use cc::CcKind;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// `scepter model-info`: name and text of the program.
+const MODEL_INFO: (&str, &str) = (
+    "model_info.scep",
+    include_str!("../../../examples/llm/model_info.scep"),
+);
+
 const EXIT_OK: u8 = 0;
 const EXIT_USAGE: u8 = 2;
 const EXIT_COMPILE_ERROR: u8 = 65;
@@ -51,6 +58,7 @@ const USAGE: &str =
     "usage: scepter <run|build|check|emit-c|emit-llvm> \"<file.scep>\" [options] [-- program arguments]
        scepter fmt <files or folders> [--check]
        scepter lsp
+       scepter model-info <model.gguf or model.safetensors>
        scepter --version
 
 options:
@@ -90,6 +98,8 @@ struct Options {
     verbose: bool,
     cc: Option<String>,
     output: Option<String>,
+    /// The text of the program, when it does not come from `file`.
+    built_in: Option<&'static str>,
     /// `fmt`: what to format, and whether to only say what would change.
     paths: Vec<String>,
     check: bool,
@@ -191,7 +201,15 @@ fn main() -> ExitCode {
         return ExitCode::from(scepter_lsp::run_stdio());
     }
     let opts = match parse_args(&args) {
-        Ok(o) => o,
+        Ok(mut o) => {
+            // A Scepter program that is part of the compiler.
+            if o.command == "model-info" {
+                o.program_args = vec![std::mem::replace(&mut o.file, MODEL_INFO.0.to_string())];
+                o.command = "run".to_string();
+                o.built_in = Some(MODEL_INFO.1);
+            }
+            o
+        }
         Err(msg) => {
             eprintln!("error: {msg}\n{USAGE}");
             return ExitCode::from(EXIT_USAGE);
@@ -222,7 +240,11 @@ fn run(opts: &Options) -> u8 {
         eprintln!("error: unknown command `{}`\n{USAGE}", opts.command);
         return EXIT_USAGE;
     }
-    let source = match read_source(&opts.file) {
+    let read = match opts.built_in {
+        Some(text) => Ok(Source::new(&opts.file, text)),
+        None => read_source(&opts.file),
+    };
+    let source = match read {
         Ok(s) => s,
         Err(msg) => {
             eprintln!("error: {msg}");

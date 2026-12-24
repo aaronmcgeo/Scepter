@@ -1,0 +1,16 @@
+# Shows: std.env.exit ends the program at once; std.fs.folder.
+# Expected output comes from the Python prototype (the reference).
+
+import std.env
+import std.fs
+
+
+def main():
+    print(std.fs.folder("a/b/c.txt"), std.fs.folder("c.txt") == "", std.fs.folder("/x"))
+    print(std.fs.folder("a\\b.txt"))
+    std.env.exit(0)
+    print("not reached")
+
+
+# expect: a/b/ True /
+# expect: a\

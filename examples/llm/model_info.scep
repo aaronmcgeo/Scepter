@@ -1,0 +1,136 @@
+# What is in a model file? `scepter model-info <file>` runs this program.
+#
+#     scepter run examples/llm/model_info.scep -- model.gguf
+#
+# It reads GGUF and safetensors files (also the .safetensors.index.json of a model in several files).
+
+from orb.io import config, gguf, safetensors
+from std import env, fs
+from std.fmt import fixed, pad_right, thousands
+from std.string import ends_with
+
+
+struct Count:
+    format: str
+    tensors: i64
+    numbers: i64
+    bytes: i64
+
+
+def product(shape: list[i64]) -> i64:
+    n = 1
+    for d in shape:
+        n *= d
+    return n
+
+
+def add(counts: dict[str, Count], format: str, numbers: i64, bytes: i64):
+    if not counts.contains(format):
+        counts[format] = Count(format, 0, 0, 0)
+    c = counts[format]
+    c.tensors += 1
+    c.numbers += numbers
+    c.bytes += bytes
+
+
+def megabytes(n: i64) -> str:
+    return fixed(f64(n) / 1000000.0, 0) + " MB"
+
+
+def line(name: str, value: str):
+    if value != "":
+        print(pad_right(name, 16), value)
+
+
+def show_config(c: config.LlmConfig):
+    line("Architecture", c.arch)
+    line("Layers", str(c.layers))
+    line("Width", str(c.width))
+    line("Heads", str(c.heads) + " (" + str(c.kv_heads) + " for keys and values)")
+    line("Vocabulary", thousands(c.vocab))
+    line("Context", thousands(c.context) + " tokens")
+
+
+## What the model needs in memory: its weights, and what it remembers of the text so far.
+def show_memory(bytes: i64, c: config.LlmConfig):
+    context = min(c.context, 2048)
+    cache = 2 * 4 * c.layers * c.kv_heads * c.head_size * context
+    what = megabytes(bytes) + " weights + " + megabytes(cache) + " for " + thousands(context) + " tokens"
+    line("Memory", what)
+
+
+def show_counts(counts: dict[str, Count]) -> i64:
+    numbers = 0
+    bytes = 0
+    for c in counts.values():
+        numbers += c.numbers
+        bytes += c.bytes
+    line("Parameters", fixed(f64(numbers) / 1000000.0, 1) + " million")
+    for c in counts.values():
+        line("  " + c.format, str(c.tensors) + " tensors, " + megabytes(c.bytes))
+    return bytes
+
+
+## False when the file cannot be read.
+def show_gguf(path: str) -> bool:
+    match gguf.read(path):
+        case Err(e):
+            print("error:", e)
+            return False
+        case Ok(g):
+            line("File", path)
+            line("Format", "GGUF version " + str(g.version))
+            line("Name", g.text("general.name", ""))
+            line("License", g.text("general.license", "not in the file"))
+            counts: dict[str, Count] = dict()
+            for t in g.tensors:
+                add(counts, t.format, product(t.shape), t.bytes)
+            bytes = show_counts(counts)
+            match config.from_gguf(g):
+                case Ok(c):
+                    show_config(c)
+                    show_memory(bytes, c)
+                case Err(e):
+                    print("note:", e)
+            return True
+
+
+def show_safetensors(path: str) -> bool:
+    match safetensors.read(path):
+        case Err(e):
+            print("error:", e)
+            return False
+        case Ok(w):
+            line("File", path)
+            line("Format", "safetensors, " + str(len(w.files)) + " file(s)")
+            counts: dict[str, Count] = dict()
+            for t in w.tensors:
+                add(counts, t.format, product(t.shape), t.bytes)
+            bytes = show_counts(counts)
+            match fs.read_text(fs.folder(path) + "config.json"):
+                case Err(e):
+                    print("note: no config.json next to it")
+                case Ok(text):
+                    match config.from_json(text):
+                        case Ok(c):
+                            show_config(c)
+                            show_memory(bytes, c)
+                        case Err(e):
+                            print("note:", e)
+            return True
+
+
+def main():
+    args = env.args()
+    if len(args) != 1:
+        print(
+            "usage: scepter model-info <model.gguf, model.safetensors or model.safetensors.index.json>",
+        )
+        env.exit(2)
+    ok = False
+    if ends_with(args[0], ".gguf"):
+        ok = show_gguf(args[0])
+    else:
+        ok = show_safetensors(args[0])
+    if not ok:
+        env.exit(1)
