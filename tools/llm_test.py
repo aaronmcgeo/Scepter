@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import random
 import re
 import struct
@@ -114,29 +115,46 @@ def small_gguf(path: Path, seed: int = 1) -> None:
 
 
 def products(exe: Path, tmp: Path) -> None:
-    """x @ w^T + bias with weights of every format as they are in the file, against w as f32."""
+    """x @ w^T + bias with weights of every format as they are in the file: against w as f32, and
+    the fast kernels against the plain ones."""
     rng = np.random.default_rng(3)
     path = tmp / "products.gguf"
     w = gguf.GGUFWriter(path, "llama")
-    for rows, row in ((201, 512), (3, 256), (100, 77), (17, 1300)):
+    for rows, row in ((201, 512), (3, 256), (33, 576), (100, 77), (17, 1300)):
         plain = rng.normal(size=(rows, row))
         w.add_tensor(f"f32 {rows}", plain.astype(np.float32))
         w.add_tensor(f"f16 {rows}", plain.astype(np.float16))
         brain = plain.astype("<f4").view("<u2")[:, 1::2]
         w.add_tensor(f"bf16 {rows}", brain.copy().view(np.uint8), raw_dtype=Q.BF16)
-        for kind in list(FORMATS)[3:] if row % 256 == 0 else []:
-            w.add_tensor(f"{kind.name} {rows}", blocks(rng, kind, rows, row), raw_dtype=kind)
+        for kind in list(FORMATS)[3:]:
+            if row % gguf.GGML_QUANT_SIZES[kind][0] == 0:
+                data = blocks(rng, kind, rows, row)
+                if kind == Q.Q8_0:  # nobody writes -128: the scale makes the largest number 127
+                    cells = data.reshape(rows, -1, 34)[..., 2:]
+                    cells[cells == 128] = 129
+                w.add_tensor(f"{kind.name} {rows}", data, raw_dtype=kind)
     w.write_header_to_file()
     w.write_kv_data_to_file()
     w.write_tensors_to_file()
     w.close()
-    lines = [line.split(" ") for line in run(exe, "project", path).splitlines()]
-    check(len(lines) == 26, f"products: {len(lines)} matrices")
+    fast, slow = tmp / "fast.safetensors", tmp / "plain.safetensors"
+    lines = [line.split(" ") for line in run(exe, "project", path, fast).splitlines()]
+    os.environ["SCEPTER_TENSOR"] = "reference"
+    run(exe, "project", path, slow)
+    del os.environ["SCEPTER_TENSOR"]
+    a, b = load_file(fast), load_file(slow)
+    apart = {k: float(np.abs(a[k] - b[k]).max() / (np.abs(b[k]).max() + 1e-30)) for k in b}
+    worst = max(apart, key=lambda k: apart[k])
+    check(apart[worst] < 1e-5, f"products: {worst}: {apart[worst]} from the plain way")
+    check(len(lines) == 34, f"products: {len(lines)} matrices")
     for kind, rows, row, same, most in lines:
-        ok = same == "True" and float(most) < 1e-6
+        # Quantized weights are multiplied with activations of 8 bits.
+        limit = 1e-6 if kind in ("f32", "f16", "bf16") else 0.004
+        ok = same == "True" and float(most) < limit
         check(ok, f"products: {kind}, {rows} x {row}: rows equal {same}, products {most} apart")
     print(
-        f"products: {len({x[0] for x in lines})} formats, {len(lines)} matrices: the same as in f32"
+        f"products: {len({x[0] for x in lines})} formats, {len(lines)} matrices: right;"
+        f" the fast kernels at most {apart[worst]:.0e} from the plain ones"
     )
 
 

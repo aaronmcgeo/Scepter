@@ -86,7 +86,8 @@ def logits(exe: Path, model: Path, name: str, reference: dict, prompts: Path, fo
 def cuts(exe: Path, model: Path, name: str, prompts: Path) -> None:
     rows = run(exe, model, "cuts", prompts, timeout=3600).splitlines()
     most = max(float(r.split()[-1]) for r in rows)
-    check(len(rows) == 5 and rows[-1].startswith("again 6 "), f"{name}: cuts: {rows}")
+    ok = len(rows) == 6 and rows[-2].startswith("session 300 ")
+    check(ok and rows[-1].startswith("again 6 "), f"{name}: cuts: {rows}")
     check(most <= LIMIT, f"{name}: a text in parts differs by {most:.6f}")
     print(f"{name}: a text in parts of any size: at most {most:.6f} apart")
 

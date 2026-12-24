@@ -6,14 +6,16 @@
 #     run <model> layer <prompts> <n> <out>    the result of every step of layer n, for the first prompt
 #     run <model> cuts <prompts>               the same text read at once and in parts of many sizes
 #     run <model> say <prompt> <count>         `generate`, with the likeliest tokens
+#     run <model> perplexity <text> <count>    how well it predicts a text: `count` pieces of 512 tokens
 #     run <model> long <count>                 writes `count` tokens: memory must stay as it is
 #
 # <prompts> has a line for every prompt: its tokens, `|`, and the tokens that the reference writes after them.
 
 import orb
-from orb import llm
+from orb import llm, nn
 from orb.llm import sample
 from std import env, fs, time
+from std.math import exp
 from std.string import split, to_int
 
 POSITIONS: i64 = 32
@@ -117,9 +119,13 @@ def layer(m: llm.Llm, p: Prompt, n: i64, path: str):
         x = m.network.blocks[i].forward(x, s.cache.layers[i], s.cache.rope, 0)
     b = m.network.blocks[n]
     a = b.attention
-    seen = b.attention_norm.forward(x)
-    y = a.forward(seen, s.cache.layers[n], s.cache.rope, 0)
-    z = b.feed_forward_norm.forward(x + y)
+    seen = nn.RMSNorm(a.start.norm, a.start.eps).forward(x)
+    three = a.start.forward(x)
+    heads = a.heads * a.size
+    groups = a.groups * a.size
+    y = a.forward(x, s.cache.layers[n], s.cache.rope, 0)
+    z = nn.RMSNorm(b.feed_forward.start.norm, b.feed_forward.start.eps).forward(x + y)
+    w = b.feed_forward.forward(x + y)
     names = [
         "1 input",
         "2 attention norm",
@@ -134,13 +140,13 @@ def layer(m: llm.Llm, p: Prompt, n: i64, path: str):
     steps: list[Tensor[f32, *S]] = []
     steps.append(x)
     steps.append(seen)
-    steps.append(a.query.forward(seen))
-    steps.append(a.key.forward(seen))
-    steps.append(a.value.forward(seen))
+    steps.append(three.slice(1, 0, heads))
+    steps.append(three.slice(1, heads, heads + groups))
+    steps.append(three.slice(1, heads + groups, heads + 2 * groups))
     steps.append(y)
     steps.append(z)
-    steps.append(b.feed_forward.forward(z))
-    steps.append(x + y + b.feed_forward.forward(z))
+    steps.append(w)
+    steps.append(x + y + w)
     orb.save_tensors(path, names, steps)
 
 
@@ -170,11 +176,49 @@ def cuts(m: llm.Llm, all: list[Prompt]):
             at += size
             k += 1
         print(sizes, most)
+    # A session reads a long text in parts, and computes what follows only at its end.
+    s = m.session(n)
+    s.read(text)
+    print("session", s.cache.filled, apart(s.logits, whole[n - 1]))
     # And after forgetting the end: the text of the other session is longer, and different at the end.
     s = m.session(n)
     s.read([text[0], text[1], text[2], text[3], text[4]])
     s.read([text[0], text[1], text[2]])
     print("again", s.read_tokens, apart(s.logits, whole[2]))
+
+
+## The method of llama-perplexity: every piece on its own, and only its second half counts.
+def perplexity(m: llm.Llm, path: str, count: i64):
+    tokens: list[i64] = []
+    match fs.read_text(path):
+        case Ok(text):
+            tokens = m.tokenizer.encode_prompt(text)
+        case Err(e):
+            print(e)
+            env.exit(1)
+    n = 512
+    first = n // 2
+    s = m.session(n)
+    env.set_threads(m.read_threads)
+    sum = 0.0
+    pieces = min(count, len(tokens) // n)
+    for k in range(pieces):
+        part: list[i64] = []
+        for i in range(n):
+            part.append(tokens[k * n + i])
+        if m.tokenizer.add_bos:
+            part[0] = m.tokenizer.bos
+        s.cache.filled = 0
+        x = m.network.forward(orb.tensor(part), s.cache)
+        # The logits of all positions at once would need a lot of memory.
+        for at in range(first, n - 1, 51):
+            end = min(n - 1, at + 51)
+            target: list[i64] = []
+            for i in range(at, end):
+                target.append(part[i + 1])
+            loss = orb.cross_entropy(m.network.logits(x.slice(0, at, end)), orb.tensor(target))
+            sum += f64(loss.item()) * f64(end - at)
+    print(pieces, exp(sum / f64(pieces * (n - 1 - first))))
 
 
 def long(m: llm.Llm, count: i64):
@@ -223,6 +267,8 @@ def main():
                 layer(m, prompts(args[2])[0], number(args[3]), args[4])
             elif args[1] == "say":
                 print(m.generate(args[2], sample.greedy(number(args[3]))))
+            elif args[1] == "perplexity":
+                perplexity(m, args[2], number(args[3]))
             elif args[1] == "cuts":
                 cuts(m, prompts(args[2]))
             else:

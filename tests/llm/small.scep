@@ -3,7 +3,7 @@
 #     small sampling <cases>      every line: table | before | temperature top_k top_p min_p penalty
 #     small speeds <config.json>  how fast every pair of a head turns
 #     small gguf <model.gguf>     the same, from a GGUF file
-#     small project <file.gguf>   products with weights of every format, against the same weights as f32
+#     small project <file.gguf> <out>   products with weights of every format, against the same weights as f32
 
 import orb
 from orb.io import config, gguf
@@ -68,7 +68,9 @@ def sampling(lines: list[str]):
     print(same, sample.sampler(sample.greedy(1)).pick(x, []))
 
 
-def project(g: gguf.Gguf):
+def project(g: gguf.Gguf, path: str):
+    names: list[str] = []
+    out: list[Tensor[f32, *S]] = []
     for t in g.tensors:
         if len(t.shape) != 2:
             continue
@@ -82,9 +84,10 @@ def project(g: gguf.Gguf):
             bias = orb.randn(m + 1, n)
             want = x @ plain.transpose(0, 1)
             size = 0.000001 + f64((x.abs() @ plain.abs().transpose(0, 1)).max().item())
-            most = max(
-                most, f64((orb._project(x, w, orb.zeros(0)) - want).abs().max().item()) / size
-            )
+            y = orb._project(x, w, orb.zeros(0))
+            names.append(t.name + " " + str(m))
+            out.append(y)
+            most = max(most, f64((y - want).abs().max().item()) / size)
             most = max(
                 most,
                 f64((orb._project(x, w, bias) - want - bias).abs().max().item()) / (size + 4.0),
@@ -92,6 +95,7 @@ def project(g: gguf.Gguf):
         rows = orb.tensor([n - 1, 0, n // 2, 0])
         same = (orb._rows(w, rows) - plain.take(rows)).abs().max().item() == 0.0
         print(t.format, n, k, same, most)
+    orb.save_tensors(path, names, out)
 
 
 def main():
@@ -110,7 +114,7 @@ def main():
                 print(e)
             case Ok(g):
                 if args[0] == "project":
-                    project(g)
+                    project(g, args[2])
                     return
                 match config.from_gguf(g):
                     case Ok(c):

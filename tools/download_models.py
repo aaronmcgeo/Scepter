@@ -71,7 +71,7 @@ SET = [
         f"Qwen/{QWEN}-GGUF",
         "9217f5db79",
         "Apache-2.0",
-        (f"{QWEN.lower()}-q4_k_m.gguf",),
+        (f"{QWEN.lower()}-q4_k_m.gguf", f"{QWEN.lower()}-q8_0.gguf"),
     ),
     Model(
         "llama-3.2-1b",

@@ -116,6 +116,11 @@ def llm_test(args: list[str]) -> None:
     run(py(), str(ROOT / "tools" / "llm_test.py"), *args)
 
 
+def perplexity(args: list[str]) -> None:
+    run("cargo", "build", "-p", "scepter-driver")
+    run(py(), str(ROOT / "tools" / "llm_perplexity.py"), *args)
+
+
 def check(args: list[str]) -> None:
     """Everything that must pass before a commit. --quick: skip the slow comparisons (the prototype
     and both back ends on every program, and all but one mode against PyTorch)."""
@@ -303,6 +308,7 @@ TASKS: dict[str, tuple[Callable[[list[str]], None], str]] = {
         "the Rust compiler against the prototype (front end now; more per milestone)",
     ),
     "memory": (memory, "RC fuzzing: random programs must be leak-free and match the prototype"),
+    "perplexity": (perplexity, "how well quantized models predict a text, against llama.cpp"),
     "llm-test": (
         llm_test,
         "model files and language models (--only small|fuzz|tokens|tiny|real|model)",
