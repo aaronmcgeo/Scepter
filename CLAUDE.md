@@ -145,8 +145,7 @@ normal mode".
 - Rust toolchain: GNU (`stable-x86_64-pc-windows-gnu`) for now, because the MSVC C++ workload
   is not installed (C: is nearly full). Switch to MSVC when it is; CI's windows runner uses MSVC.
   RUSTUP_HOME is D:\rust\rustup (a stale ~\.rustup also exists: ignore it).
-- WSL2 Ubuntu only for Linux-only tasks (AddressSanitizer, perf), via
-  `wsl.exe -d Ubuntu -- bash -lc "<command>"`. Never run the main build through WSL.
+- No Linux on the laptop (WSL Ubuntu was deleted on 2026-12-24): AddressSanitizer and Linux only in CI.
 - Line endings: LF everywhere (.gitattributes). core.autocrlf is false.
 - Global skills ponytail and graphify belong to Aaron: never modify or delete them.
   The ponytail plugin is disabled for this project in .claude/settings.json.
@@ -161,7 +160,7 @@ normal mode".
   (`check` includes `proto-test`; `examples` joins `check` at milestone M3)
 - `python tasks.py compiler-test`, `conformance`, `bench`: Phase 2 (compiler unit tests; examples on both
   backends; benchmarks)
-- `python tasks.py llm-test [--only small|fuzz|real]`: model files against the reference readers;
+- `python tasks.py llm-test [--only small|fuzz|tokens|real]`: model files and tokenizers against the reference ones;
   `python tools/download_models.py [--docs]` fetches the models
 - `python tasks.py gpu-test [--quick] [--device NAME]`: the Vulkan back end against the CPU and PyTorch
 - `python tasks.py lsp-test`, `ext-test`, `vsix [--test]`: the language server; the VS Code extension in a real
@@ -193,7 +192,7 @@ normal mode".
 ## Layout
 - compiler/: the Phase 2 Rust workspace (scepter-syntax, -sema, -ir, -codegen-c, -driver); binary `scepter`
 - editors/vscode/: the VS Code extension (TypeScript; npm only inside this folder)
-- stdlib/orb/io/, stdlib/orb/quant/: model files; tests/llm/: their tests; examples/llm/
+- stdlib/orb/io/, stdlib/orb/quant/: model files; stdlib/orb/text/: tokenizer, chat templates; tests/llm/: their tests; examples/llm/
 - runtime/gpu/: the Vulkan back end; compiler/scepter-vizier/src/gpu/: kernels to SPIR-V
 - runtime/: C runtime embedded into every compiled program (scepter_rt.h, scepter_rt.c)
 - bench/: benchmarks (fib, matmul) with C references; tests/conformance/: focused .scep programs

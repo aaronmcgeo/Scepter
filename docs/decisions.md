@@ -4,6 +4,14 @@ Newest first. Add rows with `/decision`.
 
 | Date | Decision | Reason |
 | --- | --- | --- |
+| 2026-12-24 | Tokenizers of the kind byte-level BPE for Llama 3, Qwen2 and SmolLM2; SentencePiece (Llama 2, TinyLlama) is planned | No model of the test set needs it; autonomous default |
+| 2026-12-24 | The rules that cut words are small programs in Scepter, not regular expressions | No regex engine is needed, and they are compared with the originals on every character; autonomous default |
+| 2026-12-24 | Unicode tables come from the answers of `tokenizers`, not from Python's `unicodedata` | The library has a newer version for letters and an older one for marks; only its own answers give the same tokens |
+| 2026-12-24 | Chat templates are recognized, not run (no Jinja); tools are not supported | Three known templates against an interpreter for a second language; autonomous default |
+| 2026-12-24 | Known words are kept in two halves of 8,192, not in an exact LRU list | Nearly the same words stay, with one lookup and no list to update; autonomous default |
+| 2026-12-24 | `encode_plain` treats control tokens as ordinary characters | Text from somebody else must not be able to end a message; autonomous default |
+| 2026-12-24 | Tokenizer and configuration of Llama 3.2 come from unsloth/Llama-3.2-1B-Instruct, at a fixed revision | No login; vocabulary, merges and template are equal to those in the GGUF file |
+| 2026-12-24 | WSL Ubuntu is gone from the laptop | Its disk was read-only and Aaron wanted the space on C:; Linux and the sanitizers run in CI |
 | 2026-12-24 | One item type `packed` for all storage formats (DQ-74); this replaces the separate types `q8_0`, `q4_0` ... of DQ-69 | A Q4_K_M file mixes formats, and the file decides which tensor has which. With separate types every layer would need every combination; autonomous default |
 | 2026-12-24 | A mapped file is a tensor of bytes and weights are views of it | Reference counting then closes the file at the right moment, without a new rule; autonomous default |
 | 2026-12-24 | The readers of GGUF, safetensors and JSON are written in Scepter; the runtime only maps the file and reads single values, checked again | They are tested like every program, and a mistake in one cannot read outside of the file; autonomous default |

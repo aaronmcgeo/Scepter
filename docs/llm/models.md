@@ -11,6 +11,7 @@ its own license.
 | `smollm2-135m-gguf` | the first tests, and CI | [bartowski/SmolLM2-135M-Instruct-GGUF](https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF/tree/09816acd5d) | Apache-2.0 |
 | `qwen2.5-0.5b` | small | [Qwen/Qwen2.5-0.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct/tree/7ae557604a) | Apache-2.0 |
 | `qwen2.5-0.5b-gguf` | small | [Qwen/Qwen2.5-0.5B-Instruct-GGUF](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/tree/9217f5db79) | Apache-2.0 |
+| `llama-3.2-1b` | the tokenizer and configuration of the main target | [unsloth/Llama-3.2-1B-Instruct](https://huggingface.co/unsloth/Llama-3.2-1B-Instruct/tree/5a8abab4a5) | Llama 3.2 Community License |
 | `llama-3.2-1b-gguf` | the main target | [bartowski/Llama-3.2-1B-Instruct-GGUF](https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF/tree/067b946cf0) | Llama 3.2 Community License |
 
 | File | Bytes | SHA-256 |
@@ -29,4 +30,9 @@ its own license.
 | `qwen2.5-0.5b/tokenizer.json` | 7,031,645 | `c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539` |
 | `qwen2.5-0.5b/tokenizer_config.json` | 7,305 | `5b5d4f65d0acd3b2d56a35b56d374a36cbc1c8fa5cf3b3febbbfabf22f359583` |
 | `qwen2.5-0.5b-gguf/qwen2.5-0.5b-instruct-q4_k_m.gguf` | 491,400,032 | `74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db` |
+| `llama-3.2-1b/config.json` | 894 | `dfb67fd8afe73a1c75245824ef9d64a6ba8983025447e3bf76aa1ea57ee46152` |
+| `llama-3.2-1b/generation_config.json` | 239 | `6d4f979915331212d7672c68b22a4ddad9e21ed8126cf2bd1ea6b2b88f595c1c` |
+| `llama-3.2-1b/tokenizer.json` | 17,209,920 | `6b9e4e7fb171f92fd137b777cc2714bf87d11576700a1dcd7a399e7bbe39537b` |
+| `llama-3.2-1b/tokenizer_config.json` | 54,669 | `9ddd255c19fe319c8d4e891163540382e9fbda99f394674f2a929efc47d57458` |
+| `llama-3.2-1b/chat_template.jinja` | 3,827 | `5816fce10444e03c2e9ee1ef8a4a1ea61ae7e69e438613f3b17b69d0426223a4` |
 | `llama-3.2-1b-gguf/Llama-3.2-1B-Instruct-Q4_K_M.gguf` | 807,694,464 | `6f85a640a97cf2bf5b8e764087b1e83da0fdb51d7c9fab7d0fece9385611df83` |
