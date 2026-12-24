@@ -12,11 +12,19 @@ All notable changes to Scepter. Versions follow [Semantic Versioning](https://se
 - **Tokenizer** (docs/tokenizer.md): `orb.text.bpe` for Llama 3, Qwen2 and SmolLM2 models, from GGUF files and `tokenizer.json`.
   The same tokens as Hugging Face `tokenizers` on 5,000 texts and every character of Unicode, 6 to 15 times as fast on one thread.
   `orb.text.chat_template` writes conversations like the templates of these models.
+- **Language models** (docs/llm/README.md): `orb.llm` runs Llama, SmolLM2 and Qwen2 models with the weights as they are in the file, and `examples/llm/chat.scep` is a
+  program to talk to them: streaming, a cache, temperature, top-k, top-p, min-p, repeat penalty, seeds. The same text as Hugging
+  Face `transformers` on 50 prompts for SmolLM2-135M and Qwen2.5-0.5B, with logits at most 0.0002 apart.
+- `python tools/llm_speed.py` races Scepter, PyTorch and llama.cpp (docs/llm/speed.md). With bf16 weights on an i3-1215U, Scepter
+  writes as fast as llama.cpp and 1.9 to 2.9 times as fast as PyTorch; llama.cpp reads faster, and is far ahead with 8 bits.
+- `x.top(count)`, `orb.memory(3)`, `std.io.write`, `std.time.today`, `std.env.set_threads`, `std.env.cores`, `std.env.peak_memory`.
 - `orb.io.json`, `std.env.exit`, `std.fs.folder`.
 - `python tasks.py llm-test`: the readers against the reference ones, and with 1,000 damaged files.
 
 ### Changed
 
+- `b.x[i] = v` for a tensor in a field or list changes it in place, as documented; it used to copy the whole tensor.
+- A product of a few rows with a large matrix (`x @ w.transpose(0, 1)`) reads the matrix once instead of packing it.
 - **Source files end in `.scep`.** Rename your `.sct` files. They still compile, as the main file and as modules, with the
   warning E0309; Scepter 0.6 will no longer accept them (DQ-67).
 - New logo files (docs/brand.md) and an icon for `.scep` files.

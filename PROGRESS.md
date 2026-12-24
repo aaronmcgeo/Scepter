@@ -9,17 +9,23 @@ Started 2026-12-24. Rules: CLAUDE.md "Working mode: autonomous (Phase 5)".
 
 ## Resume point of Phase 5
 
-**Now:** M2 is committed and pushed (2026-12-24).
-**Next:** look at CI for M2, take a snapshot, then M3 (first chat in f32). First in M3: the VS Code test "fixes a misspelled name"
-failed once in 7 runs with `Canceled` (VS Code drops the request when another extension registers quick fixes); ask again then.
-**Snapshot:** `D:\Aaron\T3 Code\Scepter-snapshots\P5-M2-20261224-0633` (before M2).
+**Now:** M3 (first chat) is committed and pushed (2026-12-24), with Aaron's okay.
+**Next:** CI of M3 green, a snapshot, then M4 (fast quantized kernels; the 1B Q4_K_M model already runs, at 3 tokens per second with the
+plain code).
+**For M4, from Aaron (2026-12-24):** quantize the matrix of the output (the LM head) too, and fuse the final norm into it; fuse every RMSNorm into
+the product that follows it; compute the gate and up projections in one pass. Report writing as GB/s and part of the measured memory bandwidth,
+reading as GFLOP/s and part of the peak, and race llama.cpp on the same file with the same threads (`tools/llm_speed.py`).
+**Targets for M4, from Aaron:** writing with Q8_0 and Q4 at 80% or more of the measured 22.4 GB/s; reading faster than llama.cpp, with an int8
+product (VNNI, packed weights, quantized activations), at 45 to 55% of the 455 GFLOP/s; SmolLM2 and Qwen2.5-0.5B, with Q8_0 and
+Q4_K_M, in every table; the same method of racing, and every result in docs/llm/speed.md.
+**Snapshot:** `D:\Aaron\T3 Code\Scepter-snapshots\P5-M3-20261224-0943` (before M3).
 **Not committed:** nothing.
 **Models:** `D:\Aaron\T3 Code\scepter-models` (docs/llm/models.md), 2.9 GB.
 
 - [x] M0: gate and audit (done), `.scep` (done), decisions DQ-67 to DQ-73 (done), logo and file icon (done)
 - [x] M1: model files (GGUF, safetensors)
 - [x] M2: tokenizer
-- [ ] M3: first chat in f32
+- [x] M3: first chat
 - [ ] M4: quantized kernels
 - [ ] M5: speed per CPU
 - [ ] M6: speculative decoding, early exit

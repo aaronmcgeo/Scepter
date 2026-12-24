@@ -59,5 +59,6 @@ program; it returns `Err` with one of these:
 | E0605 | the architecture is not supported (`llama`, also SmolLM2, and `qwen2` are) |
 | E0606 | the configuration makes no sense or is incomplete |
 | E0607 | the tokenizer is damaged or not supported ([tokenizer.md](../tokenizer.md)) |
+| E0608 | a tensor is missing or has the wrong shape ([README.md](README.md)) |
 
 `python tasks.py llm-test` compares both readers with the reference ones and reads 1,000 damaged files.

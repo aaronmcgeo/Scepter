@@ -47,5 +47,5 @@ q6_k   | 128 bytes: lower 4 bits | 64 bytes: upper 2 bits | 16 scales (int8) | d
        bits of numbers i, i + 32, i + 64 and i + 96.
 ```
 
-The plain code that unpacks them is in `runtime/tensor/sct_map.c`. It agrees with the `gguf` package on every number of
+The plain code that unpacks them is in `runtime/tensor/sct_map.c`; language models use it for every format except f32 and bf16. It agrees with the `gguf` package on every number of
 the test files (`python tasks.py llm-test`).

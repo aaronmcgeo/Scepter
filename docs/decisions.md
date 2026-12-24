@@ -4,6 +4,26 @@ Newest first. Add rows with `/decision`.
 
 | Date | Decision | Reason |
 | --- | --- | --- |
+| 2026-12-24 | Writing is reported in GB/s and as a part of the measured memory bandwidth, reading in GFLOP/s and as a part of the measured peak | Tokens per second do not say how much is left to gain. Aaron |
+| 2026-12-24 | llama.cpp is raced from M3 on, not only at the release: its official build for Windows, on a GGUF file with the same bf16 weights | It is the fast one on small machines, and knowing early what it does better saves work. Aaron |
+| 2026-12-24 | Reading and writing use different numbers of threads (`read_threads`, `write_threads`), and the number can change between two loops | Reading is limited by the processor, writing by the memory. Aaron |
+| 2026-12-24 | bf16 weights become f32 while they are packed for the matrix product, in one pass | Measured: reads a prompt of 38 tokens 22 to 31% faster than unpacking first. Aaron |
+| 2026-12-24 | M4 quantizes the matrix of the output too, fuses RMSNorm into the product behind it (the final one into the output), and computes gate and up in one pass | The output is a fifth of the weights of SmolLM2-135M, and every pass that is saved is a loop less to start and to wait for. Aaron |
+| 2026-12-24 | Networks use the weights as they are in the file (`_project`); nothing becomes f32 when a model is opened. This replaces the f32 weights of the first version of M3 | Memory is the limit when writing: 2 bytes instead of 4 made it more than twice as fast, with a third of the memory. Aaron wanted more speed |
+| 2026-12-24 | Every format can be used at once, with the plain code that unpacks a row; bf16 has a kernel of its own | The plain way is the reference that the fast kernels of M4 are tested against; autonomous default |
+| 2026-12-24 | Rows of weights are read one after the other and fetched 1,024 bytes ahead | Measured on an i3-1215U: 22 GB/s, against 17 for four rows at a time; autonomous default |
+| 2026-12-24 | Without other instructions, a model reads with 3/4 of the logical cores and writes with half of them | The best on an i3-1215U: 6 and 4 (3 for Qwen2.5-0.5B, within 1%). M5 will measure it on every machine; autonomous default |
+| 2026-12-24 | PyTorch is measured in f32 and in bf16 | Scepter reads bf16, so only f32 would be unfair: bf16 writes faster there too; autonomous default |
+| 2026-12-24 | `orb.llm`: a model has `generate`, `chat` and `session`; a `Session` keeps one text and its cache, and a `Writer` gives the answer piece by piece | Scepter has no function values for a callback, and a loop is easier to read; autonomous default |
+| 2026-12-24 | `Session.read` takes the whole text and reads only what is new | A chat writes the conversation again for every question; what stays the same costs nothing, and forgetting or editing works without a rule of its own; autonomous default |
+| 2026-12-24 | The cache of keys and values is f32, made once for the whole context, ordered by position | Writing a row is one copy, and all heads read it where it is. f16 and int8 are planned: for 2,048 tokens the cache has 50 MB with Qwen2.5-0.5B, whose weights have 2 GB in f32; autonomous default |
+| 2026-12-24 | Both layouts of rotary positions are supported, instead of reordering the weights of GGUF files | The weights can stay as they are in the file, which M4 needs; autonomous default |
+| 2026-12-24 | The options of sampling, their order and meaning are those of `transformers`; the repeat penalty counts the whole text | There is a reference to test against; llama.cpp counts the last 64 tokens; autonomous default |
+| 2026-12-24 | A message is always encoded as plain text; only the template writes control tokens | Nobody can end a message or speak for somebody else by typing `<\|im_end\|>`; autonomous default |
+| 2026-12-24 | `_attend` and `_turn` are kernels of the runtime without a gradient; `x.top(count)` is a public operation | One pass each and no memory from the system for a token; `top` is useful in every program; autonomous default |
+| 2026-12-24 | A tensor in a field or list is taken out while an item of it is assigned, and the gradient pass undoes this | The documentation promises that nothing is copied when nobody else holds the tensor; autonomous default |
+| 2026-12-24 | Up to 8 rows (48 for a matrix of more than 262,144 numbers) are multiplied without packing | Measured: short prompts are read about 1.5 times as fast; autonomous default |
+| 2026-12-24 | Tests have the greedy tokens and a few logits of `transformers` in the repository; the complete logits stay outside | 1 GB is too much for git, and CI can still compare; autonomous default |
 | 2026-12-24 | Tokenizers of the kind byte-level BPE for Llama 3, Qwen2 and SmolLM2; SentencePiece (Llama 2, TinyLlama) is planned | No model of the test set needs it; autonomous default |
 | 2026-12-24 | The rules that cut words are small programs in Scepter, not regular expressions | No regex engine is needed, and they are compared with the originals on every character; autonomous default |
 | 2026-12-24 | Unicode tables come from the answers of `tokenizers`, not from Python's `unicodedata` | The library has a newer version for letters and an older one for marks; only its own answers give the same tokens |

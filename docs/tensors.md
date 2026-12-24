@@ -47,7 +47,8 @@ Methods, also as `orb.name(x, ...)`:
 
 - **each item:** `exp log sqrt rsqrt sin cos tanh erf abs floor`, `maximum(y) minimum(y) pow(y)`,
   `orb.where(c, a, b)`
-- **reduce:** `sum mean max min` with `()`, `(axis)` or `(axis, keepdim=True)`; `argmax(axis)`
+- **reduce:** `sum mean max min` with `()`, `(axis)` or `(axis, keepdim=True)`; `argmax(axis)`,
+  `top(count)`: the positions of the largest items, largest first
 - **shape:** `reshape(2, -1) flatten(first) transpose(a, b) permute(...) expand(...) unsqueeze(axis)
   squeeze(axis) slice(axis, start, end) select(axis, i)`, `orb.concat([a, b], axis) orb.stack([a, b], axis)`
 - **positions:** `take(index) gather(axis, index) scatter_add(axis, index, values)`
@@ -61,7 +62,7 @@ Axes and `keepdim` are written as literals, because the shape of the result depe
 
 Buffers are counted like every other object and go to a pool for reuse. `with orb.step():` around one
 training step gives buffers back that the step did not need. `orb.memory(0)` is the number of bytes in use,
-`orb.memory(1)` the most so far.
+`orb.memory(1)` the most so far, `orb.memory(3)` how often the program has asked the system for memory, for anything.
 
 `--no-fuse` runs every operation on its own with the plain reference code; results must agree with the
 fused program (`python tasks.py orb-test`).

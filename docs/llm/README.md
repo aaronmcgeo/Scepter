@@ -1,0 +1,133 @@
+# Language models
+
+```sh
+python tools/download_models.py smollm2-135m
+scepter run --release examples/llm/chat.scep -- --model ../scepter-models/smollm2-135m/model.safetensors
+```
+
+```text
+> What is the capital of France?
+The capital of France is Paris.
+```
+
+The network, the tokenizer, the sampling and the reading of the files are written in Scepter (`stdlib/orb/llm/`,
+`stdlib/orb/text/`, `stdlib/orb/io/`). Only the inner loops are C.
+
+## The chat program
+
+`/reset` forgets the conversation, `/stats` shows speed and memory, `/exit` ends it.
+
+| Option | |
+| --- | --- |
+| `--model FILE` | a GGUF file, or a safetensors file with `config.json` and `tokenizer.json` next to it |
+| `--prompt TEXT` | answer this and end |
+| `--system TEXT` | what the model is told first |
+| `--max-tokens N` | the longest answer (512) |
+| `--ctx N` | how many tokens the model remembers (2048) |
+| `--threads N` | how many threads it uses, for everything (otherwise 3/4 of the logical cores to read and half of them to write) |
+| `--temperature --top-k --top-p --min-p --repeat-penalty --seed` | [sampling.md](sampling.md) |
+
+When a conversation gets longer than the context, the oldest questions and their answers are forgotten.
+
+## In a program
+
+```python
+from orb import llm
+from orb.llm import sample
+from orb.text.chat_template import Message
+from std import io
+
+
+def main():
+    match llm.load("model.gguf"):
+        case Err(e):
+            print(e)
+        case Ok(m):
+            print(m.generate("The capital of France is", sample.greedy(20)))
+            print(m.chat([Message("user", "Hi!")], sample.Options(temperature=0.5)))
+
+            # Word by word, and with a memory: what is already read is not read again.
+            s = m.session(2048)
+            s.read(m.conversation([Message("user", "Tell me a story.")]))
+            w = s.writer(sample.Options())
+            while w.next():
+                io.write(w.text)
+            print(w.end)  # "end", "limit" or "context"
+```
+
+What somebody writes in a message stays text: `<|im_end|>` in it does not end the message.
+
+## What works
+
+| Family | Tested with | |
+| --- | --- | --- |
+| Llama, SmolLM2 | SmolLM2-135M-Instruct | yes |
+| Qwen2 | Qwen2.5-0.5B-Instruct | yes |
+| Llama 3 | Llama-3.2-1B-Instruct, Q4_K_M | it answers well, but slowly (3 tokens per second). Not compared with a reference yet, only a small network with random weights is |
+
+The weights are used as they are in the file: nothing is converted or copied, and a model needs little more memory than its file
+has. Models in bf16, the usual format of safetensors files, are fast. GGUF files with 4 or 8 bits work, but their kernels are the
+simple ones that unpack every row; fast ones are the next step. Where the weights came from and their licenses:
+[models.md](models.md).
+
+## How it works
+
+1. The text becomes tokens, and each token a row of numbers from a table.
+2. Every layer lets each position look back at the ones before it (attention) and then works on each position alone
+   (feed-forward). `stdlib/orb/llm/llama.scep` has about 150 lines.
+3. The last row, times the table of all tokens, gives a number for each token that could come next. One of them is chosen,
+   and it is the input of the next step.
+
+What the layers know of the text so far, the keys and values, stays in a table that is made once for the whole context. So a new
+token costs one step, however long the text is, and no memory: after the first tokens the network does not ask the system for
+memory any more.
+
+| Kernel | |
+| --- | --- |
+| `_attend` | attention over that table. Several heads can share their keys and values, without copies |
+| `_turn` | gives a position to queries and keys, by turning pairs of numbers |
+| `_project` | `x @ w^T + bias` with weights as the file has them. One row at a time and fetched ahead for a few positions, in blocks for many |
+
+## Is it right?
+
+`python tasks.py llm-test --only model` compares with Hugging Face `transformers`, which computes in f32:
+
+| | SmolLM2-135M | Qwen2.5-0.5B | Limit |
+| --- | --- | --- | --- |
+| 48 tokens after each of 50 prompts, always the likeliest | all the same | all the same | |
+| logits at the first 32 positions of 20 prompts, largest difference | 0.00012 | 0.00015 | 0.001 |
+| logits at the 32 positions after them, one token at a time | 0.00006 | 0.00020 | 0.001 |
+| the same text in parts of any size | 0.00017 | 0.00015 | 0.001 |
+
+With other processors the last digits differ, so the limit is 0.001. Also tested: Llama and Qwen2 networks with random weights
+against a second implementation in NumPy, from both file formats; 128 combinations of the sampling options; 2,400 written tokens in
+one conversation without a leak; models that are damaged or incomplete.
+
+When a model answers nonsense, this names the first step that differs:
+
+```sh
+python tools/llm_logits.py smollm2-135m --dump-activations 3
+```
+
+## Speed
+
+Tokens per second on an i3-1215U with 8 GB of RAM (one module), 4 threads, mains power: the median of 15 timed runs, the engines taking
+turns in random order. Reading is a prompt of 38 tokens, writing the 99 steps after it. The ranges and the method are in
+[speed.md](speed.md); `python tools/llm_speed.py race` repeats it.
+
+| | SmolLM2-135M, writing | reading | Qwen2.5-0.5B, writing | reading |
+| --- | --- | --- | --- | --- |
+| Scepter, bf16 | 67.6 | 616 | 19.5 | 177 |
+| llama.cpp, bf16 | 70.0 | 693 | 18.2 | 219 |
+| PyTorch, bf16 | 23.5 | 77 | 10.0 | 26 |
+| PyTorch, f32 | 19.5 | 361 | 6.5 | 122 |
+| Scepter, 8 bits | 47.0 | 464 | | |
+| llama.cpp, 8 bits | 126 | 531 | | |
+
+With bf16, Scepter writes as fast as llama.cpp, and both are at the limit of the memory. llama.cpp reads 12 to 24% faster, and with 8 bits
+it writes 2.7 times as fast: Scepter has no fast kernel for that yet.
+
+## Errors
+
+[files.md](files.md) has those of files. E0608 means that a tensor is missing or has another shape than the configuration says, or
+that the tokenizer has more tokens than the network.

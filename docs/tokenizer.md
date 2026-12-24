@@ -58,7 +58,9 @@ from orb.text import chat_template
 
 match chat_template.recognize(g.text("tokenizer.chat_template", "")):
     case Some(c):
-        text = c.render([chat_template.Message("user", "Hi!")], True, "24 Dec 2026")
+        messages = [chat_template.Message("user", "Hi!")]
+        text = c.render(messages, True, "24 Dec 2026")
+        tokens = c.encode(t, messages, True, "24 Dec 2026")
     case Nothing:
         print("unknown template")
 ```
@@ -76,7 +78,8 @@ families and recognizes them; tools are not supported. The template of Llama 3 a
   every token is the same, and so is the decoded text.
 - Every character of Unicode that is in use, in three surroundings: 3.1 to 3.8 million tokens per family, all the same.
 - Where the texts are cut, because a wrong cut does not always change the tokens: over 1 million words per family.
-- 300 conversations per family, written like `apply_chat_template` does.
+- 300 conversations per family, written like `apply_chat_template` does, and cut into the same tokens. Control tokens inside of a
+  message stay text.
 - Damaged tokenizers and text that is not UTF-8: an error or a result, no crash.
 
 SmolLM2 has no token for 21 bytes, for example the control character 4. `tokenizers` leaves them out, and so does Scepter: such

@@ -43,9 +43,12 @@ what a transformer consists of. So a few combinations are operations of the runt
 | `orb.attention`, from 4 heads on | `_attention` | One head per task, 48 rows at a time: the scores stay in the cache, and what the causal mask hides is not computed |
 | `nn.LayerNorm` | `_layer_norm` | Mean, variance and result in one go over each row |
 | `nn.Linear` with a bias | `_linear` | The bias is added to a piece of the product while that is in the cache |
+| `orb.llm`, attention over the text so far | `_attend` | Reads keys and values where they are, for a few new positions; several heads share them without copies |
+| `orb.llm`, products with weights of a file | `_project`, `_rows` | The weights stay packed, so less has to come from the memory |
+| `orb.llm`, positions | `_turn` | Turns pairs of numbers in one pass instead of six |
 | `orb.gelu` | `_gelu` | Its gradient is one kernel; also on the GPU |
 
-`ad/rules.rs` has their gradients. The way back through a `LayerNorm` has a gradient itself, so `grad` of a `grad` goes
+`ad/rules.rs` has their gradients, except for those of `orb.llm` (E0421): they are for using a model, not for training it. The way back through a `LayerNorm` has a gradient itself, so `grad` of a `grad` goes
 through it; through attention and matrix products it does not (E0421). On the GPU the first three are built from smaller
 operations ([gpu.md](gpu.md)). The names with an underscore are not for programs: they may change.
 
