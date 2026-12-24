@@ -394,8 +394,9 @@ fn members_of_struct(b: &Analysis, name: &str) -> Vec<CompletionItem> {
     // The record that `value_and_grad` returns.
     let record = b.checked.records.iter().find(|(n, _)| n == name);
     let fields = record.into_iter().flat_map(|(_, fields)| fields);
-    let one = fields.clone().any(|(n, _)| n == "grad");
-    let fields = fields.filter(|(n, _)| !(one && n == "g0")); // another name for `grad`
+    // With one gradient, `g0` is only another name for `grad`; with several it is the first of them.
+    let several = fields.clone().any(|(n, _)| n == "g1");
+    let fields = fields.filter(|(n, _)| several || n != "g0");
     fields
         .map(|(n, t)| {
             let about = (format!("(field) {n}: {t}"), String::new());
@@ -449,11 +450,11 @@ fn exports(ws: &Workspace, a: &Rc<Analysis>, c: &Cursor, module: &str) -> Vec<Co
     if let Some((b, _)) = alone(ws, a, c, &format!("import {module}")) {
         out = members_of_module(&b, module);
     }
-    // `from orb import nn` names a module of the library.
+    // `from orb import nn` names a module of the library; `from orb import io.gguf` is not possible.
     let library = stdlib::FILES.iter().map(|(n, _)| module_name(n));
     for name in library {
         let inside = name.strip_prefix(module).and_then(|n| n.strip_prefix('.'));
-        if let Some(inside) = inside {
+        if let Some(inside) = inside.filter(|n| !n.contains('.')) {
             out.push(item(
                 inside,
                 CompletionItemKind::MODULE,

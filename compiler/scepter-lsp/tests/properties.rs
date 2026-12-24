@@ -106,7 +106,8 @@ fn completion_offers_every_name_that_is_used() {
                 let offered = complete(&ws, &a, start);
                 let found = offered.iter().any(|i| {
                     let label = i.label.trim_end_matches('=');
-                    label == word || label.rsplit('.').next() == Some(&word)
+                    // `io` in `orb.io.json`: the folder is part of what is offered.
+                    label.split('.').any(|part| part == word)
                 });
                 if !found {
                     let labels = offered.iter().take(8).map(|i| i.label.clone());

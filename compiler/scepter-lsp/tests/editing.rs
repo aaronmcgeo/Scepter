@@ -146,13 +146,16 @@ fn completion_of_imports_fields_and_nothing() {
     let names = offered(&mut e, &format!("import |{main}"));
     has(&names, "geo orb orb.nn std.math");
     let names = offered(&mut e, &format!("import orb.|{main}"));
-    assert_eq!(names, ["data", "nn", "optim"]);
+    has(&names, "data nn optim io.gguf");
+    let names = offered(&mut e, &format!("from orb.io import |{main}"));
+    has(&names, "config gguf json safetensors");
     let names = offered(&mut e, &format!("from |{main}"));
     has(&names, "geo std.math");
     let names = offered(&mut e, &format!("from geo import |{main}"));
     assert_eq!(names, ["Point", "Shape", "double"]);
     let names = offered(&mut e, &format!("from orb import nn, |{main}"));
     has(&names, "nn optim softmax");
+    assert!(names.iter().all(|n| !n.contains('.')), "{names:?}");
     let names = offered(&mut e, "import orb\n|\n\n\ndef main():\n    pass\n");
     assert_eq!(names, ["def", "enum", "from", "import", "model", "struct"]);
 
