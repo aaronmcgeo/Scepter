@@ -9,12 +9,13 @@ Started 2026-12-24. Rules: CLAUDE.md "Working mode: autonomous (Phase 5)".
 
 ## Resume point of Phase 5
 
-**Now:** M4 (fast quantized kernels) is committed and pushed (2026-12-25), with Aaron's okay.
-**Next:** CI of M4 green (the ARM job runs for the first time), a snapshot, then M5 (speed for each processor).
+**Now:** M4 (fast quantized kernels) is committed and pushed (2026-12-25, 4be5e26). CI: 7 of 9 jobs green, the ARM job among them. Rust 1.101 came out,
+and its clippy refuses one `&` in scepter-codegen-c/src/emit.rs (from 2026-12-22).
+**Next:** that is fixed; CI green, then M5 (speed for each processor).
 **For M5, from M4:** keys and values in 16 bits (attention reads them from memory, about 6% of a token with SmolLM2); writing with SmolLM2
 reaches 78 and 69% of 22.4 GB/s with Q8_0 and Q4_K_M, the target was 80%; an int8 product for many tokens on ARM; the best number
 of threads for each machine; `vec` has no 8-bit products yet.
-**Snapshot:** `D:\Aaron\T3 Code\Scepter-snapshots\P5-M4-20261224-1449` (before M4).
+**Snapshot:** `D:\Aaron\T3 Code\Scepter-snapshots\P5-M5-20261225-0100` (before M5).
 **Not committed:** nothing.
 **Models:** `D:\Aaron\T3 Code\scepter-models` (docs/llm/models.md), 3.6 GB.
 

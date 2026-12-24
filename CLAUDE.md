@@ -149,6 +149,9 @@ normal mode".
 - Two things that CI finds can be tried here before a push: undefined behaviour in C (clang, `SCEPTER_BACKEND=c`,
   `SCEPTER_CFLAGS="-fsanitize=undefined -fsanitize-trap=undefined"`; a program that does it stops with exit code 3221225501), and
   the gcc of the Windows runner (`..\scepter-tools\gcc-15.2\mingw64\bin` in front of PATH, `SCEPTER_CC=gcc`).
+- CI lints with the newest Rust, the laptop with an older one. To try the newest: `rustup toolchain install <version>-x86_64-pc-windows-gnu --profile
+  minimal -c clippy`, then `cargo +<version>-x86_64-pc-windows-gnu clippy --workspace --all-targets -- -D warnings` with gcc 15 in front of PATH and
+  its own CARGO_TARGET_DIR (with the old gcc its programs crash).
 - Line endings: LF everywhere (.gitattributes). core.autocrlf is false.
 - Global skills ponytail and graphify belong to Aaron: never modify or delete them.
   The ponytail plugin is disabled for this project in .claude/settings.json.
