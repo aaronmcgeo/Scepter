@@ -231,6 +231,9 @@ pub fn build(
 
     let mut cmd = cc.command();
     cmd.args(&args);
+    // gcc warns about branches that cannot be reached, once it has inlined a text of a known length into the copying
+    // of any text (`sct_copy`). In the runtime itself the warning stays.
+    cmd.arg("-Wno-array-bounds");
     cmd.args(&link_flags);
     cmd.arg("-I").arg(&dir);
     for (name, _) in sources {

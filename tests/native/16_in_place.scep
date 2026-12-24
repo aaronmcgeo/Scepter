@@ -32,14 +32,16 @@ def main():
     b.keys[0] = orb.zeros(2)
     b.more[0][1] = orb.zeros(2)
     print(b.keys, keep, b.more[0], w)
-    big = Box(orb.zeros(1000, 1000), [])
-    before = orb.memory(3)
+    # A copy would need the 4 MB of the tensor a second time.
+    big = Box(orb.randn(1, 1000, 1000), [])
+    row = orb.ones(1000)
+    before = orb.memory(1)
     for i in range(1000):
-        big.keys[i] = big.keys[0]
-    print(orb.memory(3) - before < 10)
+        big.keys[i] = row
+    print(orb.memory(1) - before < 1000000, big.keys.sum().item())
 
 
 # expect: 15742.0 Tensor([[3670.0, 9216.0], [180.0, 576.0], [1614.0, 4992.0]], f32)
 # expect: True
 # expect: Tensor([[0.0, 0.0], [3.0, 4.0], [5.0, 6.0]], f32) Tensor([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]], f32) Tensor([[1.0, 2.0], [0.0, 0.0], [5.0, 6.0]], f32) Tensor([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]], f32)
-# expect: True
+# expect: True 1000000.0
