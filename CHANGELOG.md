@@ -4,6 +4,14 @@ All notable changes to Scepter. Versions follow [Semantic Versioning](https://se
 
 ## [Unreleased]
 
+### Added
+
+- **Model files** (docs/llm/files.md): `orb.io.gguf`, `orb.io.safetensors` and `orb.io.config` open GGUF and safetensors files
+  without copying them; a 1B model takes about 50 ms. `scepter model-info <file>` says what is in one.
+- `Tensor[packed, ...]` for numbers as a file stores them (docs/quantization.md): f16, bf16, Q8_0, Q6_K, Q5_1, Q5_0, Q4_K, Q4_1, Q4_0.
+- `orb.io.json`, `std.env.exit`, `std.fs.folder`.
+- `python tasks.py llm-test`: the readers against the reference ones, and with 1,000 damaged files.
+
 ### Changed
 
 - **Source files end in `.scep`.** Rename your `.sct` files. They still compile, as the main file and as modules, with the

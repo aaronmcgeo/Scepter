@@ -1,0 +1,32 @@
+# Models
+
+Written by `python tools/download_models.py --docs`, which also fetches them. They are
+kept outside of the repository, in `scepter-models` next to it or in `SCEPTER_MODELS`.
+Scepter contains and redistributes none of them: each comes from its own page, under
+its own license.
+
+| Model | Used for | From | License |
+| --- | --- | --- | --- |
+| `smollm2-135m` | the first tests, and CI | [HuggingFaceTB/SmolLM2-135M-Instruct](https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct/tree/12fd25f773) | Apache-2.0 |
+| `smollm2-135m-gguf` | the first tests, and CI | [bartowski/SmolLM2-135M-Instruct-GGUF](https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF/tree/09816acd5d) | Apache-2.0 |
+| `qwen2.5-0.5b` | small | [Qwen/Qwen2.5-0.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct/tree/7ae557604a) | Apache-2.0 |
+| `qwen2.5-0.5b-gguf` | small | [Qwen/Qwen2.5-0.5B-Instruct-GGUF](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/tree/9217f5db79) | Apache-2.0 |
+| `llama-3.2-1b-gguf` | the main target | [bartowski/Llama-3.2-1B-Instruct-GGUF](https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF/tree/067b946cf0) | Llama 3.2 Community License |
+
+| File | Bytes | SHA-256 |
+| --- | --- | --- |
+| `smollm2-135m/model.safetensors` | 269,060,552 | `5af571cbf074e6d21a03528d2330792e532ca608f24ac70a143f6b369968ab8c` |
+| `smollm2-135m/config.json` | 861 | `8eb740e8bbe4cff95ea7b4588d17a2432deb16e8075bc5828ff7ba9be94d982a` |
+| `smollm2-135m/generation_config.json` | 132 | `87b916edaaab66b3899b9d0dd0752727dff6666686da0504d89ae0a6e055a013` |
+| `smollm2-135m/tokenizer.json` | 2,104,556 | `9ca9acddb6525a194ec8ac7a87f24fbba7232a9a15ffa1af0c1224fcd888e47c` |
+| `smollm2-135m/tokenizer_config.json` | 3,764 | `4ec77d44f62efeb38d7e044a1db318f6a939438425312dfa333b8382dbad98df` |
+| `smollm2-135m-gguf/SmolLM2-135M-Instruct-Q8_0.gguf` | 144,811,360 | `5a1395716f7913741cc51d98581b9b1228d80987a9f7d3664106742eb06bba83` |
+| `smollm2-135m-gguf/SmolLM2-135M-Instruct-Q4_0.gguf` | 91,893,088 | `bcc3af2849ad6095af57e9b5cd43775256efdc66e306acb529172f92d0c04b03` |
+| `smollm2-135m-gguf/SmolLM2-135M-Instruct-Q4_K_M.gguf` | 105,454,432 | `2e8040ceae7815abe0dcb3540b9995eaa1fa0d2ca9e797d0a635ae4433c68c2d` |
+| `qwen2.5-0.5b/model.safetensors` | 988,097,824 | `fdf756fa7fcbe7404d5c60e26bff1a0c8b8aa1f72ced49e7dd0210fe288fb7fe` |
+| `qwen2.5-0.5b/config.json` | 659 | `18e18afcaccafade98daf13a54092927904649e1dd4eba8299ab717d5d94ff45` |
+| `qwen2.5-0.5b/generation_config.json` | 242 | `e558847a8b4402616f1273797b015104dc266fe4b520056fca88823ba8f8ebe6` |
+| `qwen2.5-0.5b/tokenizer.json` | 7,031,645 | `c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539` |
+| `qwen2.5-0.5b/tokenizer_config.json` | 7,305 | `5b5d4f65d0acd3b2d56a35b56d374a36cbc1c8fa5cf3b3febbbfabf22f359583` |
+| `qwen2.5-0.5b-gguf/qwen2.5-0.5b-instruct-q4_k_m.gguf` | 491,400,032 | `74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db` |
+| `llama-3.2-1b-gguf/Llama-3.2-1B-Instruct-Q4_K_M.gguf` | 807,694,464 | `6f85a640a97cf2bf5b8e764087b1e83da0fdb51d7c9fab7d0fece9385611df83` |

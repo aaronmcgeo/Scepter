@@ -9,13 +9,14 @@ Started 2026-12-24. Rules: CLAUDE.md "Working mode: autonomous (Phase 5)".
 
 ## Resume point of Phase 5
 
-**Now:** M1, model files. M0 is done and committed (2026-12-24).
-**Next:** snapshot, `tools/download_models.py`, `runtime/mmap.c`, then the readers.
-**Snapshot:** `D:\Aaron\T3 Code\Scepter-snapshots\P5-M0-20261224-0218` (before M0).
+**Now:** M1 is committed, with Aaron's okay (2026-12-24); CI has to be looked at. M0 is done.
+**Next:** CI of M1 green, then a snapshot, then M2 (tokenizer).
+**Snapshot:** `D:\Aaron\T3 Code\Scepter-snapshots\P5-M1-20261224-0359` (before M1).
 **Not committed:** nothing.
+**Models:** `D:\Aaron\T3 Code\scepter-models` (docs/llm/models.md), 2.9 GB.
 
 - [x] M0: gate and audit (done), `.scep` (done), decisions DQ-67 to DQ-73 (done), logo and file icon (done)
-- [ ] M1: model files (GGUF, safetensors)
+- [x] M1: model files (GGUF, safetensors)
 - [ ] M2: tokenizer
 - [ ] M3: first chat in f32
 - [ ] M4: quantized kernels

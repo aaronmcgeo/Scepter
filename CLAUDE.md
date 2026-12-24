@@ -161,6 +161,8 @@ normal mode".
   (`check` includes `proto-test`; `examples` joins `check` at milestone M3)
 - `python tasks.py compiler-test`, `conformance`, `bench`: Phase 2 (compiler unit tests; examples on both
   backends; benchmarks)
+- `python tasks.py llm-test [--only small|fuzz|real]`: model files against the reference readers;
+  `python tools/download_models.py [--docs]` fetches the models
 - `python tasks.py gpu-test [--quick] [--device NAME]`: the Vulkan back end against the CPU and PyTorch
 - `python tasks.py lsp-test`, `ext-test`, `vsix [--test]`: the language server; the VS Code extension in a real
   VS Code; its package
@@ -191,6 +193,7 @@ normal mode".
 ## Layout
 - compiler/: the Phase 2 Rust workspace (scepter-syntax, -sema, -ir, -codegen-c, -driver); binary `scepter`
 - editors/vscode/: the VS Code extension (TypeScript; npm only inside this folder)
+- stdlib/orb/io/, stdlib/orb/quant/: model files; tests/llm/: their tests; examples/llm/
 - runtime/gpu/: the Vulkan back end; compiler/scepter-vizier/src/gpu/: kernels to SPIR-V
 - runtime/: C runtime embedded into every compiled program (scepter_rt.h, scepter_rt.c)
 - bench/: benchmarks (fib, matmul) with C references; tests/conformance/: focused .scep programs

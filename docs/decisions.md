@@ -4,6 +4,14 @@ Newest first. Add rows with `/decision`.
 
 | Date | Decision | Reason |
 | --- | --- | --- |
+| 2026-12-24 | One item type `packed` for all storage formats (DQ-74); this replaces the separate types `q8_0`, `q4_0` ... of DQ-69 | A Q4_K_M file mixes formats, and the file decides which tensor has which. With separate types every layer would need every combination; autonomous default |
+| 2026-12-24 | A mapped file is a tensor of bytes and weights are views of it | Reference counting then closes the file at the right moment, without a new rule; autonomous default |
+| 2026-12-24 | The readers of GGUF, safetensors and JSON are written in Scepter; the runtime only maps the file and reads single values, checked again | They are tested like every program, and a mistake in one cannot read outside of the file; autonomous default |
+| 2026-12-24 | `runtime/tensor/sct_map.c` instead of `runtime/mmap.c` | It is part of the tensor runtime, which only programs with tensors are linked with; autonomous default |
+| 2026-12-24 | Also read: Q4_1, Q5_0, Q5_1 | The Q4_K_M files of Qwen2.5-0.5B and SmolLM2 contain them, because their rows are not made of 256 numbers |
+| 2026-12-24 | `scepter model-info` runs a Scepter program that is part of the compiler (examples/llm/model_info.scep) | No second reader in Rust that could disagree; it needs a C compiler, like `run`; autonomous default |
+| 2026-12-24 | The main target is Llama-3.2-1B-Instruct, from repositories that need no login, at fixed revisions | Everybody can repeat the tests with the same bytes; the license allows it; autonomous default |
+| 2026-12-24 | `std.env.exit`, `std.fs.folder` and the intrinsics `__exit`, `__str_char` are new | A command-line tool needs an exit code, and JSON has characters written as numbers; autonomous default |
 | 2026-12-24 | Logos are cut out of the design as they are and compared with it pixel by pixel; `tools/brand.py` draws only the page of the file icon | The old script drew the logo again from coordinates, so it could drift from the design. Aaron |
 | 2026-12-24 | The icon is the mark on an ink-black tile; `.scep` files have the ruby alone, on a page. The wordmark with a ruby on the T is gone | The revision of 23 December. Aaron |
 | 2026-12-24 | `favicon.ico` and the small PNG files of the mark use the design's own drawings for small sizes; there are none for dark backgrounds, so there is no small dark mark | Making one up would be redrawing; autonomous default |

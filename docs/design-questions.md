@@ -95,4 +95,5 @@ New questions found during coding get the next ID and go into the right batch.
 | DQ-70 | Determinism of sampling | decided | decisions.md, 2026-12-24 | Seeded; greedy is always deterministic. |
 | DQ-71 | References for benchmarks of language models | decided | decisions.md, 2026-12-24 | PyTorch and llama.cpp, versions recorded. |
 | DQ-72 | Early exit | decided | decisions.md, 2026-12-24 | Opt-in, never in headline numbers. |
+| DQ-74 | Item type of quantized tensors | decided | decisions.md, 2026-12-24 | One type, `packed`; the format is known at run time. |
 | DQ-73 | What speculative decoding guarantees | decided | decisions.md, 2026-12-24 | Greedy: the same text. Sampling: the same distribution. |

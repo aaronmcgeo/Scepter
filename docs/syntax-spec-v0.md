@@ -746,10 +746,12 @@ A Scepter source file ends in `.scep`. Up to v0.4 it was `.sct`: such files stil
 modules, with the warning E0309. If `import geo` finds both `geo.scep` and `geo.sct`, it takes `geo.scep`. Scepter 0.6
 will no longer look for `.sct`.
 
-### Tensors of quantized numbers (DQ-69)
+### Packed tensors (DQ-69, DQ-74)
 
-`q8_0`, `q4_0`, `q4_k` and `q6_k` are element types for storage only: such a tensor can be loaded, passed on and multiplied
-with, and the result is `f32`. There is no arithmetic on them and no conversion of a whole file when it is loaded.
+`Tensor[packed, N, M]` holds numbers as a model file stores them, often with 4 to 8 bits each. `packed` is an item type of
+tensors only, not a type of its own. Which format it is (`q4_k`, `f16` ...) is known when the program runs:
+`x.format() -> str`. Allowed are `x.to_f32()`, `x.format()`, `size`, `ndim` and `numel`; anything else is E0419. A packed
+tensor is usually a view of a file (docs/llm/files.md) and is never written to.
 
 ## Known gaps
 
@@ -792,7 +794,8 @@ What v0 deliberately does not have, or does only partly. Each item is either def
 
 ## Appendix: Errors
 
-Code ranges: E01xx lexer, E02xx parser, E03xx names and scope, E04xx types, E05xx runtime.
+Code ranges: E01xx lexer, E02xx parser, E03xx names and scope, E04xx types, E05xx runtime, E06xx model files (in the
+`Err` of `orb.io`; they do not stop the program).
 The lexer stops at its first error. The parser reports several syntax errors in one run, at most 20 per
 file (after the 20th it stops).
 
@@ -854,3 +857,9 @@ file (after the 20th it stops).
 | E0506 | not implemented | Tensors and `grad` are syntax-only in v0. |
 | E0507 | key not found | `m[k]` where the dict has no key `k` (use `m.get(k)` or `m.contains(k)`). |
 | E0511 | shape mismatch | Tensor sizes that were only known at run time do not fit. |
+| E0601 | cannot open | A model file is not there or cannot be read. |
+| E0602 | not a model file | Another kind of file, or a version or byte order that is not supported. |
+| E0603 | damaged file | A count, a position or a name in a model file is not possible. |
+| E0604 | unsupported tensor type | A tensor is stored in a format that Scepter cannot read. |
+| E0605 | unsupported architecture | The model is of a kind that Scepter cannot run. |
+| E0606 | unusable configuration | Sizes of the model are missing or make no sense. |

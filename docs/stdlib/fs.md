@@ -10,6 +10,7 @@ Text files are UTF-8. Every operation that can fail returns a `Result` whose err
 | `write_text(path, text) -> Result[i64, str]` | replace the contents; Ok(characters written) |
 | `append_text(path, text) -> Result[i64, str]` | add at the end (creates the file) |
 | `exists(path) -> bool` | is there a regular file? |
+| `folder(path) -> str` | the folder of a file, with the slash at its end: `folder("a/b.txt")` is `a/` |
 | `remove(path) -> Result[bool, str]` | delete a file |
 
 ```python

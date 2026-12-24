@@ -10,7 +10,8 @@ shape of every tensor and rejects operations that do not fit.
 | `?` | known only when the program runs |
 | `*S` | any number of dimensions |
 
-Item types: `f32`, `f64`, `i32`, `i64`.
+Item types: `f32`, `f64`, `i32`, `i64`. `packed` stands for numbers as a model file stores them
+([quantization.md](quantization.md)); `.to_f32()` turns them into ordinary ones.
 
 ```python
 import orb
