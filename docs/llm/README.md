@@ -63,12 +63,11 @@ What somebody writes in a message stays text: `<|im_end|>` in it does not end th
 | --- | --- | --- |
 | Llama, SmolLM2 | SmolLM2-135M-Instruct | yes |
 | Qwen2 | Qwen2.5-0.5B-Instruct | yes |
-| Llama 3 | Llama-3.2-1B-Instruct, Q4_K_M | it answers well, but slowly (3 tokens per second). Not compared with a reference yet, only a small network with random weights is |
+| Llama 3 | Llama-3.2-1B-Instruct, Q4_K_M | yes: a 1B model in 1.0 GB of RAM |
 
 The weights are used as they are in the file: nothing is converted or copied, and a model needs little more memory than its file
-has. Models in bf16, the usual format of safetensors files, are fast. GGUF files with 4 or 8 bits work, but their kernels are the
-simple ones that unpack every row; fast ones are the next step. Where the weights came from and their licenses:
-[models.md](models.md).
+has. bf16, the usual format of safetensors files, and all quantized formats of [quantization.md](../quantization.md) have fast kernels.
+Where the weights came from and their licenses: [models.md](models.md).
 
 ## How it works
 
@@ -111,21 +110,21 @@ python tools/llm_logits.py smollm2-135m --dump-activations 3
 
 ## Speed
 
-Tokens per second on an i3-1215U with 8 GB of RAM (one module), 4 threads, mains power: the median of 15 timed runs, the engines taking
-turns in random order. Reading is a prompt of 38 tokens, writing the 99 steps after it. The ranges and the method are in
-[speed.md](speed.md); `python tools/llm_speed.py race` repeats it.
+Tokens per second on an i3-1215U with 8 GB of RAM (one module), 4 threads, the median of 15 runs; llama.cpp is the better of two builds.
+Reading is a prompt of 38 tokens. The ranges, long prompts and the method are in [speed.md](speed.md).
 
-| | SmolLM2-135M, writing | reading | Qwen2.5-0.5B, writing | reading |
+| | Writing: Scepter | llama.cpp | Reading: Scepter | llama.cpp |
 | --- | --- | --- | --- | --- |
-| Scepter, bf16 | 67.6 | 616 | 19.5 | 177 |
-| llama.cpp, bf16 | 70.0 | 693 | 18.2 | 219 |
-| PyTorch, bf16 | 23.5 | 77 | 10.0 | 26 |
-| PyTorch, f32 | 19.5 | 361 | 6.5 | 122 |
-| Scepter, 8 bits | 47.0 | 464 | | |
-| llama.cpp, 8 bits | 126 | 531 | | |
+| SmolLM2-135M, Q8_0 | 121 | 117 | 1662 | 528 |
+| SmolLM2-135M, Q4_K_M | 148 | 147 | 1577 | 454 |
+| SmolLM2-135M, bf16 | 68.5 | 66.1 | 753 | 674 |
+| Qwen2.5-0.5B, Q8_0 | 35.2 | 35.2 | 502 | 170 |
+| Qwen2.5-0.5B, Q4_K_M | 45.2 | 44.5 | 498 | 147 |
+| Qwen2.5-0.5B, bf16 | 18.9 | 19.0 | 229 | 213 |
+| Llama-3.2-1B, Q4_K_M | 22.9 | 21.7 | 181 | 171 |
 
-With bf16, Scepter writes as fast as llama.cpp, and both are at the limit of the memory. llama.cpp reads 12 to 24% faster, and with 8 bits
-it writes 2.7 times as fast: Scepter has no fast kernel for that yet.
+Writing is limited by the memory, and there both are equal. Reading is 3 times as fast with Q8_0 and the files of the small models, but
+only a little faster with real 4-bit files like the one of the 1B model, for which llama.cpp has special kernels.
 
 ## Errors
 

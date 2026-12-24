@@ -9,25 +9,20 @@ Started 2026-12-24. Rules: CLAUDE.md "Working mode: autonomous (Phase 5)".
 
 ## Resume point of Phase 5
 
-**Now:** M3 (first chat) is committed and pushed (2026-12-24, up to a6081ea). CI: 6 of 8 jobs green. A second fix is ready: gcc 15 warns
-about code that cannot be reached, and `exp` of what is not a number was undefined in C.
-**Next:** Aaron's okay for the fix, CI green, then M4 (fast quantized kernels; the 1B Q4_K_M model already runs, at 3 tokens per second
-with the plain code). A prototype of the Q8_0 kernel reads 14 GB/s with 4 threads and 17 to 18 with 6.
-**For M4, from Aaron (2026-12-24):** quantize the matrix of the output (the LM head) too, and fuse the final norm into it; fuse every RMSNorm into
-the product that follows it; compute the gate and up projections in one pass. Report writing as GB/s and part of the measured memory bandwidth,
-reading as GFLOP/s and part of the peak, and race llama.cpp on the same file with the same threads (`tools/llm_speed.py`).
-**Targets for M4, from Aaron:** writing with Q8_0 and Q4 at 80% or more of the measured 22.4 GB/s; reading faster than llama.cpp, with an int8
-product (VNNI, packed weights, quantized activations), at 45 to 55% of the 455 GFLOP/s; SmolLM2 and Qwen2.5-0.5B, with Q8_0 and
-Q4_K_M, in every table; the same method of racing, and every result in docs/llm/speed.md.
+**Now:** M4 (fast quantized kernels) is committed and pushed (2026-12-25), with Aaron's okay.
+**Next:** CI of M4 green (the ARM job runs for the first time), a snapshot, then M5 (speed for each processor).
+**For M5, from M4:** keys and values in 16 bits (attention reads them from memory, about 6% of a token with SmolLM2); writing with SmolLM2
+reaches 78 and 69% of 22.4 GB/s with Q8_0 and Q4_K_M, the target was 80%; an int8 product for many tokens on ARM; the best number
+of threads for each machine; `vec` has no 8-bit products yet.
 **Snapshot:** `D:\Aaron\T3 Code\Scepter-snapshots\P5-M4-20261224-1449` (before M4).
-**Not committed:** that fix.
-**Models:** `D:\Aaron\T3 Code\scepter-models` (docs/llm/models.md), 2.9 GB.
+**Not committed:** nothing.
+**Models:** `D:\Aaron\T3 Code\scepter-models` (docs/llm/models.md), 3.6 GB.
 
 - [x] M0: gate and audit (done), `.scep` (done), decisions DQ-67 to DQ-73 (done), logo and file icon (done)
 - [x] M1: model files (GGUF, safetensors)
 - [x] M2: tokenizer
 - [x] M3: first chat
-- [ ] M4: quantized kernels
+- [x] M4: quantized kernels
 - [ ] M5: speed per CPU
 - [ ] M6: speculative decoding, early exit
 - [ ] M7: sparsity, mixture of experts

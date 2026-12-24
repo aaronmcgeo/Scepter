@@ -15,14 +15,19 @@ All notable changes to Scepter. Versions follow [Semantic Versioning](https://se
 - **Language models** (docs/llm/README.md): `orb.llm` runs Llama, SmolLM2 and Qwen2 models with the weights as they are in the file, and `examples/llm/chat.scep` is a
   program to talk to them: streaming, a cache, temperature, top-k, top-p, min-p, repeat penalty, seeds. The same text as Hugging
   Face `transformers` on 50 prompts for SmolLM2-135M and Qwen2.5-0.5B, with logits at most 0.0002 apart.
-- `python tools/llm_speed.py` races Scepter, PyTorch and llama.cpp (docs/llm/speed.md). With bf16 weights on an i3-1215U, Scepter
-  writes as fast as llama.cpp and 1.9 to 2.9 times as fast as PyTorch; llama.cpp reads faster, and is far ahead with 8 bits.
+- `python tools/llm_speed.py` races Scepter, PyTorch and llama.cpp (docs/llm/speed.md). On an i3-1215U Scepter
+  writes as fast as llama.cpp, and reads prompts 2 to 4 times as fast with Q8_0 and Q5_0 weights and up to 1.3 times with 4 bits.
 - `x.top(count)`, `orb.memory(3)`, `std.io.write`, `std.time.today`, `std.env.set_threads`, `std.env.cores`, `std.env.peak_memory`.
 - `orb.io.json`, `std.env.exit`, `std.fs.folder`.
 - `python tasks.py llm-test`: the readers against the reference ones, and with 1,000 damaged files.
+- **Quantized models at full speed** (docs/quantization.md): products in whole numbers of 8 bits for Q8_0, Q6_K, Q5_0, Q5_1, Q4_K, Q4_0 and
+  Q4_1, on processors with AVX2 (faster with VNNI) and ARM. The perplexity is within 0.1% of llama.cpp's for three models.
+  `python tasks.py perplexity`.
 
 ### Fixed
 
+- `par for` and tensors with more threads than free cores, as on a laptop on battery, no longer wait for threads that cannot run (5 times as fast
+  with 4 threads on 3 cores).
 - `exp`, `sin` and `cos` of an f32 that is infinite or not a number no longer depend on undefined behaviour in C.
 - Programs build with gcc 15.
 

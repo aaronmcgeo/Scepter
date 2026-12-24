@@ -4,6 +4,15 @@ Newest first. Add rows with `/decision`.
 
 | Date | Decision | Reason |
 | --- | --- | --- |
+| 2026-12-24 | Quantized weights are multiplied with activations of 8 bits, 32 with one scale | Four times as many products in an instruction as with f32; llama.cpp uses one scale for 256 with some formats, so this is a little more exact; autonomous default |
+| 2026-12-24 | Kernels for Q5_0, Q5_1, Q4_1 and Q6_K too, not only Q8_0, Q4_0 and Q4_K | The Q4_K_M files of the small models are mostly Q5_0; autonomous default |
+| 2026-12-24 | The kernels are C with intrinsics, not Scepter's `vec` | `vec` has no instruction for sums of 8-bit products yet; autonomous default |
+| 2026-12-24 | The int8 product for many tokens needs VNNI; without it, tokens are multiplied one after the other | The older instruction overflows with this layout; autonomous default |
+| 2026-12-24 | A waiting thread offers its core every 8 turns | Measured with 4 threads on 3 cores: 41 tokens per second instead of 8; asking Windows not to slow the threads down changed nothing; autonomous default |
+| 2026-12-24 | llama.cpp is built from source with GGML_NATIVE=ON for the comparison, and its official build is shown next to it. Without OpenMP, because gcc's made it four times slower | Its best against our best. Aaron |
+| 2026-12-24 | Prompts of 38, 512 and 2,048 tokens are compared; everybody computes logits for the last token only | A short prompt alone would not show what attention costs. Aaron |
+| 2026-12-24 | The perplexity of Qwen2.5-0.5B is measured on 40 pieces of text, that of SmolLM2 on 100 | SmolLM2 gave the same answer with 40 and 100. Aaron |
+| 2026-12-24 | Not in M4: keys and values in 16 bits, and faster reading of bf16 | Both are worth a few percent; they belong to M5, the milestone for speed; autonomous default |
 | 2026-12-24 | Writing is reported in GB/s and as a part of the measured memory bandwidth, reading in GFLOP/s and as a part of the measured peak | Tokens per second do not say how much is left to gain. Aaron |
 | 2026-12-24 | llama.cpp is raced from M3 on, not only at the release: its official build for Windows, on a GGUF file with the same bf16 weights | It is the fast one on small machines, and knowing early what it does better saves work. Aaron |
 | 2026-12-24 | Reading and writing use different numbers of threads (`read_threads`, `write_threads`), and the number can change between two loops | Reading is limited by the processor, writing by the memory. Aaron |

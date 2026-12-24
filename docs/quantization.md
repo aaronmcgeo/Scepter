@@ -3,7 +3,7 @@
 Large models are stored with 4 to 8 bits per number instead of 16 or 32. A row of a tensor is cut into blocks, and
 every block has a scale of its own. Scepter reads the formats of GGUF files as they are, bit for bit. In a program they
 are `Tensor[packed, ...]`: one type for all of them, because a file mixes formats and the file decides which.
-`x.format()` gives the name, `x.to_f32()` the numbers. A packed tensor takes part in no other operation yet.
+`x.format()` gives the name, `x.to_f32()` the numbers. Language models multiply with packed tensors as they are; other operations need `to_f32()`.
 
 | Format | Numbers in a block | Bytes | Bits per number |
 | --- | --- | --- | --- |
@@ -47,5 +47,49 @@ q6_k   | 128 bytes: lower 4 bits | 64 bytes: upper 2 bits | 16 scales (int8) | d
        bits of numbers i, i + 32, i + 64 and i + 96.
 ```
 
-The plain code that unpacks them is in `runtime/tensor/sct_map.c`; language models use it for every format except f32 and bf16. It agrees with the `gguf` package on every number of
+The plain code that unpacks them is in `runtime/tensor/sct_map.c`; the fast kernels are compared with it. It agrees with the `gguf` package on every number of
 the test files (`python tasks.py llm-test`).
+
+## Multiplying
+
+`runtime/tensor/sct_quant.c` multiplies in whole numbers. A row of activations is rounded to 8 bits, 32 numbers with one scale:
+
+```text
+x = s * qx                 qx from -127 to 127, s = largest |x| / 127
+weights * x  =  sum over blocks of  d * s * (sum over 32 of q * qx)      + m * (sum of x), for formats with a minimum
+```
+
+| | One token (writing) | Many tokens (reading a prompt) |
+| --- | --- | --- |
+| Intel, AMD with AVX-VNNI or AVX-512 VNNI | 8 blocks at a time | 16 rows of weights by 6 tokens, laid out for `vpdpbusd` |
+| Intel, AMD with AVX2 | 8 blocks at a time, `vpmaddubsw` | the same, one token after the other |
+| ARM with `sdot` | 4 blocks at a time | the same, one token after the other |
+| others | weights become f32, row by row | weights become f32, in blocks |
+
+All seven formats have all of these. bf16 weights are widened to f32 in the registers.
+
+## How good is it?
+
+- **The kernels:** products with random weights of every format are at most 3e-7 (relative) from the plain ones, which multiply number by
+  number. `python tasks.py llm-test --only small`.
+- **The models:** the perplexity on WikiText-2 (pieces of 512 tokens, lower is better), `python tasks.py perplexity`:
+
+| Model | Format | Pieces | Scepter | llama.cpp | Difference |
+| --- | --- | --- | --- | --- | --- |
+| SmolLM2-135M | bf16 | 100 | 18.9166 | 18.9185 | -0.01% |
+| | Q8_0 | 100 | 18.9795 | 18.9987 | -0.10% |
+| | Q4_K_M | 100 | 19.6047 | 19.6199 | -0.08% |
+| Qwen2.5-0.5B | bf16 | 40 | 13.7565 | 13.7587 | -0.02% |
+| | Q8_0 | 40 | 14.2498 | 14.2597 | -0.07% |
+| | Q4_K_M | 40 | 14.7412 | 14.7449 | -0.02% |
+| Llama-3.2-1B | Q4_K_M | 40 | 14.8802 | 14.8802 | 0.00% |
+
+- **The texts:** the 32 likeliest tokens after 20 beginnings, compared with llama.cpp on the same file. Both round differently, so quantized
+  models drift apart after some words; the perplexity says that neither is better.
+
+| Model | bf16 | Q8_0 | Q4_K_M |
+| --- | --- | --- | --- |
+| SmolLM2-135M | 19 of 20 the same | 11 | 5 |
+| Qwen2.5-0.5B | 19 of 20 the same | 13 | 11 |
+
+The text is English, so this says nothing about other languages.

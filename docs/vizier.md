@@ -44,7 +44,8 @@ what a transformer consists of. So a few combinations are operations of the runt
 | `nn.LayerNorm` | `_layer_norm` | Mean, variance and result in one go over each row |
 | `nn.Linear` with a bias | `_linear` | The bias is added to a piece of the product while that is in the cache |
 | `orb.llm`, attention over the text so far | `_attend` | Reads keys and values where they are, for a few new positions; several heads share them without copies |
-| `orb.llm`, products with weights of a file | `_project`, `_rows` | The weights stay packed, so less has to come from the memory |
+| `orb.llm`, products with weights of a file | `_project`, `_rows` | The weights stay packed, so less has to come from the memory ([quantization.md](quantization.md)) |
+| `orb.llm`, everything that works on one input | `_project_normed`, `_project_gated` | RMSNorm, or silu(a) * b, then up to four matrices: normed once, rounded once, one loop |
 | `orb.llm`, positions | `_turn` | Turns pairs of numbers in one pass instead of six |
 | `orb.gelu` | `_gelu` | Its gradient is one kernel; also on the GPU |
 
