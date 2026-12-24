@@ -1254,7 +1254,7 @@ impl<'a> Gen<'a> {
             Inst::Kernel { .. } => self.kernel_call(f, inst),
             Inst::Vec { dst, op, args, loc } => {
                 let l = self.loc(*loc);
-                let d = dst.as_ref().map(&n).unwrap_or_default();
+                let d = dst.as_ref().map(n).unwrap_or_default();
                 let a = |k: usize| n(&args[k]);
                 let lanes = |l: &LocalId| match f.ty(*l) {
                     Type::Vec(_, n) => *n,
