@@ -85,7 +85,8 @@ def _words(t: bpe.Tokenizer, texts: list[str]) -> str:
 
 
 ## Conversations: role, 1, content, 1, role, 1, content ... The first field says whether an answer comes next.
-def _chat(template: str, conversations: list[str]) -> str:
+## The answer is the text, 1, and the tokens.
+def _chat(t: bpe.Tokenizer, template: str, conversations: list[str]) -> str:
     match chat_template.recognize(template):
         case Some(c):
             out: list[str] = []
@@ -94,7 +95,10 @@ def _chat(template: str, conversations: list[str]) -> str:
                 messages: list[chat_template.Message] = []
                 for i in range(1, len(fields) - 1, 2):
                     messages.append(chat_template.Message(fields[i], fields[i + 1]))
-                out.append(c.render(messages, fields[0] == "answer", "24 Dec 2026"))
+                answer = fields[0] == "answer"
+                date = "24 Dec 2026"
+                tokens = _numbers(c.encode(t, messages, answer, date))
+                out.append(c.render(messages, answer, date) + __str_char(1) + tokens)
             return join(out, __str_char(2))
         case Nothing:
             return "unknown template"
@@ -133,7 +137,7 @@ def main():
                 match gguf.read(args[0]):
                     case Ok(g):
                         texts = split(_read(args[2]), __str_char(2))
-                        _write(args[3], _chat(g.text("tokenizer.chat_template", ""), texts))
+                        _write(args[3], _chat(t, g.text("tokenizer.chat_template", ""), texts))
                     case Err(e):
                         print(e)
             else:

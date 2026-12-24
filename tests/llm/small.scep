@@ -1,0 +1,119 @@
+# The parts of a language model that need no weights, for tools/llm_logits.py to compare with `transformers`.
+#
+#     small sampling <cases>      every line: table | before | temperature top_k top_p min_p penalty
+#     small speeds <config.json>  how fast every pair of a head turns
+#     small gguf <model.gguf>     the same, from a GGUF file
+#     small project <file.gguf>   products with weights of every format, against the same weights as f32
+
+import orb
+from orb.io import config, gguf
+from orb.llm import llama, sample, weights
+from std import env, fs
+from std.string import split, to_float
+
+
+def numbers(text: str) -> list[f64]:
+    out: list[f64] = []
+    for part in split(text, " "):
+        match to_float(part):
+            case Ok(v):
+                out.append(v)
+            case Err(e):
+                print(e)
+                env.exit(1)
+    return out
+
+
+def text_of(path: str) -> str:
+    match fs.read_text(path):
+        case Ok(text):
+            return text
+        case Err(e):
+            print(e)
+            env.exit(1)
+            return ""
+
+
+def sampling(lines: list[str]):
+    for line in lines:
+        if line == "":
+            continue
+        parts = split(line, "|")
+        before: list[i64] = []
+        for v in numbers(parts[1]):
+            before.append(i64(v))
+        o = numbers(parts[2])
+        options = sample.Options(
+            temperature=o[0], top_k=i64(o[1]), top_p=o[2], min_p=o[3], repeat_penalty=o[4]
+        )
+        x = orb.tensor(numbers(parts[0]))
+        if o[4] != 1.0:
+            x = sample.penalize(x, before, o[4])
+        c = sample.choice(x, options)
+        print(c.tokens)
+        print(c.p)
+    # How often each token is picked is its probability, and the same seed picks the same.
+    x = orb.tensor([1.0, 2.0, 0.0, 3.0])
+    c = sample.choice(x, sample.Options(temperature=1.0, top_k=0, top_p=1.0))
+    s = sample.sampler(sample.Options(temperature=1.0, top_k=0, top_p=1.0, seed=5))
+    t = sample.sampler(sample.Options(temperature=1.0, top_k=0, top_p=1.0, seed=5))
+    count = [0, 0, 0, 0]
+    same = True
+    for _ in range(100000):
+        k = s.pick(x, [])
+        same = same and t.pick(x, []) == k
+        count[k] += 1
+    for i in range(4):
+        same = same and abs(f64(count[c.tokens[i]]) / 100000.0 - c.p[i]) < 0.005
+    print(same, sample.sampler(sample.greedy(1)).pick(x, []))
+
+
+def project(g: gguf.Gguf):
+    for t in g.tensors:
+        if len(t.shape) != 2:
+            continue
+        w = g.tensor(t.name)
+        n = w.size(0)
+        k = w.size(1)
+        plain = w.to_f32().reshape(n, k)
+        most = 0.0
+        for m in [1, 2, 3, 4, 6, 16, 17, 50]:
+            x = orb.randn(m, m, k)
+            bias = orb.randn(m + 1, n)
+            want = x @ plain.transpose(0, 1)
+            size = 0.000001 + f64((x.abs() @ plain.abs().transpose(0, 1)).max().item())
+            most = max(
+                most, f64((orb._project(x, w, orb.zeros(0)) - want).abs().max().item()) / size
+            )
+            most = max(
+                most,
+                f64((orb._project(x, w, bias) - want - bias).abs().max().item()) / (size + 4.0),
+            )
+        rows = orb.tensor([n - 1, 0, n // 2, 0])
+        same = (orb._rows(w, rows) - plain.take(rows)).abs().max().item() == 0.0
+        print(t.format, n, k, same, most)
+
+
+def main():
+    args = env.args()
+    if args[0] == "sampling":
+        sampling(split(text_of(args[1]), "\n"))
+    elif args[0] == "speeds":
+        match config.from_json(text_of(args[1])):
+            case Ok(c):
+                print(llama.speeds(c))
+            case Err(e):
+                print(e)
+    else:
+        match gguf.read(args[1]):
+            case Err(e):
+                print(e)
+            case Ok(g):
+                if args[0] == "project":
+                    project(g)
+                    return
+                match config.from_gguf(g):
+                    case Ok(c):
+                        print(weights.speeds(weights.Files.OfGguf(g), c))
+                    case Err(e):
+                        print(e)

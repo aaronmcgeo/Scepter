@@ -126,7 +126,7 @@ def check(args: list[str]) -> None:
         run("cargo", "build", "-p", "scepter-driver")
         run(py(), str(ROOT / "tools" / "scep_test.py"), "--backend", "native")
         orb_test(args)
-        llm_test(["--fuzz", "200"])
+        llm_test(["--fuzz", "200", "--quick"])
         print("check --quick: all passed")
         return
     orb_test(args)
@@ -303,7 +303,10 @@ TASKS: dict[str, tuple[Callable[[list[str]], None], str]] = {
         "the Rust compiler against the prototype (front end now; more per milestone)",
     ),
     "memory": (memory, "RC fuzzing: random programs must be leak-free and match the prototype"),
-    "llm-test": (llm_test, "model files and language models (--only small|fuzz|tokens|real)"),
+    "llm-test": (
+        llm_test,
+        "model files and language models (--only small|fuzz|tokens|tiny|real|model)",
+    ),
     "gpu-test": (gpu_test, "the Vulkan back end (--quick, --device NAME)"),
     "lsp-test": (lsp_test, "the language server (--long: optimized, more fuzzing, latency)"),
     "ext-test": (ext_test, "the VS Code extension, in a real VS Code (needs Node.js)"),

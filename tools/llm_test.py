@@ -5,10 +5,14 @@
 2. fuzz: damaged copies of those files. Each has to load or give an error E06xx, in 2 seconds.
 3. tokens: the tokenizer against `tokenizers` (tools/llm_tokens.py), with small tokenizers made
    here, damaged ones, and those of the models that are there.
-4. real: the models of tools/download_models.py that are there.
+4. tiny: very small networks with random weights, made here, against NumPy, and damaged ones
+   (tools/llm_tiny.py).
+5. real: the files of tools/download_models.py that are there.
+6. model: those models against `transformers` (tools/llm_logits.py).
 
-Usage: python tools/llm_test.py [--fuzz N] [--seed N] [--only small|fuzz|tokens|real] [--release]
-                                [--speed]     (--speed: with --release, against `tokenizers`)
+Usage: python tools/llm_test.py [--fuzz N] [--seed N] [--only small|fuzz|tokens|tiny|real|model]
+                                [--release] [--quick] [--speed]
+--quick: of the whole models only SmolLM2. --speed: with --release, against `tokenizers`.
 """
 
 from __future__ import annotations
@@ -27,6 +31,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import gguf
+import llm_logits
+import llm_tiny
 import llm_tokens
 import numpy as np
 from gguf import GGMLQuantizationType as Q
@@ -105,6 +111,33 @@ def small_gguf(path: Path, seed: int = 1) -> None:
     w.write_kv_data_to_file()
     w.write_tensors_to_file()
     w.close()
+
+
+def products(exe: Path, tmp: Path) -> None:
+    """x @ w^T + bias with weights of every format as they are in the file, against w as f32."""
+    rng = np.random.default_rng(3)
+    path = tmp / "products.gguf"
+    w = gguf.GGUFWriter(path, "llama")
+    for rows, row in ((201, 512), (3, 256), (100, 77), (17, 1300)):
+        plain = rng.normal(size=(rows, row))
+        w.add_tensor(f"f32 {rows}", plain.astype(np.float32))
+        w.add_tensor(f"f16 {rows}", plain.astype(np.float16))
+        brain = plain.astype("<f4").view("<u2")[:, 1::2]
+        w.add_tensor(f"bf16 {rows}", brain.copy().view(np.uint8), raw_dtype=Q.BF16)
+        for kind in list(FORMATS)[3:] if row % 256 == 0 else []:
+            w.add_tensor(f"{kind.name} {rows}", blocks(rng, kind, rows, row), raw_dtype=kind)
+    w.write_header_to_file()
+    w.write_kv_data_to_file()
+    w.write_tensors_to_file()
+    w.close()
+    lines = [line.split(" ") for line in run(exe, "project", path).splitlines()]
+    check(len(lines) == 26, f"products: {len(lines)} matrices")
+    for kind, rows, row, same, most in lines:
+        ok = same == "True" and float(most) < 1e-6
+        check(ok, f"products: {kind}, {rows} x {row}: rows equal {same}, products {most} apart")
+    print(
+        f"products: {len({x[0] for x in lines})} formats, {len(lines)} matrices: the same as in f32"
+    )
 
 
 def small_safetensors(path: Path) -> None:
@@ -456,10 +489,11 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--fuzz", type=int, default=1000)
     ap.add_argument("--seed", type=int, default=1)
-    ap.add_argument("--only", choices=["small", "fuzz", "tokens", "real"])
+    ap.add_argument("--only", choices=["small", "fuzz", "tokens", "tiny", "real", "model"])
     ap.add_argument("--speed", action="store_true")
     ap.add_argument("--no-models", action="store_true", help="tokens: only what is made here")
     ap.add_argument("--release", action="store_true")
+    ap.add_argument("--quick", action="store_true")
     args = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
     exe = build("files", args.release)
@@ -469,6 +503,7 @@ def main() -> int:
         small_gguf(tmp / "small.gguf")
         if args.only in (None, "small"):
             small(exe, tmp)
+            products(build("small", args.release), tmp)
         if args.only in (None, "fuzz"):
             fuzz(exe, tmp, args.fuzz, args.seed)
         if args.only in (None, "tokens"):
@@ -476,8 +511,12 @@ def main() -> int:
             llm_tokens.fuzz(tokens, tmp, max(args.fuzz // 4, 1), args.seed, damage)
             if not args.no_models:
                 llm_tokens.real(tokens, tmp, args.speed)
+        if args.only in (None, "tiny"):
+            llm_tiny.test(tmp, max(args.fuzz // 4, 1), args.seed, damage)
         if args.only in (None, "real"):
             real(exe, tmp)
+        if args.only in (None, "model"):
+            llm_logits.test(["smollm2-135m"] if args.quick else [], args.release)
     print("llm_test:", f"{len(failed)} failed" if failed else "all passed")
     return 1 if failed else 0
 

@@ -110,12 +110,19 @@ def small_tokenizer(rules: str, cases: list[str]) -> str:
     return json.dumps(j, ensure_ascii=False)
 
 
-def as_gguf(text: str, rules: str, path: Path) -> None:
+def as_gguf(
+    text: str,
+    rules: str,
+    path: Path,
+    arch: str = "llama",
+    more: Callable[[gguf.GGUFWriter], None] = lambda _w: None,
+) -> None:
+    """`more` writes what makes a whole model of it (llm_tiny.py)."""
     j = json.loads(text)
     words = dict(j["model"]["vocab"]) | {a["content"]: a["id"] for a in j["added_tokens"]}
     kinds = {a["id"]: 3 if a["special"] else 4 for a in j["added_tokens"]}
     names = sorted(words, key=lambda w: words[w])
-    w = gguf.GGUFWriter(path, "llama")
+    w = gguf.GGUFWriter(path, arch)
     w.add_tokenizer_model("gpt2")
     w.add_tokenizer_pre(rules)
     w.add_token_list(names)
@@ -123,6 +130,7 @@ def as_gguf(text: str, rules: str, path: Path) -> None:
     w.add_token_merges([m if isinstance(m, str) else " ".join(m) for m in j["model"]["merges"]])
     w.add_bos_token_id(words[CONTROLS[0]])
     w.add_add_bos_token(False)
+    more(w)
     w.write_header_to_file()
     w.write_kv_data_to_file()
     w.write_tensors_to_file()
@@ -244,11 +252,25 @@ def chat(exe: Path, folder: Path, path: Path, cases: list[str], tmp: Path) -> No
     said = run(exe, path, "chat", tmp / "in.txt", tmp / "out.txt")
     check(not said, f"{path.name}: {said}")
     found = (tmp / "out.txt").read_bytes().decode().split("\2")
-    bad = 0
-    for (answer, messages), have in zip(talks, found, strict=True):
+    bad = wrong = 0
+    # The file itself: transformers 5 builds SmolLM2's tokenizer anew, without its rule for digits.
+    file = Tokenizer.from_file(str(folder / "tokenizer.json"))
+    last = "<|eot_id|>" if "llama" in folder.name else "<|im_end|>"
+    ends = ref.convert_tokens_to_ids(last)
+    controls = [t.content for t in ref.added_tokens_decoder.values()]
+    for (answer, messages), both in zip(talks, found, strict=True):
+        have, tokens = both.rsplit("\1", 1)
+        ids = [int(t) for t in tokens.split(" ")]
         want = ref.apply_chat_template(
             messages, tokenize=False, add_generation_prompt=answer, date_string="24 Dec 2026"
         )
+        if any(c in m["content"] for m in messages for c in controls):
+            # A message cannot end itself, or start another one: only we write control tokens.
+            system = "llama" in folder.name or messages[0]["role"] != "system"
+            turns = len(messages) + (system and messages[0]["role"] != "system")
+            wrong += ids.count(ends) != turns
+        else:
+            wrong += ids != file.encode(want, add_special_tokens=False).ids
         # Scepter puts the first token in front of the tokens, not of the text.
         want = want.removeprefix(ref.bos_token) if "llama" in folder.name else want
         if have != want:
@@ -256,7 +278,8 @@ def chat(exe: Path, folder: Path, path: Path, cases: list[str], tmp: Path) -> No
             if bad == 1:
                 print(f"      have {ascii(have[:300])}\n      want {ascii(want[:300])}")
     check(bad == 0, f"{path.name}: {bad} conversations are written differently")
-    print(f"  {len(talks)} conversations written like transformers does")
+    check(wrong == 0, f"{path.name}: {wrong} conversations become other tokens")
+    print(f"  {len(talks)} conversations written and cut into tokens like transformers does")
 
 
 def speed(exe: Path, path: Path, json_file: Path, tmp: Path) -> None:

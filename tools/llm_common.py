@@ -18,18 +18,19 @@ def check(ok: bool, what: str) -> None:
         print(f"FAIL  {what}")
 
 
-def build(name: str, release: bool) -> Path:
+def build(name: str, release: bool, folder: str = "tests/llm") -> Path:
     out = ROOT / ".scepter-build" / "llm" / f"{name}{EXE}"
     out.parent.mkdir(parents=True, exist_ok=True)
     compiler = ROOT / "target" / "debug" / f"scepter{EXE}"
-    cmd = [str(compiler), "build", f"tests/llm/{name}.scep", "-o", str(out)]
+    cmd = [str(compiler), "build", f"{folder}/{name}.scep", "-o", str(out)]
     subprocess.run([*cmd, *(["--release"] if release else [])], cwd=ROOT, check=True)
     return out
 
 
-def run(exe: Path, *args: object, timeout: float = 600) -> str:
+def run(exe: Path, *args: object, timeout: float = 600, typed: str = "") -> str:
+    """What it prints. `typed`: what somebody types."""
     cmd = [str(exe), *map(str, args)]
-    r = subprocess.run(cmd, capture_output=True, timeout=timeout, cwd=ROOT)
+    r = subprocess.run(cmd, input=typed.encode(), capture_output=True, timeout=timeout, cwd=ROOT)
     out = r.stdout.decode("utf-8", "replace") + r.stderr.decode("utf-8", "replace")
     if r.returncode != 0:
         raise RuntimeError(f"exit code {r.returncode}: {out[-500:]}")

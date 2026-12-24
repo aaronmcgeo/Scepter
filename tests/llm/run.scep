@@ -1,0 +1,229 @@
+# A whole model, for tools/llm_logits.py to compare with Hugging Face `transformers`.
+#
+#     run <model> greedy <prompts>             the likeliest tokens after every prompt
+#     run <model> logits <prompts> <folder>    the largest difference between our logits and those in the folder
+#     run <model> some <prompts>               a few logits of every position
+#     run <model> layer <prompts> <n> <out>    the result of every step of layer n, for the first prompt
+#     run <model> cuts <prompts>               the same text read at once and in parts of many sizes
+#     run <model> say <prompt> <count>         `generate`, with the likeliest tokens
+#     run <model> long <count>                 writes `count` tokens: memory must stay as it is
+#
+# <prompts> has a line for every prompt: its tokens, `|`, and the tokens that the reference writes after them.
+
+import orb
+from orb import llm
+from orb.llm import sample
+from std import env, fs, time
+from std.string import split, to_int
+
+POSITIONS: i64 = 32
+
+
+def number(text: str) -> i64:
+    match to_int(text):
+        case Ok(v):
+            return v
+        case Err(e):
+            print(e)
+            env.exit(1)
+            return 0
+
+
+def numbers(text: str) -> list[i64]:
+    out: list[i64] = []
+    for part in split(text, " "):
+        out.append(number(part))
+    return out
+
+
+struct Prompt:
+    tokens: list[i64]
+    after: list[i64]
+
+
+def prompts(path: str) -> list[Prompt]:
+    out: list[Prompt] = []
+    match fs.read_lines(path):
+        case Ok(lines):
+            for line in lines:
+                parts = split(line, "|")
+                out.append(Prompt(numbers(parts[0]), numbers(parts[1])))
+        case Err(e):
+            print(e)
+            env.exit(1)
+    return out
+
+
+## The logits of all these positions.
+def step(s: llm.Session, tokens: list[i64]) -> Tensor[f32, ?, ?]:
+    m = s.llm.network
+    return m.logits(m.forward(orb.tensor(tokens), s.cache))
+
+
+def greedy(m: llm.Llm, all: list[Prompt]):
+    for p in all:
+        s = m.session(len(p.tokens) + len(p.after))
+        x = step(s, p.tokens)
+        out: list[i64] = [x[len(p.tokens) - 1].argmax(0).item()]
+        while len(out) < len(p.after):
+            out.append(step(s, [out[len(out) - 1]])[0].argmax(0).item())
+        print(out)
+
+
+def apart(a: Tensor[f32, *S], b: Tensor[f32, *S]) -> f64:
+    return f64((a - b).abs().max().item())
+
+
+def logits(m: llm.Llm, all: list[Prompt], folder: str):
+    for i in range(20):
+        p = all[i]
+        name = folder + "/p" + ("0" if i < 10 else "") + str(i) + ".safetensors"
+        want = orb.load_tensors(name, ["read", "new"])
+        s = m.session(len(p.tokens) + POSITIONS)
+        x = step(s, p.tokens)
+        n = min(POSITIONS, len(p.tokens))
+        read = apart(x.slice(0, 0, n), want[0].reshape(n, -1))
+        after = want[1].reshape(POSITIONS, -1)
+        new = apart(x[len(p.tokens) - 1], after[0])
+        for k in range(POSITIONS - 1):
+            new = max(new, apart(step(s, [p.after[k]])[0], after[k + 1]))
+        print(read, new)
+
+
+def some(m: llm.Llm, all: list[Prompt]):
+    for i in range(20):
+        p = all[i]
+        s = m.session(len(p.tokens) + POSITIONS)
+        x = step(s, p.tokens)
+        for at in range(min(POSITIONS, len(p.tokens))):
+            show(x[at], at)
+        show(x[len(p.tokens) - 1], 0)
+        for k in range(POSITIONS - 1):
+            show(step(s, [p.after[k]])[0], k + 1)
+
+
+def show(x: Tensor[f32, V], at: i64):
+    out: list[f32] = []
+    for k in range(8):
+        out.append(x[(at * 7919 + k * 104729) % V].item())
+    print(out)
+
+
+def layer(m: llm.Llm, p: Prompt, n: i64, path: str):
+    s = m.session(len(p.tokens))
+    T = len(p.tokens)
+    x = orb._rows(m.network.embedding.weight, orb.tensor(p.tokens)).reshape(T, -1)
+    for i in range(n):
+        x = m.network.blocks[i].forward(x, s.cache.layers[i], s.cache.rope, 0)
+    b = m.network.blocks[n]
+    a = b.attention
+    seen = b.attention_norm.forward(x)
+    y = a.forward(seen, s.cache.layers[n], s.cache.rope, 0)
+    z = b.feed_forward_norm.forward(x + y)
+    names = [
+        "1 input",
+        "2 attention norm",
+        "3 queries",
+        "4 keys",
+        "5 values",
+        "6 attention",
+        "7 feed-forward norm",
+        "8 feed-forward",
+        "9 output",
+    ]
+    steps: list[Tensor[f32, *S]] = []
+    steps.append(x)
+    steps.append(seen)
+    steps.append(a.query.forward(seen))
+    steps.append(a.key.forward(seen))
+    steps.append(a.value.forward(seen))
+    steps.append(y)
+    steps.append(z)
+    steps.append(b.feed_forward.forward(z))
+    steps.append(x + y + b.feed_forward.forward(z))
+    orb.save_tensors(path, names, steps)
+
+
+## However a text is cut, every position gets the same logits.
+def cuts(m: llm.Llm, all: list[Prompt]):
+    tokens: list[i64] = []
+    for p in all:
+        tokens.extend(p.tokens)
+        if len(tokens) > 300:
+            break
+    n = 300
+    text: list[i64] = []
+    for i in range(n):
+        text.append(tokens[i])
+    whole = step(m.session(n), text)
+    for sizes in [[1], [299, 1], [7, 1, 48], [6, 5, 49, 100]]:
+        s = m.session(n)
+        at = 0
+        k = 0
+        most = 0.0
+        while at < n:
+            size = min(sizes[k % len(sizes)], n - at)
+            part: list[i64] = []
+            for i in range(at, at + size):
+                part.append(text[i])
+            most = max(most, apart(step(s, part), whole.slice(0, at, at + size)))
+            at += size
+            k += 1
+        print(sizes, most)
+    # And after forgetting the end: the text of the other session is longer, and different at the end.
+    s = m.session(n)
+    s.read([text[0], text[1], text[2], text[3], text[4]])
+    s.read([text[0], text[1], text[2]])
+    print("again", s.read_tokens, apart(s.logits, whole[2]))
+
+
+def long(m: llm.Llm, count: i64):
+    s = m.session(count + 8)
+    s.read(m.tokenizer.encode_prompt("Once upon a time"))
+    w = s.writer(sample.Options(temperature=0.8, top_k=50, max_tokens=count, seed=3))
+    m.ends.clear()
+    asked = 0
+    used = 0
+    watch = time.stopwatch()
+    while w.next():
+        if w.count == 50:
+            asked = orb.memory(3)
+            used = orb.memory(0)
+        elif w.count == count:
+            print("tokens", w.count, "ms per token", watch.elapsed_ms() / f64(count))
+            print("asked the system for memory", orb.memory(3) - asked, "times")
+            print("bytes of tensors", orb.memory(0) - used)
+            print("positions", s.cache.filled)  # so that nothing is given back before it was counted
+            break
+    # The same with the network alone, without text and lists.
+    s = m.session(400)
+    token = orb.tensor([1])
+    for i in range(400):
+        if i == 50:
+            asked = orb.memory(3)
+        x = m.network.logits(m.network.forward(token, s.cache))
+        token = x[0].argmax(0).unsqueeze(0)
+    print("the network alone:", orb.memory(3) - asked, "times")
+
+
+def main():
+    args = env.args()
+    match llm.load(args[0]):
+        case Err(e):
+            print(e)
+            env.exit(1)
+        case Ok(m):
+            if args[1] == "greedy":
+                greedy(m, prompts(args[2]))
+            elif args[1] == "logits":
+                logits(m, prompts(args[2]), args[3])
+            elif args[1] == "some":
+                some(m, prompts(args[2]))
+            elif args[1] == "layer":
+                layer(m, prompts(args[2])[0], number(args[3]), args[4])
+            elif args[1] == "say":
+                print(m.generate(args[2], sample.greedy(number(args[3]))))
+            elif args[1] == "cuts":
+                cuts(m, prompts(args[2]))
+            else:
+                long(m, number(args[2]))

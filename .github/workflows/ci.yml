@@ -249,6 +249,7 @@ jobs:
           python tools/llm_test.py --only small
           python tools/llm_test.py --only fuzz --fuzz 1000
           python tools/llm_test.py --only tokens --no-models --fuzz 1000
+          python tools/llm_test.py --only tiny --fuzz 1000
         env:
           SCEPTER_BACKEND: c
       # setarch -R: ThreadSanitizer needs the address layout without randomization on new kernels.
