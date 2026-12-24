@@ -104,11 +104,21 @@ describe('Scepter', () => {
         const editor = await open('main.scep');
         await write(editor, 'def main():\n    total = 1\n    print(totl)\n');
         await until('an error', () => problems('main.scep').length > 0);
-        const actions = await command<vscode.CodeAction[]>(
-            'vscode.executeCodeActionProvider',
-            editor.document.uri,
-            problems('main.scep')[0]!.range,
-        );
+        // VS Code cancels this request when another extension registers its quick fixes meanwhile; then ask again.
+        const actions = await until('quick fixes', async () => {
+            try {
+                return await command<vscode.CodeAction[]>(
+                    'vscode.executeCodeActionProvider',
+                    editor.document.uri,
+                    problems('main.scep')[0]!.range,
+                );
+            } catch (e) {
+                if (e instanceof Error && e.message === 'Canceled') {
+                    return undefined;
+                }
+                throw e;
+            }
+        });
         const fix = actions.find((a) => a.title === 'Change to `total`');
         assert.ok(fix?.edit, actions.map((a) => a.title).join());
         assert.ok(await vscode.workspace.applyEdit(fix.edit));
