@@ -34,6 +34,10 @@ pub const TENSOR_FILES: &[(&str, &str)] = &[
         include_str!("../../../runtime/tensor/sct_kmath.h"),
     ),
     (
+        "sct_map.c",
+        include_str!("../../../runtime/tensor/sct_map.c"),
+    ),
+    (
         "sct_tensor.c",
         include_str!("../../../runtime/tensor/sct_tensor.c"),
     ),

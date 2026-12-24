@@ -20,6 +20,10 @@
 #define SCT_MAX_DIMS 8
 
 enum { SCT_F32, SCT_F64, SCT_I32, SCT_I64 };
+/* The formats of a packed tensor (sct_map.c): numbers as they are stored in a file. Only the functions for packed
+ * tensors take these. `offset` counts bytes, and the strides mean nothing. */
+enum { SCT_BYTES = 16, SCT_PACKED_F32, SCT_F16, SCT_BF16, SCT_Q8_0, SCT_Q4_0, SCT_Q4_K, SCT_Q6_K,
+       SCT_Q4_1, SCT_Q5_0, SCT_Q5_1 };
 enum { SCT_CPU, SCT_GPU };
 
 typedef struct sct_storage {
@@ -28,6 +32,7 @@ typedef struct sct_storage {
     size_t bytes; /* what was asked for */
     int device;
     void *gpu;    /* the GPU back end's buffer (runtime/gpu/), or NULL */
+    size_t mapped; /* not 0: a file in memory (sct_map.c), so many bytes; nobody may write to it */
 } sct_storage;
 
 struct sct_tensor_obj {
@@ -152,6 +157,21 @@ sct_tensor sct_t_replace(sct_tensor value, sct_tensor old, const sct_loc *loc);
 void sct_t_save(sct_str path, const sct_str *names, int64_t n, sct_tensor *tensors, int64_t count,
                 const sct_loc *loc);
 void sct_t_load(sct_str path, const sct_str *names, int64_t n, sct_tensor *out, const sct_loc *loc);
+
+/* ---- packed tensors (sct_map.c) ---- */
+
+/* The bytes of a file. When it cannot be opened: no bytes, and sct_i_io_error() says why. */
+sct_tensor sct_t_map(sct_str path);
+/* The tensor at byte `at` of a file. */
+sct_tensor sct_t_view(sct_tensor file, int64_t at, sct_str format, const int64_t *dims, int64_t n,
+                      const sct_loc *loc);
+sct_str sct_t_format_name(sct_tensor t);
+/* A whole number of 1, 2, 4 or 8 bytes, a float of 4 or 8, or text at byte `at` of a file. */
+int64_t sct_t_int_at(sct_tensor file, int64_t at, int64_t size, bool sign, const sct_loc *loc);
+double sct_t_float_at(sct_tensor file, int64_t at, int64_t size, const sct_loc *loc);
+sct_str sct_t_text_at(sct_tensor file, int64_t at, int64_t size, const sct_loc *loc);
+/* As f32: a view when it is f32 in the file, else a new tensor. */
+sct_tensor sct_t_unpack(sct_tensor t);
 
 /* ---- for gradients (sct_grad.c); NULL stands for zero ---- */
 

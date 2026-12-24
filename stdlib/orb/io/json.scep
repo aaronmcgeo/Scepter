@@ -1,0 +1,308 @@
+# orb.io.json: reading JSON, for the files that come with a model (config.json, tokenizer.json, the header of
+# a safetensors file). docs/llm/files.md
+# A file can come from anywhere, so nothing in it can stop the program: `parse` says what is wrong instead.
+
+from std.string import join
+
+
+enum Json:
+    Null
+    Bool(bool)
+    Int(i64)
+    Float(f64)
+    Text(str)
+    List(list[Json])
+    Map(dict[str, Json])
+
+
+struct _Parser:
+    text: str
+    size: i64
+    at: i64
+    depth: i64
+    error: str
+
+    def fail(self, what: str) -> Json:
+        if self.error == "":
+            self.error = what + " at byte " + str(self.at)
+        self.at = self.size
+        return Json.Null
+
+    ## The next byte that is not a blank; -1 at the end.
+    def peek(self) -> i64:
+        while self.at < self.size:
+            c = __str_byte(self.text, self.at)
+            if c != 32 and c != 10 and c != 13 and c != 9:
+                return c
+            self.at += 1
+        return -1
+
+    def eat(self, c: i64) -> bool:
+        if self.peek() == c:
+            self.at += 1
+            return True
+        return False
+
+    def word(self, w: str, value: Json) -> Json:
+        end = self.at + __str_byte_len(w)
+        if __str_slice(self.text, self.at, end) != w:
+            return self.fail("unexpected character")
+        self.at = end
+        return value
+
+    ## Four hexadecimal digits; -1 if they are not there.
+    def hex(self) -> i64:
+        v = 0
+        for _ in range(4):
+            c = __str_byte(self.text, self.at)
+            self.at += 1
+            if c >= 48 and c <= 57:
+                v = v * 16 + c - 48
+            elif c >= 97 and c <= 102:
+                v = v * 16 + c - 87
+            elif c >= 65 and c <= 70:
+                v = v * 16 + c - 55
+            else:
+                return -1
+        return v
+
+    def escape(self) -> str:
+        c = __str_byte(self.text, self.at + 1)
+        self.at += 2
+        if c == 110:
+            return "\n"
+        if c == 116:
+            return "\t"
+        if c == 114:
+            return __str_char(13)
+        if c == 98:
+            return __str_char(8)
+        if c == 102:
+            return __str_char(12)
+        if c == 34 or c == 92 or c == 47:
+            return __str_char(c)
+        if c != 117:
+            self.fail("unknown escape")
+            return ""
+        v = self.hex()
+        if v < 0:
+            self.fail("bad \\u escape")
+            return ""
+        # Two halves of a character above U+FFFF. A half on its own is not a character.
+        if v >= 55296 and v < 56320 and __str_slice(self.text, self.at, self.at + 2) == "\\u":
+            back = self.at
+            self.at += 2
+            low = self.hex()
+            if low >= 56320 and low < 57344:
+                return __str_char(65536 + (v - 55296) * 1024 + low - 56320)
+            self.at = back
+        return __str_char(v)
+
+    ## A string; `at` is at its first quote.
+    def string(self) -> str:
+        self.at += 1
+        start = self.at
+        parts: list[str] = []
+        while self.at < self.size:
+            c = __str_byte(self.text, self.at)
+            if c == 34:
+                last = __str_slice(self.text, start, self.at)
+                self.at += 1
+                if len(parts) == 0:
+                    return last
+                parts.append(last)
+                return join(parts, "")
+            if c == 92:
+                parts.append(__str_slice(self.text, start, self.at))
+                parts.append(self.escape())
+                start = self.at
+            else:
+                self.at += 1
+        self.fail("a string without an end")
+        return ""
+
+    def number(self) -> Json:
+        start = self.at
+        whole = True
+        digits = 0
+        while self.at < self.size:
+            c = __str_byte(self.text, self.at)
+            if c >= 48 and c <= 57:
+                digits += 1
+            elif c == 46 or c == 101 or c == 69 or c == 43:
+                whole = False
+            elif c != 45:
+                break
+            self.at += 1
+        s = __str_slice(self.text, start, self.at)
+        if not _is_number(s):
+            self.at = start
+            return self.fail("unexpected character")
+        if whole and digits <= 18:
+            v = 0
+            for i in range(start, self.at):
+                c = __str_byte(self.text, i)
+                if c != 45:
+                    v = v * 10 + c - 48
+            if __str_byte(self.text, start) == 45:
+                v = -v
+            return Json.Int(v)
+        return Json.Float(__str_to_f64(s))
+
+    def value(self) -> Json:
+        c = self.peek()
+        if c == 34:
+            return Json.Text(self.string())
+        if c == 123 or c == 91:
+            if self.depth == 64:
+                return self.fail("nested too deeply")
+            self.depth += 1
+            self.at += 1
+            if c == 91:
+                r = self.list()
+                self.depth -= 1
+                return r
+            r = self.map()
+            self.depth -= 1
+            return r
+        if c == 116:
+            return self.word("true", Json.Bool(True))
+        if c == 102:
+            return self.word("false", Json.Bool(False))
+        if c == 110:
+            return self.word("null", Json.Null)
+        return self.number()
+
+    def list(self) -> Json:
+        out: list[Json] = []
+        if self.eat(93):
+            return Json.List(out)
+        while self.error == "":
+            out.append(self.value())
+            if self.eat(93):
+                break
+            if not self.eat(44):
+                self.fail("expected `,` or `]`")
+        return Json.List(out)
+
+    def map(self) -> Json:
+        out: dict[str, Json] = dict()
+        if self.eat(125):
+            return Json.Map(out)
+        while self.error == "":
+            if self.peek() != 34:
+                return self.fail("expected a name in quotes")
+            name = self.string()
+            if not self.eat(58):
+                return self.fail("expected `:`")
+            if out.contains(name):
+                return self.fail("the name `" + name + "` occurs twice")
+            out[name] = self.value()
+            if self.eat(125):
+                break
+            if not self.eat(44):
+                self.fail("expected `,` or `}`")
+        return Json.Map(out)
+
+
+## -12, 3.5, 1e-9: what __str_to_f64 can read.
+def _is_number(s: str) -> bool:
+    n = __str_byte_len(s)
+    i = 0
+    if __str_byte(s, 0) == 45:
+        i = 1
+    start = i
+    while _digit(s, i):
+        i += 1
+    if i == start:
+        return False
+    if __str_byte(s, i) == 46:
+        i += 1
+        if not _digit(s, i):
+            return False
+        while _digit(s, i):
+            i += 1
+    e = __str_byte(s, i)
+    if e == 101 or e == 69:
+        i += 1
+        sign = __str_byte(s, i)
+        if sign == 43 or sign == 45:
+            i += 1
+        if not _digit(s, i):
+            return False
+        while _digit(s, i):
+            i += 1
+    return i == n
+
+
+def _digit(s: str, i: i64) -> bool:
+    c = __str_byte(s, i)
+    return c >= 48 and c <= 57
+
+
+def parse(text: str) -> Result[Json, str]:
+    p = _Parser(text, __str_byte_len(text), 0, 0, "")
+    v = p.value()
+    if p.error == "" and p.peek() != -1:
+        p.fail("more text after the end")
+    if p.error != "":
+        return Err(p.error)
+    return Ok(v)
+
+
+# ---- asking for what is inside: a value of another kind counts as not there ----
+
+
+## `key` of a map, or Null.
+def get(j: Json, key: str) -> Json:
+    match j:
+        case Map(m):
+            match m.get(key):
+                case Some(v):
+                    return v
+                case Nothing:
+                    return Json.Null
+        case _:
+            return Json.Null
+
+
+def int_or(j: Json, default: i64) -> i64:
+    match j:
+        case Int(v):
+            return v
+        case _:
+            return default
+
+
+def float_or(j: Json, default: f64) -> f64:
+    match j:
+        case Float(v):
+            return v
+        case Int(v):
+            return f64(v)
+        case _:
+            return default
+
+
+def text_or(j: Json, default: str) -> str:
+    match j:
+        case Text(v):
+            return v
+        case _:
+            return default
+
+
+def bool_or(j: Json, default: bool) -> bool:
+    match j:
+        case Bool(v):
+            return v
+        case _:
+            return default
+
+
+def items(j: Json) -> list[Json]:
+    match j:
+        case List(v):
+            return v
+        case _:
+            return []

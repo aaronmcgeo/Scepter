@@ -1,0 +1,9 @@
+# Shows: a view cannot reach outside of the file.
+
+import orb
+
+
+def main():
+    file = orb._map("tests/llm/tiny.txt")
+    print(file.numel())  # expect: 18
+    print(orb._view(file, 16, "f32", [1]))  # expect runtime error[E0505]

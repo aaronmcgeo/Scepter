@@ -1,0 +1,164 @@
+# orb.io.config: the sizes and constants of a language model, from the metadata of a GGUF file or from the
+# config.json next to a safetensors file. docs/llm/files.md
+
+from orb.io import gguf, json
+
+
+struct LlmConfig:
+    arch: str  # "llama" (also SmolLM2) or "qwen2"
+    name: str
+    vocab: i64
+    context: i64  # the longest text it was made for
+    width: i64
+    layers: i64
+    heads: i64
+    kv_heads: i64  # fewer than `heads`: several heads share their keys and values
+    head_size: i64
+    hidden: i64  # of the feed-forward part
+    norm_eps: f64
+    rope_base: f64
+    # Llama 3 slows down the low frequencies of its position encoding. "": not scaled.
+    rope_scaling: str
+    rope_factor: f64
+    rope_low: f64
+    rope_high: f64
+    rope_original: i64
+    attention_bias: bool  # on the queries, keys and values
+    tied: bool  # the output uses the matrix of the embedding
+
+
+def supported() -> str:
+    return "llama, qwen2"
+
+
+def _known(arch: str) -> bool:
+    return arch == "llama" or arch == "qwen2"
+
+
+def _unknown(arch: str) -> str:
+    return "E0605: unsupported architecture `" + arch + "`; supported: " + supported()
+
+
+## "" or what is wrong. Sizes from a file are used to reserve memory, so they must make sense.
+def _check(c: LlmConfig) -> str:
+    sizes = [c.vocab, c.context, c.width, c.layers, c.heads, c.kv_heads, c.head_size, c.hidden]
+    names = [
+        "vocabulary", "context", "width", "layers", "heads", "kv heads", "head size", "hidden size"
+    ]
+    for i in range(len(sizes)):
+        if sizes[i] <= 0 or sizes[i] > 100000000:
+            return "E0606: the model has no usable " + names[i] + " (" + str(sizes[i]) + ")"
+    if c.heads % c.kv_heads != 0:
+        return "E0606: " + str(c.heads) + " heads cannot share " + str(
+            c.kv_heads
+        ) + " keys and values"
+    if c.head_size % 2 != 0:
+        return "E0606: the head size " + str(c.head_size) + " is odd"
+    if not (c.norm_eps > 0.0 and c.norm_eps < 1.0) or not (
+        c.rope_base > 1.0 and c.rope_base < 1.0e12
+    ):
+        return "E0606: the model has no usable constants"
+    if c.rope_scaling != "" and c.rope_scaling != "llama3":
+        return "E0605: unsupported kind of position scaling `" + c.rope_scaling + "`"
+    return ""
+
+
+def from_gguf(g: gguf.Gguf) -> Result[LlmConfig, str]:
+    arch = g.text("general.architecture", "")
+    if not _known(arch):
+        return Err(_unknown(arch))
+    p = arch + "."
+    width = g.int(p + "embedding_length", 0)
+    heads = g.int(p + "attention.head_count", 0)
+    head_size = 0
+    if heads > 0:
+        head_size = width // heads
+    vocab = g._items("tokenizer.ggml.tokens").count
+    if g.has("token_embd.weight"):
+        shape = g.tensors[g.index["token_embd.weight"]].shape
+        vocab = shape[0]
+    # llama.cpp writes the scaled frequencies into the file instead of their formula.
+    scaling = g.text(p + "rope.scaling.type", "")
+    if scaling == "none":
+        scaling = ""
+    if g.has("rope_freqs.weight"):
+        scaling = "llama3"
+    c = LlmConfig(
+        arch,
+        g.text("general.name", ""),
+        vocab,
+        g.int(p + "context_length", 0),
+        width,
+        g.int(p + "block_count", 0),
+        heads,
+        g.int(p + "attention.head_count_kv", heads),
+        g.int(p + "attention.key_length", head_size),
+        g.int(p + "feed_forward_length", 0),
+        g.float(p + "attention.layer_norm_rms_epsilon", 0.0),
+        g.float(p + "rope.freq_base", 10000.0),
+        scaling,
+        g.float(p + "rope.scaling.factor", 1.0),
+        1.0,
+        4.0,
+        g.int(p + "rope.scaling.original_context_length", 8192),
+        arch == "qwen2",
+        not g.has("output.weight"),
+    )
+    wrong = _check(c)
+    if wrong != "":
+        return Err(wrong)
+    return Ok(c)
+
+
+## `text`: the contents of config.json.
+def from_json(text: str) -> Result[LlmConfig, str]:
+    match json.parse(text):
+        case Err(e):
+            return Err("E0603: the file is damaged: config.json: " + e)
+        case Ok(j):
+            arch = json.text_or(json.get(j, "model_type"), "")
+            if not _known(arch):
+                return Err(_unknown(arch))
+            width = json.int_or(json.get(j, "hidden_size"), 0)
+            heads = json.int_or(json.get(j, "num_attention_heads"), 0)
+            head_size = 0
+            if heads > 0:
+                head_size = width // heads
+            # Newer files keep everything about positions in `rope_parameters`.
+            rope = json.get(j, "rope_scaling")
+            match json.get(j, "rope_parameters"):
+                case Map(m):
+                    rope = json.Json.Map(m)
+                case _:
+                    pass
+            base = json.float_or(json.get(rope, "rope_theta"), 10000.0)
+            scaling = json.text_or(
+                json.get(rope, "rope_type"), json.text_or(json.get(rope, "type"), "")
+            )
+            if scaling == "default":
+                scaling = ""
+            c = LlmConfig(
+                arch,
+                json.text_or(json.get(j, "_name_or_path"), ""),
+                json.int_or(json.get(j, "vocab_size"), 0),
+                json.int_or(json.get(j, "max_position_embeddings"), 0),
+                width,
+                json.int_or(json.get(j, "num_hidden_layers"), 0),
+                heads,
+                json.int_or(json.get(j, "num_key_value_heads"), heads),
+                json.int_or(json.get(j, "head_dim"), head_size),
+                json.int_or(json.get(j, "intermediate_size"), 0),
+                json.float_or(json.get(j, "rms_norm_eps"), 0.0),
+                json.float_or(json.get(j, "rope_theta"), base),
+                scaling,
+                json.float_or(json.get(rope, "factor"), 1.0),
+                json.float_or(json.get(rope, "low_freq_factor"), 1.0),
+                json.float_or(json.get(rope, "high_freq_factor"), 4.0),
+                json.int_or(json.get(rope, "original_max_position_embeddings"), 8192),
+                json.bool_or(json.get(j, "attention_bias"), arch == "qwen2"),
+                json.bool_or(json.get(j, "tie_word_embeddings"), False),
+            )
+            wrong = _check(c)
+            if wrong != "":
+                return Err(wrong)
+            return Ok(c)

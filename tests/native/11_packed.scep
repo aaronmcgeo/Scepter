@@ -1,0 +1,37 @@
+# Shows: packed tensors are views of a file in memory. Changing one copies it, the file stays as it is, and it is
+# closed when the last view is gone (a debug build stops with exit code 71 if anything leaks).
+
+import orb
+from std import fs
+
+
+def first_weight(path: str) -> Tensor[f32, ?]:
+    file = orb._map(path)
+    # Only the view leaves this function: it keeps the file open.
+    return orb._view(file, 4, "f32", [2]).to_f32()
+
+
+def main():
+    path = ".scepter-build/packed_test.bin"
+    fs.write_text(path, "HEADAAAABBBBCCCCDDDDEEEEFFFFGGGG")
+    file = orb._map(path)
+    print(__io_error() == "", file.numel(), file.format())  # expect: True 32 bytes
+    print(orb._text_at(file, 0, 4), orb._int_at(file, 4, 2, True))  # expect: HEAD 16705
+    v = orb._view(file, 4, "f32", [2, 2])
+    print(v, v.size(1), v.format())  # expect: Tensor([2, 2], f32) 2 f32
+
+    x = v.to_f32()
+    before = f64(x[0][0].item())
+    x[0] = orb.zeros(2)
+    x = x + 1.0
+    print(x.select(0, 0))  # expect: Tensor([1.0, 1.0], f32)
+    print(f64(v.to_f32()[0][0].item()) == before, orb._text_at(file, 4, 4))  # expect: True AAAA
+
+    # At a position that is no multiple of 4, the numbers are copied.
+    print(orb._view(file, 5, "f32", [1]).to_f32().numel())  # expect: 1
+    print(orb._view(file, 0, "f16", [2, 3, 1]).to_f32().size(1))  # expect: 3
+    w = first_weight(path)
+    print(f64(w[0].item()) == before)  # expect: True
+
+    none = orb._map("no such file")
+    print(none.numel(), __io_error())  # expect: 0 No such file or directory

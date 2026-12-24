@@ -1,0 +1,365 @@
+# orb.io.gguf: reading GGUF files, the format of llama.cpp (versions 2 and 3). docs/llm/files.md
+#
+#     magic "GGUF", version, how many tensors, how many metadata entries
+#     the metadata: key, type, value          (strings are a length and the bytes, without a zero at the end)
+#     for each tensor: name, dimensions, type, where its data starts
+#     the data, aligned
+#
+# The file is mapped into memory: nothing is copied or converted, and a tensor is a view of the file. A file can
+# come from anywhere, so every count and position in it is checked before it is used. Nothing in a file can stop
+# the program: `read` returns Err with what is wrong.
+
+import orb
+from orb.quant import formats
+
+
+## A value of the metadata.
+enum Value:
+    Int(i64)
+    Float(f64)
+    Flag(bool)
+    Text(str)
+    Array(Items)
+
+
+## A list in the metadata. It stays in the file until somebody asks for it: a vocabulary has 100,000 entries.
+struct Items:
+    kind: i64
+    count: i64
+    at: i64
+
+
+struct TensorInfo:
+    name: str
+    shape: list[i64]  # as in PyTorch: the last dimension is the one whose items are next to each other
+    format: str
+    at: i64  # the first byte, in the file
+    bytes: i64
+
+
+struct Gguf:
+    file: Tensor[packed, ?]
+    version: i64
+    meta: dict[str, Value]
+    tensors: list[TensorInfo]
+    index: dict[str, i64]  # name of a tensor to its place in `tensors`
+
+    def has(self, name: str) -> bool:
+        return self.index.contains(name)
+
+    ## The tensor called `name`. Ask `has` first: a name that is not there stops the program.
+    def tensor(self, name: str) -> Tensor[packed, *S]:
+        t = self.tensors[self.index[name]]
+        return orb._view(self.file, t.at, t.format, t.shape)
+
+    def int(self, key: str, default: i64) -> i64:
+        match self.meta.get(key):
+            case Some(v):
+                match v:
+                    case Int(x):
+                        return x
+                    case _:
+                        return default
+            case Nothing:
+                return default
+
+    def float(self, key: str, default: f64) -> f64:
+        match self.meta.get(key):
+            case Some(v):
+                match v:
+                    case Float(x):
+                        return x
+                    case Int(x):
+                        return f64(x)
+                    case _:
+                        return default
+            case Nothing:
+                return default
+
+    def text(self, key: str, default: str) -> str:
+        match self.meta.get(key):
+            case Some(v):
+                match v:
+                    case Text(x):
+                        return x
+                    case _:
+                        return default
+            case Nothing:
+                return default
+
+    def flag(self, key: str, default: bool) -> bool:
+        match self.meta.get(key):
+            case Some(v):
+                match v:
+                    case Flag(x):
+                        return x
+                    case _:
+                        return default
+            case Nothing:
+                return default
+
+    def _items(self, key: str) -> Items:
+        match self.meta.get(key):
+            case Some(v):
+                match v:
+                    case Array(x):
+                        return x
+                    case _:
+                        return Items(-1, 0, 0)
+            case Nothing:
+                return Items(-1, 0, 0)
+
+    ## A list of strings, or an empty list.
+    def texts(self, key: str) -> list[str]:
+        out: list[str] = []
+        a = self._items(key)
+        if a.kind == 8:
+            at = a.at
+            for _ in range(a.count):
+                n = orb._int_at(self.file, at, 8, False)
+                out.append(orb._text_at(self.file, at + 8, n))
+                at += 8 + n
+        return out
+
+    ## A list of whole numbers, or an empty list.
+    def ints(self, key: str) -> list[i64]:
+        out: list[i64] = []
+        a = self._items(key)
+        if a.kind >= 0 and a.kind != 6 and a.kind != 8 and a.kind != 9 and a.kind != 12:
+            size = _size(a.kind)
+            for i in range(a.count):
+                out.append(orb._int_at(self.file, a.at + i * size, size, _signed(a.kind)))
+        return out
+
+    ## A list of floats, or an empty list.
+    def floats(self, key: str) -> list[f64]:
+        out: list[f64] = []
+        a = self._items(key)
+        if a.kind == 6 or a.kind == 12:
+            size = _size(a.kind)
+            for i in range(a.count):
+                out.append(orb._float_at(self.file, a.at + i * size, size))
+        return out
+
+
+# The types of metadata: 0 u8, 1 i8, 2 u16, 3 i16, 4 u32, 5 i32, 6 f32, 7 bool, 8 string, 9 array, 10 u64, 11 i64,
+# 12 f64.
+
+
+## Bytes of one value; 0 for strings and arrays, -1 for a type that does not exist.
+def _size(kind: i64) -> i64:
+    if kind == 0 or kind == 1 or kind == 7:
+        return 1
+    if kind == 2 or kind == 3:
+        return 2
+    if kind >= 4 and kind <= 6:
+        return 4
+    if kind >= 10 and kind <= 12:
+        return 8
+    if kind == 8 or kind == 9:
+        return 0
+    return -1
+
+
+def _signed(kind: i64) -> bool:
+    return kind == 1 or kind == 3 or kind == 5 or kind == 11
+
+
+struct _Reader:
+    file: Tensor[packed, ?]
+    size: i64
+    at: i64
+    error: str
+
+    def fail(self, what: str):
+        if self.error == "":
+            self.error = "E0603: the file is damaged: " + what + " (at byte " + str(self.at) + ")"
+
+    ## Are there `n` more bytes? After an error there are none, so every loop ends.
+    def need(self, n: i64) -> bool:
+        if self.error != "":
+            return False
+        if n < 0 or n > self.size - self.at:
+            self.fail("it ends too early")
+            return False
+        return True
+
+    def int(self, size: i64, signed: bool) -> i64:
+        if not self.need(size):
+            return 0
+        v = orb._int_at(self.file, self.at, size, signed)
+        self.at += size
+        return v
+
+    ## How many things follow, each of at least `least` bytes.
+    def count(self, least: i64) -> i64:
+        n = self.int(8, False)
+        if self.error == "" and (n < 0 or n > (self.size - self.at) // least):
+            self.fail("a count is larger than the file")
+            return 0
+        return n
+
+    def text(self) -> str:
+        n = self.count(1)
+        if not self.need(n):
+            return ""
+        s = orb._text_at(self.file, self.at, n)
+        self.at += n
+        return s
+
+    def skip(self, n: i64):
+        if self.need(n):
+            self.at += n
+
+    def array(self, depth: i64) -> Items:
+        kind = self.int(4, False)
+        size = _size(kind)
+        if size < 0:
+            self.fail("unknown type of metadata " + str(kind))
+            return Items(-1, 0, 0)
+        least = size
+        if size == 0:
+            least = 8
+        n = self.count(least)
+        out = Items(kind, n, self.at)
+        if size > 0:
+            self.skip(n * size)
+        elif kind == 8:
+            for _ in range(n):
+                if self.error != "":
+                    break
+                self.skip(self.count(1))
+        elif depth == 8:
+            self.fail("lists are nested too deeply")
+        else:
+            for _ in range(n):
+                if self.error != "":
+                    break
+                self.array(depth + 1)
+        return out
+
+    def value(self) -> Value:
+        kind = self.int(4, False)
+        if kind == 6 or kind == 12:
+            size = _size(kind)
+            if not self.need(size):
+                return Value.Int(0)
+            self.at += size
+            return Value.Float(orb._float_at(self.file, self.at - size, size))
+        if kind == 7:
+            return Value.Flag(self.int(1, False) != 0)
+        if kind == 8:
+            return Value.Text(self.text())
+        if kind == 9:
+            return Value.Array(self.array(0))
+        if _size(kind) < 0:
+            self.fail("unknown type of metadata " + str(kind))
+            return Value.Int(0)
+        return Value.Int(self.int(_size(kind), _signed(kind)))
+
+    ## One tensor. `at` is from the start of the data, for now.
+    def tensor(self) -> TensorInfo:
+        name = self.text()
+        dims: list[i64] = []
+        n = self.int(4, False)
+        if n > 8:
+            self.fail("the tensor `" + name + "` has " + str(n) + " dimensions")
+            n = 0
+        for _ in range(n):
+            d = self.int(8, False)
+            if self.error == "" and d <= 0:
+                self.fail("the tensor `" + name + "` has a dimension of size " + str(d))
+            dims.append(d)
+        dims.reverse()
+        kind = self.int(4, False)
+        at = self.int(8, False)
+        info = TensorInfo(name, dims, formats.by_number(kind), at, 0)
+        if self.error != "":
+            return info
+        if info.format == "":
+            what = formats.unsupported(kind)
+            self.error = "E0604: unsupported tensor type " + what + " (tensor `" + name + "`)"
+            return info
+        info.bytes = formats.bytes(info.format, dims)
+        if info.bytes < 0:
+            self.fail("the shape of the tensor `" + name + "` is not possible")
+        elif at < 0 or at > self.size or info.bytes > self.size - at:
+            self.fail("the tensor `" + name + "` is outside of the file")
+        return info
+
+
+## Two tensors at the same place would mean that one of them is wrong.
+def _overlap(tensors: list[TensorInfo]) -> str:
+    starts: list[i64] = []
+    names: dict[i64, i64] = dict()
+    for i in range(len(tensors)):
+        at = tensors[i].at
+        if names.contains(at):
+            return tensors[i].name
+        names[at] = i
+        starts.append(at)
+    starts.sort()
+    end = 0
+    for at in starts:
+        t = tensors[names[at]]
+        if at < end:
+            return t.name
+        end = at + t.bytes
+    return ""
+
+
+def read(path: str) -> Result[Gguf, str]:
+    file = orb._map(path)
+    if __io_error() != "":
+        return Err("E0601: cannot open " + path + ": " + __io_error())
+    r = _Reader(file, file.numel(), 0, "")
+    if r.size < 4 or orb._text_at(file, 0, 4) != "GGUF":
+        return Err("E0602: " + path + " is not a GGUF file")
+    r.at = 4
+    version = r.int(4, False)
+    if r.error == "" and version & 65535 == 0:
+        return Err(
+            "E0602: " + path + " is a big-endian GGUF file; only little-endian ones can be read"
+        )
+    if r.error == "" and version != 2 and version != 3:
+        return Err("E0602: GGUF version " + str(version) + " is not supported (2 and 3 are)")
+    count = r.count(1)
+    entries = r.count(13)
+    meta: dict[str, Value] = dict()
+    for _ in range(entries):
+        if r.error != "":
+            break
+        key = r.text()
+        if meta.contains(key):
+            r.fail("the key `" + key + "` occurs twice")
+        meta[key] = r.value()
+    g = Gguf(file, version, meta, [], dict())
+    if r.error == "" and count > (r.size - r.at) // 24:
+        r.fail("more tensors than fit")
+    for i in range(count):
+        if r.error != "":
+            break
+        t = r.tensor()
+        if g.index.contains(t.name):
+            r.fail("the tensor `" + t.name + "` occurs twice")
+        g.index[t.name] = i
+        g.tensors.append(t)
+    align = g.int("general.alignment", 32)
+    if align < 1 or align > 1048576 or align & (align - 1) != 0:
+        r.fail("the alignment is " + str(align))
+    if r.error != "":
+        return Err(r.error)
+    start = (r.at + align - 1) // align * align
+    for t in g.tensors:
+        if t.at % align != 0:
+            r.fail("the tensor `" + t.name + "` is not aligned")
+        elif t.bytes > r.size - start or t.at > r.size - start - t.bytes:
+            r.fail("the tensor `" + t.name + "` is outside of the file")
+        t.at += start
+    if r.error == "":
+        name = _overlap(g.tensors)
+        if name != "":
+            r.fail("the tensor `" + name + "` lies over another one")
+    if r.error != "":
+        return Err(r.error)
+    return Ok(g)

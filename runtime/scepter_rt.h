@@ -949,6 +949,7 @@ int64_t sct_i_arg_count(void);
 sct_str sct_i_arg(int64_t i);
 bool sct_i_env_has(sct_str name);
 sct_str sct_i_env_get(sct_str name);
+void sct_i_exit(int64_t code);
 sct_str sct_i_read_line(void);
 bool sct_i_stdin_eof(void);
 void sct_i_eprint(sct_str text);
@@ -957,6 +958,10 @@ bool sct_i_file_write(sct_str path, sct_str text, bool append);
 bool sct_i_file_exists(sct_str path);
 bool sct_i_file_remove(sct_str path);
 sct_str sct_i_io_error(void);
+/* What sct_i_io_error returns next; NULL: nothing went wrong. */
+void sct_set_io_error(const char *what);
+/* A string of these bytes, with U+FFFD for each one that is not UTF-8. */
+sct_str sct_str_repair(const char *text, int64_t n);
 int64_t sct_i_str_byte_len(sct_str s);
 static inline int64_t sct_i_str_byte(sct_str s, int64_t i) {
     return (i >= 0 && i < s.len) ? (int64_t)(unsigned char)s.ptr[i] : -1;
@@ -965,6 +970,7 @@ int64_t sct_i_str_find(sct_str s, sct_str sub, int64_t start);
 sct_str sct_i_str_slice(sct_str s, int64_t a, int64_t b);
 sct_str sct_i_str_upper(sct_str s);
 sct_str sct_i_str_lower(sct_str s);
+sct_str sct_i_str_char(int64_t n);
 sct_str sct_i_fmt_fixed(double x, int64_t digits);
 double sct_i_str_to_f64(sct_str s);
 

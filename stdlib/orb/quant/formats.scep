@@ -1,0 +1,108 @@
+# orb.quant.formats: how numbers are stored in model files (docs/quantization.md).
+# A row of a tensor is made of blocks: so many numbers in so many bytes. The runtime has the same table
+# (runtime/tensor/sct_map.c).
+
+
+## Numbers in one block; 0 for an unknown format.
+def block(format: str) -> i64:
+    if format == "f32" or format == "f16" or format == "bf16" or format == "bytes":
+        return 1
+    if format == "q8_0" or format == "q4_0" or format == "q4_1" or format == "q5_0" or format == "q5_1":
+        return 32
+    if format == "q4_k" or format == "q6_k":
+        return 256
+    return 0
+
+
+## Bytes of one block.
+def block_bytes(format: str) -> i64:
+    if format == "f32":
+        return 4
+    if format == "f16" or format == "bf16":
+        return 2
+    if format == "q8_0":
+        return 34
+    if format == "q4_0":
+        return 18
+    if format == "q4_1":
+        return 20
+    if format == "q5_0":
+        return 22
+    if format == "q5_1":
+        return 24
+    if format == "q4_k":
+        return 144
+    if format == "q6_k":
+        return 210
+    return 1
+
+
+## The size of a tensor in bytes. -1: this shape is not possible, because a row is not made of whole blocks or
+## the size is too large for a number.
+def bytes(format: str, shape: list[i64]) -> i64:
+    n = block(format)
+    if n == 0:
+        return -1
+    total = 1
+    for d in shape:
+        if d < 0 or d > 0 and total > 4503599627370496 // d:
+            return -1
+        total *= d
+    if len(shape) == 0:
+        if n == 1:
+            return block_bytes(format)
+        return -1
+    if shape[len(shape) - 1] % n != 0:
+        return -1
+    return total // n * block_bytes(format)
+
+
+## The format with this number in a GGUF file, or "".
+def by_number(kind: i64) -> str:
+    if kind == 0:
+        return "f32"
+    if kind == 1:
+        return "f16"
+    if kind == 2:
+        return "q4_0"
+    if kind == 3:
+        return "q4_1"
+    if kind == 6:
+        return "q5_0"
+    if kind == 7:
+        return "q5_1"
+    if kind == 8:
+        return "q8_0"
+    if kind == 12:
+        return "q4_k"
+    if kind == 14:
+        return "q6_k"
+    if kind == 30:
+        return "bf16"
+    return ""
+
+
+## A name for the message about a format that cannot be read.
+def unsupported(kind: i64) -> str:
+    names: dict[i64, str] = dict()
+    names[10] = "Q2_K"
+    names[11] = "Q3_K"
+    names[13] = "Q5_K"
+    names[16] = "IQ2_XXS"
+    names[17] = "IQ2_XS"
+    names[18] = "IQ3_XXS"
+    names[19] = "IQ1_S"
+    names[20] = "IQ4_NL"
+    names[21] = "IQ3_S"
+    names[22] = "IQ2_S"
+    names[23] = "IQ4_XS"
+    names[24] = "I8"
+    names[25] = "I16"
+    names[26] = "I32"
+    names[27] = "I64"
+    names[28] = "F64"
+    names[29] = "IQ1_M"
+    names[34] = "TQ1_0"
+    names[35] = "TQ2_0"
+    names[39] = "MXFP4"
+    return names.get_or(kind, "number " + str(kind))

@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 
-use crate::types::{Dim, F32, I64, NONE, Prim, STR, Type};
+use crate::types::{BOOL, Dim, F32, I64, NONE, Prim, STR, Type};
 
 /// A diagnostic without its position.
 #[derive(Clone, Debug, PartialEq)]
@@ -404,7 +404,7 @@ pub const UNARY: [&str; 11] = [
 /// Elementwise functions of two tensors, besides the operators.
 pub const BINARY: [&str; 3] = ["maximum", "minimum", "pow"];
 /// Every primitive, for `orb.name` and for suggestions.
-pub const NAMES: [&str; 52] = [
+pub const NAMES: [&str; 53] = [
     "exp",
     "log",
     "sqrt",
@@ -457,6 +457,7 @@ pub const NAMES: [&str; 52] = [
     "size",
     "ndim",
     "numel",
+    "format",
 ];
 /// Primitives that make a tensor from numbers: only `orb.name(...)`, never `x.name(...)`.
 const CREATE: [&str; 8] = [
@@ -466,8 +467,31 @@ const CREATE: [&str; 8] = [
 /// What `orb` itself is written with: several operations of a transformer in one pass (docs/vizier.md).
 const FUSED: [&str; 4] = ["_gelu", "_linear", "_layer_norm", "_attention"];
 
+/// What `orb.io` reads files with (runtime/tensor/sct_map.c).
+const FILES: [&str; 5] = ["_map", "_view", "_int_at", "_float_at", "_text_at"];
+/// The operations that take a packed tensor.
+const PACKED: [&str; 5] = ["to_f32", "size", "ndim", "numel", "format"];
+
+pub fn is_packed(t: &Type) -> bool {
+    match t {
+        Type::Tensor { dtype, .. } => *dtype == Prim::Packed,
+        Type::List(e) => is_packed(e),
+        _ => false,
+    }
+}
+
+pub fn packed_error(t: &Type) -> ShapeError {
+    ShapeError {
+        code: "E0419",
+        title: "a packed tensor cannot be used here".to_string(),
+        label: format!("found {t}"),
+        help: "its numbers are stored as in the file; convert it with .to_f32()".to_string(),
+    }
+}
+
 pub fn is_primitive(name: &str) -> bool {
     NAMES.contains(&name)
+        || FILES.contains(&name)
         || matches!(
             name,
             "tolist"
@@ -491,6 +515,7 @@ pub fn is_method(name: &str) -> bool {
             "stack" | "where" | "device" | "memory" | "save_tensors" | "load_tensors"
         )
         && !FUSED.contains(&name)
+        && !FILES.contains(&name)
 }
 
 fn tensor(dtype: Prim, dims: Shape) -> Type {
@@ -584,6 +609,22 @@ impl Call<'_> {
             Some(i) if self.args[i].ty.is_numeric() => Ok(i),
             Some(i) => Err(self.wrong(&format!("`{name}` is {}", self.args[i].ty))),
             None => Err(self.wrong(&format!("`{name}` is missing"))),
+        }
+    }
+
+    fn typed(&mut self, name: &str, ty: &Type) -> Res<usize> {
+        match self.get(name) {
+            Some(i) if self.args[i].ty == *ty => Ok(i),
+            Some(i) => Err(self.wrong(&format!("`{name}` is {}", self.args[i].ty))),
+            None => Err(self.wrong(&format!("`{name}` is missing"))),
+        }
+    }
+
+    fn packed(&mut self, name: &str) -> Res<usize> {
+        let (i, p, _) = self.tensor(name)?;
+        match p {
+            Prim::Packed => Ok(i),
+            _ => Err(self.wrong(&format!("`{name}` is {}", self.args[i].ty))),
         }
     }
 
@@ -685,6 +726,7 @@ pub fn usage(name: &str) -> &'static str {
         "rand" | "randn" => "orb.randn(seed, 2, 3)",
         "tensor" => "orb.tensor([1.0, 2.0]) or orb.tensor([[1.0], [2.0]])",
         "size" => "x.size(axis)",
+        "format" => "x.format(): how a packed tensor is stored, for example \"q4_k\"",
         "to" => "x.to(device)",
         "device" => "orb.device(\"gpu\"): the GPU, or the CPU when there is none",
         "device_of" => "x.device_of()",
@@ -725,6 +767,12 @@ fn known(list: &[&'static str], name: &str) -> Option<&'static str> {
 
 fn rule(c: &mut Call) -> Res<OpCall> {
     let name = c.name;
+    if !PACKED.contains(&name)
+        && !FILES.contains(&name)
+        && let Some(a) = c.args.iter().find(|a| is_packed(&a.ty))
+    {
+        return Err(packed_error(&a.ty));
+    }
     if let Some(op) = known(&UNARY, name) {
         let (x, p, s) = if matches!(name, "neg" | "abs") {
             c.tensor("x")?
@@ -1105,8 +1153,39 @@ fn rule(c: &mut Call) -> Res<OpCall> {
             }
             call("scatter_add", vec![x, i, v], vec![axis], tensor(p, s))
         }
+        "_map" => {
+            let path = c.typed("path", &STR)?;
+            let bytes = tensor(Prim::Packed, vec![Dim::Dyn]);
+            call("map", vec![path], vec![], bytes)
+        }
+        "_view" => {
+            let (file, at) = (c.packed("file")?, c.typed("at", &I64)?);
+            let (format, dims) = (c.typed("format", &STR)?, c.typed("dims", &Type::list(I64))?);
+            let args = vec![file, at, format, dims];
+            call("view", args, vec![], tensor(Prim::Packed, unknown()))
+        }
+        "_int_at" => {
+            let (file, at) = (c.packed("file")?, c.typed("at", &I64)?);
+            let (size, sign) = (c.typed("size", &I64)?, c.typed("sign", &BOOL)?);
+            call("int_at", vec![file, at, size, sign], vec![], I64)
+        }
+        "_float_at" | "_text_at" => {
+            let (file, at) = (c.packed("file")?, c.typed("at", &I64)?);
+            let args = vec![file, at, c.typed("size", &I64)?];
+            if name == "_text_at" {
+                return call("text_at", args, vec![], STR);
+            }
+            call("float_at", args, vec![], Type::Prim(Prim::F64))
+        }
+        "format" => {
+            let x = c.packed("x")?;
+            call("format", vec![x], vec![], STR)
+        }
         "to_f32" | "to_f64" | "to_i32" | "to_i64" => {
-            let (x, _, s) = c.tensor("x")?;
+            let (x, from, s) = c.tensor("x")?;
+            if from == Prim::Packed {
+                return call("unpack", vec![x], vec![], tensor(Prim::F32, s));
+            }
             let to = match name {
                 "to_f32" => Prim::F32,
                 "to_f64" => Prim::F64,

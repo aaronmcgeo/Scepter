@@ -1,0 +1,89 @@
+# Shows: orb.io.json reads what JSON allows, and says where anything else is wrong.
+
+from orb.io import json
+
+
+def show(j: json.Json) -> str:
+    match j:
+        case Null:
+            return "null"
+        case Bool(b):
+            return str(b)
+        case Int(i):
+            return "int " + str(i)
+        case Float(x):
+            return "float " + str(x)
+        case Text(t):
+            return "text " + t
+        case List(items):
+            out = "["
+            for i in items:
+                out += show(i) + ";"
+            return out + "]"
+        case Map(m):
+            out = "{"
+            for k in m:
+                out += k + "=" + show(m[k]) + ";"
+            return out + "}"
+
+
+def read(text: str):
+    match json.parse(text):
+        case Ok(j):
+            print(show(j))
+        case Err(e):
+            print("error:", e)
+
+
+def main():
+    read(" {\"a\": [1, -2, 3.5, 1e3, -0], \"b\": {}, \"c\": [], \"d\": null, \"e\": true}\n")
+    read("\"\\u00e9\\n\\\"\\\\\\/ \\ud83d\\ude42 \\ud83d é\"")
+    read("123456789012345678901234567890")
+    read("")
+    read("[1, 2")
+    read("[1 2]")
+    read("{\"a\": 1, \"a\": 2}")
+    read("{a: 1}")
+    read("\"abc")
+    read("\"\\x\"")
+    read("01x")
+    read("1.")
+    read("-")
+    read("tru")
+    read("1 2")
+    deep = ""
+    for _ in range(1000):
+        deep += "["
+    read(deep)
+    match json.parse("{\"n\": 3, \"x\": 2.5, \"t\": \"hi\"}"):
+        case Ok(j):
+            print(json.int_or(json.get(j, "n"), 0), json.float_or(json.get(j, "n"), 0.0))
+            print(json.float_or(json.get(j, "x"), 0.0), json.text_or(json.get(j, "t"), "?"))
+            print(
+                json.int_or(json.get(j, "t"), -1),
+                json.int_or(json.get(json.get(j, "no"), "no"), -1),
+            )
+        case Err(e):
+            print(e)
+
+
+# expect: {a=[int 1;int -2;float 3.5;float 1000.0;int 0;];b={};c=[];d=null;e=True;}
+# expect: text é
+# expect: "\/ 🙂 � é
+# expect: float 1.2345678901234568e+29
+# expect: error: unexpected character at byte 0
+# expect: error: expected `,` or `]` at byte 5
+# expect: error: expected `,` or `]` at byte 3
+# expect: error: the name `a` occurs twice at byte 13
+# expect: error: expected a name in quotes at byte 1
+# expect: error: a string without an end at byte 4
+# expect: error: unknown escape at byte 3
+# expect: error: more text after the end at byte 2
+# expect: error: unexpected character at byte 0
+# expect: error: unexpected character at byte 0
+# expect: error: unexpected character at byte 0
+# expect: error: more text after the end at byte 2
+# expect: error: nested too deeply at byte 64
+# expect: 3 3.0
+# expect: 2.5 hi
+# expect: -1 -1

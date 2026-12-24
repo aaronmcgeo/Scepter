@@ -142,6 +142,15 @@ def _fmt_fixed(x: float, digits: int) -> str:
     return f"{x:.{max(0, min(digits, 40))}f}"
 
 
+def _exit(code: int) -> None:
+    sys.stdout.flush()
+    raise SystemExit(code)
+
+
+def _str_char(n: int) -> str:
+    return chr(n) if 0 <= n < 0xD800 or 0xDFFF < n < 0x110000 else "\ufffd"
+
+
 IMPLEMENTATIONS: dict[str, Callable[..., Any]] = {
     "__sin": _libm(math.sin),
     "__cos": _libm(math.cos),
@@ -175,6 +184,8 @@ IMPLEMENTATIONS: dict[str, Callable[..., Any]] = {
     "__str_slice": _str_slice,
     "__str_upper": lambda s: _ascii_case(s, True),
     "__str_lower": lambda s: _ascii_case(s, False),
+    "__str_char": _str_char,
+    "__exit": _exit,
     "__fmt_fixed": _fmt_fixed,
     "__str_to_f64": float,
 }

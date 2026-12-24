@@ -7,6 +7,26 @@ pub const FILES: &[(&str, &str)] = &[
         "orb/data.scep",
         include_str!("../../../stdlib/orb/data.scep"),
     ),
+    (
+        "orb/io/config.scep",
+        include_str!("../../../stdlib/orb/io/config.scep"),
+    ),
+    (
+        "orb/io/gguf.scep",
+        include_str!("../../../stdlib/orb/io/gguf.scep"),
+    ),
+    (
+        "orb/io/json.scep",
+        include_str!("../../../stdlib/orb/io/json.scep"),
+    ),
+    (
+        "orb/io/safetensors.scep",
+        include_str!("../../../stdlib/orb/io/safetensors.scep"),
+    ),
+    (
+        "orb/quant/formats.scep",
+        include_str!("../../../stdlib/orb/quant/formats.scep"),
+    ),
     ("orb/nn.scep", include_str!("../../../stdlib/orb/nn.scep")),
     (
         "orb/optim.scep",
@@ -48,10 +68,16 @@ mod tests {
     #[test]
     fn every_module_is_embedded() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../stdlib");
-        for dir in ["std", "orb"] {
-            for entry in std::fs::read_dir(root.join(dir)).unwrap() {
-                let name = format!("{dir}/{}", entry.unwrap().file_name().to_string_lossy());
-                assert!(super::find(&name).is_some(), "{name} is not in FILES");
+        let mut folders = vec!["std".to_string(), "orb".to_string()];
+        while let Some(dir) = folders.pop() {
+            for entry in std::fs::read_dir(root.join(&dir)).unwrap() {
+                let entry = entry.unwrap();
+                let name = format!("{dir}/{}", entry.file_name().to_string_lossy());
+                if entry.path().is_dir() {
+                    folders.push(name);
+                } else {
+                    assert!(super::find(&name).is_some(), "{name} is not in FILES");
+                }
             }
         }
     }

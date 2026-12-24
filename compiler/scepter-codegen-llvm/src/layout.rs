@@ -35,7 +35,7 @@ pub fn kind(ty: &Type) -> Kind {
             Prim::U64 => Kind::Int(64, false),
             Prim::F32 => Kind::F32,
             Prim::F64 => Kind::F64,
-            Prim::Bool | Prim::None => Kind::Byte,
+            Prim::Bool | Prim::None | Prim::Packed => Kind::Byte,
             Prim::Str => Kind::Str,
         },
         Type::Vec(..) | Type::Enum(_) | Type::Option(_) | Type::Result(..) => Kind::Agg,

@@ -2005,7 +2005,9 @@ impl<'a> Gen<'a> {
                 },
                 Prim::Bool => format!("sct_buf_bool({buf}, {val});"),
                 Prim::Str => format!("sct_buf_str({buf}, {val}, {top});"),
-                Prim::None => format!("sct_buf_puts({buf}, \"None\"); (void){val};"),
+                Prim::None | Prim::Packed => {
+                    format!("sct_buf_puts({buf}, \"None\"); (void){val};")
+                }
             },
             Type::Tensor { .. } => format!("sct_t_format({buf}, {val});"),
             Type::Func { .. } | Type::Grad { .. } | Type::Error => {

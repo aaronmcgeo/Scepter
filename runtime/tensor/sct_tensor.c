@@ -203,7 +203,8 @@ int64_t sct_t_memory(int64_t what) {
 
 static void drop_storage(sct_obj *o) {
     sct_storage *s = (sct_storage *)o;
-    if (s->gpu != NULL) sct_gpu_free(s);
+    if (s->mapped != 0) sct_unmap(s->ptr, s->mapped);
+    else if (s->gpu != NULL) sct_gpu_free(s);
     else if (s->ptr != NULL) sct_buffer_free(s->ptr);
 }
 
@@ -245,6 +246,7 @@ sct_storage *sct_t_storage(size_t bytes, int device) {
     st->device = device;
     st->gpu = NULL;
     st->ptr = NULL;
+    st->mapped = 0;
     return st;
 }
 
@@ -297,7 +299,7 @@ bool sct_t_contiguous(sct_tensor t) {
 }
 
 bool sct_t_unique(sct_tensor t) {
-    return t->hdr.rc == 1 && t->st->hdr.rc == 1 && (t->st->gpu == NULL || sct_gpu_unique(t->st));
+    return t->hdr.rc == 1 && t->st->hdr.rc == 1 && t->st->mapped == 0 && (t->st->gpu == NULL || sct_gpu_unique(t->st));
 }
 
 /* ---- errors ---- */
@@ -603,6 +605,15 @@ void sct_t_format(sct_buf *b, sct_tensor t) {
         return;
     }
     sct_buf_puts(b, "Tensor(");
+    if (t->dtype >= SCT_BYTES) { /* packed: only what it is */
+        char shape[256];
+        show_shape(shape, sizeof shape, t->shape, t->ndim);
+        sct_buf_puts(b, shape);
+        sct_buf_puts(b, ", ");
+        sct_buf_str(b, sct_t_format_name(t), true);
+        sct_buf_putc(b, ')');
+        return;
+    }
     format_dim(b, t, (const char *)sct_t_read(t), 0, 0);
     snprintf(head, sizeof head, ", %s", DTYPES[t->dtype]);
     sct_buf_puts(b, head);

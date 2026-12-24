@@ -1,0 +1,148 @@
+# orb.io.safetensors: reading the format of PyTorch models without copying (docs/llm/files.md).
+#
+#     8 bytes: the length of the header; the header, JSON: {"name": {"dtype": "F32", "shape": [2, 3],
+#     "data_offsets": [0, 24]}, ...}; the data
+#
+# A large model is cut into several files, and `model.safetensors.index.json` says which tensor is where. `orb.load`
+# is something else: it copies the weights into a model that exists already.
+
+import orb
+from orb.io import json
+from orb.quant import formats
+from std import fs
+from std.string import contains, ends_with
+
+
+struct TensorInfo:
+    name: str
+    shape: list[i64]
+    format: str
+    file: i64  # which of the files
+    at: i64  # the first byte, in that file
+    bytes: i64
+
+
+struct Weights:
+    files: list[Tensor[packed, ?]]
+    tensors: list[TensorInfo]
+    index: dict[str, i64]
+
+    def has(self, name: str) -> bool:
+        return self.index.contains(name)
+
+    ## The tensor called `name`. Ask `has` first: a name that is not there stops the program.
+    def tensor(self, name: str) -> Tensor[packed, *S]:
+        t = self.tensors[self.index[name]]
+        return orb._view(self.files[t.file], t.at, t.format, t.shape)
+
+
+def _format(dtype: str) -> str:
+    if dtype == "F32":
+        return "f32"
+    if dtype == "F16":
+        return "f16"
+    if dtype == "BF16":
+        return "bf16"
+    return ""
+
+
+## Add the tensors of one file. Returns "" or what is wrong.
+def _add(w: Weights, path: str) -> str:
+    file = orb._map(path)
+    if __io_error() != "":
+        return "E0601: cannot open " + path + ": " + __io_error()
+    size = file.numel()
+    length = -1
+    if size >= 8:
+        length = orb._int_at(file, 0, 8, False)
+    if length < 2 or length > size - 8 or length > 100000000:
+        return "E0602: " + path + " is not a safetensors file"
+    match json.parse(orb._text_at(file, 8, length)):
+        case Err(e):
+            return "E0603: the file is damaged: its header: " + e
+        case Ok(header):
+            number = len(w.files)
+            w.files.append(file)
+            return _entries(w, header, number, 8 + length, size)
+
+
+def _entries(w: Weights, header: json.Json, number: i64, start: i64, size: i64) -> str:
+    match header:
+        case Map(m):
+            for name in m:
+                if name == "__metadata__":
+                    continue
+                damaged = "E0603: the file is damaged: the tensor `" + name + "` "
+                e = m[name]
+                dtype = json.text_or(json.get(e, "dtype"), "")
+                format = _format(dtype)
+                if format == "":
+                    return "E0604: unsupported tensor type " + dtype + " (tensor `" + name + "`)"
+                shape: list[i64] = []
+                for d in json.items(json.get(e, "shape")):
+                    shape.append(json.int_or(d, -1))
+                offsets = json.items(json.get(e, "data_offsets"))
+                if len(offsets) != 2:
+                    return damaged + "has no place"
+                a = json.int_or(offsets[0], -1)
+                b = json.int_or(offsets[1], -1)
+                if a < 0 or b < a or b > size - start:
+                    return damaged + "is outside of the file"
+                if len(shape) > 8 or b - a != formats.bytes(format, shape):
+                    return damaged + "does not fit its place"
+                if w.index.contains(name):
+                    return damaged + "occurs twice"
+                w.index[name] = len(w.tensors)
+                w.tensors.append(TensorInfo(name, shape, format, number, start + a, b - a))
+            return ""
+        case _:
+            return "E0603: the file is damaged: its header is not a map"
+
+
+## The names of the files in an index, each once.
+def _parts(index: json.Json) -> list[str]:
+    out: list[str] = []
+    match json.get(index, "weight_map"):
+        case Map(m):
+            seen: set[str] = set()
+            for name in m:
+                part = json.text_or(m[name], "")
+                if not seen.contains(part):
+                    seen.add(part)
+                    out.append(part)
+        case _:
+            pass
+    return out
+
+
+## `path`: a .safetensors file, or the .safetensors.index.json of a model in several files.
+def read(path: str) -> Result[Weights, str]:
+    w = Weights([], [], dict())
+    if not ends_with(path, ".json"):
+        wrong = _add(w, path)
+        if wrong != "":
+            return Err(wrong)
+        return Ok(w)
+    match fs.read_text(path):
+        case Err(e):
+            return Err("E0601: cannot open " + e)
+        case Ok(text):
+            match json.parse(text):
+                case Err(e):
+                    return Err("E0603: the file is damaged: " + path + ": " + e)
+                case Ok(index):
+                    parts = _parts(index)
+                    if len(parts) == 0:
+                        return Err("E0602: " + path + " is not an index of safetensors files")
+                    for part in parts:
+                        # Only files next to the index.
+                        if part == "" or contains(part, "/") or contains(part, "\\") or contains(
+                            part, ":"
+                        ):
+                            return Err(
+                                "E0603: the file is damaged: a part is called `" + part + "`"
+                            )
+                        wrong = _add(w, fs.folder(path) + part)
+                        if wrong != "":
+                            return Err(wrong)
+                    return Ok(w)

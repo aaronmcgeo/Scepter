@@ -267,6 +267,18 @@ impl Gen<'_> {
                 ];
             }
             "tolist" => return self.tensor_to_list(f, inst),
+            "map" => format!("sct_t_map({})", a(0)),
+            "view" => format!(
+                "sct_t_view({}, {}, {}, {3}->data, {3}->len, {l})",
+                a(0),
+                a(1),
+                a(2),
+                a(3)
+            ),
+            "int_at" => format!("sct_t_int_at({}, {}, {}, {}, {l})", a(0), a(1), a(2), a(3)),
+            "float_at" | "text_at" => format!("sct_t_{op}({}, {}, {}, {l})", a(0), a(1), a(2)),
+            "format" => format!("sct_t_format_name({})", a(0)),
+            "unpack" => format!("sct_t_unpack({})", a(0)),
             "size" => format!("sct_t_size({}, {}, {l})", a(0), int(0)),
             "ndim" => format!("{}->ndim", a(0)),
             "numel" => format!("sct_t_numel({})", a(0)),

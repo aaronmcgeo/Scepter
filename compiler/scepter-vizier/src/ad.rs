@@ -166,7 +166,7 @@ fn is_tensor(ty: &Type) -> bool {
 }
 
 /// Tensor operations whose result does not change smoothly with any operand (or not at all).
-const FLAT: [&str; 30] = [
+const FLAT: [&str; 37] = [
     "lt",
     "le",
     "gt",
@@ -197,6 +197,13 @@ const FLAT: [&str; 30] = [
     "rand_like",
     "save_tensors",
     "load_tensors",
+    "map",
+    "view",
+    "int_at",
+    "float_at",
+    "text_at",
+    "format",
+    "unpack",
 ];
 
 fn is_flat(op: &str) -> bool {

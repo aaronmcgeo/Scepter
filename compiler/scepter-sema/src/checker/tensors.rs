@@ -82,13 +82,20 @@ impl<'m> Checker<'m> {
                 "",
             );
         };
-        let dtype = match self.type_arg(first) {
+        let packed = matches!(first, TypeArg::Type(t) if t.name == "packed" && t.args.is_empty());
+        let item = if packed {
+            Type::Prim(Prim::Packed)
+        } else {
+            self.type_arg(first)
+        };
+        let dtype = match item {
             Type::Error => return Type::Error,
+            Type::Prim(Prim::Packed) => Prim::Packed,
             Type::Prim(p @ (Prim::F32 | Prim::F64 | Prim::I32 | Prim::I64)) => p,
             other => {
                 return self.error(
                     "E0303",
-                    "a tensor holds f32, f64, i32 or i64",
+                    "a tensor holds f32, f64, i32, i64 or packed",
                     first.span(),
                     format!("found {other}"),
                     "",
@@ -251,6 +258,9 @@ impl<'m> Checker<'m> {
     // ---- operators ----
 
     pub(super) fn tensor_binary(&mut self, e: &'m Expr, op: BinOp, lt: &Type, rt: &Type) -> Type {
+        if let Some(t) = [lt, rt].into_iter().find(|t| shapes::is_packed(t)) {
+            return self.shape_error(shapes::packed_error(t), e.span);
+        }
         let undefined = |c: &mut Self, help: &str| {
             let title = format!("`{}` is not defined for these types", op.symbol());
             c.error("E0407", title, e.span, format!("{lt} and {rt}"), help)

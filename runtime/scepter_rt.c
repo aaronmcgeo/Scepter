@@ -1016,6 +1016,43 @@ static void set_io_error(int err) {
     else snprintf(io_error, sizeof io_error, "%s", strerror(err));
 }
 
+void sct_set_io_error(const char *what) { snprintf(io_error, sizeof io_error, "%s", what ? what : ""); }
+
+/* How many bytes the character at `p` has, of the `n` that are left; 0: not UTF-8. */
+static int utf8_length(const unsigned char *p, int64_t n) {
+    if (p[0] < 0x80) return 1;
+    int size = p[0] >= 0xc2 && p[0] < 0xe0 ? 2 : (p[0] & 0xf0) == 0xe0 ? 3 : p[0] >= 0xf0 && p[0] < 0xf5 ? 4 : 0;
+    if (size == 0 || size > n) return 0;
+    for (int i = 1; i < size; i++)
+        if ((p[i] & 0xc0) != 0x80) return 0;
+    /* Longer than needed, half of a surrogate pair, or above U+10FFFF. */
+    bool wrong = (p[0] == 0xe0 && p[1] < 0xa0) || (p[0] == 0xed && p[1] >= 0xa0) || (p[0] == 0xf0 && p[1] < 0x90) ||
+                 (p[0] == 0xf4 && p[1] >= 0x90);
+    return wrong ? 0 : size;
+}
+
+sct_str sct_str_repair(const char *text, int64_t n) {
+    const unsigned char *p = (const unsigned char *)text;
+    int64_t bad = 0;
+    for (int64_t i = 0; i < n;) {
+        int size = utf8_length(p + i, n - i);
+        bad += size == 0;
+        i += size ? size : 1;
+    }
+    if (n == 0) return EMPTY_STR;
+    if (bad == 0) return new_str(text, (size_t)n);
+    sct_str r = new_str_cap(NULL, 0, (size_t)(n + 2 * bad));
+    char *out = (char *)r.ptr;
+    for (int64_t i = 0; i < n;) {
+        int size = utf8_length(p + i, n - i);
+        memcpy(out, size ? text + i : "\xef\xbf\xbd", (size_t)(size ? size : 3));
+        out += size ? size : 3;
+        i += size ? size : 1;
+    }
+    r.len = ((sct_strobj *)r.owner)->used = out - r.ptr;
+    return r;
+}
+
 static FILE *open_utf8(sct_str path, const char *mode) {
 #ifdef _WIN32
     wchar_t *w = utf8_to_wide(path);
@@ -1148,6 +1185,24 @@ static sct_str ascii_case(sct_str s, bool upper) {
 
 sct_str sct_i_str_upper(sct_str s) { return ascii_case(s, true); }
 sct_str sct_i_str_lower(sct_str s) { return ascii_case(s, false); }
+
+void sct_i_exit(int64_t code) {
+    fflush(stdout);
+    exit((int)code);
+}
+
+sct_str sct_i_str_char(int64_t n) {
+    if (n < 0 || n > 0x10ffff || (n >= 0xd800 && n < 0xe000)) n = 0xfffd;
+    char b[4];
+    if (n < 0x80) {
+        b[0] = (char)n;
+        return new_str(b, 1);
+    }
+    int size = n < 0x800 ? 2 : n < 0x10000 ? 3 : 4;
+    for (int i = size - 1; i > 0; i--, n >>= 6) b[i] = (char)(0x80 | (n & 63));
+    b[0] = (char)((0xf00 >> size) | n); /* 110xxxxx, 1110xxxx, 11110xxx */
+    return new_str(b, (size_t)size);
+}
 
 /* Exact fixed-point formatting. printf cannot be trusted with ties (MinGW rounds 0.5 to "1", Python
  * to "0"), so compute round_half_even(|x| * 10^d) exactly: a double is m * 2^e, which makes that a

@@ -174,6 +174,8 @@ impl<'a> Types<'a> {
                 Prim::Bool => "bool",
                 Prim::Str => "sct_str",
                 Prim::None => "sct_none",
+                // Only inside of a tensor type.
+                Prim::Packed => "void",
             }
             .to_string(),
             Type::List(_) | Type::Dict(..) | Type::Set(_) => format!("sct_{} *", Self::mangle(ty)),

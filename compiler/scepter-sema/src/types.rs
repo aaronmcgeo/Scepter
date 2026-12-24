@@ -22,6 +22,9 @@ pub enum Prim {
     Bool,
     Str,
     None,
+    /// Only as the item type of a tensor: numbers as a file stores them. Which format, the tensor knows when
+    /// the program runs. Not in `ALL`: it is not a type of its own.
+    Packed,
 }
 
 impl Prim {
@@ -56,6 +59,7 @@ impl Prim {
             Prim::Bool => "bool",
             Prim::Str => "str",
             Prim::None => "None",
+            Prim::Packed => "packed",
         }
     }
 

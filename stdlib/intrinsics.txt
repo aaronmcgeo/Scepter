@@ -31,6 +31,7 @@ __arg_count() -> i64
 __arg(i64) -> str
 __env_has(str) -> bool
 __env_get(str) -> str
+__exit(i64) -> None
 
 # standard input and error
 __read_line() -> str
@@ -51,6 +52,8 @@ __str_find(str, str, i64) -> i64
 __str_slice(str, i64, i64) -> str
 __str_upper(str) -> str
 __str_lower(str) -> str
+# the character with this number; U+FFFD for a number that is no character
+__str_char(i64) -> str
 
 # number formatting
 __fmt_fixed(f64, i64) -> str

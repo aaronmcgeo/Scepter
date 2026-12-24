@@ -196,6 +196,29 @@ const BAD: &[(&str, &str, &str)] = &[
     ("y: Tensor[f32, *S, *R] = m", "E0303", "at most one"),
     ("y: Tensor[str, 3] = m", "E0303", "a tensor holds"),
     ("y: Tensor[f32, list[i64]] = m", "E0303", "a dimension is"),
+    ("y: packed = 3", "E0303", "unknown type `packed`"),
+    (
+        "y = orb._map(\"f\") + 1.0",
+        "E0419",
+        "convert it with .to_f32()",
+    ),
+    ("y = m * orb._map(\"f\")", "E0419", "a packed tensor cannot"),
+    (
+        "y = orb._map(\"f\").exp()",
+        "E0419",
+        "a packed tensor cannot",
+    ),
+    (
+        "y = orb._map(\"f\").to_i64()",
+        "E0419",
+        "a packed tensor cannot",
+    ),
+    (
+        "y = orb.concat([orb._map(\"f\")], 0)",
+        "E0419",
+        "a packed tensor cannot",
+    ),
+    ("y = m.format()", "E0402", "`x` is Tensor[f32, 3, 4]"),
     (
         "y = m\nfor k in range(3):\n    y = y.unsqueeze(0) @ m",
         "E0417",
