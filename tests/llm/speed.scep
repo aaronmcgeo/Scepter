@@ -1,0 +1,45 @@
+# How fast a model reads and writes:
+#     speed <model> <threads> <tokens to read> <tokens to write> <rounds> [<threads for writing>]
+#
+# Prints for every round: milliseconds for reading, tokens per second for reading and for writing. The first round
+# also loads the pages of the file; the line before says how long opening the model took.
+
+from orb import llm
+from orb.llm import sample
+from std import env, time
+from std.string import to_int
+
+
+def number(i: i64) -> i64:
+    match to_int(env.args()[i]):
+        case Ok(v):
+            return v
+        case Err(_):
+            return 1
+
+
+def main():
+    watch = time.stopwatch()
+    match llm.load(env.args()[0]):
+        case Err(e):
+            print(e)
+        case Ok(m):
+            print("open", watch.elapsed_ms())
+            m.ends.clear()
+            m.read_threads = number(1)
+            m.write_threads = number(5) if len(env.args()) > 5 else number(1)
+            s = m.session(number(2) + number(3) + 1)
+            for round in range(number(4)):
+                tokens: list[i64] = []
+                for i in range(number(2)):
+                    tokens.append((i * 7919 + round * 104729 + 11) % 40000)
+                watch.restart()
+                s.read(tokens)
+                read = watch.elapsed_ms()
+                w = s.writer(sample.greedy(number(3)))
+                while w.next():
+                    pass
+                write = watch.elapsed_ms() - read
+                # The first token of an answer is already known after reading.
+                print(read, 1000.0 * f64(len(tokens)) / read, 1000.0 * f64(number(3) - 1) / write)
+            print("memory", env.peak_memory() // 1000000)
