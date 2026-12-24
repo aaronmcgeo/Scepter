@@ -1,0 +1,80 @@
+# orb.text.chat_template: how a conversation is written down for a model. docs/tokenizer.md
+#
+# A model file has this as a small program in a language of its own (Jinja). Scepter does not run it: it knows the
+# templates of the supported families and recognizes them. Without tools; the roles are system, user and assistant.
+
+from orb.text import unicode
+
+_QWEN2: str = "You are Qwen, created by Alibaba Cloud. You are a helpful assistant."
+_SMOLLM2: str = "You are a helpful AI assistant named SmolLM, trained by Hugging Face"
+
+
+struct Message:
+    role: str
+    content: str
+
+
+struct ChatTemplate:
+    llama3: bool
+    system: str  # what a model of the ChatML kind is told if the conversation does not start with a system message
+
+    ## The conversation as text. `answer`: the model comes next. `date` is for Llama 3, like "24 Dec 2026".
+    def render(self, messages: list[Message], answer: bool, date: str) -> str:
+        out = ""
+        has_system = len(messages) > 0 and messages[0].role == "system"
+        if self.llama3:
+            out = "<|start_header_id|>system<|end_header_id|>\n\nCutting Knowledge Date: December 2023\nToday Date: "
+            out += date + "\n\n"
+            if has_system:
+                out += trim(messages[0].content)
+            out += "<|eot_id|>"
+            for i in range(1 if has_system else 0, len(messages)):
+                out += self.open(messages[i].role) + trim(messages[i].content) + "<|eot_id|>"
+        else:
+            if not has_system:
+                out = self.open("system") + self.system + "<|im_end|>\n"
+            for m in messages:
+                out += self.open(m.role) + m.content + "<|im_end|>\n"
+        if answer:
+            out += self.open("assistant")
+        return out
+
+    ## What comes in front of a message.
+    def open(self, role: str) -> str:
+        if self.llama3:
+            return "<|start_header_id|>" + role + "<|end_header_id|>\n\n"
+        return "<|im_start|>" + role + "\n"
+
+
+## The template that a file contains (`tokenizer.chat_template`), if it is a known one.
+def recognize(template: str) -> Option[ChatTemplate]:
+    if __str_find(template, "<|start_header_id|>", 0) >= 0 and __str_find(
+        template, "Cutting Knowledge Date", 0
+    ) >= 0:
+        return Some(ChatTemplate(True, ""))
+    if __str_find(template, "<|im_start|>", 0) >= 0:
+        for system in [_QWEN2, _SMOLLM2]:
+            if __str_find(template, system, 0) >= 0:
+                return Some(ChatTemplate(False, system))
+    return Nothing
+
+
+## Without blanks at both ends. Blanks are the same characters as for Python's str.strip().
+def trim(s: str) -> str:
+    kinds = unicode.kinds()
+    start = 0
+    n = __str_byte_len(s)
+    while start < n and _is_blank(kinds, unicode.char_at(s, start) // 8):
+        start += unicode.char_at(s, start) % 8
+    end = start  # behind the last character that is no blank
+    i = start
+    while i < n:
+        c = unicode.char_at(s, i)
+        i += c % 8
+        if not _is_blank(kinds, c // 8):
+            end = i
+    return __str_slice(s, start, end)
+
+
+def _is_blank(kinds: unicode.Kinds, c: i64) -> bool:
+    return kinds.of(c) == unicode.BLANK or c >= 28 and c < 32

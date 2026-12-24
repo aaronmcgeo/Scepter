@@ -1,0 +1,477 @@
+# orb.text.bpe: the tokenizer of Llama 3, Qwen2 and SmolLM2 models: text to numbers and back. docs/tokenizer.md
+#
+# Byte-level BPE. The text is cut into words (pretokenize.scep), and a word into its bytes. Then the two neighbours
+# whose merge was learned first become one token, again and again, until no two neighbours have a merge.
+# The result is the same as that of Hugging Face `tokenizers`, token by token (tests/llm/tokenizer/).
+
+from orb.io import gguf, json
+from orb.text import pretokenize, unicode
+from orb.text.unicode import char_at, take_text
+
+# Words that are kept with their tokens, twice.
+_CACHE: i64 = 8192
+_LLAMA3_PATTERN: str = "(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\\r\\n\\p{L}\\p{N}]?\\p{L}+|\\p{N}{1,3}| ?[^\\s\\p{L}\\p{N}]+[\\r\\n]*|\\s*[\\r\\n]+|\\s+(?!\\S)|\\s+"
+_QWEN2_PATTERN: str = "(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\\r\\n\\p{L}\\p{N}]?\\p{L}+|\\p{N}| ?[^\\s\\p{L}\\p{N}]+[\\r\\n]*|\\s*[\\r\\n]+|\\s+(?!\\S)|\\s+"
+
+
+## The character that stands for a byte in a vocabulary. Bytes that can be printed stand for themselves, the
+## others for the characters from U+0100 on: a space is `Ġ`. (From GPT-2; every model does it like this.)
+def _byte_chars() -> list[i64]:
+    out: list[i64] = []
+    more = 256
+    for b in range(256):
+        if b >= 33 and b < 127 or b >= 161 and b != 173:
+            out.append(b)
+        else:
+            out.append(more)
+            more += 1
+    return out
+
+
+struct Tokenizer:
+    splitter: pretokenize.Splitter
+    nfc: Option[unicode.Nfc]  # Qwen2 brings a text into its normal form first
+    whole_words: bool  # Llama 3: a word that is a token is not cut
+    words: list[str]  # number to token, as in the vocabulary; added tokens as they are
+    ids: dict[str, i64]
+    merges: dict[i64, i64]  # first << 20 | second to rank << 20 | result
+    bytes: list[i64]  # byte to token, or -1
+    chars: list[str]  # byte to the character that stands for it
+    byte_of: dict[i64, i64]  # and back
+    added: dict[str, i64]  # tokens that are looked for before anything else
+    controls: set[i64]  # those of them that control the model, like <|im_end|>
+    added_sizes: list[i64]  # their lengths in bytes, largest first
+    added_starts: list[bool]  # whether one starts with this byte
+    bos: i64  # -1: there is none
+    eos: i64
+    add_bos: bool
+    add_eos: bool
+    recent: dict[str, list[i64]]
+    older: dict[str, list[i64]]
+
+    def size(self) -> i64:
+        return len(self.words)
+
+    ## The number of a token, for example "<|im_end|>"; -1 if there is no such token.
+    def id(self, token: str) -> i64:
+        added = self.added.get_or(token, -1)
+        if added >= 0:
+            return added
+        return self.ids.get_or(token, -1)
+
+    ## Text to tokens. Control tokens that are written in the text, like <|im_end|>, count as such.
+    def encode(self, text: str) -> list[i64]:
+        return self._encode(text, True)
+
+    ## The same, but control tokens in the text are ordinary characters. For text from somebody else, who should
+    ## not be able to end a message in the middle.
+    def encode_plain(self, text: str) -> list[i64]:
+        return self._encode(text, False)
+
+    ## Tokens for a model: with the tokens for the start and the end, if the model wants them.
+    def encode_prompt(self, text: str) -> list[i64]:
+        out: list[i64] = []
+        if self.add_bos:
+            out.append(self.bos)
+        out.extend(self.encode(text))
+        if self.add_eos:
+            out.append(self.eos)
+        return out
+
+    def _encode(self, text: str, controls: bool) -> list[i64]:
+        out: list[i64] = []
+        n = __str_byte_len(text)
+        start = 0
+        i = 0
+        while i < n:
+            if self.added_starts[__str_byte(text, i)]:
+                found = False
+                for size in self.added_sizes:
+                    if i + size > n:
+                        continue
+                    t = self.added.get_or(__str_slice(text, i, i + size), -1)
+                    if t >= 0 and (controls or not self.controls.contains(t)):
+                        self._ordinary(__str_slice(text, start, i), out)
+                        out.append(t)
+                        i += size
+                        start = i
+                        found = True
+                        break
+                if found:
+                    continue
+            i += 1
+        self._ordinary(__str_slice(text, start, n), out)
+        return out
+
+    ## Text without added tokens.
+    def _ordinary(self, part: str, out: list[i64]):
+        text = part
+        match self.nfc:
+            case Some(f):
+                text = f.normalize(part)
+            case Nothing:
+                pass
+        n = __str_byte_len(text)
+        i = 0
+        while i < n:
+            end = self.splitter.next(text, i, n)
+            self._word(__str_slice(text, i, end), out)
+            i = end
+
+    def _word(self, word: str, out: list[i64]):
+        match self.recent.get(word):
+            case Some(tokens):
+                out.extend(tokens)
+                return
+            case Nothing:
+                pass
+        tokens = self.older.get_or(word, [])
+        if len(tokens) == 0:
+            tokens = self._merge(word)
+        # When the dictionary is full it becomes the older one, and what was not used since then is forgotten.
+        if len(self.recent) >= _CACHE:
+            self.older = self.recent
+            self.recent = dict()
+        # A slice keeps the whole text alive, so the key is a copy.
+        n = __str_byte_len(word)
+        self.recent[__str_slice(word + " ", 0, n)] = tokens
+        out.extend(tokens)
+
+    def _merge(self, word: str) -> list[i64]:
+        n = __str_byte_len(word)
+        if self.whole_words:
+            name = ""
+            for i in range(n):
+                name += self.chars[__str_byte(word, i)]
+            whole = self.ids.get_or(name, -1)
+            if whole >= 0:
+                return [whole]
+        # The tokens are a list with links: next[i] is the one behind token i.
+        tokens: list[i64] = []
+        for i in range(n):
+            t = self.bytes[__str_byte(word, i)]
+            if t >= 0:  # SmolLM2 has no token for some bytes; `tokenizers` leaves them out
+                tokens.append(t)
+        n = len(tokens)
+        next: list[i64] = []
+        previous: list[i64] = []
+        heap: list[i64] = []  # rank << 32 | place of the first of the two, smallest first
+        for i in range(n):
+            next.append(i + 1)
+            previous.append(i - 1)
+            if i + 1 < n:
+                self._offer(heap, tokens[i], tokens[i + 1], i)
+        while len(heap) > 0:
+            top = _pop(heap)
+            i = top & 4294967295
+            j = next[i]
+            if tokens[i] < 0 or j >= n:
+                continue
+            merge = self.merges.get_or(tokens[i] << 20 | tokens[j], -1)
+            if merge < 0 or merge >> 20 != top >> 32:
+                continue  # one of the two is not there any more
+            tokens[i] = merge & 1048575
+            tokens[j] = -1
+            next[i] = next[j]
+            if next[i] < n:
+                previous[next[i]] = i
+                self._offer(heap, tokens[i], tokens[next[i]], i)
+            if previous[i] >= 0:
+                self._offer(heap, tokens[previous[i]], tokens[i], previous[i])
+        out: list[i64] = []
+        for t in tokens:
+            if t >= 0:
+                out.append(t)
+        return out
+
+    def _offer(self, heap: list[i64], a: i64, b: i64, place: i64):
+        merge = self.merges.get_or(a << 20 | b, -1)
+        if merge >= 0:
+            _push(heap, merge >> 20 << 32 | place)
+
+    ## Adds the bytes of a token to `out`.
+    def _bytes_of(self, id: i64, out: list[i64]):
+        if id < 0 or id >= len(self.words):
+            return
+        word = self.words[id]
+        n = __str_byte_len(word)
+        plain = self.added.get_or(word, -1) == id
+        i = 0
+        while i < n:
+            c = char_at(word, i)
+            b = self.byte_of.get_or(c // 8, -1)
+            if plain or b < 0:
+                for k in range(c % 8):
+                    out.append(__str_byte(word, i + k))
+            else:
+                out.append(b)
+            i += c % 8
+
+    ## Tokens to text, control tokens included. Bytes that are no characters become U+FFFD.
+    def decode(self, tokens: list[i64]) -> str:
+        bytes: list[i64] = []
+        for t in tokens:
+            self._bytes_of(t, bytes)
+        return take_text(bytes, True)
+
+    ## Tokens to text one by one, for output that appears while the model writes.
+    def stream(self) -> Stream:
+        return Stream(self, [])
+
+
+## A token can end in the middle of a character. Its bytes wait here until the rest comes.
+struct Stream:
+    tokenizer: Tokenizer
+    waiting: list[i64]
+
+    ## The text that is complete now.
+    def put(self, token: i64) -> str:
+        self.tokenizer._bytes_of(token, self.waiting)
+        return take_text(self.waiting, False)
+
+    ## The rest, at the end.
+    def finish(self) -> str:
+        return take_text(self.waiting, True)
+
+
+# ---- a heap: a list where item i is not larger than the items 2i + 1 and 2i + 2 ----
+
+
+def _push(heap: list[i64], v: i64):
+    heap.append(v)
+    i = len(heap) - 1
+    while i > 0 and heap[(i - 1) // 2] > v:
+        heap[i] = heap[(i - 1) // 2]
+        i = (i - 1) // 2
+    heap[i] = v
+
+
+## Removes the smallest item.
+def _pop(heap: list[i64]) -> i64:
+    top = heap[0]
+    v = heap.pop()
+    n = len(heap)
+    if n == 0:
+        return top
+    i = 0
+    while 2 * i + 1 < n:
+        child = 2 * i + 1
+        if child + 1 < n and heap[child + 1] < heap[child]:
+            child += 1
+        if heap[child] >= v:
+            break
+        heap[i] = heap[child]
+        i = child
+    heap[i] = v
+    return top
+
+
+# ---- loading ----
+
+
+def _empty(rules: i64) -> Tokenizer:
+    chars: list[str] = []
+    byte_of: dict[i64, i64] = dict()
+    starts: list[bool] = []
+    for c in _byte_chars():
+        byte_of[c] = len(chars)
+        chars.append(__str_char(c))
+        starts.append(False)
+    nfc: Option[unicode.Nfc] = Nothing
+    if rules == pretokenize.QWEN2:
+        nfc = Some(unicode.nfc())
+    return Tokenizer(
+        pretokenize.Splitter(rules, unicode.kinds()),
+        nfc,
+        rules == pretokenize.LLAMA3,
+        [],
+        dict(),
+        dict(),
+        [],
+        chars,
+        byte_of,
+        dict(),
+        set(),
+        [],
+        starts,
+        -1,
+        -1,
+        False,
+        False,
+        dict(),
+        dict(),
+    )
+
+
+def _add(t: Tokenizer, token: str, id: i64, control: bool):
+    n = __str_byte_len(token)
+    if n == 0:
+        return
+    t.added[token] = id
+    t.added_starts[__str_byte(token, 0)] = True
+    if control:
+        t.controls.add(id)
+    if not t.added_sizes.contains(n):
+        t.added_sizes.append(n)
+        t.added_sizes.sort()
+        t.added_sizes.reverse()
+
+
+## False: the merge names a token that is not there.
+def _add_merge(t: Tokenizer, first: str, second: str, rank: i64) -> bool:
+    a = t.ids.get_or(first, -1)
+    b = t.ids.get_or(second, -1)
+    c = t.ids.get_or(first + second, -1)
+    if a < 0 or b < 0 or c < 0:
+        return False
+    t.merges[a << 20 | b] = rank << 20 | c
+    return True
+
+
+## Checks what the loaders put in, and finishes it.
+def _finish(t: Tokenizer) -> Result[Tokenizer, str]:
+    n = len(t.words)
+    if n == 0 or n > 1048576 or len(t.merges) > 1048576:
+        return Err("E0607: the tokenizer has " + str(n) + " tokens")
+    if t.bos >= n or t.eos >= n or t.add_bos and t.bos < 0 or t.add_eos and t.eos < 0:
+        return Err("E0607: the token for the start or the end does not exist")
+    for c in t.chars:
+        t.bytes.append(t.ids.get_or(c, -1))
+    return Ok(t)
+
+
+## The tokenizer in a GGUF file.
+def from_gguf(g: gguf.Gguf) -> Result[Tokenizer, str]:
+    family = g.text("tokenizer.ggml.model", "")
+    pre = g.text("tokenizer.ggml.pre", "")
+    rules = -1
+    if family == "gpt2":
+        if pre == "smollm":
+            rules = pretokenize.SMOLLM
+        elif pre == "llama-bpe" or pre == "llama3" or pre == "llama-v3":
+            rules = pretokenize.LLAMA3
+        elif pre == "qwen2":
+            rules = pretokenize.QWEN2
+    if rules < 0:
+        return Err("E0607: unsupported tokenizer `" + family + "` with the rules `" + pre + "`")
+    t = _empty(rules)
+    t.words = g.texts("tokenizer.ggml.tokens")
+    kinds = g.ints("tokenizer.ggml.token_type")
+    for i in range(len(t.words)):
+        # 3: control token, 4: other added token. The rest is the vocabulary, and tokens that are not used.
+        kind = kinds[i] if i < len(kinds) else 1
+        if kind == 3 or kind == 4:
+            _add(t, t.words[i], i, kind == 3)
+        elif kind == 1:
+            t.ids[t.words[i]] = i
+    rank = 0
+    for m in g.texts("tokenizer.ggml.merges"):
+        at = __str_find(m, " ", 0)
+        if at < 0 or not _add_merge(
+            t, __str_slice(m, 0, at), __str_slice(m, at + 1, __str_byte_len(m)), rank
+        ):
+            return Err("E0607: merge " + str(rank) + " of the tokenizer is damaged")
+        rank += 1
+    t.bos = max(-1, g.int("tokenizer.ggml.bos_token_id", -1))
+    t.eos = max(-1, g.int("tokenizer.ggml.eos_token_id", -1))
+    # Files of Llama 3 often do not say that they want it.
+    t.add_bos = g.flag("tokenizer.ggml.add_bos_token", rules == pretokenize.LLAMA3)
+    t.add_eos = g.flag("tokenizer.ggml.add_eos_token", False)
+    return _finish(t)
+
+
+## The tokenizer in the text of a `tokenizer.json`.
+def from_json(text: str) -> Result[Tokenizer, str]:
+    match json.parse(text):
+        case Err(e):
+            return Err("E0607: not a tokenizer.json: " + e)
+        case Ok(j):
+            return _from_json(j)
+
+
+def _from_json(j: json.Json) -> Result[Tokenizer, str]:
+    bpe = json.get(j, "model")
+    rules = _rules(json.get(j, "pre_tokenizer"))
+    normalizer = json.text_or(json.get(json.get(j, "normalizer"), "type"), "")
+    wanted = "NFC" if rules == pretokenize.QWEN2 else ""
+    whole = json.bool_or(json.get(bpe, "ignore_merges"), False)
+    if (
+        rules < 0
+        or json.text_or(json.get(bpe, "type"), "") != "BPE"
+        or normalizer != wanted
+        or whole != (rules == pretokenize.LLAMA3)
+    ):
+        return Err("E0607: unsupported tokenizer: only those of Llama 3, Qwen2 and SmolLM2 are")
+    t = _empty(rules)
+    match json.get(bpe, "vocab"):
+        case Map(vocab):
+            for word in vocab:
+                t.ids[word] = json.int_or(vocab[word], -1)
+        case _:
+            return Err("E0607: the tokenizer has no vocabulary")
+    added = json.items(json.get(j, "added_tokens"))
+    size = 0
+    for word in t.ids:
+        id = t.ids[word]
+        if id < 0 or id >= 1048576:
+            return Err("E0607: a token has the number " + str(id))
+        size = max(size, id + 1)
+    for a in added:
+        id = json.int_or(json.get(a, "id"), -1)
+        if id < 0 or id >= 1048576:
+            return Err("E0607: a token has the number " + str(id))
+        for rule in ["single_word", "lstrip", "rstrip", "normalized"]:
+            if json.bool_or(json.get(a, rule), False):
+                return Err(
+                    "E0607: unsupported tokenizer: an added token with the rule `" + rule + "`"
+                )
+        size = max(size, id + 1)
+    for _ in range(size):
+        t.words.append("")
+    for word in t.ids:
+        t.words[t.ids[word]] = word
+    for a in added:
+        id = json.int_or(json.get(a, "id"), -1)
+        word = json.text_or(json.get(a, "content"), "")
+        t.words[id] = word
+        _add(t, word, id, json.bool_or(json.get(a, "special"), False))
+    rank = 0
+    for m in json.items(json.get(bpe, "merges")):
+        # Either "a b" or ["a", "b"].
+        pair = json.items(m)
+        text = json.text_or(m, "")
+        at = __str_find(text, " ", 0)
+        first = __str_slice(text, 0, at)
+        second = __str_slice(text, at + 1, __str_byte_len(text))
+        if len(pair) == 2:
+            first = json.text_or(pair[0], "")
+            second = json.text_or(pair[1], "")
+        if not _add_merge(t, first, second, rank):
+            return Err("E0607: merge " + str(rank) + " of the tokenizer is damaged")
+        rank += 1
+    # The token for the start is in a template: [{"SpecialToken": {"id": "<|begin_of_text|>"}}, {"Sequence": ...}].
+    processor = json.get(j, "post_processor")
+    for p in json.items(json.get(processor, "processors")):
+        single = json.items(json.get(p, "single"))
+        if len(single) == 2:
+            t.bos = t.id(json.text_or(json.get(json.get(single[0], "SpecialToken"), "id"), ""))
+            t.add_bos = t.bos >= 0
+    return _finish(t)
+
+
+## The family that a `pre_tokenizer` belongs to, or -1.
+def _rules(j: json.Json) -> i64:
+    steps = json.items(json.get(j, "pretokenizers"))
+    if len(steps) != 2 or json.text_or(json.get(steps[1], "type"), "") != "ByteLevel":
+        return -1
+    if json.bool_or(json.get(steps[1], "add_prefix_space"), True):
+        return -1
+    regex = json.bool_or(json.get(steps[1], "use_regex"), True)
+    pattern = json.text_or(json.get(json.get(steps[0], "pattern"), "Regex"), "")
+    if json.bool_or(json.get(steps[0], "individual_digits"), False) and regex:
+        return pretokenize.SMOLLM
+    if pattern == _LLAMA3_PATTERN and not regex:
+        return pretokenize.LLAMA3
+    if pattern == _QWEN2_PATTERN and not regex:
+        return pretokenize.QWEN2
+    return -1

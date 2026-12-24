@@ -1,0 +1,111 @@
+# orb.text.pretokenize: how a text is cut into words before the tokenizer looks at them. docs/tokenizer.md
+#
+# Every family of models has a regular expression for this. Here they are small programs instead; they cut in
+# the same places. `L`, `N` and `B` stand for letters, numbers and blanks, `X` for everything else.
+#
+#     smollm   every digit on its own, and between digits:
+#              's|'t|'re|'ve|'m|'ll|'d | _?L+ | _?X+ | B+(?!\S) | B+          (_ is a space)
+#     llama3   (?i:'s|'t|'re|'ve|'m|'ll|'d) | [^\r\nLN]?L+ | N{1,3} | _?X+[\r\n]* | B*[\r\n]+ | B+(?!\S) | B+
+#     qwen2    the same with N instead of N{1,3}
+
+from orb.text import unicode
+from orb.text.unicode import char_at
+
+SMOLLM: i64 = 0
+LLAMA3: i64 = 1
+QWEN2: i64 = 2
+
+
+struct Splitter:
+    rules: i64
+    kinds: unicode.Kinds
+
+    def _kind(self, c: i64) -> i64:
+        k = self.kinds.of(c)
+        if k == unicode.DIGIT_ONLY and self.rules != SMOLLM:
+            return unicode.OTHER
+        return k
+
+    ## Where the characters of this kind end that start at `i`.
+    def _run(self, s: str, i: i64, end: i64, kind: i64) -> i64:
+        at = i
+        while at < end:
+            c = char_at(s, at)
+            if self._kind(c // 8) != kind:
+                break
+            at += c % 8
+        return at
+
+    ## The end of the word that starts at byte `i`; the text ends at `end`.
+    def next(self, s: str, i: i64, end: i64) -> i64:
+        c = char_at(s, i)
+        code = c // 8
+        after = i + c % 8
+        kind = self._kind(code)
+        if code == 39:
+            short = _shortened(s, i, end, self.rules != SMOLLM)
+            if short > 0:
+                return i + short
+        if kind == unicode.LETTER:
+            return self._run(s, after, end, kind)
+        if kind == unicode.NUMBER or kind == unicode.DIGIT_ONLY:
+            if self.rules == LLAMA3:
+                for _ in range(2):
+                    d = char_at(s, after)
+                    if after < end and self._kind(d // 8) == kind:
+                        after += d % 8
+            return after
+        follows = -1  # the kind of the next character
+        if after < end:
+            follows = self._kind(char_at(s, after) // 8)
+        if follows == unicode.LETTER and (
+            code == 32 or self.rules != SMOLLM and code != 10 and code != 13
+        ):
+            return self._run(s, after, end, unicode.LETTER)
+        if kind == unicode.OTHER or code == 32 and follows == unicode.OTHER:
+            at = self._run(s, after, end, unicode.OTHER)
+            while self.rules != SMOLLM and at < end and _is_line_end(__str_byte(s, at)):
+                at += 1
+            return at
+        # Blanks. The last one belongs to the word behind them, if there is one.
+        at = i
+        before = i
+        line_end = i
+        while at < end:
+            c = char_at(s, at)
+            if self._kind(c // 8) != unicode.BLANK:
+                break
+            before = at
+            at += c % 8
+            if _is_line_end(c // 8):
+                line_end = at
+        if self.rules != SMOLLM and line_end > i:
+            return line_end
+        # A digit is a word of its own for SmolLM2: the text in front of it ends there.
+        if at == end or before == i or self.rules == SMOLLM and self._is_digit(s, at):
+            return at
+        return before
+
+    def _is_digit(self, s: str, i: i64) -> bool:
+        k = self._kind(char_at(s, i) // 8)
+        return k == unicode.NUMBER or k == unicode.DIGIT_ONLY
+
+
+def _is_line_end(c: i64) -> bool:
+    return c == 10 or c == 13
+
+
+## The length of 's 't 're 've 'm 'll 'd at byte `i`, or 0.
+def _shortened(s: str, i: i64, end: i64, any_case: bool) -> i64:
+    a = __str_byte(s, i + 1)
+    b = __str_byte(s, i + 2)
+    if any_case:
+        if a == 197 and b == 191 and i + 3 <= end:  # U+017F, the long s, is a lower case S
+            return 3
+        a = a | 32
+        b = b | 32
+    if i + 2 <= end and (a == 115 or a == 116 or a == 109 or a == 100):
+        return 2
+    if i + 3 <= end and (a == 114 and b == 101 or a == 118 and b == 101 or a == 108 and b == 108):
+        return 3
+    return 0

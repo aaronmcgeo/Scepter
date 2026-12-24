@@ -1,0 +1,243 @@
+# orb.text.unicode: what a tokenizer has to know about characters: letters, numbers, blanks, the normal form NFC,
+# and how characters are made of bytes. The tables are in unicode_data.scep. docs/tokenizer.md
+
+from orb.text import unicode_data
+
+OTHER: i64 = 0
+LETTER: i64 = 1
+NUMBER: i64 = 2
+BLANK: i64 = 3
+DIGIT_ONLY: i64 = 4  # cut out by SmolLM2's digit rule, but no number for the regular expressions
+
+# Characters below this one have a table of their own; it covers all alphabets that are not Chinese or Korean.
+_LOW: i64 = 12544
+
+
+## The numbers in lines of text, separated by blanks.
+def _numbers(lines: list[str]) -> list[i64]:
+    out: list[i64] = []
+    for line in lines:
+        v = 0
+        for i in range(__str_byte_len(line)):
+            c = __str_byte(line, i)
+            if c == 32:
+                out.append(v)
+                v = 0
+            else:
+                v = v * 10 + c - 48
+    return out
+
+
+## The character at byte `i`, times 8, plus how many bytes it has. A byte that is not UTF-8 counts as the
+## character U+FFFD of one byte; at the end of the text the result is 0.
+def char_at(s: str, i: i64) -> i64:
+    a = __str_byte(s, i)
+    if a < 0:
+        return 0
+    if a < 128:
+        return a * 8 + 1
+    b = __str_byte(s, i + 1) ^ 128
+    if a >= 194 and a < 224 and b >= 0 and b < 64:
+        return ((a & 31) << 6 | b) * 8 + 2
+    c = __str_byte(s, i + 2) ^ 128
+    if a >= 224 and b >= 0 and b < 64 and c >= 0 and c < 64:
+        v = (a & 15) << 12 | b << 6 | c
+        if a < 240 and v >= 2048 and (v < 55296 or v >= 57344):
+            return v * 8 + 3
+        d = __str_byte(s, i + 3) ^ 128
+        if a >= 240 and d >= 0 and d < 64:
+            v = (a & 15) << 18 | b << 12 | c << 6 | d
+            if v >= 65536 and v < 1114112:
+                return v * 8 + 4
+    return 65533 * 8 + 1
+
+
+## Turns the bytes at the front of `bytes` into text and removes them. What is not UTF-8 becomes U+FFFD, in the
+## same places as in Rust and Python. A character whose last bytes are missing stays, unless this is the `end`.
+def take_text(bytes: list[i64], end: bool) -> str:
+    out = ""
+    n = len(bytes)
+    i = 0
+    while i < n:
+        a = bytes[i]
+        size = 1
+        if a >= 194 and a < 224:
+            size = 2
+        elif a >= 224 and a < 240:
+            size = 3
+        elif a >= 240 and a < 245:
+            size = 4
+        if size == 1:
+            out += __str_char(a if a < 128 else 65533)
+            i += 1
+            continue
+        v = a & (127 >> size)
+        k = 1
+        while k < size and i + k < n:
+            b = bytes[i + k]
+            # The second byte says whether the character is too short, half of a pair, or too large.
+            low = 160 if k == 1 and a == 224 else 144 if k == 1 and a == 240 else 128
+            high = 160 if k == 1 and a == 237 else 144 if k == 1 and a == 244 else 192
+            if b < low or b >= high:
+                break
+            v = v << 6 | b & 63
+            k += 1
+        if k < size and i + k == n and not end:
+            break
+        out += __str_char(v if k == size else 65533)
+        i += k
+    rest: list[i64] = []
+    for j in range(i, n):
+        rest.append(bytes[j])
+    bytes.clear()
+    bytes.extend(rest)
+    return out
+
+
+struct Kinds:
+    low: list[i64]  # the kind of every character below _LOW
+    starts: list[i64]  # where the other runs of characters of one kind start
+    kinds: list[i64]
+
+    def of(self, c: i64) -> i64:
+        if c < _LOW:
+            return self.low[c]
+        a = 0
+        b = len(self.starts)
+        while b - a > 1:
+            m = (a + b) // 2
+            if self.starts[m] <= c:
+                a = m
+            else:
+                b = m
+        return self.kinds[a]
+
+
+def kinds() -> Kinds:
+    k = Kinds([], [], [])
+    at = 0
+    for run in _numbers(unicode_data.kinds()):
+        end = at + run // 8
+        for _ in range(at, min(end, _LOW)):
+            k.low.append(run % 8)
+        if end > _LOW:
+            k.starts.append(at)
+            k.kinds.append(run % 8)
+        at = end
+    k.starts.append(at)
+    k.kinds.append(OTHER)
+    return k
+
+
+## The normal form NFC: `e` and an accent become one character, and marks get a fixed order.
+struct Nfc:
+    classes: dict[i64, i64]  # combining classes of marks; other characters have class 0
+    apart: dict[i64, i64]  # character to first << 21 | second
+    together: dict[i64, i64]  # and back
+    look: set[i64]  # a text without any of these is in normal form
+
+    def _push(self, out: list[i64], c: i64):
+        if c >= 44032 and c < 55204:  # Korean syllables are calculated
+            s = c - 44032
+            out.append(4352 + s // 588)
+            out.append(4449 + s % 588 // 28)
+            if s % 28 != 0:
+                out.append(4519 + s % 28)
+            return
+        pair = self.apart.get_or(c, -1)
+        if pair < 0:
+            out.append(c)
+            return
+        self._push(out, pair >> 21)
+        if pair & 2097151 != 0:
+            self._push(out, pair & 2097151)
+
+    ## `a` and `b` as one character, or -1.
+    def _join(self, a: i64, b: i64) -> i64:
+        if a >= 4352 and a < 4371 and b >= 4449 and b < 4470:
+            return 44032 + ((a - 4352) * 21 + b - 4449) * 28
+        if a >= 44032 and a < 55204 and (a - 44032) % 28 == 0 and b > 4519 and b < 4547:
+            return a + b - 4519
+        return self.together.get_or(a << 21 | b, -1)
+
+    def is_normal(self, s: str) -> bool:
+        i = 0
+        n = __str_byte_len(s)
+        while i < n:
+            if __str_byte(s, i) < 204:  # a character below U+0300, or a byte in the middle of one
+                i += 1
+                continue
+            c = char_at(s, i)
+            if self.look.contains(c // 8):
+                return False
+            i += c % 8
+        return True
+
+    def normalize(self, s: str) -> str:
+        if self.is_normal(s):
+            return s
+        cs: list[i64] = []
+        i = 0
+        n = __str_byte_len(s)
+        while i < n:
+            c = char_at(s, i)
+            self._push(cs, c // 8)
+            i += c % 8
+        # Marks behind a character in the order of their classes; marks of one class stay in order.
+        k = 0
+        while k < len(cs):
+            marks: list[i64] = []  # class << 53 | place << 21 | character
+            while k + len(marks) < len(cs) and self.classes.contains(cs[k + len(marks)]):
+                c = cs[k + len(marks)]
+                marks.append(self.classes[c] << 53 | len(marks) << 21 | c)
+            if len(marks) > 1:
+                marks.sort()
+                for j in range(len(marks)):
+                    cs[k + j] = marks[j] & 2097151
+            k += len(marks) + 1
+        # Put together what belongs together: a mark goes into the last character that is no mark, if nothing
+        # of its class or a higher one is in between.
+        out: list[i64] = []
+        base = -1
+        last = 0
+        for c in cs:
+            class_ = self.classes.get_or(c, 0)
+            if base >= 0 and (last < class_ or base == len(out) - 1):
+                one = self._join(out[base], c)
+                if one >= 0:
+                    out[base] = one
+                    continue
+            if class_ == 0:
+                base = len(out)
+            last = class_
+            out.append(c)
+        text = ""
+        for c in out:
+            text += __str_char(c)
+        return text
+
+
+def nfc() -> Nfc:
+    f = Nfc(dict(), dict(), dict(), set())
+    v = _numbers(unicode_data.classes())
+    c = 0
+    for i in range(0, len(v), 2):
+        c += v[i]
+        f.classes[c] = v[i + 1]
+        f.look.add(c)
+    v = _numbers(unicode_data.pairs())
+    c = 0
+    for i in range(0, len(v), 3):
+        c += v[i]
+        f.apart[c] = v[i + 1] << 21 | v[i + 2]
+        f.together[v[i + 1] << 21 | v[i + 2]] = c
+        f.look.add(v[i + 2])
+    v = _numbers(unicode_data.one_way())
+    c = 0
+    for i in range(0, len(v), 3):
+        c += v[i]
+        f.apart[c] = v[i + 1] << 21 | v[i + 2]
+        f.look.add(c)
+    for k in range(4449, 4547):  # the second and third parts of Korean syllables
+        f.look.add(k)
+    return f

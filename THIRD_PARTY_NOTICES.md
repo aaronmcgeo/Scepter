@@ -6,6 +6,7 @@ Scepter is Apache-2.0 (LICENSE). The repository also contains, or its build uses
 | --- | --- | --- |
 | Space Grotesk (font) | assets/brand/fonts/SpaceGrotesk.ttf | SIL Open Font License 1.1 (SpaceGrotesk-OFL.txt) |
 | Vulkan-Headers (vulkan_core.h without the extensions, vk_platform.h) | runtime/third_party/vulkan/, and in programs that choose a device | Apache-2.0 (LICENSE-Apache-2.0.txt) |
+| Properties of characters from the Unicode Character Database | stdlib/orb/text/unicode_data.scep, and in programs that use a tokenizer | Unicode-3.0 (runtime/third_party/unicode/LICENSE-UNICODE.txt) |
 | Inter (font) | assets/brand/fonts/Inter.ttf | SIL Open Font License 1.1 (Inter-OFL.txt) |
 
 Linked into `scepter` and `scepter-lsp` (the language server):

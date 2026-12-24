@@ -32,6 +32,26 @@ pub const FILES: &[(&str, &str)] = &[
         "orb/optim.scep",
         include_str!("../../../stdlib/orb/optim.scep"),
     ),
+    (
+        "orb/text/bpe.scep",
+        include_str!("../../../stdlib/orb/text/bpe.scep"),
+    ),
+    (
+        "orb/text/chat_template.scep",
+        include_str!("../../../stdlib/orb/text/chat_template.scep"),
+    ),
+    (
+        "orb/text/pretokenize.scep",
+        include_str!("../../../stdlib/orb/text/pretokenize.scep"),
+    ),
+    (
+        "orb/text/unicode.scep",
+        include_str!("../../../stdlib/orb/text/unicode.scep"),
+    ),
+    (
+        "orb/text/unicode_data.scep",
+        include_str!("../../../stdlib/orb/text/unicode_data.scep"),
+    ),
     ("std/env.scep", include_str!("../../../stdlib/std/env.scep")),
     ("std/fmt.scep", include_str!("../../../stdlib/std/fmt.scep")),
     ("std/fs.scep", include_str!("../../../stdlib/std/fs.scep")),
