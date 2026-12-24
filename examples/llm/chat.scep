@@ -1,0 +1,200 @@
+# Talk to a language model. docs/llm/README.md
+#
+#     scepter run --release examples/llm/chat.scep -- --model model.gguf
+#
+# /reset forgets the conversation, /stats shows speed and memory, /exit ends it. `--help` lists the options.
+
+from orb import llm
+from orb.llm import sample
+from orb.text.chat_template import Message
+from std import env, io
+from std.fmt import fixed
+from std.string import strip, to_float, to_int
+
+HELP: list[str] = [
+    "scepter run --release examples/llm/chat.scep -- --model FILE [options]",
+    "",
+    "  --model FILE            a GGUF file, or a safetensors file with its JSON files next to it",
+    "  --prompt TEXT           answer this and end, instead of a conversation",
+    "  --system TEXT           what the model is told first",
+    "  --max-tokens N          the longest answer (512)",
+    "  --ctx N                 how many tokens the model remembers (2048)",
+    "  --threads N             how many threads it uses (3/4 of the logical cores to read, half to write)",
+    "  --temperature X         0 always takes the likeliest token (0.7)",
+    "  --top-k N               only the N likeliest tokens; 0: all (40)",
+    "  --top-p X               only the likeliest that have this probability together (0.95)",
+    "  --min-p X               only tokens at least X times as likely as the likeliest (0)",
+    "  --repeat-penalty X      above 1: less repetition (1)",
+    "  --seed N                the same seed gives the same answers (0)",
+]
+
+
+struct Arguments:
+    names: list[str]
+    values: list[str]
+    error: str
+
+    def text(self, name: str, default: str) -> str:
+        for i in range(len(self.names)):
+            if self.names[i] == "--" + name:
+                return self.values[i]
+        return default
+
+    def int(self, name: str, default: i64) -> i64:
+        match to_int(self.text(name, str(default))):
+            case Ok(v):
+                return v
+            case Err(_):
+                self.error = "--" + name + " needs a whole number"
+                return default
+
+    def float(self, name: str, default: f64) -> f64:
+        match to_float(self.text(name, str(default))):
+            case Ok(v):
+                return v
+            case Err(_):
+                self.error = "--" + name + " needs a number"
+                return default
+
+
+def arguments() -> Arguments:
+    known = [
+        "--model",
+        "--prompt",
+        "--system",
+        "--max-tokens",
+        "--ctx",
+        "--threads",
+        "--temperature",
+        "--top-k",
+        "--top-p",
+        "--min-p",
+        "--repeat-penalty",
+        "--seed",
+    ]
+    a = Arguments([], [], "")
+    args = env.args()
+    i = 0
+    while i < len(args):
+        found = False
+        for name in known:
+            found = found or args[i] == name
+        if args[i] == "--help" or args[i] == "-h":
+            for line in HELP:
+                print(line)
+            env.exit(0)
+        if not found:
+            a.error = "unknown option " + args[i]
+        elif i + 1 == len(args):
+            a.error = args[i] + " needs a value"
+        else:
+            a.names.append(args[i])
+            a.values.append(args[i + 1])
+        i += 2
+    return a
+
+
+def per_second(tokens: i64, ms: f64) -> str:
+    return fixed(1000.0 * f64(tokens) / max(ms, 0.001), 1) + " tokens per second"
+
+
+def stats(s: llm.Session):
+    print("read   ", s.read_tokens, "tokens,", per_second(s.read_tokens, s.read_ms))
+    print("written", s.written_tokens, "tokens,", per_second(s.written_tokens, s.written_ms))
+    print("context", s.cache.filled, "of", s.cache.room, "tokens")
+    print("memory ", env.peak_memory() // 1000000, "MB at most")
+
+
+## Forgets the oldest question and its answer until the conversation leaves room for the next answer.
+def shorten(m: llm.Llm, messages: list[Message], room: i64) -> list[i64]:
+    tokens = m.conversation(messages)
+    first = 1 if len(messages) > 0 and messages[0].role == "system" else 0
+    while len(tokens) > room and len(messages) > first + 2:
+        for i in range(first, len(messages) - 2):
+            messages[i] = messages[i + 2]
+        messages.pop()
+        messages.pop()
+        tokens = m.conversation(messages)
+    return tokens
+
+
+def answer(s: llm.Session, messages: list[Message], options: sample.Options):
+    s.read(
+        shorten(s.llm, messages, max(1, s.cache.room - min(options.max_tokens, s.cache.room // 2)))
+    )
+    w = s.writer(options)
+    while w.next():
+        io.write(w.text)
+    print()
+    if w.end == "context":
+        print("(the context is full: --ctx makes it larger)")
+    messages.append(Message("assistant", w.answer))
+
+
+def start(system: str) -> list[Message]:
+    messages: list[Message] = []
+    if system != "":
+        messages.append(Message("system", system))
+    return messages
+
+
+def talk(s: llm.Session, system: str, options: sample.Options):
+    print("/reset forgets the conversation, /stats shows speed and memory, /exit ends it.")
+    messages = start(system)
+    while True:
+        io.write("\n> ")
+        match io.read_line():
+            case Nothing:
+                break
+            case Some(line):
+                text = strip(line)
+                if text == "/exit":
+                    break
+                if text == "/reset":
+                    messages = start(system)
+                elif text == "/stats":
+                    stats(s)
+                elif text != "":
+                    messages.append(Message("user", text))
+                    answer(s, messages, options)
+
+
+def main():
+    a = arguments()
+    options = sample.Options(
+        temperature=a.float("temperature", 0.7),
+        top_k=a.int("top-k", 40),
+        top_p=a.float("top-p", 0.95),
+        min_p=a.float("min-p", 0.0),
+        repeat_penalty=a.float("repeat-penalty", 1.0),
+        seed=a.int("seed", 0),
+        max_tokens=a.int("max-tokens", 512),
+    )
+    context = a.int("ctx", 2048)
+    threads = a.int("threads", 0)
+    if a.error == "" and a.text("model", "") == "":
+        a.error = "--model is missing"
+    if a.error == "":
+        a.error = sample.check(options)
+    if a.error != "":
+        io.eprint(a.error + "\n`--help` lists the options")
+        env.exit(2)
+    env.set_threads(threads)  # for opening the model
+    match llm.load(a.text("model", "")):
+        case Err(e):
+            io.eprint(e)
+            env.exit(1)
+        case Ok(m):
+            if threads > 0:
+                m.read_threads = threads
+                m.write_threads = threads
+            s = m.session(context)
+            system = a.text("system", "")
+            prompt = a.text("prompt", "")
+            if prompt == "":
+                talk(s, system, options)
+            else:
+                messages = start(system)
+                messages.append(Message("user", prompt))
+                answer(s, messages, options)
+                stats(s)

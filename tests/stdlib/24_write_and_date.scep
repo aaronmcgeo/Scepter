@@ -1,0 +1,24 @@
+# Shows: std.io.write, std.time.today, std.env.set_threads and peak_memory.
+# Expected output comes from the Python prototype (the reference).
+
+import std.env
+import std.io
+import std.time
+
+
+def main():
+    std.env.set_threads(2)
+    std.io.write("one")
+    std.io.write(", two ✓")
+    std.io.write("")
+    std.io.write("\n")
+    d = std.time.today()
+    print(d.year > 2025, d.month >= 1 and d.month <= 12, d.day >= 1 and d.day <= 31)
+    print(std.time.Date(2026, 12, 24).text(), std.time.Date(2027, 1, 3).text())
+    print(std.env.peak_memory() >= 0, std.env.cores() >= 1)
+
+
+# expect: one, two ✓
+# expect: True True True
+# expect: 24 Dec 2026 03 Jan 2027
+# expect: True True

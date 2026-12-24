@@ -1,0 +1,151 @@
+# orb.llm.llama: the network of Llama, SmolLM2 and Qwen2, for reading and writing text (docs/llm/README.md).
+#
+# Every layer looks back at the text so far (attention) and then works on each position alone (feed-forward), and
+# adds both to what comes in. One text at a time: the first dimension is always the position.
+
+import orb
+from orb import nn
+from orb.io import config
+
+# ---- where a token stands ----
+
+
+## Queries and keys are turned by an angle that grows with their position, each pair of numbers at a speed of its own.
+## Then a query and a key compare their distance, not their places.
+struct Rope:
+    cos: Tensor[f32, ?, ?]  # a row for every position, a column for every pair
+    sin: Tensor[f32, ?, ?]
+    next: bool  # the two numbers of a pair are next to each other (Llama in GGUF files), not half a head apart
+
+    ## `at`: the position of the first row. A pair (a, b) becomes (a cos - b sin, a sin + b cos).
+    def turn(self, x: Tensor[f32, T, H, D], at: i64) -> Tensor[f32, T, H, D]:
+        return orb._turn(x, self.cos, self.sin, at, self.next)
+
+
+## The speed of every pair.
+def speeds(c: config.LlmConfig) -> list[f64]:
+    out: list[f64] = []
+    for i in range(0, c.head_size, 2):
+        v = 1.0 / c.rope_base ** (f64(i) / f64(c.head_size))
+        if c.rope_scaling == "llama3":
+            # Slow pairs, which see far, become slower still, so that a model can read more than it learned with.
+            turns = f64(c.rope_original) * v / 6.283185307179586  # full turns in the original context
+            if turns < c.rope_low:
+                v = v / c.rope_factor
+            elif turns <= c.rope_high:
+                part = (turns - c.rope_low) / (c.rope_high - c.rope_low)
+                v = (1.0 - part) * v / c.rope_factor + part * v
+        out.append(v)
+    return out
+
+
+def rope(speed: list[f64], positions: i64, next: bool) -> Rope:
+    angles = orb.arange(positions).to_f32().unsqueeze(1) * orb.tensor(speed)
+    return Rope(angles.cos(), angles.sin(), next)
+
+
+# ---- what is kept of the text so far ----
+
+
+## The keys and values of one layer, for every position of the context.
+struct LayerCache:
+    keys: Tensor[f32, ?, ?, ?]
+    values: Tensor[f32, ?, ?, ?]
+
+    def put(self, at: i64, keys: Tensor[f32, T, G, D], values: Tensor[f32, T, G, D]):
+        for i in range(T):
+            self.keys[at + i] = keys[i]
+            self.values[at + i] = values[i]
+
+
+struct Cache:
+    layers: list[LayerCache]
+    rope: Rope
+    room: i64  # the most positions
+    filled: i64  # the positions that are there; making it smaller forgets the last ones
+
+
+## Room for `positions` tokens of text.
+def cache(c: config.LlmConfig, speed: list[f64], next: bool, positions: i64) -> Cache:
+    layers: list[LayerCache] = []
+    for _ in range(c.layers):
+        layers.append(
+            LayerCache(
+                orb.full(0.0, positions, c.kv_heads, c.head_size),
+                orb.full(0.0, positions, c.kv_heads, c.head_size),
+            ),
+        )
+    return Cache(layers, rope(speed, positions, next), positions, 0)
+
+
+# ---- the network ----
+
+
+## A matrix of weights in the format of the file, and what is added after it (often nothing).
+model Weights:
+    weight: Tensor[packed, M, N]  # one row per output
+    bias: Tensor[f32, ?]
+
+    def forward(self, x: Tensor[f32, T, N]) -> Tensor[f32, T, ?]:
+        return orb._project(x, self.weight, self.bias)
+
+
+model Attention:
+    query: Weights
+    key: Weights
+    value: Weights
+    out: Weights
+    heads: i64
+    groups: i64  # several heads can share their keys and values
+    size: i64  # of a head
+
+    def forward(
+        self, x: Tensor[f32, T, C], cache: LayerCache, rope: Rope, at: i64
+    ) -> Tensor[f32, T, ?]:
+        q = self.query.forward(x).reshape(T, self.heads, self.size)
+        k = self.key.forward(x).reshape(T, self.groups, self.size)
+        v = self.value.forward(x).reshape(T, self.groups, self.size)
+        cache.put(at, rope.turn(k, at), v)
+        y = orb._attend(rope.turn(q, at), cache.keys, cache.values, at)
+        return self.out.forward(y.reshape(T, self.heads * self.size))
+
+
+model FeedForward:
+    gate: Weights
+    up: Weights
+    down: Weights
+
+    def forward(self, x: Tensor[f32, T, C]) -> Tensor[f32, T, ?]:
+        return self.down.forward(orb.silu(self.gate.forward(x)) * self.up.forward(x))
+
+
+model Block:
+    attention_norm: nn.RMSNorm
+    attention: Attention
+    feed_forward_norm: nn.RMSNorm
+    feed_forward: FeedForward
+
+    def forward(
+        self, x: Tensor[f32, T, C], cache: LayerCache, rope: Rope, at: i64
+    ) -> Tensor[f32, T, C]:
+        x = x + self.attention.forward(self.attention_norm.forward(x), cache, rope, at)
+        return x + self.feed_forward.forward(self.feed_forward_norm.forward(x))
+
+
+model Llama:
+    embedding: Weights  # what each token means
+    blocks: list[Block]
+    norm: nn.RMSNorm
+    head: Weights  # often the same as `embedding`
+
+    ## Reads the next tokens of a text. The result says of each position what should follow it; `logits` turns it into
+    ## a number for every token.
+    def forward(self, tokens: Tensor[i64, T], cache: Cache) -> Tensor[f32, T, ?]:
+        x = orb._rows(self.embedding.weight, tokens)
+        for i in range(len(self.blocks)):
+            x = self.blocks[i].forward(x, cache.layers[i], cache.rope, cache.filled)
+        cache.filled += T
+        return self.norm.forward(x)
+
+    def logits(self, x: Tensor[f32, T, C]) -> Tensor[f32, T, ?]:
+        return self.head.forward(x)

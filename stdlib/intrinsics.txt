@@ -25,6 +25,8 @@ __ceil(f64) -> f64
 # time
 __clock_ns() -> i64
 __sleep_ms(i64) -> None
+# the local date as a number: 20261224
+__today() -> i64
 
 # program arguments and environment
 __arg_count() -> i64
@@ -32,11 +34,19 @@ __arg(i64) -> str
 __env_has(str) -> bool
 __env_get(str) -> str
 __exit(i64) -> None
+# how many threads `par for` and tensors use from now on, and the most memory the
+# program has used, in bytes
+__set_threads(i64) -> None
+__peak_memory() -> i64
+# how many threads the processor runs at once
+__cores() -> i64
 
 # standard input and error
 __read_line() -> str
 __stdin_eof() -> bool
 __eprint(str) -> None
+# text to standard output, without a newline, visible at once
+__write(str) -> None
 
 # files: failures return a default and set the message that __io_error() returns ("" = success)
 __file_read(str) -> str

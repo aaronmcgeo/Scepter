@@ -624,8 +624,28 @@ impl<'a> FnLower<'a> {
             .flat_map(|(insts, _)| insts)
             .find(|i| crate::validate::def(i) == Some(x))
             .cloned();
-        let value = self.temp(ty);
+        let value = self.temp(ty.clone());
         self.emit(Inst::Copy { dst: value, src: x });
+        // Take it out of there meanwhile: only a tensor that nobody else holds is changed in place.
+        let none = self.tensor_op("taken", ty, vec![], vec![], loc);
+        match &read {
+            Some(Inst::GetField { obj, field, .. }) => {
+                self.emit(Inst::SetField {
+                    obj: *obj,
+                    field: *field,
+                    value: none,
+                });
+            }
+            Some(Inst::ListGet {
+                list, index, loc, ..
+            }) => self.emit(Inst::ListSet {
+                list: *list,
+                index: *index,
+                value: none,
+                loc: *loc,
+            }),
+            _ => {}
+        }
         self.emit(update(value));
         match read {
             Some(Inst::GetField { obj, field, .. }) => {

@@ -1,0 +1,92 @@
+# Attention over a cache gives the same as the operations it stands for: with shared keys and values, for a few
+# positions and for many, and however the text is cut. And a few rows times a large matrix, which has its own path.
+
+import orb
+
+
+def apart(a: Tensor[f32, *S], b: Tensor[f32, *S]) -> bool:
+    return (a - b).abs().max().item() < 0.00001
+
+
+## Attention as in the books: every head gets its own copy of the keys and values.
+def plain(
+    q: Tensor[f32, T, H, D], k: Tensor[f32, N, G, D], v: Tensor[f32, N, G, D], at: i64
+) -> Tensor[f32, T, H, D]:
+    groups: list[i64] = []
+    for h in range(H):
+        groups.append(h * G // H)
+    places = orb.tensor(groups)
+    keys = k.transpose(0, 1).take(places)
+    values = v.transpose(0, 1).take(places)
+    scores = q.transpose(0, 1) @ keys.transpose(1, 2) / sqrt(f64(D))
+    sees = orb.arange(T).unsqueeze(1) + at >= orb.arange(N)
+    return (orb.softmax(orb.where(sees, scores, -1.0e30)) @ values).transpose(0, 1).reshape(T, H, D)
+
+
+def compare(heads: i64, groups: i64, size: i64, cuts: list[i64]):
+    total = 0
+    for n in cuts:
+        total += n
+    q = orb.randn(1, total, heads, size)
+    k = orb.randn(2, total + 3, groups, size)
+    v = orb.randn(3, total + 3, groups, size)
+    whole = plain(q, k, v, 0)
+    at = 0
+    same = True
+    for n in cuts:
+        part = orb._attend(q.slice(0, at, at + n), k, v, at)
+        same = same and apart(part, whole.slice(0, at, at + n))
+        at += n
+    print(heads, groups, size, cuts, same)
+
+
+def rows(m: i64, k: i64, n: i64) -> bool:
+    x = orb.randn(4, m, k)
+    w = orb.randn(5, n, k)
+    bias = orb.randn(6, n)
+    fast = x @ w.transpose(0, 1)
+    # Its columns do not lie next to each other, so this goes the general way.
+    slow = x @ orb.concat([w.transpose(0, 1)], 0)
+    return (fast - slow).abs().max().item() < 0.0001 and apart(orb._linear(x, w, bias), fast + bias)
+
+
+## Pairs of numbers turned by an angle: with ordinary operations, and in one pass.
+def turns(at: i64) -> bool:
+    x = orb.randn(7, 5, 3, 12)
+    angles = orb.randn(8, 20, 6)
+    c = angles.cos()
+    s = angles.sin()
+    p = c.slice(0, at, at + 5).unsqueeze(1)
+    q = s.slice(0, at, at + 5).unsqueeze(1)
+    a = x.slice(-1, 0, 6)
+    b = x.slice(-1, 6, 12)
+    half = orb.concat([a * p - b * q, a * q + b * p], -1)
+    pairs = x.reshape(5, 3, 6, 2)
+    d = pairs.select(-1, 0)
+    e = pairs.select(-1, 1)
+    next = orb.stack([d * p - e * q, d * q + e * p], -1).reshape(5, 3, 12)
+    return apart(orb._turn(x, c, s, at, False), half) and apart(orb._turn(x, c, s, at, True), next)
+
+
+def main():
+    compare(1, 1, 8, [5])
+    compare(9, 3, 64, [70, 1, 1, 6, 7, 50, 1])
+    compare(4, 1, 32, [1, 1, 2, 3, 100])
+    compare(6, 2, 20, [49, 48, 3])
+    for m in [1, 2, 7, 8, 9]:
+        print(m, rows(m, 100, 77), rows(m, 64, 64), rows(m, 33, 1001))
+    print(rows(48, 520, 510), rows(49, 520, 510))
+    print(turns(0), turns(15))
+
+
+# expect: 1 1 8 [5] True
+# expect: 9 3 64 [70, 1, 1, 6, 7, 50, 1] True
+# expect: 4 1 32 [1, 1, 2, 3, 100] True
+# expect: 6 2 20 [49, 48, 3] True
+# expect: 1 True True True
+# expect: 2 True True True
+# expect: 7 True True True
+# expect: 8 True True True
+# expect: 9 True True True
+# expect: True True
+# expect: True True

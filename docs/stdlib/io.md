@@ -4,6 +4,7 @@
 | --- | --- |
 | `read_line() -> Option[str]` | the next line of standard input without its line ending (`\n` or `\r\n`), or `Nothing` at the end |
 | `read_lines() -> list[str]` | all remaining lines |
+| `write(text)` | `text` on standard output without a newline, visible at once |
 | `eprint(text)` | `text` and a newline on standard error |
 
 `print` (built in) writes to standard output, which is buffered; `read_line` and `eprint` flush it

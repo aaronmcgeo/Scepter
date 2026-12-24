@@ -26,3 +26,22 @@ struct Stopwatch:
 
 def stopwatch() -> Stopwatch:
     return Stopwatch(__clock_ns())
+
+
+struct Date:
+    year: i64
+    month: i64
+    day: i64
+
+    ## "24 Dec 2026"
+    def text(self) -> str:
+        names = "JanFebMarAprMayJunJulAugSepOctNovDec"
+        month = __str_slice(names, 3 * self.month - 3, 3 * self.month)
+        day = ("0" if self.day < 10 else "") + str(self.day)
+        return day + " " + month + " " + str(self.year)
+
+
+## The date where this computer is.
+def today() -> Date:
+    d = __today()
+    return Date(d // 10000, d // 100 % 100, d % 100)

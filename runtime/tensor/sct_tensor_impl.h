@@ -28,6 +28,9 @@ sct_storage *sct_t_storage(size_t bytes, int device);
 sct_tensor sct_t_over(sct_storage *st, sct_tensor t);
 void sct_buffer_free(void *p);
 void sct_unmap(void *data, size_t size);
+/* n numbers of a packed format (whole blocks) as f32, and how many bytes they have. */
+void sct_unpack_row(int type, const void *from, int64_t n, float *out);
+int64_t sct_packed_bytes(int type, int64_t n);
 /* The first item, only to read it: does not wait for a GPU that reads it as well. */
 const void *sct_t_read(sct_tensor t);
 SCT_NORETURN void sct_shape_error(const char *what, const int64_t *a, int na, const int64_t *b, int nb,

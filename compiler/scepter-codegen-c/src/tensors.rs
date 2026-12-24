@@ -145,7 +145,7 @@ impl Gen<'_> {
         let e = match *op {
             "scalar" if is_int(args[0]) => format!("sct_t_full_int({}, {dt}, NULL, 0, {l})", a(0)),
             "scalar" => format!("sct_t_full({}, {dt}, NULL, 0, {l})", a(0)),
-            "none" => "NULL".to_string(),
+            "none" | "taken" => "NULL".to_string(),
             "zeros" => format!("sct_t_full(0.0, {dt}, {}, {l})", dims(0)),
             "ones" => format!("sct_t_full(1.0, {dt}, {}, {l})", dims(0)),
             "full" => format!("sct_t_full((double){}, {dt}, {}, {l})", a(0), dims(1)),
@@ -184,6 +184,7 @@ impl Gen<'_> {
                 int(0),
                 ints.get(1).map_or("SCT_ALL".to_string(), i64::to_string)
             ),
+            "top" => format!("sct_t_top({}, {}, {l})", a(0), a(1)),
             "argmax" => format!("sct_t_argmax({}, {}, {l})", a(0), int(1)),
             "matmul" | "sum_to" | "expand_as" | "reshape_as" | "or_zero" | "plus" | "to_as"
             | "fit" | "replace" => {
@@ -192,12 +193,13 @@ impl Gen<'_> {
             "matmul_back_a" | "matmul_back_b" => {
                 format!("sct_t_{op}({}, {}, {}, {l})", a(0), a(1), a(2))
             }
-            "linear" => format!("sct_t_linear({}, {}, {}, {l})", a(0), a(1), a(2)),
-            "layer_norm" | "layer_norm_back" | "attention" => {
+            "linear" | "project" => format!("sct_t_{op}({}, {}, {}, {l})", a(0), a(1), a(2)),
+            "rows" => format!("sct_t_rows({}, {}, {l})", a(0), a(1)),
+            "layer_norm" | "layer_norm_back" | "attention" | "attend" => {
                 format!("sct_t_{op}({}, {}, {}, {}, {l})", a(0), a(1), a(2), a(3))
             }
-            "attention_back" => format!(
-                "sct_t_attention_back({}, {}, {}, {}, {}, {l})",
+            "attention_back" | "turn" => format!(
+                "sct_t_{op}({}, {}, {}, {}, {}, {l})",
                 a(0),
                 a(1),
                 a(2),
@@ -252,6 +254,12 @@ impl Gen<'_> {
                 );
                 let none = dst.map(|d| format!("{} = 0;", n(&d)));
                 return std::iter::once(call).chain(none).collect();
+            }
+            "touch" => {
+                let none = dst.map(|d| format!("{} = 0;", n(&d)));
+                return std::iter::once(format!("sct_t_touch({});", a(0)))
+                    .chain(none)
+                    .collect();
             }
             "load_tensors" => {
                 let Some(d) = dst else { return vec![] };

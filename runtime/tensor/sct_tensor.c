@@ -55,6 +55,7 @@ uint32_t sct_size_class(size_t n, size_t *size) {
 }
 
 static SCT_UNUSED void *system_alloc(size_t n) {
+    __atomic_fetch_add(&sct_stat_system, 1, __ATOMIC_RELAXED);
 #ifdef _WIN32
     return _aligned_malloc(n, 64);
 #else
@@ -196,7 +197,7 @@ void sct_step_end(void) {
 }
 
 int64_t sct_t_memory(int64_t what) {
-    return what == 0 ? bytes_used : what == 1 ? bytes_peak : bytes_pooled;
+    return what == 0 ? bytes_used : what == 1 ? bytes_peak : what == 2 ? bytes_pooled : (int64_t)sct_stat_system;
 }
 
 /* ---- objects ---- */
@@ -1002,6 +1003,52 @@ sct_tensor sct_t_argmax(sct_tensor a, int64_t axis, const sct_loc *loc) {
     return placed(r, a->st->device);
 }
 
+typedef struct ranked {
+    double x;
+    int64_t at;
+} ranked;
+
+static bool before(ranked a, ranked b) { return a.x > b.x || (a.x == b.x && a.at < b.at); }
+
+/* Put `v` into a heap of n items whose worst one is at the top, below place i. */
+static void sift(ranked *heap, int64_t n, int64_t i, ranked v) {
+    for (;;) {
+        int64_t c = 2 * i + 1;
+        if (c >= n) break;
+        if (c + 1 < n && before(heap[c], heap[c + 1])) c++;
+        if (!before(v, heap[c])) break;
+        heap[i] = heap[c];
+        i = c;
+    }
+    heap[i] = v;
+}
+
+sct_tensor sct_t_top(sct_tensor a, int64_t count, const sct_loc *loc) {
+    if (a->ndim != 1) sct_shape_error("`top` needs a tensor with one dimension", a->shape, a->ndim, NULL, 0, loc);
+    const int64_t n = a->shape[0], k = count < 0 ? 0 : count < n ? count : n;
+    const void *p = sct_t_data(a);
+    sct_tensor r = sct_t_new(SCT_I64, 1, &k, SCT_CPU);
+    if (k == 0) return r;
+    ranked *heap = (ranked *)sct_buffer_new((size_t)k * sizeof(ranked));
+    for (int64_t i = 0; i < n; i++) {
+        double x = get(p, a->dtype, i * a->stride[0]);
+        ranked v = {x == x ? x : -INFINITY, i}; /* what is not a number comes last */
+        if (i < k) {
+            heap[i] = v;
+            if (i == k - 1)
+                for (int64_t j = k / 2 - 1; j >= 0; j--) sift(heap, k, j, heap[j]);
+        } else if (before(v, heap[0])) {
+            sift(heap, k, 0, v);
+        }
+    }
+    for (int64_t j = k - 1; j >= 0; j--) { /* the worst one left goes to the end */
+        ((int64_t *)r->st->ptr)[j] = heap[0].at;
+        if (j > 0) sift(heap, j, 0, heap[j]);
+    }
+    sct_buffer_free(heap);
+    return placed(r, a->st->device);
+}
+
 /* The shapes of a matrix product: the batch shape, and views of a and b as [batch..., m, k] and
  * [batch..., k, n]. Returns the number of batch dimensions; `shape` gets the result's shape. */
 void sct_matmul_shapes(sct_tensor a, sct_tensor b, sct_product *p, const sct_loc *loc) {
@@ -1070,6 +1117,12 @@ sct_tensor sct_t_matmul_ref(sct_tensor a, sct_tensor b, const sct_loc *loc) {
 static void copy_into(sct_tensor dst, int64_t at, const int64_t *stride, sct_tensor src) {
     if (dst->st->device == SCT_GPU && sct_gpu_place(dst, at, stride, src, false)) return;
     (void)sct_t_data(dst); /* the GPU may still have to read what is there now (x[i] = v) */
+    bool rows = dst->dtype == src->dtype && dst->st->device == SCT_CPU && src->st->device == SCT_CPU;
+    for (int64_t d = src->ndim - 1, n = 1; rows && d >= 0; n *= src->shape[d--]) rows = src->shape[d] == 1 || stride[d] == n;
+    if (rows) {
+        sct_t_pack(src, (char *)dst->st->ptr + (size_t)at * sct_dtype_size(dst->dtype));
+        return;
+    }
     const void *p = sct_t_data(src);
     walk w;
     walk_start(&w, src->ndim, src->shape);

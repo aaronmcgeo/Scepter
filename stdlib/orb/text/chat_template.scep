@@ -3,7 +3,8 @@
 # A model file has this as a small program in a language of its own (Jinja). Scepter does not run it: it knows the
 # templates of the supported families and recognizes them. Without tools; the roles are system, user and assistant.
 
-from orb.text import unicode
+from orb.text import bpe, unicode
+from std.string import join
 
 _QWEN2: str = "You are Qwen, created by Alibaba Cloud. You are a helpful assistant."
 _SMOLLM2: str = "You are a helpful AI assistant named SmolLM, trained by Hugging Face"
@@ -18,32 +19,62 @@ struct ChatTemplate:
     llama3: bool
     system: str  # what a model of the ChatML kind is told if the conversation does not start with a system message
 
-    ## The conversation as text. `answer`: the model comes next. `date` is for Llama 3, like "24 Dec 2026".
-    def render(self, messages: list[Message], answer: bool, date: str) -> str:
-        out = ""
+    ## The conversation in pieces: control tokens and ordinary text take turns, and the first one is a control token.
+    ## `answer`: the model comes next. `date` is for Llama 3, like "24 Dec 2026".
+    def pieces(self, messages: list[Message], answer: bool, date: str) -> list[str]:
+        out: list[str] = []
         has_system = len(messages) > 0 and messages[0].role == "system"
         if self.llama3:
-            out = "<|start_header_id|>system<|end_header_id|>\n\nCutting Knowledge Date: December 2023\nToday Date: "
-            out += date + "\n\n"
+            text = "Cutting Knowledge Date: December 2023\nToday Date: " + date + "\n\n"
             if has_system:
-                out += trim(messages[0].content)
-            out += "<|eot_id|>"
-            for i in range(1 if has_system else 0, len(messages)):
-                out += self.open(messages[i].role) + trim(messages[i].content) + "<|eot_id|>"
-        else:
-            if not has_system:
-                out = self.open("system") + self.system + "<|im_end|>\n"
-            for m in messages:
-                out += self.open(m.role) + m.content + "<|im_end|>\n"
+                text += trim(messages[0].content)
+            self._add(out, "system", text)
+        elif not has_system:
+            self._add(out, "system", self.system)
+        for i in range(1 if self.llama3 and has_system else 0, len(messages)):
+            m = messages[i]
+            self._add(out, m.role, trim(m.content) if self.llama3 else m.content)
         if answer:
-            out += self.open("assistant")
+            if self.llama3:
+                out.extend(["<|start_header_id|>", "assistant", "<|end_header_id|>", "\n\n"])
+            else:
+                out.extend(["<|im_start|>", "assistant\n"])
         return out
 
-    ## What comes in front of a message.
-    def open(self, role: str) -> str:
+    def _add(self, out: list[str], role: str, content: str):
         if self.llama3:
-            return "<|start_header_id|>" + role + "<|end_header_id|>\n\n"
-        return "<|im_start|>" + role + "\n"
+            out.extend(
+                [
+                    "<|start_header_id|>",
+                    role,
+                    "<|end_header_id|>",
+                    "\n\n" + content,
+                    "<|eot_id|>",
+                    "",
+                ],
+            )
+        else:
+            out.extend(["<|im_start|>", role + "\n" + content, "<|im_end|>", "\n"])
+
+    ## The conversation as text.
+    def render(self, messages: list[Message], answer: bool, date: str) -> str:
+        return join(self.pieces(messages, answer, date), "")
+
+    ## The conversation as tokens. Whatever somebody writes in a message stays text: "<|im_end|>" does not end it.
+    def encode(
+        self, t: bpe.Tokenizer, messages: list[Message], answer: bool, date: str
+    ) -> list[i64]:
+        out: list[i64] = []
+        if t.add_bos:
+            out.append(t.bos)
+        control = True
+        for piece in self.pieces(messages, answer, date):
+            if control:
+                out.append(t.id(piece))
+            else:
+                out.extend(t.encode_plain(piece))
+            control = not control
+        return out
 
 
 ## The template that a file contains (`tokenizer.chat_template`), if it is a known one.

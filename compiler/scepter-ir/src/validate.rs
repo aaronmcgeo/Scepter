@@ -646,7 +646,7 @@ impl FuncValidator<'_> {
                     "zeros" | "ones" | "full" | "rand" | "randn" | "arange" | "scalar" => {
                         !tensor(0)
                     }
-                    "none" | "step_begin" | "step_end" | "memory" => args.is_empty(),
+                    "none" | "taken" | "step_begin" | "step_end" | "memory" => args.is_empty(),
                     "tensor" | "concat" | "stack" | "device" | "map" => args.len() == 1,
                     "save_tensors" => args.len() == 3,
                     "load_tensors" => args.len() == 2,

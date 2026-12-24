@@ -19,10 +19,12 @@ const LIST_WRITES: [&str; 8] = [
     "append", "pop", "insert", "remove", "sort", "reverse", "clear", "extend",
 ];
 const MAP_WRITES: [&str; 3] = ["add", "remove", "clear"];
-const IO_INTRINSICS: [&str; 8] = [
+const IO_INTRINSICS: [&str; 10] = [
     "__read_line",
     "__stdin_eof",
     "__eprint",
+    "__write",
+    "__set_threads",
     "__file_read",
     "__file_write",
     "__file_exists",

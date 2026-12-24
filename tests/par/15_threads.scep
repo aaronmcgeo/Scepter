@@ -1,0 +1,20 @@
+# The number of threads can change between loops: every iteration still runs exactly once.
+import std.env
+
+
+def main():
+    n = 1000
+    total = 0
+    for round in range(300):
+        std.env.set_threads([1, 4, 2, 8, 3, 0][round % 6])
+        out: list[i64] = []
+        for i in range(n):
+            out.append(0)
+        par for i in range(n):
+            out[i] = i * round
+        for i in range(n):
+            total += out[i]
+    print(total)
+
+
+# expect: 22402575000

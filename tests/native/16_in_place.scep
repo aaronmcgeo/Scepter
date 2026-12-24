@@ -1,0 +1,45 @@
+# `b.x[i] = v` changes the tensor where it is, unless somebody else holds it too. The gradient goes through it.
+
+import orb
+
+
+struct Box:
+    keys: Tensor[f32, ?, ?]
+    more: list[Tensor[f32, ?, ?]]
+
+
+def f(w: Tensor[f32, 3, 2]) -> Tensor[f32]:
+    b = Box(w * 2.0, [w * 3.0, w])
+    b.keys[1] = b.keys[0] * w[2]
+    b.more[0][2] = b.keys[1] * 5.0
+    b.more[1][0] = b.more[0][2]
+    return (b.keys * b.more[0] * b.more[1]).sum()
+
+
+def main():
+    w = orb.arange(6).to_f32().reshape(3, 2) + 1.0
+    r = value_and_grad(f)(w)
+    print(r.value.item(), r.grad)
+    # The same slope from the outside.
+    same = True
+    for i in range(6):
+        d = orb.zeros(6).scatter_add(0, orb.tensor([i]), orb.ones(1)).reshape(3, 2) * 0.01
+        slope = (f(w + d).item() - f(w - d).item()) / 0.02
+        same = same and abs(slope / r.grad[i // 2][i % 2].item() - 1.0) < 0.001
+    print(same)
+    b = Box(w, [w])
+    keep = b.keys
+    b.keys[0] = orb.zeros(2)
+    b.more[0][1] = orb.zeros(2)
+    print(b.keys, keep, b.more[0], w)
+    big = Box(orb.zeros(1000, 1000), [])
+    before = orb.memory(3)
+    for i in range(1000):
+        big.keys[i] = big.keys[0]
+    print(orb.memory(3) - before < 10)
+
+
+# expect: 15742.0 Tensor([[3670.0, 9216.0], [180.0, 576.0], [1614.0, 4992.0]], f32)
+# expect: True
+# expect: Tensor([[0.0, 0.0], [3.0, 4.0], [5.0, 6.0]], f32) Tensor([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]], f32) Tensor([[1.0, 2.0], [0.0, 0.0], [5.0, 6.0]], f32) Tensor([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]], f32)
+# expect: True

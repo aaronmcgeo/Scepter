@@ -1,0 +1,108 @@
+# orb.llm.sample: choosing the next token. docs/llm/sampling.md
+#
+# The steps, their order and their exact meaning are those of Hugging Face `transformers`.
+
+import orb
+from std import random
+from std.math import exp
+
+
+struct Options:
+    temperature: f64 = 0.7  # below 1: likely tokens become likelier. 0: always the likeliest token
+    top_k: i64 = 40  # only the k likeliest tokens. 0: all
+    top_p: f64 = 0.95  # only the likeliest tokens that have this probability together. 1: all
+    min_p: f64 = 0.0  # only tokens with at least this part of the likeliest one's probability
+    repeat_penalty: f64 = 1.0  # above 1: tokens that were there already become less likely
+    seed: i64 = 0  # the same seed gives the same text
+    max_tokens: i64 = 512
+
+
+## Always the likeliest token.
+def greedy(max_tokens: i64) -> Options:
+    return Options(temperature=0.0, max_tokens=max_tokens)
+
+
+## "" or what is wrong with them.
+def check(o: Options) -> str:
+    if not (o.temperature >= 0.0 and o.temperature < 100.0):
+        return "the temperature must be 0 or more"
+    if o.top_k < 0:
+        return "top-k must be 0 or more"
+    if not (o.top_p > 0.0 and o.top_p <= 1.0):
+        return "top-p must be above 0 and at most 1"
+    if not (o.min_p >= 0.0 and o.min_p <= 1.0):
+        return "min-p must be from 0 to 1"
+    if not (o.repeat_penalty > 0.0):
+        return "the repeat penalty must be above 0"
+    if o.seed < 0:
+        return "the seed must be 0 or more"
+    return ""
+
+
+## The tokens that can come next, likeliest first, and their probabilities, which add up to 1.
+struct Choice:
+    tokens: list[i64]
+    p: list[f64]
+
+
+struct Sampler:
+    options: Options
+    rng: random.Rng
+
+    ## `before`: the tokens of the text so far, for the repeat penalty.
+    def pick(self, logits: Tensor[f32, V], before: list[i64]) -> i64:
+        o = self.options
+        if o.repeat_penalty != 1.0:
+            logits = penalize(logits, before, o.repeat_penalty)
+        if o.temperature == 0.0:
+            return logits.argmax(0).item()
+        c = choice(logits, o)
+        at = self.rng.uniform()
+        for i in range(len(c.p)):
+            at -= c.p[i]
+            if at < 0.0:
+                return c.tokens[i]
+        return c.tokens[len(c.tokens) - 1]
+
+
+def sampler(options: Options) -> Sampler:
+    return Sampler(options, random.rng(options.seed))
+
+
+def penalize(logits: Tensor[f32, V], before: list[i64], penalty: f64) -> Tensor[f32, V]:
+    seen: set[i64] = set()
+    once: list[i64] = []
+    for t in before:
+        if not seen.contains(t):
+            seen.add(t)
+            once.append(t)
+    if len(once) == 0:
+        return logits
+    tokens = orb.tensor(once)
+    x = logits.take(tokens)
+    return logits.scatter_add(0, tokens, orb.where(x < 0.0, x * penalty, x / penalty) - x)
+
+
+def choice(logits: Tensor[f32, V], o: Options) -> Choice:
+    top = logits.top(o.top_k if o.top_k > 0 else V)
+    x = logits.take(top).tolist()
+    c = Choice(top.tolist(), [])
+    total = 0.0
+    for v in x:
+        p = exp((f64(v) - f64(x[0])) / o.temperature)
+        c.p.append(p)
+        total += p
+    # `x` is sorted, so both limits cut off the end. The likeliest token always stays. Without a limit nothing is cut,
+    # not even what is too small to change the sum.
+    limit = o.top_p * total if o.top_p < 1.0 else 2.0 * total
+    keep = 0
+    sum = 0.0
+    while keep < len(x) and (keep == 0 or sum < limit and c.p[keep] >= o.min_p):
+        sum += c.p[keep]
+        keep += 1
+    while len(c.p) > keep:
+        c.p.pop()
+        c.tokens.pop()
+    for i in range(keep):
+        c.p[i] = c.p[i] / sum
+    return c

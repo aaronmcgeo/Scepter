@@ -95,7 +95,7 @@ void sct_free_obj(sct_obj *o);
  * freed. */
 #define SCT_FLAG_STACK 1u
 
-extern uint64_t sct_stat_stack;
+extern uint64_t sct_stat_stack, sct_stat_system; /* `system`: how often memory was asked from the system */
 static inline void sct_init_stack(sct_obj *o, const sct_type *type) {
     o->rc = 1;
     o->flags = SCT_FLAG_STACK;
@@ -945,6 +945,10 @@ double sct_i_floor(double x);
 double sct_i_ceil(double x);
 int64_t sct_i_clock_ns(void);
 void sct_i_sleep_ms(int64_t ms);
+int64_t sct_i_today(void);
+void sct_i_set_threads(int64_t n);
+int64_t sct_i_peak_memory(void);
+int64_t sct_i_cores(void);
 int64_t sct_i_arg_count(void);
 sct_str sct_i_arg(int64_t i);
 bool sct_i_env_has(sct_str name);
@@ -953,6 +957,7 @@ void sct_i_exit(int64_t code);
 sct_str sct_i_read_line(void);
 bool sct_i_stdin_eof(void);
 void sct_i_eprint(sct_str text);
+void sct_i_write(sct_str text);
 sct_str sct_i_file_read(sct_str path);
 bool sct_i_file_write(sct_str path, sct_str text, bool append);
 bool sct_i_file_exists(sct_str path);

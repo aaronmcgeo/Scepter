@@ -134,6 +134,11 @@ def _eprint(text: str) -> None:
     sys.stderr.flush()
 
 
+def _write(text: str) -> None:
+    sys.stdout.write(text)
+    sys.stdout.flush()
+
+
 def _fmt_fixed(x: float, digits: int) -> str:
     if math.isnan(x):
         return "nan"
@@ -166,6 +171,10 @@ IMPLEMENTATIONS: dict[str, Callable[..., Any]] = {
     "__ceil": lambda x: float(math.ceil(x)) if math.isfinite(x) else x,
     "__clock_ns": time.monotonic_ns,
     "__sleep_ms": lambda ms: time.sleep(max(0, ms) / 1000) and None,
+    "__today": lambda: int(time.strftime("%Y%m%d")),
+    "__set_threads": lambda n: None,
+    "__peak_memory": lambda: 0,
+    "__cores": lambda: os.cpu_count() or 1,
     "__arg_count": lambda: len(PROGRAM_ARGS),
     "__arg": lambda i: PROGRAM_ARGS[i] if 0 <= i < len(PROGRAM_ARGS) else "",
     "__env_has": lambda name: name in os.environ,
@@ -173,6 +182,7 @@ IMPLEMENTATIONS: dict[str, Callable[..., Any]] = {
     "__read_line": _read_line,
     "__stdin_eof": lambda: _state["eof"],
     "__eprint": _eprint,
+    "__write": _write,
     "__file_read": lambda path: _io(lambda: _text(Path(path).read_bytes()), ""),
     "__file_write": _file_write,
     "__file_exists": lambda path: os.path.isfile(path),

@@ -25,3 +25,8 @@ def read_lines() -> list[str]:
 ## Print `text` and a newline to standard error.
 def eprint(text: str):
     __eprint(text)
+
+
+## Print `text` without a newline and show it at once, for output that appears bit by bit.
+def write(text: str):
+    __write(text)

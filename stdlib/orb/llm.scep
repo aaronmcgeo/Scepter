@@ -1,0 +1,274 @@
+# orb.llm: language models that read and write text. docs/llm/README.md
+#
+#     from orb import llm
+#     from orb.llm import sample
+#
+#     match llm.load("model.gguf"):
+#         case Ok(m):
+#             print(m.generate("The capital of France is", sample.greedy(20)))
+#         case Err(e):
+#             print(e)
+
+import orb
+from orb.io import config, gguf, safetensors
+from orb.llm import llama, sample, weights
+from orb.text import bpe, chat_template
+from std import env, fs, time
+from std.string import ends_with
+
+# Tokens with which a model ends its answer. A file names one of them; models use the others too.
+_ENDS: list[str] = ["<|eot_id|>", "<|end_of_text|>", "<|eom_id|>", "<|im_end|>", "<|endoftext|>"]
+_AT_ONCE: i64 = 256  # tokens that are read in one step
+
+
+struct Llm:
+    config: config.LlmConfig
+    network: llama.Llama
+    tokenizer: bpe.Tokenizer
+    template: Option[chat_template.ChatTemplate]  # how a conversation is written, if the file says it
+    ends: set[i64]
+    speed: list[f64]  # of the positions: what llama.cache needs
+    next: bool
+    # How many threads read a text, and how many write one; 0: std.env.set_threads decides. Reading is limited by
+    # the processor, writing by the memory, so the best numbers differ.
+    read_threads: i64 = 0
+    write_threads: i64 = 0
+
+    ## A text for this model to read and to go on with, of at most `context` tokens.
+    def session(self, context: i64) -> Session:
+        room = max(1, min(context, self.config.context))
+        return Session(
+            self,
+            llama.cache(self.config, self.speed, self.next, room),
+            [],
+            orb.zeros(0),
+            0,
+            0.0,
+            0,
+            0.0,
+        )
+
+    ## What follows `prompt`.
+    def generate(self, prompt: str, options: sample.Options) -> str:
+        return self._answer(self.tokenizer.encode_prompt(prompt), options)
+
+    ## The answer to a conversation. A model without a known chat template reads the messages one after the other.
+    def chat(self, messages: list[chat_template.Message], options: sample.Options) -> str:
+        return self._answer(self.conversation(messages), options)
+
+    ## A conversation as tokens; after them the model answers.
+    def conversation(self, messages: list[chat_template.Message]) -> list[i64]:
+        match self.template:
+            case Some(t):
+                return t.encode(self.tokenizer, messages, True, time.today().text())
+            case Nothing:
+                text = ""
+                for m in messages:
+                    text += m.content + "\n"
+                return self.tokenizer.encode_prompt(text)
+
+    def _answer(self, tokens: list[i64], options: sample.Options) -> str:
+        s = self.session(len(tokens) + options.max_tokens)
+        s.read(tokens)
+        w = s.writer(options)
+        while w.next():
+            pass
+        return w.answer
+
+
+## One text and what the model remembers of it.
+struct Session:
+    llm: Llm
+    cache: llama.Cache
+    tokens: list[i64]  # what is in the cache
+    logits: Tensor[f32, ?]  # for the token after them
+    # How long it took.
+    read_tokens: i64
+    read_ms: f64
+    written_tokens: i64
+    written_ms: f64
+
+    ## Makes `tokens` the text so far. What it has in common with the text before is not read again. Of a text that is
+    ## too long, only the last part is read.
+    def read(self, tokens: list[i64]):
+        watch = time.stopwatch()
+        first = max(0, len(tokens) - self.cache.room)
+        same = 0
+        while (
+            first == 0
+            and same < len(tokens) - 1
+            and same < len(self.tokens)
+            and self.tokens[same] == tokens[same]
+        ):
+            same += 1
+        while len(self.tokens) > same:
+            self.tokens.pop()
+        self.cache.filled = same
+        at = first + same
+        while at < len(tokens):
+            end = min(len(tokens), at + _AT_ONCE)
+            part: list[i64] = []
+            for i in range(at, end):
+                part.append(tokens[i])
+            self._step(part)
+            at = end
+        self.read_tokens += len(tokens) - first - same
+        self.read_ms += watch.elapsed_ms()
+
+    def _step(self, tokens: list[i64]):
+        n = len(tokens)
+        threads = self.llm.write_threads if n == 1 else self.llm.read_threads
+        if threads > 0:
+            env.set_threads(threads)
+        x = self.llm.network.forward(orb.tensor(tokens), self.cache)
+        self.logits = self.llm.network.logits(x.slice(0, n - 1, n))[0]
+        self.tokens.extend(tokens)
+
+    def full(self) -> bool:
+        return self.cache.filled >= self.cache.room
+
+    def writer(self, options: sample.Options) -> Writer:
+        return Writer(self, sample.sampler(options), self.llm.tokenizer.stream(), -1, 0, "", "", "")
+
+
+## Writes an answer, one token at a time:
+##
+##     w = session.writer(options)
+##     while w.next():
+##         io.write(w.text)
+struct Writer:
+    session: Session
+    sampler: sample.Sampler
+    stream: bpe.Stream
+    last: i64  # the token that the model has not read yet, or -1
+    count: i64
+    text: str  # what the last step added; it can be empty, because a character can need several tokens
+    answer: str  # everything so far
+    end: str  # why it ended: "end" of the answer, "limit" of the options, or "context" is full
+
+    ## False when the answer is complete.
+    def next(self) -> bool:
+        s = self.session
+        self.text = ""
+        if self.end != "":
+            return False
+        watch = time.stopwatch()
+        if self.count >= self.sampler.options.max_tokens:
+            self.end = "limit"
+        elif self.last >= 0 and s.full():
+            self.end = "context"
+        else:
+            if self.last >= 0:
+                s._step([self.last])
+            token = self.sampler.pick(s.logits, s.tokens)
+            if s.llm.ends.contains(token):
+                self.end = "end"
+            else:
+                self.last = token
+                self.count += 1
+                self.text = self.stream.put(token)
+        if self.end != "":
+            self.text = self.stream.finish()
+        self.answer += self.text
+        s.written_ms += watch.elapsed_ms()
+        if self.end == "":
+            s.written_tokens += 1
+        return self.end == "" or self.text != ""
+
+
+def _finish(
+    files: weights.Files, c: config.LlmConfig, t: bpe.Tokenizer, template: str
+) -> Result[Llm, str]:
+    if t.size() > c.vocab:
+        return Err(
+            "E0608: the tokenizer has " + str(t.size()) + " tokens, the network " + str(c.vocab)
+        )
+    match weights.network(files, c):
+        case Err(e):
+            return Err(e)
+        case Ok(net):
+            ends: set[i64] = set()
+            if t.eos >= 0:
+                ends.add(t.eos)
+            for name in _ENDS:
+                if t.id(name) >= 0:
+                    ends.add(t.id(name))
+            speed = weights.speeds(files, c)
+            next = weights.next_to_each_other(files, c)
+            weights.touch(files)
+            m = Llm(c, net, t, chat_template.recognize(template), ends, speed, next)
+            if not __env_has("SCEPTER_THREADS"):
+                # Best on a processor with 8 logical cores (docs/llm/README.md).
+                m.read_threads = max(1, env.cores() * 3 // 4)
+                m.write_threads = max(1, env.cores() // 2)
+            return Ok(m)
+
+
+## The model in a GGUF file; or in a safetensors file (or its index), with config.json and tokenizer.json next to it.
+## The weights are used as they are in the file, without a copy.
+def load(path: str) -> Result[Llm, str]:
+    if ends_with(path, ".gguf"):
+        return _from_gguf(path)
+    return _from_safetensors(path)
+
+
+def _from_gguf(path: str) -> Result[Llm, str]:
+    match gguf.read(path):
+        case Err(e):
+            return Err(e)
+        case Ok(g):
+            match config.from_gguf(g):
+                case Err(e):
+                    return Err(e)
+                case Ok(c):
+                    match bpe.from_gguf(g):
+                        case Err(e):
+                            return Err(e)
+                        case Ok(t):
+                            template = g.text("tokenizer.chat_template", "")
+                            return _finish(weights.Files.OfGguf(g), c, t, template)
+
+
+def _from_safetensors(path: str) -> Result[Llm, str]:
+    folder = fs.folder(path)
+    match safetensors.read(path):
+        case Err(e):
+            return Err(e)
+        case Ok(w):
+            match _text(folder + "config.json"):
+                case Err(e):
+                    return Err(e)
+                case Ok(text):
+                    match config.from_json(text):
+                        case Err(e):
+                            return Err(e)
+                        case Ok(c):
+                            match _text(folder + "tokenizer.json"):
+                                case Err(e):
+                                    return Err(e)
+                                case Ok(tokens):
+                                    match bpe.from_json(tokens):
+                                        case Err(e):
+                                            return Err(e)
+                                        case Ok(t):
+                                            files = weights.Files.OfSafetensors(w)
+                                            return _finish(files, c, t, _template(folder))
+
+
+def _text(path: str) -> Result[str, str]:
+    match fs.read_text(path):
+        case Ok(text):
+            return Ok(text)
+        case Err(e):
+            return Err("E0601: cannot open " + e)
+
+
+## The chat template next to a safetensors file: in a file of its own, or somewhere in tokenizer_config.json.
+def _template(folder: str) -> str:
+    for name in ["chat_template.jinja", "tokenizer_config.json"]:
+        match fs.read_text(folder + name):
+            case Ok(text):
+                return text
+            case Err(_):
+                pass
+    return ""

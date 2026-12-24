@@ -994,7 +994,12 @@ impl Ad<'_> {
                 self.op("to_as", xt, vec![g, like], vec![])
             }
             _ => {
-                let help = "a gradient of a gradient does not go through this operation yet";
+                let help = match op {
+                    "attend" | "turn" | "project" | "rows" => {
+                        "it is for using a model, not for training it"
+                    }
+                    _ => "a gradient of a gradient does not go through this operation yet",
+                };
                 return no_derivative(&format!("the tensor operation `{op}`"), self.loc, help);
             }
         };

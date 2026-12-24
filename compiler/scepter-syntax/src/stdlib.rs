@@ -32,6 +32,19 @@ pub const FILES: &[(&str, &str)] = &[
         "orb/optim.scep",
         include_str!("../../../stdlib/orb/optim.scep"),
     ),
+    ("orb/llm.scep", include_str!("../../../stdlib/orb/llm.scep")),
+    (
+        "orb/llm/llama.scep",
+        include_str!("../../../stdlib/orb/llm/llama.scep"),
+    ),
+    (
+        "orb/llm/weights.scep",
+        include_str!("../../../stdlib/orb/llm/weights.scep"),
+    ),
+    (
+        "orb/llm/sample.scep",
+        include_str!("../../../stdlib/orb/llm/sample.scep"),
+    ),
     (
         "orb/text/bpe.scep",
         include_str!("../../../stdlib/orb/text/bpe.scep"),

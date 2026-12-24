@@ -136,6 +136,18 @@ sct_tensor sct_t_view(sct_tensor file, int64_t at, sct_str format, const int64_t
     return over(file, file->offset + at, f, (int)n, dims);
 }
 
+static void touch_body(void *const *env, int64_t lo, int64_t hi) {
+    const volatile unsigned char *p = (const volatile unsigned char *)env[0];
+    for (int64_t i = lo; i < hi; i++) (void)p[i * 4096];
+}
+
+void sct_t_touch(sct_tensor file) {
+    const int64_t n = sct_packed_bytes(file->dtype, sct_t_numel(file));
+    SCT_TIME("(touch)", n);
+    void *env[] = {(char *)file->st->ptr + file->offset};
+    sct_par_for(touch_body, env, 0, (n + 4095) / 4096);
+}
+
 sct_str sct_t_format_name(sct_tensor t) {
     const char *name = FORMATS[t->dtype - SCT_BYTES].name;
     return SCT_STR(name, (int64_t)strlen(name));
@@ -246,8 +258,51 @@ static void unpack_q6_k(const unsigned char *b, float *out) {
     }
 }
 
+void sct_unpack_row(int type, const void *from, int64_t n, float *out) {
+    const unsigned char *p = (const unsigned char *)from;
+    const int f = type - SCT_BYTES;
+    if (type == SCT_BF16) { /* the upper half of an f32; what models are published in */
+        for (int64_t i = 0; i < n; i++) {
+            uint16_t h;
+            memcpy(&h, p + 2 * i, 2);
+            const uint32_t bits = (uint32_t)h << 16;
+            memcpy(out + i, &bits, 4);
+        }
+        return;
+    }
+    if (type == SCT_PACKED_F32) {
+        memcpy(out, p, (size_t)n * 4);
+        return;
+    }
+    for (int64_t i = 0; i < n; i += FORMATS[f].numbers, p += FORMATS[f].bytes, out += FORMATS[f].numbers) {
+        switch (type) {
+        case SCT_BYTES: *out = (float)*p; break;
+        case SCT_F16: *out = half(p); break;
+        case SCT_Q8_0: unpack_q8_0(p, out); break;
+        case SCT_Q4_0: unpack_q4_0(p, out); break;
+        case SCT_Q4_K: unpack_q4_k(p, out); break;
+        case SCT_Q4_1: unpack_q4_1(p, out); break;
+        case SCT_Q5_0: unpack_q5(p, out, false); break;
+        case SCT_Q5_1: unpack_q5(p, out, true); break;
+        default: unpack_q6_k(p, out);
+        }
+    }
+}
+
+int64_t sct_packed_bytes(int type, int64_t n) {
+    const int f = type - SCT_BYTES;
+    return n / FORMATS[f].numbers * FORMATS[f].bytes;
+}
+
+#define UNPACK 8192 /* numbers of a task: whole blocks of every format */
+
+static void unpack_body(void *const *env, int64_t lo, int64_t hi) {
+    const int type = *(const int *)env[2];
+    const int64_t all = *(const int64_t *)env[3], first = lo * UNPACK, end = hi * UNPACK < all ? hi * UNPACK : all;
+    sct_unpack_row(type, (const char *)env[0] + sct_packed_bytes(type, first), end - first, (float *)env[1] + first);
+}
+
 sct_tensor sct_t_unpack(sct_tensor t) {
-    int f = t->dtype - SCT_BYTES;
     const unsigned char *p = (const unsigned char *)t->st->ptr + t->offset;
     if (t->dtype == SCT_PACKED_F32 && (uintptr_t)p % 4 == 0) {
         /* Nothing to convert: another view of the file. */
@@ -257,30 +312,30 @@ sct_tensor sct_t_unpack(sct_tensor t) {
         sct_dup(&t->st->hdr);
         return sct_t_over(t->st, &v);
     }
-    SCT_TIME("unpack", sct_t_numel(t));
-    sct_tensor r = sct_t_new(SCT_F32, t->ndim, t->shape, SCT_CPU);
-    float *out = (float *)r->st->ptr;
     int64_t n = sct_t_numel(t);
-    for (int64_t i = 0; i < n; i += FORMATS[f].numbers, p += FORMATS[f].bytes, out += FORMATS[f].numbers) {
-        switch (t->dtype) {
-        case SCT_BYTES: *out = (float)*p; break;
-        case SCT_PACKED_F32: memcpy(out, p, 4); break;
-        case SCT_F16: *out = half(p); break;
-        case SCT_BF16: { /* the upper half of an f32 */
-            uint16_t h;
-            memcpy(&h, p, 2);
-            uint32_t bits = (uint32_t)h << 16;
-            memcpy(out, &bits, 4);
-            break;
-        }
-        case SCT_Q8_0: unpack_q8_0(p, out); break;
-        case SCT_Q4_0: unpack_q4_0(p, out); break;
-        case SCT_Q4_K: unpack_q4_k(p, out); break;
-        case SCT_Q4_1: unpack_q4_1(p, out); break;
-        case SCT_Q5_0: unpack_q5(p, out, false); break;
-        case SCT_Q5_1: unpack_q5(p, out, true); break;
-        default: unpack_q6_k(p, out);
-        }
+    SCT_TIME("unpack", n);
+    sct_tensor r = sct_t_new(SCT_F32, t->ndim, t->shape, SCT_CPU);
+    int type = t->dtype;
+    void *env[] = {(void *)(uintptr_t)p, r->st->ptr, &type, &n};
+    const int64_t tasks = (n + UNPACK - 1) / UNPACK;
+    if (n < 100000) unpack_body(env, 0, tasks);
+    else sct_par_for(unpack_body, env, 0, tasks);
+    return r;
+}
+
+/* The rows of a packed matrix at these positions, as f32. */
+sct_tensor sct_t_rows(sct_tensor t, sct_tensor index, const sct_loc *loc) {
+    if (t->ndim != 2 || index->ndim != 1)
+        sct_shape_error("rows are picked from a matrix by a list of positions", t->shape, t->ndim, index->shape,
+                        index->ndim, loc);
+    const int64_t n = index->shape[0], columns = t->shape[1], shape[2] = {n, columns};
+    const int64_t bytes = sct_packed_bytes(t->dtype, columns);
+    sct_tensor r = sct_t_new(SCT_F32, 2, shape, SCT_CPU);
+    for (int64_t i = 0; i < n; i++) {
+        const int64_t k = sct_t_at_int(index, i);
+        if (k < 0 || k >= t->shape[0]) sct_index_error(loc, k, t->shape[0]);
+        sct_unpack_row(t->dtype, (const char *)t->st->ptr + t->offset + k * bytes, columns,
+                       (float *)r->st->ptr + i * columns);
     }
     return r;
 }

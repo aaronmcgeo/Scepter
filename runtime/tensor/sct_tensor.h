@@ -123,6 +123,8 @@ sct_tensor sct_t_reduce(int kind, sct_tensor a, int keep, int64_t axis, const sc
 /* The sum of `g` over the dimensions along which a tensor of the shape of `like` was stretched to it. */
 sct_tensor sct_t_sum_to(sct_tensor g, sct_tensor like, const sct_loc *loc);
 sct_tensor sct_t_argmax(sct_tensor a, int64_t axis, const sct_loc *loc);
+/* The positions of the `count` largest items of a tensor with one dimension, largest first; equal items in order. */
+sct_tensor sct_t_top(sct_tensor a, int64_t count, const sct_loc *loc);
 sct_tensor sct_t_matmul(sct_tensor a, sct_tensor b, const sct_loc *loc);
 /* Several operations in one pass, for f32 (the end of sct_kernels.c).
  * linear: x @ w^T + bias. layer_norm: every row to mean 0 and variance 1, times w, plus bias. attention:
@@ -130,6 +132,10 @@ sct_tensor sct_t_matmul(sct_tensor a, sct_tensor b, const sct_loc *loc);
 sct_tensor sct_t_linear(sct_tensor x, sct_tensor w, sct_tensor bias, const sct_loc *loc);
 sct_tensor sct_t_layer_norm(sct_tensor x, sct_tensor w, sct_tensor bias, double eps, const sct_loc *loc);
 sct_tensor sct_t_attention(sct_tensor q, sct_tensor k, sct_tensor v, bool causal, const sct_loc *loc);
+/* The same over a cache: q [t, heads, d], keys and values [room, groups, d] with `at` + t positions filled. */
+sct_tensor sct_t_attend(sct_tensor q, sct_tensor keys, sct_tensor values, int64_t at, const sct_loc *loc);
+/* Rotary positions: pairs of numbers of x [t, heads, d], turned by the angles of positions at, at + 1 ... */
+sct_tensor sct_t_turn(sct_tensor x, sct_tensor cos, sct_tensor sin, int64_t at, bool next, const sct_loc *loc);
 sct_tensor sct_t_concat(sct_tensor *items, int64_t n, int64_t axis, const sct_loc *loc);
 sct_tensor sct_t_stack(sct_tensor *items, int64_t n, int64_t axis, const sct_loc *loc);
 sct_tensor sct_t_gather(sct_tensor a, sct_tensor index, int64_t axis, const sct_loc *loc);
@@ -166,12 +172,18 @@ sct_tensor sct_t_map(sct_str path);
 sct_tensor sct_t_view(sct_tensor file, int64_t at, sct_str format, const int64_t *dims, int64_t n,
                       const sct_loc *loc);
 sct_str sct_t_format_name(sct_tensor t);
+/* Bring all of it into memory now, not when it is needed. */
+void sct_t_touch(sct_tensor file);
 /* A whole number of 1, 2, 4 or 8 bytes, a float of 4 or 8, or text at byte `at` of a file. */
 int64_t sct_t_int_at(sct_tensor file, int64_t at, int64_t size, bool sign, const sct_loc *loc);
 double sct_t_float_at(sct_tensor file, int64_t at, int64_t size, const sct_loc *loc);
 sct_str sct_t_text_at(sct_tensor file, int64_t at, int64_t size, const sct_loc *loc);
 /* As f32: a view when it is f32 in the file, else a new tensor. */
 sct_tensor sct_t_unpack(sct_tensor t);
+/* Rows of a packed matrix as f32. x @ w^T + bias with a packed w, which stays as it is; a bias without items
+ * is none (sct_kernels.c). */
+sct_tensor sct_t_rows(sct_tensor w, sct_tensor index, const sct_loc *loc);
+sct_tensor sct_t_project(sct_tensor x, sct_tensor w, sct_tensor bias, const sct_loc *loc);
 
 /* ---- for gradients (sct_grad.c); NULL stands for zero ---- */
 
@@ -231,7 +243,8 @@ int64_t sct_t_device(sct_tensor t);
 int64_t sct_t_device_named(sct_str name, const sct_loc *loc);
 void sct_step_begin(void);
 void sct_step_end(void);
-/* Bytes of tensor buffers in use, the most that ever were, and what the pool holds. */
+/* Bytes of tensor buffers in use, the most that ever were, what the pool holds, and how often the program has
+ * asked the system for memory, for anything. */
 int64_t sct_t_memory(int64_t what);
 
 #endif

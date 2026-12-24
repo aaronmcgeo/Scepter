@@ -71,6 +71,27 @@ fn no_derivative<T>(what: &str, span: Span, help: &str) -> Res<T> {
     Err(Box::new(Diagnostic::new("E0421", title, span, label, help)))
 }
 
+/// `x.field[i] = v` takes the tensor out of the field while it changes, so that it need not be copied (`set_item` in
+/// scepter-ir). The way back needs what was there before, so here it stays.
+fn keep_items(f: &mut Func) {
+    let taken: HashSet<LocalId> = (f.blocks.iter().flat_map(|b| &b.insts))
+        .filter_map(|i| match i {
+            Inst::Tensor {
+                dst, op: "taken", ..
+            } => *dst,
+            _ => None,
+        })
+        .collect();
+    for b in &mut f.blocks {
+        b.insts.retain(|i| match i {
+            Inst::Tensor { dst: Some(l), .. }
+            | Inst::SetField { value: l, .. }
+            | Inst::ListSet { value: l, .. } => !taken.contains(l),
+            _ => true,
+        });
+    }
+}
+
 fn one(program: &mut Program, g: FuncId) -> Res<()> {
     let target = program.funcs[g as usize].clone();
     let Some(of) = target.grad_of.clone() else {
@@ -91,6 +112,7 @@ fn one(program: &mut Program, g: FuncId) -> Res<()> {
         };
         inline_call(&mut f, b, i, &program.funcs[func as usize]);
     }
+    keep_items(&mut f);
     clean_blocks(&mut f);
     crate::fuse::refine_shapes(&mut f);
     // The start is not part of a loop, so that it is a place for what happens once.
@@ -166,7 +188,7 @@ fn is_tensor(ty: &Type) -> bool {
 }
 
 /// Tensor operations whose result does not change smoothly with any operand (or not at all).
-const FLAT: [&str; 37] = [
+const FLAT: [&str; 39] = [
     "lt",
     "le",
     "gt",
@@ -175,6 +197,7 @@ const FLAT: [&str; 37] = [
     "ne",
     "floor",
     "argmax",
+    "top",
     "zeros_like",
     "ones_like",
     "detach",
@@ -199,6 +222,7 @@ const FLAT: [&str; 37] = [
     "load_tensors",
     "map",
     "view",
+    "touch",
     "int_at",
     "float_at",
     "text_at",

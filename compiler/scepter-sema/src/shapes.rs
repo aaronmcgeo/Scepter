@@ -404,7 +404,7 @@ pub const UNARY: [&str; 11] = [
 /// Elementwise functions of two tensors, besides the operators.
 pub const BINARY: [&str; 3] = ["maximum", "minimum", "pow"];
 /// Every primitive, for `orb.name` and for suggestions.
-pub const NAMES: [&str; 53] = [
+pub const NAMES: [&str; 54] = [
     "exp",
     "log",
     "sqrt",
@@ -425,6 +425,7 @@ pub const NAMES: [&str; 53] = [
     "max",
     "min",
     "argmax",
+    "top",
     "matmul",
     "reshape",
     "permute",
@@ -465,12 +466,30 @@ const CREATE: [&str; 8] = [
 ];
 
 /// What `orb` itself is written with: several operations of a transformer in one pass (docs/vizier.md).
-const FUSED: [&str; 4] = ["_gelu", "_linear", "_layer_norm", "_attention"];
+const FUSED: [&str; 8] = [
+    "_gelu",
+    "_linear",
+    "_layer_norm",
+    "_attention",
+    "_attend",
+    "_turn",
+    "_project",
+    "_rows",
+];
 
 /// What `orb.io` reads files with (runtime/tensor/sct_map.c).
-const FILES: [&str; 5] = ["_map", "_view", "_int_at", "_float_at", "_text_at"];
+const FILES: [&str; 6] = [
+    "_map",
+    "_view",
+    "_int_at",
+    "_float_at",
+    "_text_at",
+    "_touch",
+];
 /// The operations that take a packed tensor.
-const PACKED: [&str; 5] = ["to_f32", "size", "ndim", "numel", "format"];
+const PACKED: [&str; 7] = [
+    "to_f32", "size", "ndim", "numel", "format", "_project", "_rows",
+];
 
 pub fn is_packed(t: &Type) -> bool {
     match t {
@@ -621,9 +640,13 @@ impl Call<'_> {
     }
 
     fn packed(&mut self, name: &str) -> Res<usize> {
-        let (i, p, _) = self.tensor(name)?;
+        Ok(self.packed_shape(name)?.0)
+    }
+
+    fn packed_shape(&mut self, name: &str) -> Res<(usize, Shape)> {
+        let (i, p, s) = self.tensor(name)?;
         match p {
-            Prim::Packed => Ok(i),
+            Prim::Packed => Ok((i, s)),
             _ => Err(self.wrong(&format!("`{name}` is {}", self.args[i].ty))),
         }
     }
@@ -707,6 +730,7 @@ pub fn usage(name: &str) -> &'static str {
         "where" => "orb.where(condition, a, b)",
         "sum" | "mean" | "max" | "min" => "x.sum(), x.sum(axis), x.sum(axis, keepdim=True)",
         "argmax" => "x.argmax(axis)",
+        "top" => "x.top(count)",
         "matmul" => "x.matmul(y), or x @ y",
         "reshape" => "x.reshape(2, -1): the new sizes, one of them may be -1",
         "permute" => "x.permute(2, 0, 1): every dimension once",
@@ -733,7 +757,9 @@ pub fn usage(name: &str) -> &'static str {
         "rand_like" => "x.rand_like(seed)",
         "save_tensors" => "orb.save_tensors(path, names, tensors)",
         "load_tensors" => "orb.load_tensors(path, names)",
-        "memory" => "orb.memory(0): bytes in tensors now; 1: the most so far; 2: kept for reuse",
+        "memory" => {
+            "orb.memory(0): bytes in tensors now; 1: the most so far; 2: kept for reuse; 3: requests to the system"
+        }
         "maximum" | "minimum" | "pow" => "x.maximum(y)",
         _ => "x.name() without arguments",
     }
@@ -1164,6 +1190,10 @@ fn rule(c: &mut Call) -> Res<OpCall> {
             let args = vec![file, at, format, dims];
             call("view", args, vec![], tensor(Prim::Packed, unknown()))
         }
+        "_touch" => {
+            let file = c.packed("file")?;
+            call("touch", vec![file], vec![], NONE)
+        }
         "_int_at" => {
             let (file, at) = (c.packed("file")?, c.typed("at", &I64)?);
             let (size, sign) = (c.typed("size", &I64)?, c.typed("sign", &BOOL)?);
@@ -1244,6 +1274,24 @@ fn rule(c: &mut Call) -> Res<OpCall> {
             let mut dims = vec![Dim::Dyn; rank];
             dims[0] = c.args[l].dim.clone();
             call("tensor", vec![l], vec![], tensor(p, dims))
+        }
+        "top" => {
+            let (x, _, s) = c.tensor("x")?;
+            if s.len() != 1 && !is_unknown(&s) {
+                return err(
+                    "E0418",
+                    "`top` needs a tensor with one dimension",
+                    format!("this one is {}", show(&s)),
+                    "",
+                );
+            }
+            let count = c.typed("count", &I64)?;
+            call(
+                "top",
+                vec![x, count],
+                vec![],
+                tensor(Prim::I64, vec![Dim::Dyn]),
+            )
         }
         "item" => {
             let (x, p, s) = c.tensor("x")?;
@@ -1334,6 +1382,32 @@ fn rule(c: &mut Call) -> Res<OpCall> {
             };
             let args = vec![q.0, k.0, v.0, causal];
             call("attention", args, vec![], tensor(Prim::F32, q.1))
+        }
+        "_project" => {
+            let [x] = c.f32_tensors(["x"])?;
+            let (w, mut turned) = c.packed_shape("weight")?;
+            let [bias] = c.f32_tensors(["bias"])?;
+            turned.reverse();
+            let dims = matmul(&x.1, &turned)?;
+            let args = vec![x.0, w, bias.0];
+            call("project", args, vec![], tensor(Prim::F32, dims))
+        }
+        "_rows" => {
+            let (w, s) = c.packed_shape("weight")?;
+            let (index, _, mut dims) = c.tensor("index")?;
+            dims.extend(s.into_iter().skip(1));
+            call("rows", vec![w, index], vec![], tensor(Prim::F32, dims))
+        }
+        "_turn" => {
+            let [x, cos, sin] = c.f32_tensors(["x", "cos", "sin"])?;
+            let (at, next) = (c.typed("at", &I64)?, c.typed("next", &BOOL)?);
+            let args = vec![x.0, cos.0, sin.0, at, next];
+            call("turn", args, vec![], tensor(Prim::F32, x.1))
+        }
+        "_attend" => {
+            let [q, k, v] = c.f32_tensors(["q", "keys", "values"])?;
+            let args = vec![q.0, k.0, v.0, c.typed("at", &I64)?];
+            call("attend", args, vec![], tensor(Prim::F32, q.1))
         }
         "device_of" => {
             let (x, ..) = c.tensor("x")?;

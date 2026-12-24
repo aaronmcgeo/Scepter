@@ -1,0 +1,213 @@
+# orb.llm.weights: a network from a model file. docs/llm/README.md
+#
+# The two formats name their tensors differently, and llama.cpp puts the queries and keys of Llama in another order
+# (see Rope in llama.scep). The matrices stay in the file and are used as they are in it.
+
+import orb
+from orb import nn
+from orb.io import config, gguf, safetensors
+from orb.llm import llama
+
+
+enum Files:
+    OfGguf(gguf.Gguf)
+    OfSafetensors(safetensors.Weights)
+
+
+struct Loader:
+    files: Files
+    c: config.LlmConfig
+    error: str  # the first thing that was wrong
+
+    ## Parts of the names: in GGUF files, in safetensors files.
+    def _name(self, layer: i64, part: str) -> str:
+        i = str(layer)
+        match self.files:
+            case OfGguf(_):
+                return "blk." + i + "." + _GGUF[_place(part)]
+            case OfSafetensors(_):
+                return "model.layers." + i + "." + _HF[_place(part)]
+
+    def has(self, name: str) -> bool:
+        match self.files:
+            case OfGguf(g):
+                return g.has(name)
+            case OfSafetensors(w):
+                return w.has(name)
+
+    ## Is there a tensor of this name and shape? If not, `error` says so, and nothing fits any more.
+    def fits(self, name: str, shape: list[i64]) -> bool:
+        if self.error != "":
+            return False
+        if not self.has(name):
+            self.error = "E0608: the model has no tensor `" + name + "`"
+            return False
+        found: list[i64] = []
+        match self.files:
+            case OfGguf(g):
+                found = g.tensors[g.index[name]].shape
+            case OfSafetensors(w):
+                found = w.tensors[w.index[name]].shape
+        same = len(found) == len(shape)
+        for i in range(min(len(found), len(shape))):
+            same = same and found[i] == shape[i]
+        if not same:
+            self.error = "E0608: the tensor `" + name + "` is " + str(found) + ", not " + str(shape)
+        return same
+
+    ## A tensor as the file has it. Ask `fits` first.
+    def tensor(self, name: str) -> Tensor[packed, *S]:
+        match self.files:
+            case OfGguf(g):
+                return g.tensor(name)
+            case OfSafetensors(w):
+                return w.tensor(name)
+
+    def vector(self, name: str, size: i64) -> Tensor[f32, ?]:
+        if self.fits(name, [size]):
+            return self.tensor(name).to_f32().reshape(size)
+        return orb.zeros(0)
+
+    ## A matrix, with its bias if it has one. Without numbers when something is wrong.
+    def matrix(self, name: str, rows: i64, columns: i64, bias: bool) -> llama.Weights:
+        if not self.fits(name + ".weight", [rows, columns]):
+            return llama.Weights(self._empty(), orb.zeros(0))
+        if bias:
+            return llama.Weights(self.tensor(name + ".weight"), self.vector(name + ".bias", rows))
+        return llama.Weights(self.tensor(name + ".weight"), orb.zeros(0))
+
+    def _empty(self) -> Tensor[packed, ?, ?]:
+        match self.files:
+            case OfGguf(g):
+                return orb._view(g.file, 0, "f32", [0, 0])
+            case OfSafetensors(w):
+                return orb._view(w.files[0], 0, "f32", [0, 0])
+
+    def linear(self, layer: i64, part: str, inputs: i64, outputs: i64, bias: bool) -> llama.Weights:
+        return self.matrix(self._name(layer, part), outputs, inputs, bias)
+
+    def norm(self, name: str) -> nn.RMSNorm:
+        return nn.RMSNorm(self.vector(name, self.c.width), self.c.norm_eps)
+
+    def block(self, i: i64) -> llama.Block:
+        c = self.c
+        attention = llama.Attention(
+            self.linear(i, "query", c.width, c.heads * c.head_size, c.attention_bias),
+            self.linear(i, "key", c.width, c.kv_heads * c.head_size, c.attention_bias),
+            self.linear(i, "value", c.width, c.kv_heads * c.head_size, c.attention_bias),
+            self.linear(i, "out", c.heads * c.head_size, c.width, False),
+            c.heads,
+            c.kv_heads,
+            c.head_size,
+        )
+        feed_forward = llama.FeedForward(
+            self.linear(i, "gate", c.width, c.hidden, False),
+            self.linear(i, "up", c.width, c.hidden, False),
+            self.linear(i, "down", c.hidden, c.width, False),
+        )
+        return llama.Block(
+            self.norm(self._name(i, "attention norm") + ".weight"),
+            attention,
+            self.norm(self._name(i, "feed-forward norm") + ".weight"),
+            feed_forward,
+        )
+
+
+_PARTS: list[str] = [
+    "query", "key", "value", "out", "gate", "up", "down", "attention norm", "feed-forward norm"
+]
+_GGUF: list[str] = [
+    "attn_q",
+    "attn_k",
+    "attn_v",
+    "attn_output",
+    "ffn_gate",
+    "ffn_up",
+    "ffn_down",
+    "attn_norm",
+    "ffn_norm",
+]
+_HF: list[str] = [
+    "self_attn.q_proj",
+    "self_attn.k_proj",
+    "self_attn.v_proj",
+    "self_attn.o_proj",
+    "mlp.gate_proj",
+    "mlp.up_proj",
+    "mlp.down_proj",
+    "input_layernorm",
+    "post_attention_layernorm",
+]
+
+
+def _place(part: str) -> i64:
+    for i in range(len(_PARTS)):
+        if _PARTS[i] == part:
+            return i
+    return 0
+
+
+def network(files: Files, c: config.LlmConfig) -> Result[llama.Llama, str]:
+    loader = Loader(files, c, "")
+    embedding = "model.embed_tokens"
+    norm = "model.norm.weight"
+    head = "lm_head"
+    match files:
+        case OfGguf(_):
+            embedding = "token_embd"
+            norm = "output_norm.weight"
+            head = "output"
+        case _:
+            pass
+    words = loader.matrix(embedding, c.vocab, c.width, False)
+    blocks: list[llama.Block] = []
+    for i in range(c.layers):
+        if loader.error != "":
+            break
+        blocks.append(loader.block(i))
+    last = loader.norm(norm)
+    out = words
+    if not c.tied:
+        out = loader.matrix(head, c.vocab, c.width, False)
+    if loader.has("rope_freqs.weight"):
+        loader.fits("rope_freqs.weight", [c.head_size // 2])
+    if loader.error != "":
+        return Err(loader.error)
+    return Ok(llama.Llama(words, blocks, last, out))
+
+
+## Loads the file into memory now, on all threads. Otherwise the first question would do it, piece by piece.
+def touch(files: Files):
+    match files:
+        case OfGguf(g):
+            orb._touch(g.file)
+        case OfSafetensors(w):
+            for file in w.files:
+                orb._touch(file)
+
+
+## How fast every pair of numbers of a head turns. GGUF files of Llama 3 say how much slower each pair is, instead of
+## the formula.
+def speeds(files: Files, c: config.LlmConfig) -> list[f64]:
+    match files:
+        case OfGguf(g):
+            if g.has("rope_freqs.weight"):
+                slower = g.tensor("rope_freqs.weight").to_f32().flatten().tolist()
+                out: list[f64] = []
+                for i in range(min(c.head_size // 2, len(slower))):
+                    out.append(
+                        1.0 / c.rope_base ** (f64(2 * i) / f64(c.head_size)) / f64(slower[i])
+                    )
+                return out
+        case _:
+            pass
+    return llama.speeds(c)
+
+
+## In GGUF files of Llama the two numbers of a pair are next to each other (see Rope in llama.scep).
+def next_to_each_other(files: Files, c: config.LlmConfig) -> bool:
+    match files:
+        case OfGguf(_):
+            return c.arch == "llama"
+        case _:
+            return False
