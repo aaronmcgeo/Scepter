@@ -28,7 +28,8 @@ SCT_K int32_t sct_f32_bits(float f) {
 }
 
 SCT_K float sct_k_exp_f32(float x) {
-    float c = x < -104.0f ? -104.0f : x > 89.0f ? 89.0f : x;
+    /* What is not a number becomes one here: it must not be converted to an integer below. */
+    float c = x > -104.0f ? (x < 89.0f ? x : 89.0f) : -104.0f;
     float k = c * 1.44269504088896341f + 12582912.0f; /* adding 1.5 * 2^23 rounds to a whole number */
     k -= 12582912.0f;
     float r = c - k * 0.693359375f + k * 2.12194440e-4f, z = r * r;
@@ -66,9 +67,10 @@ SCT_K float sct_k_tanh_f32(float x) {
     return x != x ? x : y;
 }
 
-/* sin(x + q * pi/2). Good for |x| up to 10^9. */
+/* sin(x + q * pi/2). Good for |x| up to 10^9; not a number for infinity. */
 SCT_K float sct_k_sincos_f32(float x, int32_t q) {
-    double d = (double)x, k = d * 0.63661977236758134 + 6755399441055744.0;
+    /* Larger numbers would not fit the integer below, and their sine means nothing anyway. */
+    double d = fabsf(x) < 3e9f ? (double)x : 0.0, k = d * 0.63661977236758134 + 6755399441055744.0;
     k -= 6755399441055744.0;
     float r = (float)(d - k * 1.5707963267948966), z = r * r;
     q += (int32_t)k;
@@ -76,7 +78,7 @@ SCT_K float sct_k_sincos_f32(float x, int32_t q) {
     float c = ((2.443315711809948e-5f * z - 1.388731625493765e-3f) * z + 4.166664568298827e-2f) * z * z -
               0.5f * z + 1.0f;
     float y = q & 1 ? c : s;
-    return q & 2 ? -y : y;
+    return (q & 2 ? -y : y) + (x - x);
 }
 SCT_K float sct_k_sin_f32(float x) { return sct_k_sincos_f32(x, 0); }
 SCT_K float sct_k_cos_f32(float x) { return sct_k_sincos_f32(x, 1); }

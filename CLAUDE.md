@@ -146,6 +146,9 @@ normal mode".
   is not installed (C: is nearly full). Switch to MSVC when it is; CI's windows runner uses MSVC.
   RUSTUP_HOME is D:\rust\rustup (a stale ~\.rustup also exists: ignore it).
 - No Linux on the laptop (WSL Ubuntu was deleted on 2026-12-24): AddressSanitizer and Linux only in CI.
+- Two things that CI finds can be tried here before a push: undefined behaviour in C (clang, `SCEPTER_BACKEND=c`,
+  `SCEPTER_CFLAGS="-fsanitize=undefined -fsanitize-trap=undefined"`; a program that does it stops with exit code 3221225501), and
+  the gcc of the Windows runner (`..\scepter-tools\gcc-15.2\mingw64\bin` in front of PATH, `SCEPTER_CC=gcc`).
 - Line endings: LF everywhere (.gitattributes). core.autocrlf is false.
 - Global skills ponytail and graphify belong to Aaron: never modify or delete them.
   The ponytail plugin is disabled for this project in .claude/settings.json.

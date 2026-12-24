@@ -21,6 +21,11 @@ All notable changes to Scepter. Versions follow [Semantic Versioning](https://se
 - `orb.io.json`, `std.env.exit`, `std.fs.folder`.
 - `python tasks.py llm-test`: the readers against the reference ones, and with 1,000 damaged files.
 
+### Fixed
+
+- `exp`, `sin` and `cos` of an f32 that is infinite or not a number no longer depend on undefined behaviour in C.
+- Programs build with gcc 15.
+
 ### Changed
 
 - `b.x[i] = v` for a tensor in a field or list changes it in place, as documented; it used to copy the whole tensor.

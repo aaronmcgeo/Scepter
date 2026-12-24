@@ -1,0 +1,40 @@
+# What is not a number stays that way, and infinity goes where it should; in every place of a vector.
+
+import orb
+
+
+def row(x: f64) -> Tensor[f32, 20]:
+    return orb.zeros(20) + x
+
+
+def main():
+    zero = orb.zeros(20)
+    infinite = 1.0 / zero
+    nan = infinite - infinite
+    for x in [nan, infinite, -infinite, row(200.0), row(-200.0)]:
+        print(x.exp()[19].item(), x.tanh()[3].item(), x.sin()[11].item() == x.sin()[0].item())
+    print(nan.sin()[2].item(), infinite.cos()[7].item(), row(0.5).sin()[1].item())
+    print(
+        nan.log()[0].item(),
+        (-infinite).log()[19].item(),
+        infinite.log()[1].item(),
+        zero.log()[2].item(),
+    )
+    print(
+        orb.gelu(nan)[5].item(),
+        orb.silu(nan)[5].item(),
+        orb.softmax(nan)[5].item(),
+        nan.erf()[6].item(),
+    )
+    print(orb.softmax(orb.tensor([1000.0, -1000.0, 1000.0])))
+
+
+# expect: nan nan False
+# expect: inf 1.0 False
+# expect: 0.0 -1.0 False
+# expect: inf 1.0 True
+# expect: 0.0 -1.0 True
+# expect: nan nan 0.47942555
+# expect: nan nan inf -inf
+# expect: nan nan nan nan
+# expect: Tensor([0.5, 0.0, 0.5], f32)
