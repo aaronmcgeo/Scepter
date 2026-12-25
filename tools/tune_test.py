@@ -74,6 +74,7 @@ def bits(exe: Path, weights: Path, tmp: Path) -> None:
     """The same text with block sizes from tiny to larger than the matrices, and 1 to 13 threads."""
     first = start([exe, weights], SCEPTER_TUNE="off", SCEPTER_THREADS="8")
     check(first.returncode == 0 and len(first.stdout) > 100000, f"bits: {first.stderr[-300:]}")
+    check("NOT THE SAME" not in first.stdout, "bits: several rows are not like one")
     head = who(tmp)
     rng = random.Random(4)
     sets: list[dict[str, int]] = [
@@ -188,6 +189,7 @@ def levels(weights: Path) -> None:
             f"levels: {level}: {r.stderr[-300:]}",
         )
         results[level] = numbers(r.stdout)
+        check("NOT THE SAME" not in r.stdout, f"levels: {level}: several rows are not like one")
     done = list(results)
     for level, other in zip(done, done[1:], strict=False):
         have, want = results[level], results[other]

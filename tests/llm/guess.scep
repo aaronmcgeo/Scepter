@@ -1,0 +1,240 @@
+# Guessing ahead (docs/llm/speculative.md) and early exit, for tools/llm_guess.py.
+#
+#     guess same <model> <small> <prompts> <count>     with and without guesses: the same tokens after every prompt?
+#     guess speed <model> <small> <prompts> <count> <temperature>    a line for every prompt: how long, how often right
+#     guess rule <draws>                               the rule for sampled text: how often each token comes
+#     guess drawn <model> <small> <prompts> <draws>    the same with two models: the third token of a text
+#     guess exit <model> <prompts> <count> <layer> <sure>    early exit against the whole model
+#
+# <small> is a model, `self` for the same one, or `thin:<step>:<ends>` for it with fewer layers.
+
+import orb
+from orb import llm
+from orb.llm import sample
+from std import env, fs, time
+from std.string import split, starts_with, to_float, to_int
+
+
+def number(text: str) -> i64:
+    match to_int(text):
+        case Ok(v):
+            return v
+        case Err(e):
+            print(e)
+            env.exit(1)
+            return 0
+
+
+def decimal(text: str) -> f64:
+    match to_float(text):
+        case Ok(v):
+            return v
+        case Err(e):
+            print(e)
+            env.exit(1)
+            return 0.0
+
+
+def prompts(path: str) -> list[list[i64]]:
+    out: list[list[i64]] = []
+    match fs.read_lines(path):
+        case Ok(lines):
+            for line in lines:
+                tokens: list[i64] = []
+                for part in split(split(line, "|")[0], " "):
+                    tokens.append(number(part))
+                out.append(tokens)
+        case Err(e):
+            print(e)
+            env.exit(1)
+    return out
+
+
+def open(path: str) -> llm.Llm:
+    match llm.load(path):
+        case Ok(m):
+            m.ends.clear()  # so that every answer has the same length
+            return m
+        case Err(e):
+            print(e)
+            env.exit(1)
+            return open(path)
+
+
+def small_of(m: llm.Llm, what: str) -> llm.Llm:
+    if what == "self":
+        return m
+    if starts_with(what, "thin:"):
+        parts = split(what, ":")
+        return m.thinner(number(parts[1]), number(parts[2]))
+    return open(what)
+
+
+## The tokens after a prompt.
+def write(s: llm.Session, prompt: list[i64], o: sample.Options) -> list[i64]:
+    s.read(prompt)
+    w = s.writer(o)
+    out: list[i64] = []
+    while w.next():
+        if len(out) < w.count:
+            out.append(w.last)
+    return out
+
+
+def guessing(m: llm.Llm, small: llm.Llm, room: i64) -> llm.Session:
+    s = m.session(room)
+    problem = s.guess_with(small)
+    if problem != "":
+        print(problem)
+        env.exit(1)
+    return s
+
+
+## Guesses even where they cost more than they bring: a test without guesses proves nothing.
+def force(s: llm.Session):
+    match s.guesser:
+        case Some(g):
+            g.cost = 0.0
+            g.trust = 1.0
+        case Nothing:
+            pass
+
+
+def same(m: llm.Llm, small: llm.Llm, all: list[list[i64]], count: i64):
+    good = 0
+    plain = m.session(2048)
+    s = guessing(m, small, 2048)
+    for p in all:
+        a = write(plain, p, sample.greedy(count))
+        force(s)
+        b = write(s, p, sample.greedy(count))
+        # What the session keeps has to fit the text: going on after it is the same too.
+        equal = len(a) == count and len(a) == len(b) and s.cache.filled == len(s.tokens)
+        for i in range(min(len(a), len(b))):
+            equal = equal and a[i] == b[i]
+        if equal:
+            good += 1
+        else:
+            print("different:", a, b)
+    match s.guesser:
+        case Some(g):
+            print("same", good, "of", len(all), "guessed", g.guessed, "right", g.right)
+        case Nothing:
+            pass
+
+
+def speed(m: llm.Llm, small: llm.Llm, all: list[list[i64]], count: i64, temperature: f64):
+    o = sample.Options(temperature=temperature, max_tokens=count, seed=1)
+    plain = m.session(2048)
+    s = guessing(m, small, 2048)
+    for i in range(len(all)):
+        ms: list[f64] = [0.0, 0.0]
+        guessed = 0
+        right = 0
+        steps = s.written_steps
+        match s.guesser:
+            case Some(g):
+                guessed = g.guessed
+                right = g.right
+            case Nothing:
+                pass
+        for k in [i % 2, 1 - i % 2]:  # taking turns
+            if k == 0:
+                before = plain.written_ms
+                write(plain, all[i], o)
+                ms[0] = plain.written_ms - before
+            else:
+                before = s.written_ms
+                write(s, all[i], o)
+                ms[1] = s.written_ms - before
+        match s.guesser:
+            case Some(g):
+                guessed = g.guessed - guessed
+                right = g.right - right
+            case Nothing:
+                pass
+        print(count, ms[0], ms[1], guessed, right, s.written_steps - steps)
+    print("memory", env.peak_memory() // 1000000)
+
+
+## Two made-up distributions that differ in every way: tokens that only one of them has, more and less.
+def rule(draws: i64):
+    p = sample.Choice([4, 7, 1, 9], [0.4, 0.3, 0.2, 0.1])
+    q = sample.Choice([7, 4, 2, 9, 3], [0.5, 0.15, 0.15, 0.1, 0.1])
+    r = sample.sampler(sample.Options(temperature=1.0, seed=11))
+    count: list[i64] = []
+    for _ in range(10):
+        count.append(0)
+    for _ in range(draws):
+        count[r.checked(p, q, r.draw(q))] += 1
+    print(count)
+
+
+def drawn(m: llm.Llm, small: llm.Llm, prompt: list[i64], draws: i64):
+    plain = m.session(256)
+    s = guessing(m, small, 256)
+    for session in [plain, s]:
+        count: dict[i64, i64] = dict()
+        for i in range(draws):
+            o = sample.Options(temperature=1.0, top_k=6, top_p=1.0, max_tokens=4, seed=i * 7 + 1)
+            force(session)
+            t = write(session, prompt, o)[2]
+            count[t] = (count[t] if count.contains(t) else 0) + 1
+        for t in count:
+            print(t, count[t])
+        print("-")
+    match s.guesser:
+        case Some(g):
+            print("guessed", g.guessed, "right", g.right)
+        case Nothing:
+            pass
+
+
+def exits(m: llm.Llm, all: list[list[i64]], count: i64, layer: i64, sure: f64):
+    plain = m.session(2048)
+    s = m.session(2048)
+    problem = s.exit_early(layer, sure)
+    if problem != "":
+        print(problem)
+        env.exit(1)
+    for i in range(len(all)):
+        a: list[i64] = []
+        b: list[i64] = []
+        ms = [plain.written_ms, s.written_ms]
+        early = s.exits
+        for k in [i % 2, 1 - i % 2]:
+            if k == 0:
+                a = write(plain, all[i], sample.greedy(count))
+            else:
+                b = write(s, all[i], sample.greedy(count))
+        # How long the texts are the same, and how much of the text the whole model would have written too.
+        first = 0
+        while first < min(len(a), len(b)) and a[first] == b[first]:
+            first += 1
+        agree = 0
+        check = m.session(2048)
+        check.read(all[i])
+        for t in b:
+            if check.logits.argmax(0).item() == t:
+                agree += 1
+            check._step([t], True)
+        print(count, plain.written_ms - ms[0], s.written_ms - ms[1], s.exits - early, first, agree)
+
+
+def main():
+    a = env.args()
+    if a[0] == "rule":
+        rule(number(a[1]))
+        return
+    m = open(a[1])
+    if a[0] == "exit":
+        exits(m, prompts(a[2]), number(a[3]), number(a[4]), decimal(a[5]))
+        return
+    small = small_of(m, a[2])
+    all = prompts(a[3])
+    if a[0] == "same":
+        same(m, small, all, number(a[4]))
+    elif a[0] == "speed":
+        speed(m, small, all, number(a[4]), decimal(a[5]))
+    else:
+        drawn(m, small, all[0], number(a[4]))

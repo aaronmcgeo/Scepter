@@ -36,6 +36,14 @@ def packed(path: str):
                 for rows in [1, 2, 5, 13, 40]:
                     x = orb.randn(rows, rows, t.shape[1])
                     show(t.name + " " + str(rows), orb._project(x, w, orb.zeros(0)))
+                # Up to 8 rows at once give the same bits as each of them alone (docs/llm/speculative.md).
+                x = orb.randn(9, 8, t.shape[1])
+                for rows in range(2, 9):
+                    y = orb._project(x.slice(0, 0, rows), w, orb.zeros(0))
+                    for i in range(rows):
+                        one = orb._project(x.slice(0, i, i + 1), w, orb.zeros(0))
+                        if (y[i] - one[0]).abs().max().item() != 0.0:
+                            print("NOT THE SAME BITS:", t.name, "row", i, "of", rows)
 
 
 def main():

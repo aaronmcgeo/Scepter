@@ -90,6 +90,30 @@ SET = [
         "Llama 3.2 Community License",
         (f"{LLAMA}-Q4_K_M.gguf",),
     ),
+    Model(
+        "smollm2-360m-gguf",
+        "guessing ahead: checks what the 135M model guesses",
+        "bartowski/SmolLM2-360M-Instruct-GGUF",
+        "7be6f65f1d",
+        "Apache-2.0",
+        ("SmolLM2-360M-Instruct-Q8_0.gguf",),
+    ),
+    Model(
+        "smollm2-1.7b-gguf",
+        "the same",
+        "bartowski/SmolLM2-1.7B-Instruct-GGUF",
+        "1f03464768",
+        "Apache-2.0",
+        ("SmolLM2-1.7B-Instruct-Q4_K_M.gguf",),
+    ),
+    Model(
+        "qwen2.5-1.5b-gguf",
+        "guessing ahead: checks what the 0.5B model guesses",
+        "Qwen/Qwen2.5-1.5B-Instruct-GGUF",
+        "91cad51170",
+        "Apache-2.0",
+        ("qwen2.5-1.5b-instruct-q4_k_m.gguf",),
+    ),
 ]
 
 

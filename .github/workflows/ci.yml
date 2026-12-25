@@ -272,6 +272,7 @@ jobs:
           python -m pip install gguf numpy safetensors tokenizers==0.23.3
           python tools/llm_test.py --only small
           python tools/llm_test.py --only tiny --fuzz 200
+          python tools/llm_test.py --only guess --quick
       - name: With and without the instruction for products of 8 bits; measured settings
         run: python tools/tune_test.py --suites
 
@@ -314,6 +315,7 @@ jobs:
           python tools/llm_test.py --only fuzz --fuzz 1000
           python tools/llm_test.py --only tokens --no-models --fuzz 1000
           python tools/llm_test.py --only tiny --fuzz 1000
+          python tools/llm_test.py --only guess --quick
         env:
           SCEPTER_BACKEND: c
       # setarch -R: ThreadSanitizer needs the address layout without randomization on new kernels.

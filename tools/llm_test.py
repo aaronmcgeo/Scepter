@@ -10,7 +10,8 @@
 5. real: the files of tools/download_models.py that are there.
 6. model: those models against `transformers` (tools/llm_logits.py).
 
-Usage: python tools/llm_test.py [--fuzz N] [--seed N] [--only small|fuzz|tokens|tiny|real|model]
+Usage: python tools/llm_test.py [--fuzz N] [--seed N]
+       [--only small|fuzz|tokens|tiny|guess|real|model]
                                 [--release] [--quick] [--speed]
 --quick: of the whole models only SmolLM2. --speed: with --release, against `tokenizers`.
 """
@@ -32,6 +33,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import gguf
+import llm_guess
 import llm_logits
 import llm_tiny
 import llm_tokens
@@ -512,7 +514,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--fuzz", type=int, default=1000)
     ap.add_argument("--seed", type=int, default=1)
-    ap.add_argument("--only", choices=["small", "fuzz", "tokens", "tiny", "real", "model"])
+    ap.add_argument("--only", choices=["small", "fuzz", "tokens", "tiny", "real", "model", "guess"])
     ap.add_argument("--speed", action="store_true")
     ap.add_argument("--no-models", action="store_true", help="tokens: only what is made here")
     ap.add_argument("--release", action="store_true")
@@ -536,6 +538,8 @@ def main() -> int:
                 llm_tokens.real(tokens, tmp, args.speed)
         if args.only in (None, "tiny"):
             llm_tiny.test(tmp, max(args.fuzz // 4, 1), args.seed, damage)
+        if args.only in (None, "guess"):
+            llm_guess.test(build("guess", True), args.quick)
         if args.only in (None, "real"):
             real(exe, tmp)
         if args.only in (None, "model"):
