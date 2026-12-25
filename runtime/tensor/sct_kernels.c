@@ -542,6 +542,11 @@ DEFINE_GEMM(double, f64, NR_F64)
  * caches. Packing w, as above, would read it from memory twice and write it once. This reads each row of w
  * once and takes its products with all rows of x. */
 
+/* Up to so many rows of x are multiplied with a matrix, and looked up in a cache (sct_t_attend), exactly like each of
+ * them alone: the same bits. A language model that checks several guessed tokens at once (stdlib/orb/llm.scep) then writes
+ * the same text as without guesses. More rows use kernels that add up in another order. */
+#define SCT_EXACT 8
+
 /* Up to so many rows; more when the matrix does not fit the caches, because then packing it costs most. */
 #ifndef SCT_FEW
 #define SCT_FEW 8
@@ -648,7 +653,7 @@ static void few_body(void *const *env, int64_t lo, int64_t hi) {
         if (wide != NULL) sct_unpack_row(f->type, b, f->k, wide);
         const float *row = plain ? (const float *)b : wide;
         int64_t i = 0;
-        for (; !direct && i + 4 <= f->m; i += 4) {
+        for (; f->m > SCT_EXACT && i + 4 <= f->m; i += 4) {
             float r[4];
             dots(f->a + i * f->a_row, f->a_row, row, f->k, r);
             for (int q = 0; q < 4; q++) f->c[(i + q) * f->c_row + j] = add + r[q];
@@ -1220,7 +1225,7 @@ sct_tensor sct_t_attend(sct_tensor q, sct_tensor k, sct_tensor v, int64_t at, co
                 .row = heads * d, .out = (float *)r->st->ptr};
     /* The room for the scores depends on the size of the cache, not on how full it is: no new buffer for every
      * token. */
-    if (t <= MR) h.scores = (float *)sct_buffer_new((size_t)(heads * k->shape[0]) * sizeof(float));
+    if (t <= SCT_EXACT) h.scores = (float *)sct_buffer_new((size_t)(heads * k->shape[0]) * sizeof(float));
     void *env[] = {&h};
     if (heads * t * h.n * d > 65536) sct_par_for(attend_body, env, 0, heads);
     else attend_body(env, 0, heads);
@@ -1336,15 +1341,22 @@ static void whole_body(void *const *env, int64_t lo, int64_t hi) {
     for (int64_t j = lo * FEW_ROWS; j < end; j++) {
         const char *w = g->w + j * g->bytes;
         const float add = g->bias != NULL ? g->bias[j] : 0;
+        if (g->m > 1 && !g->plain) {
+            for (int64_t i = 0; i < g->m; i += SCT_EXACT) {
+                const int m = g->m - i < SCT_EXACT ? (int)(g->m - i) : SCT_EXACT;
+                float r[SCT_EXACT];
+                sct_dots8(g->type, w, g->k, &g->rows[i], m, r);
+                for (int c = 0; c < m; c++) g->y[(i + c) * g->y_row + j] = add + r[c];
+            }
+            continue;
+        }
         for (int64_t i = 0; i < g->m; i++)
             g->y[i * g->y_row + j] = add + (g->plain ? sct_dot8_plain : sct_dot8)(g->type, w, g->k, &g->rows[i]);
     }
 }
 
-/* The same for many rows of x: a task lays 16 rows of w side by side and multiplies them with all of x. */
-#ifndef SCT_TILES_FROM
-#define SCT_TILES_FROM 3 /* rows of x; fewer do not pay for laying out w */
-#endif
+/* The same for more than SCT_EXACT rows of x: a task lays 16 rows of w side by side and multiplies them with all of x.
+ * For three or four rows that would not be faster anyway. */
 static void tiles_body(void *const *env, int64_t lo, int64_t hi) {
     const whole *g = (const whole *)env[0];
     void *strip = sct_buffer_new(sct_strip8_bytes(g->k));
@@ -1503,7 +1515,7 @@ static sct_tensor project_all(sct_tensor x, int how, sct_tensor norm, double eps
     if (how != AS_IT_IS || whole_numbers) run_tasks(prepare_body, env, m, m * k);
     const float *rows = how == AS_IT_IS ? g.x : g.to;
     float *left = NULL;
-    if (others && m > SCT_FEW_PACKED) {
+    if (others && m > SCT_FEW_PACKED) { /* always more than SCT_EXACT */
         left = (float *)sct_buffer_new((size_t)(up(m, MR) * k) * sizeof(float));
         project q = {.x = rows, .left = left, .m = m, .k = k};
         void *left_env[] = {&q};
@@ -1522,7 +1534,7 @@ static sct_tensor project_all(sct_tensor x, int how, sct_tensor norm, double eps
         q->tasks = (outputs + FEW_ROWS - 1) / FEW_ROWS;
         if (sct_dot8_known(types[i])) {
             q->as.w = (whole){add, p, y, g.rows, m, k, outputs, bytes, n, types[i], use_reference()};
-            q->body = m >= SCT_TILES_FROM && sct_tiles_known(types[i]) && !use_reference() ? tiles_body : whole_body;
+            q->body = m > SCT_EXACT && sct_tiles_known(types[i]) && !use_reference() ? tiles_body : whole_body;
         } else if (left == NULL) {
             q->as.f = (few){rows, add, p, y, m, k, outputs, k, bytes, types[i], n};
             q->body = few_body;

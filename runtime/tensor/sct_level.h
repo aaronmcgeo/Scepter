@@ -53,6 +53,7 @@ extern int sct_level;
 #define sct_dot8_known SCT_JOIN(sct_dot8_known, SCT_LEVEL)
 #define sct_dot8 SCT_JOIN(sct_dot8, SCT_LEVEL)
 #define sct_dot8_plain SCT_JOIN(sct_dot8_plain, SCT_LEVEL)
+#define sct_dots8 SCT_JOIN(sct_dots8, SCT_LEVEL)
 #define sct_tiles_known SCT_JOIN(sct_tiles_known, SCT_LEVEL)
 #define sct_strip8_bytes SCT_JOIN(sct_strip8_bytes, SCT_LEVEL)
 #define sct_strip8 SCT_JOIN(sct_strip8, SCT_LEVEL)

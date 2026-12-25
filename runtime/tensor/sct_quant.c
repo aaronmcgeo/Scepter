@@ -313,27 +313,75 @@ INLINE float row32(int type, int64_t size, const unsigned char *p, int64_t k, co
     return total(sum);
 }
 
+/* ---- a row times several rows of x ----
+ *
+ * The weights are unpacked once. Everything else happens in the same order as for one row of x, so the results are the
+ * same bits. */
+
+/* The sums of 8 blocks `w` for one row of x. */
+INLINE __m256i block_sums(const __m256i *w, const sct_row8 *x, int64_t b, bool positive) {
+    __m256i s[8];
+#pragma GCC unroll 8
+    for (int i = 0; i < 8; i++)
+        s[i] = positive ? products(w[i], bytes32(x->q + 32 * (b + i))) : signed_products(x, b + i, w[i]);
+    return fold(s);
+}
+
+INLINE __m256i unpack32(int type, const unsigned char *q) {
+    if (type == SCT_Q8_0) return bytes32(q + 2);
+    if (type == SCT_Q4_0) return _mm256_sub_epi8(halves(q + 2), _mm256_set1_epi8(8));
+    if (type == SCT_Q5_0)
+        return _mm256_or_si256(halves(q + 6), _mm256_andnot_si256(spread(q + 2), _mm256_set1_epi8((char)0xf0)));
+    if (type == SCT_Q4_1) return halves(q + 4);
+    return _mm256_or_si256(halves(q + 8), _mm256_and_si256(spread(q + 4), _mm256_set1_epi8(16)));
+}
+
+INLINE void rows32(int type, int64_t size, const unsigned char *p, int64_t k, const sct_row8 *x, int m, float *out) {
+    const int64_t ahead = sct_tune.ahead, n = k / 32;
+    const bool min = type == SCT_Q4_1 || type == SCT_Q5_1;
+    __m256 sum[8];
+    for (int r = 0; r < m; r++) sum[r] = _mm256_setzero_ps();
+    for (int64_t b = 0; b < n; b += 8) {
+        const unsigned char *q = p + b * size;
+        const int count = n - b < 8 ? (int)(n - b) : 8;
+        for (int64_t i = 0; i < 8 * size; i += 64) _mm_prefetch((const char *)(q + ahead + i), _MM_HINT_T0);
+        __m256i w[8];
+        for (int i = 0; i < 8; i++) w[i] = i < count ? unpack32(type, q + i * size) : _mm256_setzero_si256();
+        const __m256 d = scales(q, size, count), low = min ? scales(q + 2, size, count) : _mm256_setzero_ps();
+        for (int r = 0; r < m; r++) {
+            const __m256 ds = _mm256_mul_ps(d, _mm256_loadu_ps(x[r].s + b));
+            sum[r] = _mm256_fmadd_ps(_mm256_cvtepi32_ps(block_sums(w, &x[r], b, min)), ds, sum[r]);
+            if (min) sum[r] = _mm256_fmadd_ps(low, _mm256_loadu_ps(x[r].sum + b), sum[r]);
+        }
+    }
+    for (int r = 0; r < m; r++) out[r] = total(sum[r]);
+}
+
 /* 256 numbers: d and dmin in f16, 8 scales and 8 minima of 6 bits in 12 bytes, 128 bytes of numbers. */
+INLINE void scales_q4_k(const unsigned char *p, __m256 *ds, __m256 *ms) {
+    uint32_t u[3], six = 0x3f3f3f3f, four = 0x0f0f0f0f, two = 0x30303030;
+    memcpy(u, p + 4, 12);
+    const uint32_t scale[2] = {u[0] & six, (u[2] & four) | (u[0] >> 2 & two)};
+    const uint32_t min[2] = {u[1] & six, (u[2] >> 4 & four) | (u[1] >> 2 & two)};
+    const __m256 d = _mm256_broadcastss_ps(_mm_cvtph_ps(_mm_loadu_si16(p)));
+    const __m256 m = _mm256_broadcastss_ps(_mm_cvtph_ps(_mm_loadu_si16(p + 2)));
+    *ds = _mm256_mul_ps(d, _mm256_cvtepi32_ps(_mm256_cvtepu8_epi32(_mm_loadl_epi64((const __m128i *)scale))));
+    *ms = _mm256_mul_ps(m, _mm256_cvtepi32_ps(_mm256_cvtepu8_epi32(_mm_loadl_epi64((const __m128i *)min))));
+}
 INLINE float row_q4_k(const unsigned char *p, int64_t k, const sct_row8 *x) {
     const int64_t ahead = sct_tune.ahead;
     __m256 sum = _mm256_setzero_ps();
     const __m256i low = _mm256_set1_epi8(15);
     for (int64_t b = 0; b < k / 32; b += 8, p += 144) {
         for (int i = 0; i < 144; i += 64) _mm_prefetch((const char *)(p + ahead + i), _MM_HINT_T0);
-        uint32_t u[3], six = 0x3f3f3f3f, four = 0x0f0f0f0f, two = 0x30303030;
-        memcpy(u, p + 4, 12);
-        const uint32_t scale[2] = {u[0] & six, (u[2] & four) | (u[0] >> 2 & two)};
-        const uint32_t min[2] = {u[1] & six, (u[2] >> 4 & four) | (u[1] >> 2 & two)};
         __m256i s[8];
         for (int i = 0; i < 4; i++) {
             const __m256i v = bytes32(p + 16 + 32 * i);
             s[2 * i] = products(_mm256_and_si256(v, low), bytes32(x->q + 32 * (b + 2 * i)));
             s[2 * i + 1] = products(_mm256_and_si256(_mm256_srli_epi16(v, 4), low), bytes32(x->q + 32 * (b + 2 * i + 1)));
         }
-        const __m256 d = _mm256_broadcastss_ps(_mm_cvtph_ps(_mm_loadu_si16(p)));
-        const __m256 m = _mm256_broadcastss_ps(_mm_cvtph_ps(_mm_loadu_si16(p + 2)));
-        const __m256 ds = _mm256_mul_ps(d, _mm256_cvtepi32_ps(_mm256_cvtepu8_epi32(_mm_loadl_epi64((const __m128i *)scale))));
-        const __m256 ms = _mm256_mul_ps(m, _mm256_cvtepi32_ps(_mm256_cvtepu8_epi32(_mm_loadl_epi64((const __m128i *)min))));
+        __m256 ds, ms;
+        scales_q4_k(p, &ds, &ms);
         sum = _mm256_fmadd_ps(_mm256_cvtepi32_ps(fold(s)), _mm256_mul_ps(ds, _mm256_loadu_ps(x->s + b)), sum);
         sum = _mm256_fnmadd_ps(ms, _mm256_loadu_ps(x->sum + b), sum);
     }
@@ -370,6 +418,29 @@ INLINE float row_q6_k(const unsigned char *p, int64_t k, const sct_row8 *x) {
     return total(sum);
 }
 
+INLINE void rows_q4_k(const unsigned char *p, int64_t k, const sct_row8 *x, int m, float *out) {
+    const int64_t ahead = sct_tune.ahead;
+    const __m256i low = _mm256_set1_epi8(15);
+    __m256 sum[8];
+    for (int r = 0; r < m; r++) sum[r] = _mm256_setzero_ps();
+    for (int64_t b = 0; b < k / 32; b += 8, p += 144) {
+        for (int i = 0; i < 144; i += 64) _mm_prefetch((const char *)(p + ahead + i), _MM_HINT_T0);
+        __m256i w[8];
+        for (int i = 0; i < 4; i++) {
+            const __m256i v = bytes32(p + 16 + 32 * i);
+            w[2 * i] = _mm256_and_si256(v, low), w[2 * i + 1] = _mm256_and_si256(_mm256_srli_epi16(v, 4), low);
+        }
+        __m256 ds, ms;
+        scales_q4_k(p, &ds, &ms);
+        for (int r = 0; r < m; r++) {
+            const __m256 t = _mm256_mul_ps(ds, _mm256_loadu_ps(x[r].s + b));
+            sum[r] = _mm256_fmadd_ps(_mm256_cvtepi32_ps(block_sums(w, &x[r], b, true)), t, sum[r]);
+            sum[r] = _mm256_fnmadd_ps(ms, _mm256_loadu_ps(x[r].sum + b), sum[r]);
+        }
+    }
+    for (int r = 0; r < m; r++) out[r] = total(sum[r]);
+}
+
 bool sct_dot8_known(int type) { return type >= SCT_Q8_0 && type <= SCT_Q5_1; }
 
 float sct_dot8(int type, const void *row, int64_t k, const sct_row8 *x) {
@@ -384,6 +455,34 @@ float sct_dot8(int type, const void *row, int64_t k, const sct_row8 *x) {
     default: return row_q6_k(p, k, x);
     }
 }
+
+#define ROWS_OF(M) \
+    case M: \
+        switch (type) { \
+        case SCT_Q8_0: rows32(SCT_Q8_0, 34, p, k, x, M, out); return; \
+        case SCT_Q4_0: rows32(SCT_Q4_0, 18, p, k, x, M, out); return; \
+        case SCT_Q5_0: rows32(SCT_Q5_0, 22, p, k, x, M, out); return; \
+        case SCT_Q4_1: rows32(SCT_Q4_1, 20, p, k, x, M, out); return; \
+        case SCT_Q5_1: rows32(SCT_Q5_1, 24, p, k, x, M, out); return; \
+        case SCT_Q4_K: rows_q4_k(p, k, x, M, out); return; \
+        default: break; \
+        } \
+        break;
+
+void sct_dots8(int type, const void *row, int64_t k, const sct_row8 *x, int m, float *out) {
+    const unsigned char *p = (const unsigned char *)row;
+    switch (m) {
+        ROWS_OF(2)
+        ROWS_OF(3)
+        ROWS_OF(4)
+        ROWS_OF(5)
+        ROWS_OF(6)
+        ROWS_OF(7)
+        ROWS_OF(8)
+    }
+    for (int r = 0; r < m; r++) out[r] = sct_dot8(type, row, k, &x[r]);
+}
+#define DOTS 1
 
 /* ---- a strip: 16 rows of weights side by side (see below) ---- */
 
@@ -895,5 +994,11 @@ void sct_strip8(int type, const void *w, int64_t bytes, int rows, int64_t k, voi
 }
 void sct_tiles8(int type, const void *strip, int64_t k, const sct_row8 *x, int m, float *y, int64_t ldy) {
     (void)type, (void)strip, (void)k, (void)x, (void)m, (void)y, (void)ldy;
+}
+#endif
+
+#ifndef DOTS
+void sct_dots8(int type, const void *row, int64_t k, const sct_row8 *x, int m, float *out) {
+    for (int r = 0; r < m; r++) out[r] = sct_dot8(type, row, k, &x[r]);
 }
 #endif
