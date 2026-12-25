@@ -401,32 +401,54 @@ sct_tensor sct_t_accumulate(sct_tensor a, sct_tensor b, const sct_loc *loc) {
  * has. */
 
 /* The size of a vector, and how many rows of the result the kernel computes: as many as there are registers for. The
- * columns are two vectors. Where vectors are smaller than 32 bytes but there are 32 of them (ARM), two make one. */
+ * columns are two vectors. Where vectors are smaller than 32 bytes but there are 32 of them (ARM), two make one.
+ * `scepter tune --evolve matmul` tries others: SCT_MR rows, SCT_WIDE vectors of columns, and SCT_STEPS steps in a turn of
+ * the innermost loop. None of them changes a bit of the result. */
 #if defined(__AVX512F__) && defined(__AVX512BW__) && defined(__AVX512VL__)
 #define VEC 64
-#define MR 12
+#define DEFAULT_MR 12
 #elif defined(__AVX2__) || defined(__ARM_NEON)
 #define VEC 32
-#define MR 6
+#define DEFAULT_MR 6
 #else
 #define VEC 16
-#define MR 6
+#define DEFAULT_MR 6
 #endif
-#define NR_F32 (VEC / 2)
-#define NR_F64 (VEC / 4)
+#ifdef SCT_MR
+#define MR SCT_MR
+#else
+#define MR DEFAULT_MR
+#endif
+#ifndef SCT_WIDE
+#define SCT_WIDE 2
+#endif
+#ifndef SCT_STEPS
+#define SCT_STEPS 1
+#endif
+#define NR_F32 (VEC / 4 * SCT_WIDE)
+#define NR_F64 (VEC / 8 * SCT_WIDE)
 /* The sizes of the blocks come from the caches (sct_tune.c). Any size gives the same bits: a sum goes on where the
  * block before it stopped. */
 #define KC sct_tune.depth
 #define MC (MR * sct_tune.rows) /* rows and columns of the result that one task computes */
-#define NC sct_tune.columns
+#define NC (sct_tune.columns < NR_F32 ? NR_F32 : sct_tune.columns / NR_F32 * NR_F32) /* whole strips */
+
+/* One row of b times one column of a, added to all of the result. */
+#define GEMM_STEP(NAME) { \
+    wide_##NAME y[SCT_WIDE]; \
+    memcpy(y, b, sizeof y); \
+    _Pragma("GCC unroll 16") for (int i = 0; i < MR; i++) { \
+        const wide_##NAME x = a[i] - (wide_##NAME){0}; \
+        _Pragma("GCC unroll 4") for (int j = 0; j < SCT_WIDE; j++) r[i][j] += x * y[j]; \
+    } \
+}
 
 #define DEFINE_GEMM(T, NAME, NR) \
     typedef T wide_##NAME __attribute__((vector_size(VEC), aligned(sizeof(T)))); \
     /* The kernel: MR x NR items of c, from k columns and rows. `add`: to what is there already. */ \
     static void micro_##NAME(int64_t k, const T *restrict a, const T *restrict b, T *restrict c, int64_t ldc, \
                              int64_t mr, int64_t nr, bool add) { \
-        enum { L = VEC / sizeof(T) }; \
-        wide_##NAME r[MR][2]; \
+        wide_##NAME r[MR][SCT_WIDE]; \
         T tmp[MR][NR]; \
         const bool all = mr == MR && nr == NR; \
         if (!add) memset(r, 0, sizeof r); \
@@ -437,14 +459,10 @@ sct_tensor sct_t_accumulate(sct_tensor a, sct_tensor b, const sct_loc *loc) {
                 for (int64_t j = 0; j < nr; j++) tmp[i][j] = c[i * ldc + j]; \
             memcpy(r, tmp, sizeof r); \
         } \
-        for (int64_t p = 0; p < k; p++, a += MR, b += NR) { \
-            wide_##NAME b0 = *(const wide_##NAME *)b, b1 = *(const wide_##NAME *)(b + L); \
-            _Pragma("GCC unroll 12") for (int i = 0; i < MR; i++) { \
-                wide_##NAME x = a[i] - (wide_##NAME){0}; \
-                r[i][0] += x * b0; \
-                r[i][1] += x * b1; \
-            } \
-        } \
+        int64_t p = 0; \
+        for (; SCT_STEPS > 1 && p + SCT_STEPS <= k; p += SCT_STEPS) \
+            _Pragma("GCC unroll 8") for (int s = 0; s < SCT_STEPS; s++, a += MR, b += NR) GEMM_STEP(NAME) \
+        for (; p < k; p++, a += MR, b += NR) GEMM_STEP(NAME) \
         if (all) { \
             for (int i = 0; i < MR; i++) memcpy(c + i * ldc, r[i], sizeof r[i]); \
             return; \

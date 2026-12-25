@@ -6,6 +6,7 @@
 
 pub mod heap;
 pub mod lower;
+pub mod profile;
 pub mod sir;
 pub mod validate;
 

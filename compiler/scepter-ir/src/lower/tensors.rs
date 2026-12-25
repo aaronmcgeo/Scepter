@@ -232,6 +232,7 @@ impl<'a> FnLower<'a> {
                 blocks: vec![Block {
                     insts: vec![],
                     term: Term::Unreachable,
+                    origin: None,
                 }],
                 span: e.span,
                 par_body: false,

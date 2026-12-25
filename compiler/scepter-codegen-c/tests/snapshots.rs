@@ -26,6 +26,7 @@ fn c_for(name: &str, text: &str) -> String {
     let options = Options {
         debug_lines: false,
         version: "test".to_string(),
+        profile: None,
     };
     generate(&program, &SourceMap::new(source), &options)
 }

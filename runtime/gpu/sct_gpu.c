@@ -115,7 +115,7 @@ static struct {
     VkQueue queue;
     VkCommandPool commands;
     VkPipelineCache cache;
-    char cache_file[128];
+    char cache_file[1024];
     VkPhysicalDeviceProperties about;
     bool int64, unified;
     uint32_t memory_type;
@@ -933,12 +933,31 @@ static bool choose_device(uint32_t *family) {
 }
 
 /* Compiled pipelines are kept between runs, next to the compiler's own cache when there is one. */
+/* The folder of compiler/scepter-driver/src/cache.rs. */
+static void cache_folder(char *to, size_t size) {
+    static const struct {
+        const char *name, *below;
+    } places[] = {{"SCEPTER_CACHE", ""},
+#ifdef _WIN32
+                  {"LOCALAPPDATA", "/scepter/cache"},
+#endif
+                  {"XDG_CACHE_HOME", "/scepter"},
+                  {"HOME", "/.cache/scepter"}};
+    to[0] = 0;
+    for (size_t i = 0; i < sizeof places / sizeof *places && to[0] == 0; i++) {
+        const char *v = getenv(places[i].name);
+        if (v != NULL && v[0] != 0 && strlen(v) + 32 < size) snprintf(to, size, "%s%s", v, places[i].below);
+    }
+}
+
 static void open_cache(void) {
     char *data = NULL;
     size_t size = 0;
     char id[2 * VK_UUID_SIZE + 1];
     for (size_t i = 0; i < VK_UUID_SIZE; i++) snprintf(id + 2 * i, 3, "%02x", g.about.pipelineCacheUUID[i]);
-    snprintf(g.cache_file, sizeof g.cache_file, ".scepter-build/gpu/%s-%08x.bin", id, g.about.driverVersion);
+    char folder[800];
+    cache_folder(folder, sizeof folder);
+    snprintf(g.cache_file, sizeof g.cache_file, "%s/gpu/%s-%08x.bin", folder, id, g.about.driverVersion);
     FILE *f = fopen(g.cache_file, "rb");
     if (f != NULL) {
         fseek(f, 0, SEEK_END);
@@ -962,7 +981,7 @@ static void save_cache(void) {
     if (data != NULL && vkGetPipelineCacheData(g.device, g.cache, &size, data) == VK_SUCCESS) {
         /* The folder is there only when `scepter run` made it. Write beside, then rename: another program may
          * do the same. */
-        char beside[160];
+        char beside[1100];
         snprintf(beside, sizeof beside, "%s.%p", g.cache_file, (void *)&size);
         FILE *f = fopen(beside, "wb");
         if (f != NULL) {

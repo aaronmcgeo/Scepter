@@ -213,6 +213,7 @@ fn thread_and_merge(f: &mut Func) {
                     Block {
                         insts: Vec::new(),
                         term: Term::Unreachable,
+                        origin: None,
                     },
                 );
                 f.blocks[a].insts.append(&mut tail.insts);

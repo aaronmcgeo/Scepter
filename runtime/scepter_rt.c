@@ -1978,3 +1978,39 @@ void sct_par_for(sct_par_body body, void *const *env, int64_t lo, int64_t hi) {
 #endif
     sct_par_active = 0;
 }
+
+/* ---- counters of a program (scepter build --profile) ---- */
+
+static struct {
+    const char *names, *file;
+    const uint64_t *counts;
+} profile;
+
+/* Runs add up: each is appended, and the compiler adds them. */
+static void profile_write(void) {
+    const char *own = getenv("SCEPTER_PROFILE");
+    const char *name = own != NULL && own[0] != 0 ? own : profile.file;
+    FILE *f = fopen(name, "ab");
+    if (f == NULL) {
+        fprintf(stderr, "scepter: cannot write the profile %s\n", name);
+        return;
+    }
+    fputs("scepter-profile 1\n", f);
+    const uint64_t *c = profile.counts;
+    for (const char *p = profile.names; *p != 0;) {
+        const char *tab = strchr(strchr(p, '\t') + 1, '\t');
+        const long blocks = strtol(tab + 1, NULL, 10);
+        fwrite(p, 1, (size_t)(tab - p), f);
+        for (long i = 0; i < blocks; i++) fprintf(f, "%c%llu", i == 0 ? '\t' : ' ', (unsigned long long)*c++);
+        fputs("\n", f);
+        p = strchr(tab, '\n') + 1;
+    }
+    if (fclose(f) != 0) fprintf(stderr, "scepter: cannot write the profile %s\n", name);
+}
+
+void sct_profile_start(const char *names, const char *file, const uint64_t *counts) {
+    profile.names = names;
+    profile.file = file;
+    profile.counts = counts;
+    atexit(profile_write);
+}

@@ -8,6 +8,7 @@
 //! - `simplify`: constants, dead code, jump threading;
 //! - `ad`: the derivatives that `grad` asks for (docs/grad.md);
 //! - `inline`: small tensor functions into their callers;
+//! - `profile`: how often each part ran the last time (docs/profiles.md);
 //! - `fuse`: chains of tensor operations become kernels;
 //! - `gpu`: the same kernels as compute shaders (docs/gpu.md);
 //! - `rc`, `rc_opt`: reference counting and the passes that remove most of it (docs/memory-model.md);
@@ -21,6 +22,7 @@ pub mod fuse;
 pub mod gpu;
 pub mod inline;
 pub mod loops;
+pub mod profile;
 pub mod rc;
 pub mod rc_opt;
 pub mod report;
@@ -39,6 +41,8 @@ pub struct Options {
     pub memory: bool,
     /// Fuse tensor operations (off: `--no-fuse`, every operation runs the reference code).
     pub fuse: bool,
+    /// The text of a profile (`--use-profile`).
+    pub profile: Option<String>,
 }
 
 pub enum Error {
@@ -46,6 +50,8 @@ pub enum Error {
     Internal(Vec<String>),
     /// The program asks for a derivative that does not exist.
     NoDerivative(Vec<Diagnostic>),
+    /// The profile cannot be used.
+    Profile(String),
 }
 
 impl From<Vec<String>> for Error {
@@ -70,6 +76,11 @@ pub fn run(program: &mut Program, opts: &Options) -> Result<Report, Error> {
         check(program, "differentiation")?;
     }
     inline::drop_unused(program);
+    profile::number(program);
+    let mut found = None;
+    if let Some(text) = &opts.profile {
+        found = Some(profile::read(program, text).map_err(Error::Profile)?);
+    }
     if opts.fuse {
         inline::inline_small(program);
     }
@@ -80,5 +91,8 @@ pub fn run(program: &mut Program, opts: &Options) -> Result<Report, Error> {
     let plain = report::plain_counts(program);
     atom_economy(program, opts.memory);
     check(program, "the memory passes")?;
-    Ok(Report::of(program, plain))
+    let mut report = Report::of(program, plain);
+    report.profile = profile::report(program);
+    report.found = found;
+    Ok(report)
 }

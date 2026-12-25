@@ -249,6 +249,7 @@ pub(crate) fn inline_call(f: &mut Func, b: usize, i: usize, callee: &Func) {
     f.blocks.push(Block {
         insts: rest,
         term: end,
+        origin: f.blocks[b].origin, // it runs as often as what was in front of the call
     });
     if callee.grad_of.is_some() && f.grad_of.is_none() {
         f.grad_of = callee.grad_of.clone();
@@ -346,6 +347,7 @@ pub fn drop_unused(program: &mut Program) {
             f.blocks = vec![Block {
                 insts: vec![],
                 term: Term::Unreachable,
+                origin: None,
             }];
         }
     }

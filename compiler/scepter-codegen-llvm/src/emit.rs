@@ -4,6 +4,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::fmt::Write as _;
 
 use scepter_codegen_c::Helpers;
+use scepter_ir::profile::{Counting, UNKNOWN, Weights, calls};
 use scepter_ir::{Access, Buffer, Builtin, Const, Func, Inst, Ix, LocalId, Program, Term};
 use scepter_sema::Type;
 use scepter_syntax::ast::{BinOp, UnOp};
@@ -11,6 +12,9 @@ use scepter_syntax::modules::SourceMap;
 use scepter_syntax::source::Span;
 
 use crate::layout::{self, Kind, kind, size_align};
+
+/// More than this LLVM could take for a negative number.
+const MOST: u64 = i64::MAX as u64;
 
 pub struct Options {
     pub version: String,
@@ -24,6 +28,8 @@ pub struct Options {
     /// `-march=native`), given to every IR function: LLVM inlines a helper only into a function
     /// with at least its CPU features, and the IR's own code gets them too.
     pub fn_attrs: Option<String>,
+    /// Count how often every block runs (`--profile`).
+    pub profile: Option<Counting>,
 }
 
 pub struct Output {
@@ -37,6 +43,7 @@ pub fn generate(program: &Program, source: &SourceMap, opts: &Options) -> Output
     let copts = scepter_codegen_c::Options {
         debug_lines: false,
         version: opts.version.clone(),
+        profile: None, // the counters are in the IR
     };
     let mut e = Emitter {
         p: program,
@@ -61,6 +68,7 @@ pub fn generate(program: &Program, source: &SourceMap, opts: &Options) -> Output
     }
     e.main();
     let main = std::mem::take(&mut e.body);
+    e.profile_summary();
     e.assert_basics();
 
     let mut ir = String::new();
@@ -510,11 +518,21 @@ impl<'a> Emitter<'a> {
         let (ret, params) = self.signature(f);
         let name = Helpers::func_name(f);
         let attrs = self.attrs();
+        let calls = calls(self.p, f);
+        let cold = if calls == Some(0) { " cold" } else { "" };
+        let entry = calls
+            .filter(|_| !self.near_recursion(f))
+            .map_or(String::new(), |n| {
+                let count = n.min(MOST);
+                let id = self.metadata(&format!("!{{!\"function_entry_count\", i64 {count}}}"));
+                format!(" !prof !{id}")
+            });
         let _ = writeln!(
             self.body,
-            "define {ret} @{name}({}){attrs} {{",
+            "define {ret} @{name}({}){cold}{attrs}{entry} {{",
             params.join(", ")
         );
+        let weights = Weights::new(self.p, f);
         self.start("entry");
         // One slot per local, zeroed (as in C, so a drop of a never-assigned local is a no-op).
         for (i, l) in f.locals.iter().enumerate() {
@@ -598,15 +616,124 @@ impl<'a> Emitter<'a> {
                 .iter()
                 .position(|l| l.blocks.contains(&(bi as u32)))
                 .map_or(String::new(), |k| headers[k].clone());
+            if let Some(id) = block.origin.filter(|_| self.o.profile.is_some()) {
+                let (at, old, new) = (self.t(), self.t(), self.t());
+                self.line(format!(
+                    "{at} = getelementptr inbounds i64, ptr @sct_counts, i64 {id}"
+                ));
+                self.line(format!("{old} = load i64, ptr {at}, align 8"));
+                self.line(format!("{new} = add i64 {old}, 1"));
+                self.line(format!("store i64 {new}, ptr {at}, align 8"));
+            }
             for inst in &block.insts {
                 self.inst(f, inst, &consts, &mut stack_site);
             }
-            self.term(f, &block.term);
+            let ways = weights.as_ref().and_then(|w| w.out_of(bi));
+            self.term(f, &block.term, ways);
         }
         self.body.push_str("}\n\n");
         if f.par_body {
             self.par_trampoline(f);
         }
+    }
+
+    /// Does the function call itself, or one that does? Then LLVM is not told how often it is called: it would inline less of
+    /// the recursion into the caller, because that call happens only once, and `fib` would be 14% slower.
+    fn near_recursion(&self, f: &Func) -> bool {
+        let calls = |f: &'a Func| {
+            f.blocks
+                .iter()
+                .flat_map(|b| &b.insts)
+                .filter_map(|i| match i {
+                    Inst::Call { func, .. } => Some(&self.p.funcs[*func as usize]),
+                    _ => None,
+                })
+        };
+        let Some(f) = self.p.funcs.iter().find(|x| std::ptr::eq(*x, f)) else {
+            return false;
+        };
+        let itself = |f: &'a Func| calls(f).any(|c| std::ptr::eq(c, f));
+        itself(f) || calls(f).any(itself)
+    }
+
+    /// A piece of metadata; the same text has the same number.
+    fn metadata(&mut self, text: &str) -> usize {
+        let line = format!(" = {text}\n");
+        if let Some(at) = self.meta.find(&line)
+            && let Some(id) = self.meta[..at]
+                .rsplit('!')
+                .next()
+                .and_then(|n| n.parse().ok())
+        {
+            return id;
+        }
+        let id = self.next_meta;
+        self.next_meta += 1;
+        let _ = write!(self.meta, "!{id}{line}");
+        id
+    }
+
+    /// From which count on something is hot, and below which it is cold: LLVM decides that for the whole program.
+    fn profile_summary(&mut self) {
+        let mut counts: Vec<u64> = self
+            .p
+            .profile
+            .iter()
+            .filter(|c| **c != UNKNOWN)
+            .map(|c| (*c).min(MOST))
+            .collect();
+        if counts.is_empty() {
+            return;
+        }
+        counts.sort_unstable_by(|a, b| b.cmp(a));
+        let total: u128 = counts.iter().map(|c| u128::from(*c)).sum();
+        let mut steps = Vec::new();
+        let (mut n, mut sum) = (0, 0_u128);
+        for cut in [
+            10_000_u128,
+            100_000,
+            200_000,
+            300_000,
+            400_000,
+            500_000,
+            600_000,
+            700_000,
+            800_000,
+            900_000,
+            950_000,
+            990_000,
+            999_000,
+            999_900,
+            999_990,
+            999_999,
+        ] {
+            while n < counts.len() && sum * 1_000_000 < total * cut {
+                sum += u128::from(counts[n]);
+                n += 1;
+            }
+            let least = counts[n.saturating_sub(1)];
+            steps.push(self.metadata(&format!("!{{i32 {cut}, i64 {least}, i32 {n}}}")));
+        }
+        let entries = self.p.funcs.iter().filter_map(|f| calls(self.p, f));
+        let most_calls = entries.max().unwrap_or(0).min(MOST);
+        let steps: Vec<String> = steps.iter().map(|i| format!("!{i}")).collect();
+        let steps = self.metadata(&format!("!{{{}}}", steps.join(", ")));
+        let mut parts = vec![self.metadata("!{!\"ProfileFormat\", !\"InstrProf\"}")];
+        for (name, value) in [
+            ("TotalCount", u64::try_from(total).unwrap_or(MOST).min(MOST)),
+            ("MaxCount", counts[0]),
+            ("MaxInternalCount", counts[0]),
+            ("MaxFunctionCount", most_calls),
+            ("NumCounts", counts.len() as u64),
+            ("NumFunctions", self.p.funcs.len() as u64),
+        ] {
+            parts.push(self.metadata(&format!("!{{!\"{name}\", i64 {value}}}")));
+        }
+        parts.push(self.metadata(&format!("!{{!\"DetailedSummary\", !{steps}}}")));
+        let parts: Vec<String> = parts.iter().map(|i| format!("!{i}")).collect();
+        let summary = self.metadata(&format!("!{{{}}}", parts.join(", ")));
+        let flag = self.metadata(&format!("!{{i32 1, !\"ProfileSummary\", !{summary}}}"));
+        let _ = writeln!(self.meta, "!llvm.module.flags = !{{!{flag}}}");
     }
 
     fn main(&mut self) {
@@ -621,6 +748,30 @@ impl<'a> Emitter<'a> {
         );
         self.line("call void @sct_rt_init(i32 %argc, ptr %argv)");
         self.line("store i64 1, ptr @sct_depth, align 8"); // `main` is the first call
+        if let Some(profile) = &self.o.profile {
+            let (names, file) = (profile.names.clone(), profile.file.clone());
+            self.declare("declare void @sct_profile_start(ptr, ptr, ptr)");
+            let n = self.p.counters().max(1);
+            let _ = writeln!(
+                self.consts,
+                "@sct_counts = internal global [{n} x i64] zeroinitializer, align 8"
+            );
+            for (name, text) in [("sct_names", names), ("sct_file", file)] {
+                let bytes: String = text
+                    .bytes()
+                    .chain([0])
+                    .map(|b| format!("\\{b:02X}"))
+                    .collect();
+                let _ = writeln!(
+                    self.consts,
+                    "@{name} = private constant [{} x i8] c\"{bytes}\"",
+                    text.len() + 1
+                );
+            }
+            self.line(
+                "call void @sct_profile_start(ptr @sct_names, ptr @sct_file, ptr @sct_counts)",
+            );
+        }
         if let Some(init) = self.p.init {
             let name = Helpers::func_name(&self.p.funcs[init as usize]);
             self.line(format!("call void @{name}()"));
@@ -1467,7 +1618,19 @@ impl<'a> Emitter<'a> {
 
     // ---- terminators ----
 
-    fn term(&mut self, f: &Func, term: &Term) {
+    /// `ways`: how often each way out was taken in the profile.
+    fn term(&mut self, f: &Func, term: &Term, ways: Option<Vec<u64>>) {
+        let prof = ways.map_or(String::new(), |w| {
+            // LLVM wants 32 bits. A way that was never taken gets 0, one that was taken at least 1.
+            let shrink = w.iter().max().copied().unwrap_or(0) / u64::from(u32::MAX) + 1;
+            let mut all: Vec<u64> = w.iter().map(|c| c.div_ceil(shrink)).collect();
+            if matches!(term, Term::Switch { .. }) {
+                all.rotate_right(1); // there the default comes first
+            }
+            let list: Vec<String> = all.iter().map(|c| format!("i32 {c}")).collect();
+            let id = self.metadata(&format!("!{{!\"branch_weights\", {}}}", list.join(", ")));
+            format!(", !prof !{id}")
+        });
         match term {
             Term::Jump(b) => self.line(format!("br label %b{b}")),
             Term::Branch {
@@ -1479,7 +1642,7 @@ impl<'a> Emitter<'a> {
                 let c = self.t();
                 self.line(format!("{c} = icmp ne i8 {v}, 0"));
                 self.line(format!(
-                    "br i1 {c}, label %b{then_block}, label %b{else_block}"
+                    "br i1 {c}, label %b{then_block}, label %b{else_block}{prof}"
                 ));
             }
             Term::Switch {
@@ -1494,7 +1657,7 @@ impl<'a> Emitter<'a> {
                     .map(|(k, b)| format!("{it} {k}, label %b{b}"))
                     .collect();
                 self.line(format!(
-                    "switch {it} {v}, label %b{default} [ {} ]",
+                    "switch {it} {v}, label %b{default} [ {} ]{prof}",
                     arms.join(" ")
                 ));
             }

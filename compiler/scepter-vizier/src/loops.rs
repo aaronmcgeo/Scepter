@@ -418,7 +418,11 @@ fn apply(f: &mut Func, header: BlockId, plan: Plan) {
             .collect();
         let mut term = old.term.clone();
         redirect(&mut term, &map);
-        copy.push(Block { insts, term });
+        copy.push(Block {
+            insts,
+            term,
+            origin: old.origin,
+        });
     }
     f.blocks.extend(copy);
 
@@ -446,6 +450,7 @@ fn apply(f: &mut Func, header: BlockId, plan: Plan) {
             then_block: map[&header],
             else_block: header,
         },
+        origin: None,
     });
     // Every way into the loop goes through the guard.
     let into = HashMap::from([(header, guard)]);

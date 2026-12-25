@@ -121,6 +121,25 @@ static double number(const char *text, const char *name, double other) {
     return end == at + strlen(key) || v != v || v < 0 || v > 1e15 ? other : v;
 }
 
+/* What `scepter tune --evolve` found is built into the program; while it searches, the sizes come from SCEPTER_SETTINGS,
+ * for example "depth=256,rows=2". */
+static void from_search(void) {
+#ifdef SCT_SET_DEPTH
+    sct_tune.depth = SCT_SET_DEPTH;
+    sct_tune.rows = SCT_SET_ROWS;
+    sct_tune.columns = SCT_SET_COLUMNS;
+#endif
+    const char *text = getenv("SCEPTER_SETTINGS");
+    if (text == NULL) return;
+    int64_t *const to[] = {&sct_tune.depth, &sct_tune.rows, &sct_tune.columns};
+    static const char *const names[] = {"depth=", "rows=", "columns="};
+    static const int64_t least[] = {32, 1, 32}, most[] = {8192, 1024, 8192};
+    for (int i = 0; i < 3; i++) {
+        const char *at = strstr(text, names[i]);
+        if (at != NULL) *to[i] = between(strtoll(at + strlen(names[i]), NULL, 10), least[i], most[i]);
+    }
+}
+
 /* False: there is no file for this processor. Whatever somebody writes into it, the sizes stay possible. */
 static bool from_file(void) {
     letter path[PATH];
@@ -469,6 +488,7 @@ SCT_BASELINE __attribute__((constructor)) static void start(void) {
     kernels = built;
     from_caches(built);
     from_file();
+    from_search();
     sct_tune_run = tune;
     sct_tune_get = setting;
     const char *wish = getenv("SCEPTER_VERBOSE");

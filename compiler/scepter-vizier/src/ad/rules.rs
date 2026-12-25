@@ -130,6 +130,7 @@ impl Ad<'_> {
             self.back[b] = Block {
                 insts: vec![Inst::Copy { dst, src }],
                 term: Term::Jump(id(after)),
+                origin: None,
             };
         }
         self.cur = after;

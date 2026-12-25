@@ -1,11 +1,11 @@
 //! From generated C to an executable: write the files, call the C compiler, cache the result.
 //!
-//! Everything lives in `.scepter-build/<hash>/` (ignored by git). The hash covers the generated C,
+//! Everything lives in `<cache>/<hash>/` (cache.rs). The hash covers the generated C,
 //! the runtime, the compiler version, the C compiler and every flag, so an unchanged program is not
 //! rebuilt, and a changed anything is.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -14,7 +14,9 @@ use scepter_codegen_c::{
     DISPATCH_FILE, GPU_FILES, LEVEL_FILES, RUNTIME_C, RUNTIME_H, TENSOR_FILES, runtime_text,
 };
 
+use crate::cache;
 use crate::cc::{CCompiler, CcKind};
+use crate::evolve;
 
 /// How the program is compiled by the C compiler.
 #[derive(Clone, Debug, Default)]
@@ -133,6 +135,28 @@ pub fn build(
     lto: bool,
     tensors: Option<&Tensors>,
 ) -> Result<Built, String> {
+    // Somebody may empty the cache at any time, also in the middle of this: then everything is made again.
+    for _ in 0..2 {
+        match build_once(sources, cc, mode, version, verbose, lto, tensors) {
+            Err(e) if e == GONE => {}
+            done => return done,
+        }
+    }
+    build_once(sources, cc, mode, version, verbose, lto, tensors)
+}
+
+/// The error for files that were there a moment ago.
+const GONE: &str = "files disappeared from the cache while they were used";
+
+fn build_once(
+    sources: &[(&str, &str)],
+    cc: &CCompiler,
+    mode: &Mode,
+    version: &str,
+    verbose: bool,
+    lto: bool,
+    tensors: Option<&Tensors>,
+) -> Result<Built, String> {
     if cc.kind == CcKind::Msvc {
         return Err(
             "the Microsoft compiler `cl` is not supported yet; use clang, gcc or `zig cc` \
@@ -169,7 +193,7 @@ pub fn build(
     let cc_id = cc.describe();
     if tensors.is_some_and(|t| t.gpu) {
         // Programs keep the compiled shaders here between runs, if the folder is there.
-        let _ = fs::create_dir_all(".scepter-build/gpu");
+        let _ = fs::create_dir_all(cache::root().join("gpu"));
     }
     let header = runtime_text("scepter_rt.h", RUNTIME_H);
     let runtime = runtime_text("scepter_rt.c", RUNTIME_C);
@@ -181,6 +205,13 @@ pub fn build(
         .map(|&(name, text)| (name, runtime_text(name, text)))
         .collect();
     let tensor_files: Vec<(&str, &str)> = tensor_text.iter().map(|(n, t)| (*n, &**t)).collect();
+    // What `scepter tune --evolve` has found on this computer; not for a program that goes to others.
+    let kernel_flags = if mode.portable || tensors.is_none() {
+        Vec::new()
+    } else {
+        evolve::found(version)
+    };
+    let kernel_text = kernel_flags.join(" ");
     let mut parts: Vec<&[u8]> = Vec::new();
     for (name, text) in sources {
         parts.push(name.as_bytes());
@@ -189,6 +220,7 @@ pub fn build(
     if let Some(t) = tensors {
         parts.push(t.kernels.as_deref().unwrap_or("").as_bytes());
         parts.extend(tensor_files.iter().map(|(_, text)| text.as_bytes()));
+        parts.push(kernel_text.as_bytes());
     }
     parts.extend([
         header.as_bytes(),
@@ -199,9 +231,11 @@ pub fn build(
     let flag_text = [flags.join(" "), link_flags.join(" ")].join(" ");
     parts.push(flag_text.as_bytes());
     let hash = fnv1a(&parts);
-    let dir = Path::new(".scepter-build").join(format!("{hash:016x}"));
+    let root = cache::root();
+    let dir = root.join(format!("{hash:016x}"));
     let exe = dir.join(format!("prog{}", exe_suffix()));
     if exe.is_file() {
+        cache::touch(&dir);
         if verbose {
             eprintln!("scepter: using the cached build {}", dir.display());
         }
@@ -282,7 +316,12 @@ pub fn build(
             // Of the kernels of the program there is a file without a level too: what describes them.
             if levels.is_none() || !has_levels || file.0 == "kernels.c" {
                 let release = || format!("-DSCT_VERSION=\"{version}\"");
-                job(&[], (file.0 == "sct_tune.c").then(release));
+                let own: Vec<&str> = if ["sct_tune.c", "sct_kernels.c"].contains(&file.0) {
+                    kernel_flags.iter().map(String::as_str).collect()
+                } else {
+                    Vec::new()
+                };
+                job(&own, (file.0 == "sct_tune.c").then(release));
             }
         }
     }
@@ -337,6 +376,9 @@ pub fn build(
     let output = run_quiet(&mut cmd)?;
     if !output.status.success() {
         let _ = fs::remove_file(&exe);
+        if objects.iter().any(|o| !o.is_file()) {
+            return Err(GONE.to_string());
+        }
         return Err(format!(
             "the C compiler rejected the generated code (a compiler bug). Output:\n{}{}\nThe generated file is {}",
             String::from_utf8_lossy(&output.stdout),
@@ -345,6 +387,8 @@ pub fn build(
                 .display()
         ));
     }
+    cache::touch(&dir);
+    cache::tidy(&root);
     Ok(Built {
         exe,
         dir,
@@ -407,10 +451,11 @@ fn object(
     let mut parts = vec![text.as_bytes(), cc_id.as_bytes(), flags.as_bytes()];
     parts.extend(headers.iter().map(|(_, h)| h.as_bytes()));
     let hash = fnv1a(&parts);
-    let dir = Path::new(".scepter-build").join(format!("rt-{hash:016x}"));
+    let dir = cache::root().join(format!("rt-{hash:016x}"));
     let file = format!("{}.o", name.trim_end_matches(".c"));
     let object = dir.join(&file);
     if object.is_file() {
+        cache::touch(&dir);
         return Ok(object);
     }
     // Several compilers may get here at once: each writes files of its own, and the rename is the
@@ -428,6 +473,9 @@ fn object(
     }
     let output = run_quiet(&mut cmd)?;
     if !output.status.success() {
+        if !own.join(name).is_file() {
+            return Err(GONE.to_string());
+        }
         return Err(format!(
             "the C compiler rejected {name} (a compiler bug). Output:
 {}{}",
@@ -436,9 +484,14 @@ fn object(
         ));
     }
     if fs::rename(own.join(&file), &object).is_err() && !object.is_file() {
-        return Err(format!("cannot write {}", object.display()));
+        return Err(if own.is_dir() {
+            format!("cannot write {}", object.display())
+        } else {
+            GONE.to_string()
+        });
     }
     let _ = fs::remove_dir_all(&own);
+    cache::touch(&dir);
     Ok(object)
 }
 

@@ -16,7 +16,9 @@
 //! (101 is a bug in the compiler itself.)
 
 mod build;
+mod cache;
 mod cc;
+mod evolve;
 mod format;
 
 use std::fs;
@@ -62,7 +64,7 @@ const USAGE: &str =
        scepter fmt <files or folders> [--check]
        scepter lsp
        scepter model-info <model.gguf or model.safetensors>
-       scepter tune
+       scepter tune [--evolve matmul [--seconds N]]
        scepter --version
 
 options:
@@ -75,6 +77,9 @@ options:
   --debug-lines      put #line directives in the C, so errors point into the .scep file
   --no-rc-opt        reference counting without the Atom Economy optimizations (for comparison)
   --no-fuse          run every tensor operation on its own, with the reference code
+  --profile          `build`, `run`: the program counts what runs how often, and writes that to <file>.profile
+  --use-profile      use these counts, to make the program faster (docs/profiles.md)
+  --profile-file <path>  for both: another file
   --vizier-report    print what Vizier, the optimizer, did to each function
   --gpu-report       `run`: at the end, say what the GPU did, and how many bytes were copied
   --backend <c|llvm> the code generator (default: llvm when the C compiler is clang, else c;
@@ -94,6 +99,13 @@ struct Options {
     release: bool,
     unchecked: bool,
     portable: bool,
+    /// Count how often every part of the program runs, or use what was counted.
+    profile: bool,
+    use_profile: bool,
+    profile_file: Option<String>,
+    /// `tune --evolve <kernel>`, and for how long.
+    evolve: Option<String>,
+    seconds: Option<String>,
     keep_c: bool,
     debug_lines: bool,
     no_rc_opt: bool,
@@ -130,6 +142,8 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
             "--release" => opts.release = true,
             "--unchecked" => opts.unchecked = true,
             "--portable" => opts.portable = true,
+            "--profile" => opts.profile = true,
+            "--use-profile" => opts.use_profile = true,
             "--keep-c" => opts.keep_c = true,
             "--debug-lines" => opts.debug_lines = true,
             "--no-rc-opt" => opts.no_rc_opt = true,
@@ -147,15 +161,17 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
                 }
                 opts.backend = Some(value.clone());
             }
-            "--cc" | "-o" => {
+            "--cc" | "-o" | "--profile-file" | "--evolve" | "--seconds" => {
                 i += 1;
                 let value = args
                     .get(i)
                     .ok_or_else(|| format!("`{arg}` needs a value"))?;
-                if arg == "-o" {
-                    opts.output = Some(value.clone());
-                } else {
-                    opts.cc = Some(value.clone());
+                match arg {
+                    "-o" => opts.output = Some(value.clone()),
+                    "--cc" => opts.cc = Some(value.clone()),
+                    "--evolve" => opts.evolve = Some(value.clone()),
+                    "--seconds" => opts.seconds = Some(value.clone()),
+                    _ => opts.profile_file = Some(value.clone()),
                 }
             }
             a if a.starts_with("--cc=") => opts.cc = Some(a["--cc=".len()..].to_string()),
@@ -176,6 +192,15 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
     }
     if opts.check {
         return Err("`--check` belongs to `fmt`".to_string());
+    }
+    if opts.profile && opts.use_profile {
+        return Err("use either `--profile` or `--use-profile`".to_string());
+    }
+    if opts.profile_file.is_some() && !opts.profile && !opts.use_profile {
+        return Err("`--profile-file` needs `--profile` or `--use-profile`".to_string());
+    }
+    if positional != ["tune"] && (opts.evolve.is_some() || opts.seconds.is_some()) {
+        return Err("`--evolve` and `--seconds` belong to `tune`".to_string());
     }
     if positional == ["tune"] {
         opts.command = "tune".to_string();
@@ -247,6 +272,16 @@ fn main() -> ExitCode {
 }
 
 fn run(opts: &Options) -> u8 {
+    if let Some(kernel) = &opts.evolve {
+        let seconds = opts.seconds.as_deref().unwrap_or("180");
+        return match seconds.parse() {
+            Ok(s) if s <= 86_400 => evolve::run(kernel, s, VERSION),
+            _ => {
+                eprintln!("error: `--seconds` needs a number of seconds, at most 86400");
+                EXIT_USAGE
+            }
+        };
+    }
     if opts.command == "fmt" {
         return format::run(&opts.paths, opts.check);
     }
@@ -317,17 +352,51 @@ fn run(opts: &Options) -> u8 {
     }
 
     let mut program = scepter_ir::lower(&module, &checked);
+    let profile_file = opts.profile_file.clone().unwrap_or_else(|| {
+        let name = std::path::Path::new(&opts.file);
+        name.with_extension("profile").display().to_string()
+    });
+    let profile = if opts.use_profile {
+        match fs::read_to_string(&profile_file) {
+            Ok(text) => Some(text),
+            Err(e) => {
+                eprintln!(
+                    "error: cannot read the profile {profile_file}: {e}\n\
+                     A program built with `--profile` writes it when it runs."
+                );
+                return EXIT_USAGE;
+            }
+        }
+    } else {
+        None
+    };
     let vizier = scepter_vizier::Options {
         memory: !opts.no_rc_opt,
         fuse: !opts.no_fuse,
+        profile,
     };
     let report = match scepter_vizier::run(&mut program, &vizier) {
         Ok(r) => r,
         Err(scepter_vizier::Error::NoDerivative(d)) => return compile_errors(&d, &smap),
+        Err(scepter_vizier::Error::Profile(why)) => {
+            eprintln!("error: {profile_file}: {why}");
+            return EXIT_USAGE;
+        }
         Err(scepter_vizier::Error::Internal(problems)) => {
             return internal_error("the optimizer (Vizier) failed", &problems);
         }
     };
+    if let Some((found, ran)) = report.found
+        && (found < ran || opts.verbose)
+    {
+        eprintln!(
+            "scepter: {found} of the {ran} functions that ran are still as they were in {profile_file}"
+        );
+    }
+    let counting = opts.profile.then(|| scepter_ir::profile::Counting {
+        names: scepter_vizier::profile::names(&program),
+        file: profile_file.clone(),
+    });
     if opts.vizier_report {
         eprint!("{report}");
         if opts.command == "check" && !opts.dump_sir {
@@ -342,6 +411,7 @@ fn run(opts: &Options) -> u8 {
     let c_options = CodegenOptions {
         debug_lines: opts.debug_lines,
         version: VERSION.to_string(),
+        profile: counting.clone(),
     };
     let c_source = generate(&program, &smap, &c_options);
     if opts.command == "emit-c" {
@@ -361,7 +431,7 @@ fn run(opts: &Options) -> u8 {
         Err(msg) => {
             if opts.command == "emit-llvm" {
                 // Printing the IR needs no compiler (the module just has no target triple).
-                let ir = llvm_output(&program, &smap, opts, None, None);
+                let ir = llvm_output(&program, &smap, opts, None, None, counting);
                 print!("{}", ir.ir);
                 return EXIT_OK;
             }
@@ -403,8 +473,16 @@ fn run(opts: &Options) -> u8 {
     } else {
         None
     };
-    let llvm = (backend == "llvm" || opts.command == "emit-llvm")
-        .then(|| llvm_output(&program, &smap, opts, Some(target.clone()), fn_attrs));
+    let llvm = (backend == "llvm" || opts.command == "emit-llvm").then(|| {
+        llvm_output(
+            &program,
+            &smap,
+            opts,
+            Some(target.clone()),
+            fn_attrs,
+            counting,
+        )
+    });
     if opts.command == "emit-llvm" {
         print!("{}", llvm.as_ref().map_or("", |o| o.ir.as_str()));
         return EXIT_OK;
@@ -477,6 +555,7 @@ fn llvm_output(
     opts: &Options,
     triple: Option<String>,
     fn_attrs: Option<String>,
+    profile: Option<scepter_ir::profile::Counting>,
 ) -> scepter_codegen_llvm::Output {
     let lo = scepter_codegen_llvm::Options {
         version: VERSION.to_string(),
@@ -484,6 +563,7 @@ fn llvm_output(
         unchecked: opts.unchecked,
         triple: triple.filter(|t| !t.is_empty()),
         fn_attrs,
+        profile,
     };
     scepter_codegen_llvm::generate(program, smap, &lo)
 }

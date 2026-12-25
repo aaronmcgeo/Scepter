@@ -126,6 +126,7 @@ fn one(program: &mut Program, g: FuncId) -> Res<()> {
         f.blocks[0] = Block {
             insts: vec![],
             term: Term::Jump(moved),
+            origin: None,
         };
     }
     f.name = target.name;
@@ -1038,6 +1039,7 @@ impl<'p> Ad<'p> {
         self.back.push(Block {
             insts: vec![],
             term: Term::Unreachable,
+            origin: None,
         });
         self.back.len() - 1
     }
@@ -1172,6 +1174,7 @@ impl<'p> Ad<'p> {
             vec![Block {
                 insts,
                 term: Term::Return(Some(result)),
+                origin: None,
             }]
         };
         let locals = std::mem::replace(&mut self.f.locals, outer);
@@ -1288,7 +1291,11 @@ impl<'p> Ad<'p> {
                 }
                 t => t,
             };
-            blocks.push(Block { insts, term });
+            blocks.push(Block {
+                insts,
+                term,
+                origin: None,
+            });
         }
         blocks.append(&mut self.back);
         self.f.blocks = blocks;
@@ -1348,7 +1355,11 @@ impl Counter {
         start.extend([int(k, 0), int(one, 1)]);
         let mut body = body;
         body.push(binary(k, BinOp::Add, one));
-        let block = |insts, term| Block { insts, term };
+        let block = |insts, term| Block {
+            insts,
+            term,
+            origin: None,
+        };
         let test = Term::Branch {
             cond: go,
             then_block: 2,

@@ -1,0 +1,59 @@
+# One variant of a kernel, for `scepter tune --evolve` (evolve.rs): is it right, and how fast is it?
+
+import orb
+from std import time
+
+
+## The product, number by number, in f64: what every variant has to agree with.
+def plain(a: list[f32], b: list[f32], m: i64, k: i64, n: i64) -> list[f64]:
+    out: list[f64] = []
+    for i in range(m):
+        for j in range(n):
+            sum = 0.0
+            for p in range(k):
+                sum += f64(a[i * k + p]) * f64(b[p * n + j])
+            out.append(sum)
+    return out
+
+
+## Every way through the kernel: whole tiles and rests, more than one block, few rows.
+def is_right(m: i64, k: i64, n: i64) -> bool:
+    a = orb.randn(m + k, m, k)
+    b = orb.randn(n + k, k, n)
+    have = (a @ b).flatten().tolist()
+    want = plain(a.flatten().tolist(), b.flatten().tolist(), m, k, n)
+    # The same numbers for every variant, to the last digit: the driver compares this line.
+    print(have)
+    for i in range(len(want)):
+        if abs(f64(have[i]) - want[i]) > 0.0002:
+            return False
+    return True
+
+
+def speed(side: i64) -> f64:
+    a = orb.randn(1, side, side)
+    b = orb.randn(2, side, side)
+    best = 0.0
+    c = a @ b
+    for _ in range(4):
+        count = 0
+        w = time.stopwatch()
+        while w.elapsed_ms() < 25.0:
+            c = a @ b
+            count += 1
+        best = max(best, 2.0 * f64(side * side * side) * f64(count) / w.elapsed_ms() / 1.0e6)
+    if c[0][0].item() == 12345.0:
+        print("never")
+    return best
+
+
+def main():
+    right = True
+    for s in [[7, 9, 5], [50, 61, 47], [97, 1100, 33], [24, 96, 96], [100, 130, 70]]:
+        right = is_right(s[0], s[1], s[2]) and right
+    print("right" if right else "wrong")
+    # As in `scepter tune`: a size that is best for large matrices can be bad for smaller ones.
+    product = 1.0
+    for side in [256, 512, 1024]:
+        product *= speed(side)
+    print(product ** (1.0 / 3.0))

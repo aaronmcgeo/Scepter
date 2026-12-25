@@ -47,6 +47,10 @@ pub struct FuncReport {
 
 pub struct Report {
     pub funcs: Vec<FuncReport>,
+    /// The functions that ran most, as text.
+    pub profile: String,
+    /// With a profile: how many of the functions that ran are still the same, and how many ran.
+    pub found: Option<(usize, usize)>,
 }
 
 impl Report {
@@ -76,12 +80,15 @@ impl Report {
         });
         Report {
             funcs: funcs.collect(),
+            profile: String::new(),
+            found: None,
         }
     }
 }
 
 impl fmt::Display for Report {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(out, "{}", self.profile)?;
         writeln!(out, "Vizier report")?;
         let mut quiet = 0;
         for f in &self.funcs {

@@ -13,7 +13,8 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
 
-use scepter_ir::{Buffer, Builtin, Const, Func, FuncId, Inst, Ix, LocalId, Program, Term};
+use scepter_ir::profile::Weights;
+use scepter_ir::{Block, Buffer, Builtin, Const, Func, FuncId, Inst, Ix, LocalId, Program, Term};
 use scepter_sema::{Prim, Type};
 use scepter_syntax::ast::{BinOp, UnOp};
 use scepter_syntax::modules::SourceMap;
@@ -28,6 +29,8 @@ pub struct Options {
     pub debug_lines: bool,
     /// The version of the compiler, for the header comment.
     pub version: String,
+    /// Count how often every block runs (`--profile`).
+    pub profile: Option<scepter_ir::profile::Counting>,
 }
 
 /// Generate the C program.
@@ -137,6 +140,7 @@ impl<'a> Gen<'a> {
         self.emit_locs(&mut out);
         self.emit_globals(&mut out);
         self.emit_prototypes(&mut out);
+        self.emit_counters(&mut out);
         out.push_str(&formatters.0);
         out.push_str(&functions);
         out.push_str(&formatters.1);
@@ -893,10 +897,34 @@ impl<'a> Gen<'a> {
         }
     }
 
+    /// The counters of a program that counts, in front of the functions.
+    fn emit_counters(&self, out: &mut String) {
+        if self.opts.profile.is_some() {
+            let _ = writeln!(
+                out,
+                "static uint64_t sct_counts[{}];\n",
+                self.p.counters().max(1)
+            );
+        }
+    }
+
     fn emit_main(&self, out: &mut String) {
         out.push_str(
             "int main(int argc, char **argv) {\n    sct_rt_init(argc, argv);\n    sct_depth = 1; /* `main` is the first call */\n",
         );
+        if let Some(p) = &self.opts.profile {
+            let line = |l: &str| format!("        {}", c_string(format!("{l}\n").as_bytes()));
+            let mut names: Vec<String> = p.names.lines().map(line).collect();
+            if names.is_empty() {
+                names.push("        \"\"".to_string());
+            }
+            let _ = writeln!(
+                out,
+                "    sct_profile_start(\n{},\n        {}, sct_counts);",
+                names.join("\n"),
+                c_string(p.file.as_bytes())
+            );
+        }
         if let Some(init) = self.p.init {
             let _ = writeln!(
                 out,
@@ -1008,6 +1036,7 @@ impl<'a> Gen<'a> {
         }
 
         let single_consts = single_def_consts(f);
+        let weights = Weights::new(self.p, f);
         let mut kernels = String::new();
         for (bi, block) in f.blocks.iter().enumerate() {
             if let Some(k) = f
@@ -1026,12 +1055,15 @@ impl<'a> Gen<'a> {
             if targets[bi] {
                 let _ = writeln!(out, "b{bi}:;");
             }
+            if let Some(line) = self.counter(block) {
+                let _ = writeln!(out, "    {line}");
+            }
             for inst in &block.insts {
                 for line in self.emit_inst(f, inst, &single_consts) {
                     let _ = writeln!(out, "    {line}");
                 }
             }
-            for line in self.emit_term(f, &block.term) {
+            for line in self.emit_term(f, bi, weights.as_ref()) {
                 let _ = writeln!(out, "    {line}");
             }
         }
@@ -1115,12 +1147,15 @@ impl<'a> Gen<'a> {
         );
         for b in &l.blocks {
             let _ = writeln!(kernel, "b{b}:;");
+            if let Some(line) = self.counter(&f.blocks[*b as usize]) {
+                let _ = writeln!(kernel, "    {line}");
+            }
             for i in &f.blocks[*b as usize].insts {
                 for line in self.emit_inst(f, i, consts) {
                     let _ = writeln!(kernel, "    {line}");
                 }
             }
-            for line in self.emit_term(f, &f.blocks[*b as usize].term) {
+            for line in self.emit_term(f, *b as usize, None) {
                 let _ = writeln!(kernel, "    {line}");
             }
         }
@@ -1142,8 +1177,22 @@ impl<'a> Gen<'a> {
         (kernel, call)
     }
 
-    fn emit_term(&mut self, f: &Func, term: &Term) -> Vec<String> {
+    /// In a program that counts: this block runs once more.
+    fn counter(&self, block: &Block) -> Option<String> {
+        let id = block.origin.filter(|_| self.opts.profile.is_some())?;
+        Some(format!("sct_counts[{id}]++;"))
+    }
+
+    /// `weights`: how often the ways out were taken in the profile.
+    fn emit_term(&mut self, f: &Func, b: usize, weights: Option<&Weights>) -> Vec<String> {
         let n = |l: &LocalId| Self::local_name(f, *l);
+        let term = &f.blocks[b].term;
+        let ways = weights.and_then(|w| w.out_of(b));
+        let test = |cond: &LocalId| match ways.as_deref() {
+            Some([yes, no]) if yes / 8 > *no => format!("SCT_LIKELY({})", n(cond)),
+            Some([yes, no]) if no / 8 > *yes => format!("SCT_UNLIKELY({})", n(cond)),
+            _ => n(cond),
+        };
         match term {
             Term::Jump(b) => vec![format!("goto b{b};")],
             Term::Branch {
@@ -1151,7 +1200,7 @@ impl<'a> Gen<'a> {
                 then_block,
                 else_block,
             } => vec![
-                format!("if ({}) goto b{then_block};", n(cond)),
+                format!("if ({}) goto b{then_block};", test(cond)),
                 format!("goto b{else_block};"),
             ],
             Term::Switch {

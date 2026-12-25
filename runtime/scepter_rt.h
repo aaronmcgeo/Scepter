@@ -238,6 +238,9 @@ static inline void sct_drop_cyc(sct_obj *o) {
 
 /* Debug builds: at the end of `main`, report every object still alive and exit with 71. */
 void sct_rt_exit(void);
+/* A program from `scepter build --profile`: write `counts` when it ends, to the file SCEPTER_PROFILE or `file`. `names` has a
+ * line for every function: its name, a hash, and how many counters it has. */
+void sct_profile_start(const char *names, const char *file, const uint64_t *counts);
 
 /* Statistics for docs/atom-economy-report.md (debug builds count, release builds do not). */
 extern uint64_t sct_stat_allocs, sct_stat_frees, sct_stat_reuses, sct_stat_live, sct_stat_peak;

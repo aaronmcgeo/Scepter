@@ -449,6 +449,16 @@ pub enum Term {
 pub struct Block {
     pub insts: Vec<Inst>,
     pub term: Term,
+    /// The counter of this block (`Program::counted`). Copies of a block, from inlining for example, have the same one.
+    pub origin: Option<u32>,
+}
+
+/// A function whose blocks have counters, as a profile knows it: with the same name and hash it is the same code.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Counted {
+    pub name: String,
+    pub hash: u64,
+    pub blocks: u32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -526,6 +536,22 @@ pub struct Program {
     pub init: Option<FuncId>,
     pub main: FuncId,
     pub kernels: Vec<Kernel>,
+    /// The functions whose blocks have counters; the first block of the first one has number 0 (scepter_vizier::profile).
+    pub counted: Vec<Counted>,
+    /// How often every counter was reached in a run of the program; empty: nobody measured that.
+    pub profile: Vec<u64>,
+}
+
+impl Program {
+    /// How many counters there are.
+    pub fn counters(&self) -> u32 {
+        self.counted.iter().map(|c| c.blocks).sum()
+    }
+
+    /// How often this block ran, if that was measured.
+    pub fn count(&self, block: &Block) -> Option<u64> {
+        self.profile.get(block.origin? as usize).copied()
+    }
 }
 
 // ---- the text form (`--dump-sir`) ----

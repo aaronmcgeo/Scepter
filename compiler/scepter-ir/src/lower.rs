@@ -228,6 +228,8 @@ impl<'a> Lowering<'a> {
             init,
             main,
             kernels: vec![],
+            counted: Vec::new(),
+            profile: Vec::new(),
         }
     }
 }
@@ -376,6 +378,7 @@ impl<'a> FnLower<'a> {
                 .map(|(insts, term)| Block {
                     insts,
                     term: term.unwrap_or(Term::Unreachable),
+                    origin: None,
                 })
                 .collect(),
             span,
