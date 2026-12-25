@@ -34,6 +34,10 @@ All notable changes to Scepter. Versions follow [Semantic Versioning](https://se
 - **Guessing ahead** (speculative decoding, docs/llm/speculative.md): `Session.guess_with(small)`, and `--draft` in the chat. A small model guesses
   the next tokens and the large one checks several at once: 1.6 times as fast for SmolLM2 1.7B, 1.5 for 360M and 1.2 for Qwen2.5 1.5B on an i3-1215U, with exactly the same text at
   temperature 0 and the same probabilities at any other.
+- **Models of which only a part is computed** (docs/llm/sparse.md): mixtures of experts (Granite 3.1 1B-A400M), and models whose neurons are mostly
+  silent (ProSparse-MiniCPM-1B). Writing is 2.9 times as fast as with all experts, and 1.3 to 1.4 times as fast as with all
+  neurons. With the experts, Scepter reads a prompt 2.1 to 2.6 times as fast as llama.cpp and writes 6% slower.
+- Tokenizers of the GPT-2 and SentencePiece kinds; the chat formats of Granite and MiniCPM; GGUF files whose tensors all have four dimensions.
 - Early exit (docs/llm/early-exit.md), off by default: `Session.exit_early`. It changes the text, and is not worth it with the models tried.
 
 ### Fixed

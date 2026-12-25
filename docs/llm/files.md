@@ -56,7 +56,7 @@ program; it returns `Err` with one of these:
 | E0602 | not a model file, or a version or byte order that is not supported |
 | E0603 | the file is damaged; the message says where |
 | E0604 | a tensor has a format that is not supported |
-| E0605 | the architecture is not supported (`llama`, also SmolLM2, and `qwen2` are) |
+| E0605 | the architecture is not supported (`llama`, also SmolLM2, and `qwen2` are; in GGUF files also `granite`, `granitemoe` and `minicpm`) |
 | E0606 | the configuration makes no sense or is incomplete |
 | E0607 | the tokenizer is damaged or not supported ([tokenizer.md](../tokenizer.md)) |
 | E0608 | a tensor is missing or has the wrong shape ([README.md](README.md)) |

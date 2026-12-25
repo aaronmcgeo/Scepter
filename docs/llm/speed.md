@@ -53,6 +53,8 @@ about 455 GFLOP/s with f32 (8 threads; 350 with 4).
   on the Q4_0 file, so only the official one is shown there.
 - Numbers for SmolLM2 with 4 threads and long prompts vary a lot; its ranges say more than its medians.
 
+Models of which only a part is computed, a mixture of experts among them, have their own page with their speeds: [sparse.md](sparse.md).
+
 ## Writing, and reading 38 tokens, with 4 threads
 
 The percentages are parts of the limits measured in the same race (20.2 GB/s, 447 GFLOP/s).

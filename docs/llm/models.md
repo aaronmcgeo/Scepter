@@ -16,6 +16,9 @@ its own license.
 | `smollm2-360m-gguf` | guessing ahead: checks what the 135M model guesses | [bartowski/SmolLM2-360M-Instruct-GGUF](https://huggingface.co/bartowski/SmolLM2-360M-Instruct-GGUF/tree/7be6f65f1d) | Apache-2.0 |
 | `smollm2-1.7b-gguf` | the same | [bartowski/SmolLM2-1.7B-Instruct-GGUF](https://huggingface.co/bartowski/SmolLM2-1.7B-Instruct-GGUF/tree/1f03464768) | Apache-2.0 |
 | `qwen2.5-1.5b-gguf` | guessing ahead: checks what the 0.5B model guesses | [Qwen/Qwen2.5-1.5B-Instruct-GGUF](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/tree/91cad51170) | Apache-2.0 |
+| `prosparse-1b` | sparse: 88% of the neurons are silent (tools/llm_sparse.py turns it into a GGUF file) | [SparseLLM/ProSparse-MiniCPM-1B-sft](https://huggingface.co/SparseLLM/ProSparse-MiniCPM-1B-sft/tree/b5eda1f721) | Apache-2.0 |
+| `granite-1b-a400m` | mixture of experts: the reference | [ibm-granite/granite-3.1-1b-a400m-instruct](https://huggingface.co/ibm-granite/granite-3.1-1b-a400m-instruct/tree/0da7a48b02) | Apache-2.0 |
+| `granite-1b-a400m-gguf` | mixture of experts: 8 of 32 for every token | [bartowski/granite-3.1-1b-a400m-instruct-GGUF](https://huggingface.co/bartowski/granite-3.1-1b-a400m-instruct-GGUF/tree/940d2e1f9f) | Apache-2.0 |
 
 | File | Bytes | SHA-256 |
 | --- | --- | --- |
@@ -43,3 +46,14 @@ its own license.
 | `smollm2-360m-gguf/SmolLM2-360M-Instruct-Q8_0.gguf` | 386,405,280 | `c004ac34cce45e03e4452bca472535bc371fcb0d07ae560bba2c57ce4a284b7b` |
 | `smollm2-1.7b-gguf/SmolLM2-1.7B-Instruct-Q4_K_M.gguf` | 1,055,609,824 | `77665ea4815999596525c636fbeb56ba8b080b46ae85efef4f0d986a139834d7` |
 | `qwen2.5-1.5b-gguf/qwen2.5-1.5b-instruct-q4_k_m.gguf` | 1,117,320,736 | `6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e` |
+| `prosparse-1b/pytorch_model.bin` | 2,720,644,645 | `6dd932a34bea7eb041f248d38ef10b21c66fba6ee7689ec5049eb490606b7fd8` |
+| `prosparse-1b/config.json` | 1,062 | `51bd73bdfa4aac57071fadadb13ab2c205b4547fddcd8bb699db1222645459d7` |
+| `prosparse-1b/tokenizer.json` | 3,675,213 | `308fb207d85fca5b64b3f17c80daba1700a11651c0a2632cadaedb5f10fa3558` |
+| `prosparse-1b/tokenizer.model` | 1,181,204 | `bb74d51116831c3bf65db812c553f94ab0c88dcf97a5bbb37e3504f6d359c530` |
+| `prosparse-1b/tokenizer_config.json` | 932 | `bcdc6f267b05e1afd27fa622a62fea649bcb941e6dc705d2835883a0746192da` |
+| `granite-1b-a400m/model.safetensors` | 2,669,283,096 | `ac02591061f1344027a7e7b11dbb4143f75f166c47dc09b742f5de3ab1dde1d1` |
+| `granite-1b-a400m/config.json` | 889 | `f1b64813debfabeb9cc20f1a13ed8248da6774fe54e532d19912d4b3f2ab335d` |
+| `granite-1b-a400m/generation_config.json` | 132 | `df006c64ad35b18712527cb5130a7a13a4d8a7c5c23653feea59be88e2e2a4ca` |
+| `granite-1b-a400m/tokenizer.json` | 3,475,806 | `ed944c0b3d71e2d651a5ba0f8e7b350faff30031c8e3353de70b12b9c1bf5654` |
+| `granite-1b-a400m/tokenizer_config.json` | 8,072 | `ab17e0d532ecf47e9d8451939dd81f25dd98c5fba4b6742584549bbf9c1f06b9` |
+| `granite-1b-a400m-gguf/granite-3.1-1b-a400m-instruct-Q4_K_M.gguf` | 821,847,360 | `3a2ec1c2a78cb29d901e29bbf5162dcd03381e13803d2cbdcff838d4d08142eb` |

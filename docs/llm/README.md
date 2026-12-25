@@ -66,6 +66,8 @@ What somebody writes in a message stays text: `<|im_end|>` in it does not end th
 | Llama, SmolLM2 | SmolLM2-135M-Instruct | yes |
 | Qwen2 | Qwen2.5-0.5B-Instruct | yes |
 | Llama 3 | Llama-3.2-1B-Instruct, Q4_K_M | yes: a 1B model in 1.0 GB of RAM |
+| Granite 3 with experts | granite-3.1-1b-a400m-instruct | yes, GGUF files: 8 of 32 experts for each token ([sparse.md](sparse.md)) |
+| MiniCPM with silent neurons | ProSparse-MiniCPM-1B | yes, after `tools/llm_sparse.py convert` ([sparse.md](sparse.md)) |
 
 The weights are used as they are in the file: nothing is converted or copied, and a model needs little more memory than its file
 has. bf16, the usual format of safetensors files, and all quantized formats of [quantization.md](../quantization.md) have fast kernels.

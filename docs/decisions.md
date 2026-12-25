@@ -4,6 +4,16 @@ Newest first. Add rows with `/decision`.
 
 | Date | Decision | Reason |
 | --- | --- | --- |
+| 2026-12-25 | Active neurons are found exactly, from the gate. No predictor | Measured for ProSparse-MiniCPM-1B: a linear predictor misses 1 of 14 active neurons and still computes 1.5 to 5 times as many; autonomous default |
+| 2026-12-25 | The matrix `down` of a sparse model is turned round when a file is opened, in q8_0 (bf16 and f32 stay as they are) | Then a neuron is one row. With bf16 the sparse way is the same arithmetic as the reference, which makes it testable; autonomous default |
+| 2026-12-25 | Sums of neurons are added in ranges of 256, in a fixed order | The bits depend neither on the threads nor on how many tokens there are, so guessing ahead stays exact; autonomous default |
+| 2026-12-25 | The neurons are sorted by how often they are active when a file is made, not when it is opened | It costs nothing at run time, and their order means nothing to the model; autonomous default |
+| 2026-12-25 | The key `scepter.silent_below` in a GGUF file says below which number a gate counts as zero | GGUF has no key for it, and other programs would compute SiLU; autonomous default |
+| 2026-12-25 | Sparse model: ProSparse-MiniCPM-1B. Mixture of experts: Granite 3.1 1B-A400M | The smallest ones that are trained for it, both Apache-2.0; OLMoE needs 4 GB at 4 bits; autonomous default |
+| 2026-12-25 | Granite, its experts and MiniCPM are read from GGUF files only | Nobody needs both; the names of the tensors differ much more between the two formats than for Llama; autonomous default |
+| 2026-12-25 | The tokenizer of Granite follows the file of its makers, not the name `refact` that GGUF files give it | The two cut `"  1"` differently, and the first one is what the model was trained with; autonomous default |
+| 2026-12-25 | The code that comes with ProSparse is not run; the reference is Granite of `transformers` with another activation | It is the same formula, and code from a download is not needed; autonomous default |
+| 2026-12-25 | References of models above 1 GB are computed with weights in bf16 that become f32 before every use | As f32 they need 5.4 GB, too much for 8 GB; every number is still computed in f32; autonomous default |
 | 2026-12-25 | M8 also gets guesses from the text itself (prompt lookup, n-grams), measured on chat, code and summaries, with the same guarantee of the same text | Works without a second model, so also for Llama 3.2 1B, which has no smaller partner; decided by Aaron |
 | 2026-12-25 | Early exit is judged by how many words are those of the whole model, without perplexity | Enough to show that it is not worth it here; decided by Aaron |
 | 2026-12-25 | Up to 8 tokens at once are computed with exactly the arithmetic of one token, for every format of weights | Only then is a text with guesses provably the same as without, and not just nearly always. It costs nothing up to 6 tokens; autonomous default |
