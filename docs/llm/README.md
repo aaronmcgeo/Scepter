@@ -15,7 +15,7 @@ The network, the tokenizer, the sampling and the reading of the files are writte
 
 ## The chat program
 
-`/reset` forgets the conversation, `/stats` shows speed and memory, `/exit` ends it.
+`/reset` forgets the conversation, `/stats` shows speed, memory, and how close that is to what the processor can do at most, `/exit` ends it.
 
 | Option | |
 | --- | --- |
@@ -24,7 +24,7 @@ The network, the tokenizer, the sampling and the reading of the files are writte
 | `--system TEXT` | what the model is told first |
 | `--max-tokens N` | the longest answer (512) |
 | `--ctx N` | how many tokens the model remembers (2048) |
-| `--threads N` | how many threads it uses, for everything (otherwise 3/4 of the logical cores to read and half of them to write) |
+| `--threads N` | how many threads it uses, for everything (otherwise what was [measured](../tuning.md) when a model was opened for the first time) |
 | `--temperature --top-k --top-p --min-p --repeat-penalty --seed` | [sampling.md](sampling.md) |
 
 When a conversation gets longer than the context, the oldest questions and their answers are forgotten.
@@ -115,16 +115,17 @@ Reading is a prompt of 38 tokens. The ranges, long prompts and the method are in
 
 | | Writing: Scepter | llama.cpp | Reading: Scepter | llama.cpp |
 | --- | --- | --- | --- | --- |
-| SmolLM2-135M, Q8_0 | 121 | 117 | 1662 | 528 |
-| SmolLM2-135M, Q4_K_M | 148 | 147 | 1577 | 454 |
-| SmolLM2-135M, bf16 | 68.5 | 66.1 | 753 | 674 |
-| Qwen2.5-0.5B, Q8_0 | 35.2 | 35.2 | 502 | 170 |
-| Qwen2.5-0.5B, Q4_K_M | 45.2 | 44.5 | 498 | 147 |
-| Qwen2.5-0.5B, bf16 | 18.9 | 19.0 | 229 | 213 |
-| Llama-3.2-1B, Q4_K_M | 22.9 | 21.7 | 181 | 171 |
+| SmolLM2-135M, Q8_0 | 121 | 116 | 1620 | 528 |
+| SmolLM2-135M, Q4_K_M | 156 | 148 | 1566 | 456 |
+| SmolLM2-135M, bf16 | 66.0 | 64.8 | 720 | 673 |
+| Qwen2.5-0.5B, Q8_0 | 35.3 | 35.4 | 505 | 168 |
+| Qwen2.5-0.5B, Q4_K_M | 45.1 | 44.5 | 452 | 146 |
+| Qwen2.5-0.5B, bf16 | 19.2 | 18.7 | 232 | 216 |
+| Llama-3.2-1B, Q4_K_M | 24.6 | 22.3 | 166 | 189 |
 
-Writing is limited by the memory, and there both are equal. Reading is 3 times as fast with Q8_0 and the files of the small models, but
-only a little faster with real 4-bit files like the one of the 1B model, for which llama.cpp has special kernels.
+Writing is limited by the memory, and there both are nearly equal. Reading is 3 times as fast with Q8_0 and the files of the small models. With
+real 4-bit files like the one of the 1B model, for which llama.cpp has special kernels, llama.cpp was faster here with 4 threads, and Scepter
+is 10 to 19% faster with 8.
 
 ## Errors
 

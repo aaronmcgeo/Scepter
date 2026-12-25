@@ -61,9 +61,11 @@ weights * x  =  sum over blocks of  d * s * (sum over 32 of q * qx)      + m * (
 
 | | One token (writing) | Many tokens (reading a prompt) |
 | --- | --- | --- |
-| Intel, AMD with AVX-VNNI or AVX-512 VNNI | 8 blocks at a time | 16 rows of weights by 6 tokens, laid out for `vpdpbusd` |
-| Intel, AMD with AVX2 | 8 blocks at a time, `vpmaddubsw` | the same, one token after the other |
-| ARM with `sdot` | 4 blocks at a time | the same, one token after the other |
+| Intel, AMD with AVX-512 and VNNI | 8 blocks at a time | 16 rows of weights by 12 tokens, laid out for `vpdpbusd` |
+| Intel, AMD with AVX-VNNI | 8 blocks at a time | 16 rows by 6 tokens, laid out for `vpdpbusd` |
+| Intel, AMD with AVX2 | 8 blocks at a time, `vpmaddubsw` | 16 rows by 4 tokens |
+| older x86-64 with SSE4.2 | 4 blocks at a time, `pmaddubsw` | 16 rows by 2 tokens |
+| ARM, with `sdot` or without | 4 blocks at a time | 16 rows by 4 tokens |
 | others | weights become f32, row by row | weights become f32, in blocks |
 
 All seven formats have all of these. bf16 weights are widened to f32 in the registers.

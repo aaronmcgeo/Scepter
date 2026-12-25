@@ -16,13 +16,21 @@ All notable changes to Scepter. Versions follow [Semantic Versioning](https://se
   program to talk to them: streaming, a cache, temperature, top-k, top-p, min-p, repeat penalty, seeds. The same text as Hugging
   Face `transformers` on 50 prompts for SmolLM2-135M and Qwen2.5-0.5B, with logits at most 0.0002 apart.
 - `python tools/llm_speed.py` races Scepter, PyTorch and llama.cpp (docs/llm/speed.md). On an i3-1215U Scepter
-  writes as fast as llama.cpp, and reads prompts 2 to 4 times as fast with Q8_0 and Q5_0 weights and up to 1.3 times with 4 bits.
+  writes as fast as llama.cpp, and reads prompts 2 to 3 times as fast with Q8_0 and Q5_0 weights; with real 4-bit weights neither is always faster.
 - `x.top(count)`, `orb.memory(3)`, `std.io.write`, `std.time.today`, `std.env.set_threads`, `std.env.cores`, `std.env.peak_memory`.
 - `orb.io.json`, `std.env.exit`, `std.fs.folder`.
 - `python tasks.py llm-test`: the readers against the reference ones, and with 1,000 damaged files.
 - **Quantized models at full speed** (docs/quantization.md): products in whole numbers of 8 bits for Q8_0, Q6_K, Q5_0, Q5_1, Q4_K, Q4_0 and
   Q4_1, on processors with AVX2 (faster with VNNI) and ARM. The perplexity is within 0.1% of llama.cpp's for three models.
   `python tasks.py perplexity`.
+- **Programs for every processor** (docs/tuning.md): `--portable` builds one program with kernels for plain x86-64, SSE4.2, AVX2, AVX2 with
+  VNNI and AVX-512, or for ARM with and without `sdot`, and the best are chosen when it starts. The AVX-512 ones are tested on
+  an emulator and their speed is not measured.
+- A program that needs instructions which the processor does not have says so (E0512) instead of crashing.
+- **`scepter tune`** finds the fastest block sizes and numbers of threads for a processor. The first language model that is
+  opened does it too, once, in 3 to 4 seconds. No setting changes a result.
+- `/stats` in the chat, `Session.read_speed` and `write_speed`, `orb.tuning`: how close a model is to what the processor can do.
+- `std.env.processor`, `std.env.kernels`; `python tasks.py tune-test`.
 
 ### Fixed
 
@@ -37,6 +45,9 @@ All notable changes to Scepter. Versions follow [Semantic Versioning](https://se
 - A product of a few rows with a large matrix (`x @ w.transpose(0, 1)`) reads the matrix once instead of packing it.
 - **Source files end in `.scep`.** Rename your `.sct` files. They still compile, as the main file and as modules, with the
   warning E0309; Scepter 0.6 will no longer accept them (DQ-67).
+- Programs with tensors build about twice as fast.
+- Fast and slow cores share the work of a loop better (training a small GPT is 5% faster), and tasks of products are smaller (4% more).
+- Prompts with quantized weights are read 2 to 3 times as fast with AVX2 but without VNNI. There are kernels for SSE4.2 and for ARM without `sdot`.
 - New logo files (docs/brand.md) and an icon for `.scep` files.
 
 ## [0.4.0] - 2026-12-24

@@ -1,7 +1,7 @@
 # Speed of language models
 
 Intel i3-1215U (2 fast and 4 slow cores, 8 threads, AVX2 and AVX-VNNI), 8 GB of DDR4-3200 in one module, Windows 11, mains power. Measured on
-2026-12-24, before the release. llama.cpp is version b13683 (commit d5805a3), in two builds:
+2026-12-25 and, where a heading says so, 2026-12-24, before the release. llama.cpp is version b13683 (commit d5805a3), in two builds:
 
 | | native | official |
 | --- | --- | --- |
@@ -38,21 +38,84 @@ about 455 GFLOP/s with f32 (8 threads; 350 with 4).
 
 ## What it says
 
-- **Writing: equal.** Scepter is between 6% behind (Q4_0) and 6% ahead (the 1B model), which is about as much as the runs differ. Both
-  engines are at 70 to 93% of what the memory delivers.
-- **Reading, Q8_0 and the Q4_K_M files of the small models: Scepter is 2.0 to 4.0 times as fast** as the better build of llama.cpp with 4
-  threads, and 1.9 to 3.3 times with 8, also with long prompts. The Q4_K_M files of small models are mostly Q5_0 and Q8_0, because
-  their rows are not made of 256 numbers.
-- **Reading, real 4-bit files: a small lead.** For Q4_0 and Q4_K llama.cpp rearranges the weights for AVX2 when it opens a file
-  (`ggml_repack_get_optimal_repack_type`), for Q8_0 and Q5_0 it does not. With the 1B model, whose file is Q4_K and Q6_K, a prompt of 38
-  tokens is a tie (Scepter was 6% faster in one race and 18% slower in another), and longer ones are read 8 to 19% faster. With Q4_0
-  it is 29%.
-- **Reading, bf16:** Scepter is 8 to 12% faster.
+- **Writing: equal, or a little faster.** With the two small models Scepter is between 0 and 5% ahead of the better build of
+  llama.cpp, which is about as much as the runs differ, and with the 1B model 10%. Only with Q4_0 it was 6% behind. Both
+  engines are at 70 to 97% of what the memory delivers.
+- **Reading, Q8_0 and the Q4_K_M files of the small models: Scepter is 1.8 to 3.4 times as fast** as the better build of llama.cpp, with 4 and
+  with 8 threads, also with long prompts. The Q4_K_M files of small models are mostly Q5_0 and Q8_0, because their rows are
+  not made of 256 numbers.
+- **Reading, real 4-bit files: no clear winner with 4 threads, a lead with 8.** For Q4_0 and Q4_K llama.cpp rearranges the weights for AVX2
+  when it opens a file (`ggml_repack_get_optimal_repack_type`), for Q8_0 and Q5_0 it does not. With the 1B model, whose file is Q4_K and
+  Q6_K, and 4 threads, a prompt of 38 tokens was read 12% **slower** than by llama.cpp's official build on 2026-12-25 and 6% faster the
+  day before. With 8 threads Scepter is 10 to 19% faster. With Q4_0 it was 29%.
+- **Reading, bf16:** Scepter is 7 to 12% faster.
 - The native build of llama.cpp is not faster than the official one, which has kernels for this processor too. It stops with an error
   on the Q4_0 file, so only the official one is shown there.
 - Numbers for SmolLM2 with 4 threads and long prompts vary a lot; its ranges say more than its medians.
 
 ## Writing, and reading 38 tokens, with 4 threads
+
+The percentages are parts of the limits measured in the same race (20.2 GB/s, 447 GFLOP/s).
+
+| Model | Engine | Writing, tokens/s | GB/s | of the memory | Reading, tokens/s | GFLOP/s | of the peak |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| SmolLM2-135M | Scepter, Q8_0 | 121 (106 to 125) | 17.3 | 86% | 1620 (1387 to 1733) | 346 | 78% |
+| | llama.cpp, native, Q8_0 | 115 (68 to 125) | 16.4 | 81% | 501 (263 to 521) | 107 | 24% |
+| | llama.cpp, official, Q8_0 | 116 (72 to 126) | 16.6 | 82% | 528 (369 to 574) | 113 | 25% |
+| | Scepter, Q4_K_M | 156 (99 to 169) | 16.2 | 80% | 1566 (1085 to 1677) | 335 | 75% |
+| | llama.cpp, native, Q4_K_M | 148 (115 to 159) | 15.3 | 76% | 440 (379 to 452) | 94 | 21% |
+| | llama.cpp, official, Q4_K_M | 137 (91 to 157) | 14.2 | 70% | 456 (449 to 460) | 98 | 22% |
+| | Scepter, bf16 | 66.0 (55.7 to 70.3) | 17.8 | 88% | 720 (513 to 776) | 154 | 34% |
+| | llama.cpp, native, bf16 | 64.8 (47.0 to 68.8) | 17.4 | 86% | 673 (590 to 712) | 144 | 32% |
+| Qwen2.5-0.5B | Scepter, Q8_0 | 35.3 (24.1 to 36.2) | 18.5 | 92% | 505 (425 to 567) | 365 | 82% |
+| | llama.cpp, native, Q8_0 | 35.1 (20.2 to 35.9) | 18.4 | 91% | 161 (148 to 164) | 117 | 26% |
+| | llama.cpp, official, Q8_0 | 35.4 (33.3 to 36.1) | 18.6 | 92% | 168 (164 to 173) | 121 | 27% |
+| | Scepter, Q4_K_M | 45.1 (40.9 to 45.9) | 17.6 | 87% | 452 (386 to 540) | 327 | 73% |
+| | llama.cpp, native, Q4_K_M | 44.5 (37.2 to 46.2) | 17.4 | 86% | 145 (143 to 147) | 105 | 23% |
+| | llama.cpp, official, Q4_K_M | 44.0 (28.9 to 45.2) | 17.2 | 85% | 146 (86 to 151) | 105 | 24% |
+| | Scepter, bf16 | 19.2 (15.9 to 19.9) | 18.9 | 94% | 232 (190 to 240) | 167 | 37% |
+| | llama.cpp, native, bf16 | 18.7 (14.1 to 19.3) | 18.5 | 92% | 216 (167 to 224) | 156 | 35% |
+| Llama-3.2-1B | Scepter, Q4_K_M | 24.6 (22.9 to 25.4) | 19.7 | 97% | 166 (115 to 216) | 325 | 73% |
+| | llama.cpp, native, Q4_K_M | 21.5 (11.1 to 22.5) | 17.2 | 85% | 174 (129 to 185) | 341 | 76% |
+| | llama.cpp, official, Q4_K_M | 22.3 (21.1 to 22.7) | 17.8 | 88% | 189 (155 to 199) | 371 | 83% |
+
+## Prompts of 38, 512 and 2,048 tokens, with 8 threads
+
+Tokens per second, and the part of the f32 peak (453 GFLOP/s).
+
+| Model | Engine | 38 tokens | 512 tokens | 2,048 tokens |
+| --- | --- | --- | --- | --- |
+| SmolLM2-135M | Scepter, Q8_0 | 1919 (1305 to 2067), 91% | 1928 (1264 to 2200), 90% | 994 (888 to 1211), 47% |
+| | llama.cpp, native, Q8_0 | 953 (882 to 961), 45% | 688 (595 to 863), 32% | 505 (416 to 525), 24% |
+| | llama.cpp, official, Q8_0 | 971 (759 to 986), 46% | 837 (679 to 954), 39% | 553 (543 to 559), 26% |
+| | Scepter, Q4_K_M | 2003 (1871 to 2082), 95% | 2103 (1618 to 2191), 99% | 992 (959 to 1089), 47% |
+| | llama.cpp, native, Q4_K_M | 706 (12 to 791), 33% | 521 (398 to 634), 24% | 456 (405 to 468), 21% |
+| | llama.cpp, official, Q4_K_M | 805 (582 to 814), 38% | 613 (581 to 835), 29% | 498 (491 to 599), 23% |
+| Qwen2.5-0.5B | Scepter, Q8_0 | 668 (498 to 685), 107% | 659 (604 to 832), 104% | 485 (372 to 499), 77% |
+| | llama.cpp, native, Q8_0 | 248 (124 to 306), 40% | 211 (200 to 223), 33% | 201 (166 to 203), 32% |
+| | llama.cpp, official, Q8_0 | 316 (246 to 319), 50% | 232 (226 to 235), 37% | 211 (203 to 214), 33% |
+| | Scepter, Q4_K_M | 672 (479 to 688), 107% | 621 (584 to 762), 98% | 480 (409 to 485), 76% |
+| | llama.cpp, native, Q4_K_M | 245 (98 to 257), 39% | 192 (171 to 260), 30% | 178 (161 to 181), 28% |
+| | llama.cpp, official, Q4_K_M | 256 (234 to 267), 41% | 207 (198 to 209), 33% | 192 (185 to 194), 30% |
+| Llama-3.2-1B | Scepter, Q4_K_M | 275 (241 to 283), 119% | 256 (243 to 261), 110% | 220 (217 to 223), 94% |
+| | llama.cpp, native, Q4_K_M | 230 (132 to 240), 100% | 194 (189 to 200), 83% | 173 (168 to 175), 74% |
+| | llama.cpp, official, Q4_K_M | 250 (235 to 257), 108% | 216 (204 to 227), 93% | 190 (189 to 191), 82% |
+
+## Other processors
+
+The same laptop with the kernels for others ([tuning.md](../tuning.md)): a `--portable` program with `SCEPTER_CPU`, 4 threads, a prompt of 128
+tokens, the median of 15 runs. An older processor is slower than this in other ways too, so these numbers only compare the kernels.
+
+| Reading / writing, tokens/s | plain | sse4.2 | avx2 | avx2-vnni |
+| --- | --- | --- | --- | --- |
+| SmolLM2-135M, Q8_0 | 357 / 44.1 | 619 / 112 | 810 / 123 | 1485 / 126 |
+| Qwen2.5-0.5B, Q4_K_M | 99.9 / 5.1 | 193 / 36.3 | 259 / 43.3 | 441 / 43.7 |
+| Llama-3.2-1B, Q4_K_M | 37.2 / 2.4 | 69.1 / 20.1 | 118 / 24.7 | 191 / 25.5 |
+
+With AVX2 but without VNNI, reading is now 2.0 to 2.8 times as fast as with the kernels of the day before (843 against 410, 260 against 93, 114
+against 57 tokens per second).
+
+## The day before: writing, and reading 38 tokens, with 4 threads
 
 The percentages are parts of the limits measured in the same race (20.2 to 22.5 GB/s, 453 to 455 GFLOP/s).
 
@@ -82,7 +145,7 @@ The percentages are parts of the limits measured in the same race (20.2 to 22.5 
 | | llama.cpp, native, Q4_K_M | 21.6 (19.4 to 22.2) | 17.3 | 85% | 171 (125 to 176) | 334 | 74% |
 | | llama.cpp, official, Q4_K_M | 21.7 (17.9 to 22.0) | 17.4 | 85% | 170 (127 to 192) | 333 | 74% |
 
-## Prompts of 38, 512 and 2,048 tokens
+## The day before: prompts of 38, 512 and 2,048 tokens
 
 Tokens per second, and the part of the f32 peak (445 to 458 GFLOP/s).
 
@@ -128,7 +191,7 @@ Tokens per second, and the part of the f32 peak (445 to 458 GFLOP/s).
 
 ## The number of threads
 
-An earlier run on the same day, the median of 9 runs, tokens per second (llama.cpp: the official build):
+Measured on 2026-12-24, the median of 9 runs, tokens per second (llama.cpp: the official build):
 
 | Model | Engine | | 2 | 3 | 4 | 5 | 6 | 8 | Best |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -151,7 +214,7 @@ An earlier run on the same day, the median of 9 runs, tokens per second (llama.c
 
 ## PyTorch
 
-In the morning, with the first version of Scepter's kernels: PyTorch 2.16 with `transformers` 5.27, 4 threads, 15 runs.
+Measured on 2026-12-24: PyTorch 2.16 with `transformers` 5.27, 4 threads, 15 runs.
 
 | Model | Engine | Writing, tokens/s | Reading 38 tokens, tokens/s |
 | --- | --- | --- | --- |

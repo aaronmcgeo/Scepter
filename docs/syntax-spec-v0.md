@@ -857,6 +857,7 @@ file (after the 20th it stops).
 | E0506 | not implemented | Tensors and `grad` are syntax-only in v0. |
 | E0507 | key not found | `m[k]` where the dict has no key `k` (use `m.get(k)` or `m.contains(k)`). |
 | E0511 | shape mismatch | Tensor sizes that were only known at run time do not fit. |
+| E0512 | built for another kind of processor | The program needs instructions that this processor does not have. Build it with `--portable`. |
 | E0601 | cannot open | A model file is not there or cannot be read. |
 | E0602 | not a model file | Another kind of file, or a version or byte order that is not supported. |
 | E0603 | damaged file | A count, a position or a name in a model file is not possible. |

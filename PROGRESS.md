@@ -9,12 +9,11 @@ Started 2026-12-24. Rules: CLAUDE.md "Working mode: autonomous (Phase 5)".
 
 ## Resume point of Phase 5
 
-**Now:** M4 (fast quantized kernels) is committed and pushed (2026-12-25, 4be5e26). CI: 7 of 9 jobs green, the ARM job among them. Rust 1.101 came out,
-and its clippy refuses one `&` in scepter-codegen-c/src/emit.rs (from 2026-12-22).
-**Next:** that is fixed; CI green, then M5 (speed for each processor).
-**For M5, from M4:** keys and values in 16 bits (attention reads them from memory, about 6% of a token with SmolLM2); writing with SmolLM2
-reaches 78 and 69% of 22.4 GB/s with Q8_0 and Q4_K_M, the target was 80%; an int8 product for many tokens on ARM; the best number
-of threads for each machine; `vec` has no 8-bit products yet.
+**Now:** M5 (speed for each processor) is committed and pushed (2026-12-25): docs/tuning.md, docs/study/phase5-M5.md.
+**Next:** CI of M5 green (new: the job "kernels for every processor", and the ARM job with both ARM levels), a snapshot, then M6 (speculative
+decoding, early exit).
+**Tools for later:** Intel's emulator is `D:/DevCache/sde/sde.exe` (SCEPTER_SDE; it does not start from a path with a space). `python -m ziglang cc
+-target x86_64-linux-gnu` (or `aarch64-macos`) in `.venv` compiles the runtime for systems that are not here: do it before a push.
 **Snapshot:** `D:\Aaron\T3 Code\Scepter-snapshots\P5-M5-20261225-0100` (before M5).
 **Not committed:** nothing.
 **Models:** `D:\Aaron\T3 Code\scepter-models` (docs/llm/models.md), 3.6 GB.
@@ -24,7 +23,7 @@ of threads for each machine; `vec` has no 8-bit products yet.
 - [x] M2: tokenizer
 - [x] M3: first chat
 - [x] M4: quantized kernels
-- [ ] M5: speed per CPU
+- [x] M5: speed per CPU
 - [ ] M6: speculative decoding, early exit
 - [ ] M7: sparsity, mixture of experts
 - [ ] M8: profiles and an auto-tuner in Vizier

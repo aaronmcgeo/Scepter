@@ -78,6 +78,12 @@ next to the generated C, so an installed `scepter` needs nothing else.
 Build modes are only `-D` flags on the same C file: debug (default), `--release` (`-DSCT_RELEASE`,
 `-O3 -march=native -fwrapv`), `--unchecked` (`-DSCT_UNCHECKED`). See docs/decisions.md for the policy.
 
+Programs with tensors are also linked with the files of `runtime/tensor/` and with `kernels.c`, the program's own fused loops.
+They are always optimized, take no part in link-time optimization, and each is compiled once and kept in
+`.scepter-build/rt-<hash>/`; several are compiled at the same time. With `--portable` the files with kernels (`sct_kernels.c`,
+`sct_quant.c`, `kernels.c`) are compiled once for each level of processors, with `-DSCT_LEVEL=<name>` as an ending on every
+name (`sct_level.h`); `sct_dispatch.c` chooses when the program starts. docs/tuning.md.
+
 ## Memory
 
 v0.2 has precise reference counting with the Atom Economy optimizations and a cycle collector; see

@@ -4,6 +4,18 @@ Newest first. Add rows with `/decision`.
 
 | Date | Decision | Reason |
 | --- | --- | --- |
+| 2026-12-25 | Builds stay `-march=native`; `--portable` puts kernels for every level into the program and chooses when it starts | A native build has the best kernels for its computer already and needs no choice. Only somebody who gives a program away needs the others; autonomous default |
+| 2026-12-25 | A native program checks its processor first and stops with E0512 | "Illegal instruction" tells nobody what to do. The check itself is compiled without AVX; autonomous default |
+| 2026-12-25 | Five levels for x86-64 (plain, SSE4.2, AVX2, AVX2 with VNNI, AVX-512 with VNNI), two for ARM (NEON, with `sdot`). AVX-512 without VNNI uses the AVX2 level in portable programs | The steps of the x86-64 ABI, and the instruction for products of 8 bits, which makes the largest difference. Few processors have the one without the other; autonomous default |
+| 2026-12-25 | Settings (block sizes, thresholds, threads) never change a result, not even its last bit. A block of a product goes on with the sums of the block before it | Otherwise a program would compute other numbers on every computer, and after every `scepter tune`; autonomous default |
+| 2026-12-25 | How many rows count as few (`SCT_FEW`) is not a setting | It chooses between two ways to add up, which round differently; autonomous default |
+| 2026-12-25 | The measurement runs by itself only when a language model is opened for the first time; `scepter tune` does a longer one | 3 to 4 seconds are too much for a small program with a tensor in it, and nothing next to the first answer of a model; autonomous default |
+| 2026-12-25 | Another value has to be 3% faster than the default, on average over three sizes of matrices | With one size the tuner chose blocks that made other sizes 20% slower; autonomous default |
+| 2026-12-25 | The task size of products is 4 strips of rows, not 8 | Found by the tuner: GPT training 4%, inference 5% and products of 256 numbers 8% faster on an i3-1215U; autonomous default |
+| 2026-12-25 | The thread pool steals work: every thread has a range, and who is ready takes half of the longest rest | GPT training 5% faster than with one shared counter (168 against 176 ms, 210 runs each); no difference for language models; autonomous default |
+| 2026-12-25 | Keys and values stay f32 | With 16 bits, writing after a long text would be faster and the logits less exact. After 1,800 tokens Scepter writes 14% faster than llama.cpp as it is (docs/ideas.md); autonomous default |
+| 2026-12-25 | The tensor runtime takes no part in link-time optimization, and the C files are compiled several at a time | Nothing in it can be inlined into a program. The first build of a program with tensors takes 11 seconds instead of 23, the next ones 1.8 instead of 3.9; autonomous default |
+| 2026-12-25 | The AVX-512 kernels are tested with Intel's emulator; their speed is not measured and nothing is claimed about it | There is no such processor here; autonomous default |
 | 2026-12-24 | Quantized weights are multiplied with activations of 8 bits, 32 with one scale | Four times as many products in an instruction as with f32; llama.cpp uses one scale for 256 with some formats, so this is a little more exact; autonomous default |
 | 2026-12-24 | Kernels for Q5_0, Q5_1, Q4_1 and Q6_K too, not only Q8_0, Q4_0 and Q4_K | The Q4_K_M files of the small models are mostly Q5_0; autonomous default |
 | 2026-12-24 | The kernels are C with intrinsics, not Scepter's `vec` | `vec` has no instruction for sums of 8-bit products yet; autonomous default |

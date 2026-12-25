@@ -41,6 +41,7 @@ Dividing a float lane by zero gives inf or nan in that lane, not an error. Whole
 | --- | --- |
 | x86-64 with AVX2 | 256-bit registers; `fma` becomes one `vfmadd` instruction |
 | Other x86-64, ARM64 (NEON) | whatever the C compiler's own vector types map to |
+| any x86-64, built with `--portable` | two 128-bit registers for `vec[f32, 8]`: only the kernels of tensors are chosen at run time (docs/tuning.md) |
 | Anything else | a loop over the lanes, with the same results |
 
 Both back ends go through the C compiler's vector extensions (`runtime/scepter_rt.h`,
