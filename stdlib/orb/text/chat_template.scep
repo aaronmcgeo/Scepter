@@ -4,10 +4,24 @@
 # templates of the supported families and recognizes them. Without tools; the roles are system, user and assistant.
 
 from orb.text import bpe, unicode
-from std.string import join
+from std.string import join, split
 
 _QWEN2: str = "You are Qwen, created by Alibaba Cloud. You are a helpful assistant."
 _SMOLLM2: str = "You are a helpful AI assistant named SmolLM, trained by Hugging Face"
+_MONTHS: list[str] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+]
 
 
 struct Message:
@@ -16,33 +30,50 @@ struct Message:
 
 
 struct ChatTemplate:
-    llama3: bool
+    family: str  # "llama3", "chatml", "granite" or "minicpm"
     system: str  # what a model of the ChatML kind is told if the conversation does not start with a system message
 
     ## The conversation in pieces: control tokens and ordinary text take turns, and the first one is a control token.
-    ## `answer`: the model comes next. `date` is for Llama 3, like "24 Dec 2026".
+    ## `answer`: the model comes next. `date` is for Llama 3 and Granite, like "24 Dec 2026".
     def pieces(self, messages: list[Message], answer: bool, date: str) -> list[str]:
         out: list[str] = []
         has_system = len(messages) > 0 and messages[0].role == "system"
-        if self.llama3:
+        llama3 = self.family == "llama3"
+        if self.family == "minicpm":
+            # Without control tokens. The first piece would be one: it is empty.
+            text = ""
+            for m in messages:
+                said = trim(m.content)
+                text += "<用户>" + said + "<AI>" if m.role == "user" else said
+            return ["", text]
+        if self.family == "granite":
+            if not has_system:
+                self._add(out, "system", _granite(date))
+        elif llama3:
             text = "Cutting Knowledge Date: December 2023\nToday Date: " + date + "\n\n"
             if has_system:
                 text += trim(messages[0].content)
             self._add(out, "system", text)
         elif not has_system:
             self._add(out, "system", self.system)
-        for i in range(1 if self.llama3 and has_system else 0, len(messages)):
+        for i in range(1 if llama3 and has_system else 0, len(messages)):
             m = messages[i]
-            self._add(out, m.role, trim(m.content) if self.llama3 else m.content)
+            self._add(out, m.role, trim(m.content) if llama3 else m.content)
         if answer:
-            if self.llama3:
+            if self.family == "granite":
+                out.extend(["<|start_of_role|>", "assistant", "<|end_of_role|>", ""])
+            elif llama3:
                 out.extend(["<|start_header_id|>", "assistant", "<|end_header_id|>", "\n\n"])
             else:
                 out.extend(["<|im_start|>", "assistant\n"])
         return out
 
     def _add(self, out: list[str], role: str, content: str):
-        if self.llama3:
+        if self.family == "granite":
+            out.extend(
+                ["<|start_of_role|>", role, "<|end_of_role|>", content, "<|end_of_text|>", "\n"]
+            )
+        elif self.family == "llama3":
             out.extend(
                 [
                     "<|start_header_id|>",
@@ -70,7 +101,8 @@ struct ChatTemplate:
         control = True
         for piece in self.pieces(messages, answer, date):
             if control:
-                out.append(t.id(piece))
+                if piece != "":
+                    out.append(t.id(piece))
             else:
                 out.extend(t.encode_plain(piece))
             control = not control
@@ -82,12 +114,35 @@ def recognize(template: str) -> Option[ChatTemplate]:
     if __str_find(template, "<|start_header_id|>", 0) >= 0 and __str_find(
         template, "Cutting Knowledge Date", 0
     ) >= 0:
-        return Some(ChatTemplate(True, ""))
+        return Some(ChatTemplate("llama3", ""))
     if __str_find(template, "<|im_start|>", 0) >= 0:
         for system in [_QWEN2, _SMOLLM2]:
             if __str_find(template, system, 0) >= 0:
-                return Some(ChatTemplate(False, system))
+                return Some(ChatTemplate("chatml", system))
+    if __str_find(template, "<|start_of_role|>", 0) >= 0 and __str_find(
+        template, "You are Granite, developed by IBM.", 0
+    ) >= 0:
+        return Some(ChatTemplate("granite", ""))
+    if __str_find(template, "<用户>", 0) >= 0 and __str_find(template, "<AI>", 0) >= 0:
+        return Some(ChatTemplate("minicpm", ""))
     return Nothing
+
+
+## What Granite 3.1 is told if the conversation does not start with a system message. `date` is like "24 Dec 2026".
+def _granite(date: str) -> str:
+    today = date
+    parts = split(date, " ")
+    if len(parts) == 3:
+        for m in _MONTHS:
+            if __str_slice(m, 0, 3) == parts[1]:
+                today = m + " " + (
+                    "0" if __str_byte_len(parts[0]) == 1 else ""
+                ) + parts[0] + ", " + parts[2]
+    return (
+        "Knowledge Cutoff Date: April 2024.\nToday's Date: "
+        + today
+        + ".\nYou are Granite, developed by IBM. You are a helpful AI assistant."
+    )
 
 
 ## Without blanks at both ends. Blanks are the same characters as for Python's str.strip().

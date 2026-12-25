@@ -52,11 +52,11 @@ def main():
             )  # expect: [] [é] [] [�]
     match bpe.from_json("{}"):
         case Err(e):
-            print(e)  # expect: E0607: unsupported tokenizer: only those of Llama 3, Qwen2 and SmolLM2 are
+            print(e)  # expect: E0607: unsupported tokenizer: only those of GPT-2, Llama 2 and 3, Qwen2 and SmolLM2 are
         case Ok(_):
             print("loaded")
 
-    c = chat_template.ChatTemplate(True, "")
+    c = chat_template.ChatTemplate("llama3", "")
     print(c.render([chat_template.Message("user", "  hi ")], True, "24 Dec 2026"))
     # expect: <|start_header_id|>system<|end_header_id|>
     # expect:

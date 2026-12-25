@@ -36,7 +36,8 @@ match gguf.read("model.gguf"):
 | Llama 3 | up to three digits together; a word that is a token is not cut | yes |
 | Qwen2 | single digits; the normal form NFC first | yes |
 | SmolLM2 | single digits, cut out before everything else | yes |
-| Llama 2, TinyLlama (SentencePiece) | | planned |
+| Granite 3 (GPT-2) | digits together | yes |
+| MiniCPM, and files of Llama 2 (SentencePiece) | characters instead of bytes; what has no token becomes bytes | yes |
 
 ## How it works
 
@@ -50,6 +51,9 @@ match gguf.read("model.gguf"):
 
 Which characters are letters, digits and blanks is in `orb/text/unicode_data.scep`. `tools/unicode_tables.py` writes it from
 the answers of `tokenizers` itself, because Python has an older Unicode version.
+
+SentencePiece works differently: a space becomes `▁`, one more is put in front of the text, and tokens are put together from characters. A GGUF
+file has only a score for each token; the merges follow from the scores. `decode` leaves out the space in front of the first word.
 
 ## Chat templates
 
@@ -65,8 +69,8 @@ match chat_template.recognize(g.text("tokenizer.chat_template", "")):
         print("unknown template")
 ```
 
-A model file has its template as a program in the language Jinja. Scepter does not run it. It knows the templates of the three
-families and recognizes them; tools are not supported. The template of Llama 3 also starts with `<|begin_of_text|>`: here
+A model file has its template as a program in the language Jinja. Scepter does not run it. It knows the templates of the
+families above and recognizes them; tools are not supported. The template of Llama 3 also starts with `<|begin_of_text|>`: here
 `encode_prompt` adds it.
 
 ## Tests
@@ -74,11 +78,11 @@ families and recognizes them; tools are not supported. The template of Llama 3 a
 `python tasks.py llm-test --only tokens` compares with `tokenizers` and `transformers`:
 
 - 5,000 texts (tests/llm/tokenizer/texts.json: English, code, 12 more groups of languages, emoji, blanks, control tokens, marks
-  in the wrong order), with the real vocabularies of the three families, from the GGUF file and from tokenizer.json:
+  in the wrong order), with the real vocabularies of the five families, from the GGUF file and from tokenizer.json:
   every token is the same, and so is the decoded text.
 - Every character of Unicode that is in use, in three surroundings: 3.1 to 3.8 million tokens per family, all the same.
 - Where the texts are cut, because a wrong cut does not always change the tokens: over 1 million words per family.
-- 300 conversations per family, written like `apply_chat_template` does, and cut into the same tokens. Control tokens inside of a
+- 300 conversations per family (MiniCPM comes without a template), written like `apply_chat_template` does, and cut into the same tokens. Control tokens inside of a
   message stay text.
 - Damaged tokenizers and text that is not UTF-8: an error or a result, no crash.
 

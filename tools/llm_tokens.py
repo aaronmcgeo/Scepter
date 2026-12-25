@@ -20,7 +20,13 @@ from tokenizers import Regex, Tokenizer, decoders, models, normalizers, pre_toke
 TEXTS = ROOT / "tests" / "llm" / "tokenizer" / "texts.json"
 SHORT = r"(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?\p{L}+|"
 REST = r"| ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+"
-RULES = {"smollm": "", "llama-bpe": SHORT + r"\p{N}{1,3}" + REST, "qwen2": SHORT + r"\p{N}" + REST}
+RULES = {
+    "smollm": "",
+    "llama-bpe": SHORT + r"\p{N}{1,3}" + REST,
+    "qwen2": SHORT + r"\p{N}" + REST,
+    "gpt-2": "",
+    "pieces": "",
+}
 CONTROLS = ["<|begin|>", "<|im_start|>", "<|im_end|>", "<|im_end|>>"]
 # One word, one run of blanks, marks in the wrong order ...: nothing may take quadratic time.
 LONG = ["a", "ab", " ", "\n ", "\u0301\u0323", "=", "7"]
@@ -61,13 +67,15 @@ def compare(exe: Path, path: Path, ref: Tokenizer, cases: list[str], tmp: Path, 
     ours = ([int(bos)] if add_bos == "True" else []) + ref.encode("x", add_special_tokens=False).ids
     check(prompt == ours, f"{name}: a prompt starts with {prompt}, not {ours}")
     # In normal form for Qwen2. A byte without a token is lost (SmolLM2), here and there.
-    normal = ref.normalizer.normalize_str if ref.normalizer else str
+    pieces = ref.pre_tokenizer is None  # SentencePiece
+    normal = ref.normalizer.normalize_str if ref.normalizer and not pieces else str
     count, back, wrong = 0, 0, Counter[str]()
     example = ""
     for text, a, b, record in zip(cases, want, plain, found, strict=True):
         ids, ids_plain, decoded, same = record.split("\1")
         # The decoder of `tokenizers` takes the letters of an added token for bytes.
-        right = normal(text) if OTHERS[1] in text else ref.decode(a, skip_special_tokens=False)
+        lost = OTHERS[1] in text and not pieces
+        right = normal(text) if lost else ref.decode(a, skip_special_tokens=False)
         problems = {
             "tokens": ids != " ".join(map(str, a)),
             "plain tokens": ids_plain != " ".join(map(str, b)),
@@ -88,6 +96,8 @@ def compare(exe: Path, path: Path, ref: Tokenizer, cases: list[str], tmp: Path, 
 
 def small_tokenizer(rules: str, cases: list[str]) -> str:
     """A tokenizer.json with 800 tokens, trained on these texts."""
+    if rules == "pieces":
+        return small_pieces(cases)
     t = Tokenizer(models.BPE())
     byte = pre_tokenizers.ByteLevel(add_prefix_space=False, use_regex=rules == "smollm")
     if rules == "smollm":
@@ -95,6 +105,8 @@ def small_tokenizer(rules: str, cases: list[str]) -> str:
     else:
         first = pre_tokenizers.Split(Regex(RULES[rules]), "isolated")
     t.pre_tokenizer = pre_tokenizers.Sequence([first, byte])
+    if rules == "gpt-2":
+        t.pre_tokenizer = pre_tokenizers.ByteLevel(add_prefix_space=False, use_regex=True)
     if rules == "qwen2":
         t.normalizer = normalizers.NFC()
     t.decoder = decoders.ByteLevel()
@@ -107,6 +119,68 @@ def small_tokenizer(rules: str, cases: list[str]) -> str:
     j["model"]["ignore_merges"] = rules == "llama-bpe"
     for a in j["added_tokens"]:
         a["normalized"] = False
+    return json.dumps(j, ensure_ascii=False)
+
+
+def small_pieces(cases: list[str]) -> str:
+    """The same in the way of SentencePiece: every way to put a token together is a merge."""
+    t = Tokenizer(models.BPE())
+    t.pre_tokenizer = pre_tokenizers.Metaspace()
+    letters = [c for c in map(chr, range(33, 127))] + ["▁", "é", "ß", "世", "界"]
+    trainer = trainers.BpeTrainer(vocab_size=700, initial_alphabet=letters, show_progress=False)
+    t.train_from_iterator((c for c in cases if c.isascii()), trainer)
+    learned = json.loads(t.to_str())["model"]["vocab"]
+    names = ["<unk>", *CONTROLS, *(f"<0x{b:02X}>" for b in range(256)), *OTHERS]
+    names += sorted(learned, key=lambda w: learned[w])
+    vocab = {w: i for i, w in enumerate(names)}
+    merges = []
+    for w in sorted(learned, key=lambda w: learned[w]):
+        ways = [(w[:i], w[i:]) for i in range(1, len(w))]
+        ways = [(a, b) for a, b in ways if a in vocab and b in vocab]
+        merges += [list(x) for x in sorted(ways, key=lambda x: (vocab[x[0]], vocab[x[1]]))]
+    added = [
+        {
+            "id": vocab[w],
+            "content": w,
+            "special": w not in OTHERS,
+            **{k: False for k in ("single_word", "lstrip", "rstrip", "normalized")},
+        }
+        for w in ["<unk>", *CONTROLS, *OTHERS]
+    ]
+    space = {"String": " "}
+    steps = [
+        {"type": "Replace", "pattern": {"String": "▁"}, "content": " "},
+        {"type": "ByteFallback"},
+        {"type": "Fuse"},
+        {"type": "Strip", "content": " ", "start": 1, "stop": 0},
+    ]
+    j = {
+        "version": "1.0",
+        "truncation": None,
+        "padding": None,
+        "added_tokens": added,
+        "normalizer": {
+            "type": "Sequence",
+            "normalizers": [
+                {"type": "Prepend", "prepend": "▁"},
+                {"type": "Replace", "pattern": space, "content": "▁"},
+            ],
+        },
+        "pre_tokenizer": None,
+        "post_processor": None,
+        "decoder": {"type": "Sequence", "decoders": steps},
+        "model": {
+            "type": "BPE",
+            "dropout": None,
+            "unk_token": "<unk>",
+            "continuing_subword_prefix": None,
+            "end_of_word_suffix": None,
+            "fuse_unk": True,
+            "byte_fallback": True,
+            "vocab": vocab,
+            "merges": merges,
+        },
+    }
     return json.dumps(j, ensure_ascii=False)
 
 
@@ -123,11 +197,17 @@ def as_gguf(
     kinds = {a["id"]: 3 if a["special"] else 4 for a in j["added_tokens"]}
     names = sorted(words, key=lambda w: words[w])
     w = gguf.GGUFWriter(path, arch)
-    w.add_tokenizer_model("gpt2")
-    w.add_tokenizer_pre(rules)
+    pieces = rules == "pieces"
+    w.add_tokenizer_model("llama" if pieces else "gpt2")
+    w.add_tokenizer_pre("default" if pieces else rules)
     w.add_token_list(names)
+    if pieces:  # no merges, only a score for every token, like real files
+        kinds |= {words[f"<0x{b:02X}>"]: 6 for b in range(256)} | {0: 2}
+        w.add_token_scores([-float(i) for i in range(len(names))])
+    else:
+        merges = j["model"]["merges"]
+        w.add_token_merges([m if isinstance(m, str) else " ".join(m) for m in merges])
     w.add_token_types([kinds.get(i, 1) for i in range(len(names))])
-    w.add_token_merges([m if isinstance(m, str) else " ".join(m) for m in j["model"]["merges"]])
     w.add_bos_token_id(words[CONTROLS[0]])
     w.add_add_bos_token(False)
     more(w)
@@ -168,7 +248,7 @@ def small(exe: Path, tmp: Path) -> None:
         as_gguf(text, rules, tmp / f"{rules}.gguf")
         for path in (tmp / "tokenizer.json", tmp / f"{rules}.gguf"):
             ref = Tokenizer.from_str(text)
-            if path.suffix == ".json":
+            if path.suffix == ".json" and rules != "pieces":
                 compare_words(exe, path, ref, cases + everything, tmp)
             print(f"{rules}, {path.name}:", compare(exe, path, ref, cases + more, tmp, path.name))
 
@@ -178,9 +258,14 @@ Damage = Callable[[bytes, random.Random], bytes]
 
 def fuzz(exe: Path, tmp: Path, count: int, seed: int, damage: Damage) -> None:
     """Damaged tokenizers, and a text that is not UTF-8."""
-    text = small_tokenizer("qwen2", texts()[:500])
+    for rules in ("pieces", "qwen2"):
+        fuzz_one(exe, tmp, rules, count // 2, seed, damage)
+
+
+def fuzz_one(exe: Path, tmp: Path, rules: str, count: int, seed: int, damage: Damage) -> None:
+    text = small_tokenizer(rules, texts()[:500])
     (tmp / "tokenizer.json").write_text(text, encoding="utf-8", newline="\n")
-    as_gguf(text, "qwen2", tmp / "damaged.gguf")
+    as_gguf(text, rules, tmp / "damaged.gguf")
     good = {"json": text.encode(), "gguf": (tmp / "damaged.gguf").read_bytes()}
     rng = random.Random(seed)
     noise = " ".join(texts()[:200]).encode() + bytes(range(256)) * 2 + rng.randbytes(20000)
@@ -209,7 +294,7 @@ def fuzz(exe: Path, tmp: Path, count: int, seed: int, damage: Damage) -> None:
             said_all[code.strip()] += 1
             check(not problem, problem)
     print(
-        f"fuzz: {count} damaged tokenizers:",
+        f"fuzz: {count} damaged tokenizers, {rules}:",
         ", ".join(f"{k} {n}" for k, n in sorted(said_all.items())),
     )
 
@@ -243,6 +328,11 @@ def chat(exe: Path, folder: Path, path: Path, cases: list[str], tmp: Path) -> No
     from transformers import AutoTokenizer
 
     ref = AutoTokenizer.from_pretrained(folder)
+    granite = "granite" in folder.name
+    if granite:  # its template asks for the date itself
+        ask = "strftime_now('%B %d, %Y')"
+        assert ask in ref.chat_template
+        ref.chat_template = ref.chat_template.replace(ask, "'December 24, 2026'")
     talks = conversations(cases, 300)
     fields = (
         "\1".join(["answer" if a else "end", *(x for m in ms for x in (m["role"], m["content"]))])
@@ -256,6 +346,7 @@ def chat(exe: Path, folder: Path, path: Path, cases: list[str], tmp: Path) -> No
     # The file itself: transformers 5 builds SmolLM2's tokenizer anew, without its rule for digits.
     file = Tokenizer.from_file(str(folder / "tokenizer.json"))
     last = "<|eot_id|>" if "llama" in folder.name else "<|im_end|>"
+    last = "<|end_of_text|>" if granite else last
     ends = ref.convert_tokens_to_ids(last)
     controls = [t.content for t in ref.added_tokens_decoder.values()]
     for (answer, messages), both in zip(talks, found, strict=True):
@@ -324,7 +415,7 @@ def real(exe: Path, tmp: Path, timed: bool) -> None:
             exe, folder / "tokenizer.json", ref, everything, tmp, f"{folder.name}, characters"
         )
         print("  every character:", said, flush=True)
-        if files:
+        if files and folder.name != "prosparse-1b":  # that one comes without a template
             chat(exe, folder, files[0], cases, tmp)
         if timed:
             speed(

@@ -7,6 +7,9 @@
 #              's|'t|'re|'ve|'m|'ll|'d | _?L+ | _?X+ | B+(?!\S) | B+          (_ is a space)
 #     llama3   (?i:'s|'t|'re|'ve|'m|'ll|'d) | [^\r\nLN]?L+ | N{1,3} | _?X+[\r\n]* | B*[\r\n]+ | B+(?!\S) | B+
 #     qwen2    the same with N instead of N{1,3}
+#     gpt2     's|'t|'re|'ve|'m|'ll|'d | _?L+ | _?N+ | _?X+ | B+(?!\S) | B+
+#     pieces   SentencePiece has no such rule. A word starts at a blank that follows something else, which changes no
+#              token as long as no token has a blank behind another character (bpe.scep looks).
 
 from orb.text import unicode
 from orb.text.unicode import char_at
@@ -14,11 +17,18 @@ from orb.text.unicode import char_at
 SMOLLM: i64 = 0
 LLAMA3: i64 = 1
 QWEN2: i64 = 2
+GPT2: i64 = 3
+PIECES: i64 = 4
+_BLANK: i64 = 9601  # the character that stands for a space in SentencePiece
 
 
 struct Splitter:
     rules: i64
     kinds: unicode.Kinds
+
+    ## The rules of GPT-2, on which those of SmolLM2 are built: a sign takes no line ends and no letters with it.
+    def _simple(self) -> bool:
+        return self.rules == SMOLLM or self.rules == GPT2
 
     def _kind(self, c: i64) -> i64:
         k = self.kinds.of(c)
@@ -41,14 +51,18 @@ struct Splitter:
         c = char_at(s, i)
         code = c // 8
         after = i + c % 8
+        if self.rules == PIECES:
+            return piece_end(s, i, end)
         kind = self._kind(code)
         if code == 39:
-            short = _shortened(s, i, end, self.rules != SMOLLM)
+            short = _shortened(s, i, end, not self._simple())
             if short > 0:
                 return i + short
         if kind == unicode.LETTER:
             return self._run(s, after, end, kind)
         if kind == unicode.NUMBER or kind == unicode.DIGIT_ONLY:
+            if self.rules == GPT2:
+                return self._run(s, after, end, kind)
             if self.rules == LLAMA3:
                 for _ in range(2):
                     d = char_at(s, after)
@@ -59,12 +73,14 @@ struct Splitter:
         if after < end:
             follows = self._kind(char_at(s, after) // 8)
         if follows == unicode.LETTER and (
-            code == 32 or self.rules != SMOLLM and code != 10 and code != 13
+            code == 32 or not self._simple() and code != 10 and code != 13
         ):
             return self._run(s, after, end, unicode.LETTER)
+        if self.rules == GPT2 and code == 32 and follows == unicode.NUMBER:
+            return self._run(s, after, end, unicode.NUMBER)
         if kind == unicode.OTHER or code == 32 and follows == unicode.OTHER:
             at = self._run(s, after, end, unicode.OTHER)
-            while self.rules != SMOLLM and at < end and _is_line_end(__str_byte(s, at)):
+            while not self._simple() and at < end and _is_line_end(__str_byte(s, at)):
                 at += 1
             return at
         # Blanks. The last one belongs to the word behind them, if there is one.
@@ -79,7 +95,7 @@ struct Splitter:
             at += c % 8
             if _is_line_end(c // 8):
                 line_end = at
-        if self.rules != SMOLLM and line_end > i:
+        if not self._simple() and line_end > i:
             return line_end
         # A digit is a word of its own for SmolLM2: the text in front of it ends there.
         if at == end or before == i or self.rules == SMOLLM and self._is_digit(s, at):
@@ -93,6 +109,20 @@ struct Splitter:
 
 def _is_line_end(c: i64) -> bool:
     return c == 10 or c == 13
+
+
+## Blanks and what stands behind them, up to the next blank.
+def piece_end(s: str, i: i64, end: i64) -> i64:
+    at = i
+    blanks = True
+    while at < end:
+        c = char_at(s, at)
+        if c // 8 != _BLANK:
+            blanks = False
+        elif not blanks:
+            break
+        at += c % 8
+    return at
 
 
 ## The length of 's 't 're 've 'm 'll 'd at byte `i`, or 0.

@@ -1,15 +1,20 @@
-# orb.text.bpe: the tokenizer of Llama 3, Qwen2 and SmolLM2 models: text to numbers and back. docs/tokenizer.md
+# orb.text.bpe: the tokenizer of language models: text to numbers and back. docs/tokenizer.md
 #
 # Byte-level BPE. The text is cut into words (pretokenize.scep), and a word into its bytes. Then the two neighbours
 # whose merge was learned first become one token, again and again, until no two neighbours have a merge.
 # The result is the same as that of Hugging Face `tokenizers`, token by token (tests/llm/tokenizer/).
+#
+# SentencePiece (Llama 2, MiniCPM) does it with characters instead of bytes. A space becomes `▁`, one more is put in
+# front of the text, and a character without a token becomes its bytes, whose tokens are called <0x00> to <0xFF>.
 
 from orb.io import gguf, json
 from orb.text import pretokenize, unicode
 from orb.text.unicode import char_at, take_text
+from std.string import replace
 
 # Words that are kept with their tokens, twice.
 _CACHE: i64 = 8192
+_SPACE: str = "▁"  # what SentencePiece writes for a space
 _LLAMA3_PATTERN: str = "(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\\r\\n\\p{L}\\p{N}]?\\p{L}+|\\p{N}{1,3}| ?[^\\s\\p{L}\\p{N}]+[\\r\\n]*|\\s*[\\r\\n]+|\\s+(?!\\S)|\\s+"
 _QWEN2_PATTERN: str = "(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\\r\\n\\p{L}\\p{N}]?\\p{L}+|\\p{N}| ?[^\\s\\p{L}\\p{N}]+[\\r\\n]*|\\s*[\\r\\n]+|\\s+(?!\\S)|\\s+"
 
@@ -37,7 +42,7 @@ struct Tokenizer:
     merges: dict[i64, i64]  # first << 20 | second to rank << 20 | result
     bytes: list[i64]  # byte to token, or -1
     chars: list[str]  # byte to the character that stands for it
-    byte_of: dict[i64, i64]  # and back
+    byte_of: dict[i64, i64]  # and back; SentencePiece: from the token of a byte
     added: dict[str, i64]  # tokens that are looked for before anything else
     controls: set[i64]  # those of them that control the model, like <|im_end|>
     added_sizes: list[i64]  # their lengths in bytes, largest first
@@ -48,6 +53,8 @@ struct Tokenizer:
     add_eos: bool
     recent: dict[str, list[i64]]
     older: dict[str, list[i64]]
+    pieces: bool = False  # SentencePiece
+    in_front: str = ""  # what it puts in front of a text
 
     def size(self) -> i64:
         return len(self.words)
@@ -111,6 +118,8 @@ struct Tokenizer:
                 text = f.normalize(part)
             case Nothing:
                 pass
+        if self.pieces and __str_byte_len(part) > 0:
+            text = self.in_front + replace(part, " ", _SPACE)
         n = __str_byte_len(text)
         i = 0
         while i < n:
@@ -148,10 +157,13 @@ struct Tokenizer:
                 return [whole]
         # The tokens are a list with links: next[i] is the one behind token i.
         tokens: list[i64] = []
-        for i in range(n):
-            t = self.bytes[__str_byte(word, i)]
-            if t >= 0:  # SmolLM2 has no token for some bytes; `tokenizers` leaves them out
-                tokens.append(t)
+        if self.pieces:
+            self._characters(word, tokens)
+        else:
+            for i in range(n):
+                t = self.bytes[__str_byte(word, i)]
+                if t >= 0:  # SmolLM2 has no token for some bytes; `tokenizers` leaves them out
+                    tokens.append(t)
         n = len(tokens)
         next: list[i64] = []
         previous: list[i64] = []
@@ -184,6 +196,19 @@ struct Tokenizer:
                 out.append(t)
         return out
 
+    ## The tokens of the characters of a word, or of their bytes.
+    def _characters(self, word: str, out: list[i64]):
+        i = 0
+        while i < __str_byte_len(word):
+            size = char_at(word, i) % 8
+            whole = self.ids.get_or(__str_slice(word, i, i + size), -1)
+            if whole >= 0:
+                out.append(whole)
+            else:
+                for k in range(size):
+                    out.append(self.bytes[__str_byte(word, i + k)])
+            i += size
+
     def _offer(self, heap: list[i64], a: i64, b: i64, place: i64):
         merge = self.merges.get_or(a << 20 | b, -1)
         if merge >= 0:
@@ -196,6 +221,14 @@ struct Tokenizer:
         word = self.words[id]
         n = __str_byte_len(word)
         plain = self.added.get_or(word, -1) == id
+        if self.pieces and not plain:
+            byte = self.byte_of.get_or(id, -1)
+            if byte >= 0:
+                out.append(byte)
+                return
+            word = replace(word, _SPACE, " ")
+            n = __str_byte_len(word)
+            plain = True
         i = 0
         while i < n:
             c = char_at(word, i)
@@ -212,26 +245,40 @@ struct Tokenizer:
         bytes: list[i64] = []
         for t in tokens:
             self._bytes_of(t, bytes)
+        if self.pieces:
+            _drop_space(bytes)
         return take_text(bytes, True)
 
     ## Tokens to text one by one, for output that appears while the model writes.
     def stream(self) -> Stream:
-        return Stream(self, [])
+        return Stream(self, [], self.pieces)
 
 
 ## A token can end in the middle of a character. Its bytes wait here until the rest comes.
 struct Stream:
     tokenizer: Tokenizer
     waiting: list[i64]
+    starts: bool  # the next token is the first of a text, whose space in front SentencePiece has added
 
     ## The text that is complete now.
     def put(self, token: i64) -> str:
         self.tokenizer._bytes_of(token, self.waiting)
+        if self.starts and len(self.waiting) > 0:
+            _drop_space(self.waiting)
+            self.starts = False
         return take_text(self.waiting, False)
 
     ## The rest, at the end.
     def finish(self) -> str:
         return take_text(self.waiting, True)
+
+
+## Removes the first byte if it is a space.
+def _drop_space(bytes: list[i64]):
+    if len(bytes) > 0 and bytes[0] == 32:
+        for i in range(1, len(bytes)):
+            bytes[i - 1] = bytes[i]
+        bytes.pop()
 
 
 # ---- a heap: a list where item i is not larger than the items 2i + 1 and 2i + 2 ----
@@ -300,6 +347,7 @@ def _empty(rules: i64) -> Tokenizer:
         False,
         dict(),
         dict(),
+        rules == pretokenize.PIECES,
     )
 
 
@@ -335,9 +383,61 @@ def _finish(t: Tokenizer) -> Result[Tokenizer, str]:
         return Err("E0607: the tokenizer has " + str(n) + " tokens")
     if t.bos >= n or t.eos >= n or t.add_bos and t.bos < 0 or t.add_eos and t.eos < 0:
         return Err("E0607: the token for the start or the end does not exist")
+    if t.pieces:
+        return _finish_pieces(t)
     for c in t.chars:
         t.bytes.append(t.ids.get_or(c, -1))
     return Ok(t)
+
+
+def _finish_pieces(t: Tokenizer) -> Result[Tokenizer, str]:
+    t.byte_of = dict()
+    digits = "0123456789ABCDEF"
+    for b in range(256):
+        name = "<0x" + __str_slice(digits, b // 16, b // 16 + 1) + __str_slice(
+            digits, b % 16, b % 16 + 1
+        ) + ">"
+        id = t.ids.get_or(name, -1)
+        if id < 0:
+            return Err("E0607: the tokenizer has no token `" + name + "`")
+        t.bytes.append(id)
+        t.byte_of[id] = b
+    for word in t.ids:
+        if _piece_has_blank_inside(word):
+            return Err("E0607: unsupported tokenizer: a token with a space inside")
+    return Ok(t)
+
+
+def _piece_has_blank_inside(word: str) -> bool:
+    n = __str_byte_len(word)
+    return n > 0 and pretokenize.piece_end(word, 0, n) < n
+
+
+## The merges of a SentencePiece file, which has only a score for every token: every way to put a token together from two
+## others, the token with the highest score first.
+def _merges_of(t: Tokenizer, scores: list[f64]):
+    order: list[i64] = []  # score << 20 | token
+    for i in range(min(len(t.words), len(scores))):
+        if t.ids.get_or(t.words[i], -1) == i and scores[i] <= 0.0 and scores[i] > -1.0e9:
+            order.append(i64(-scores[i] * 256.0) << 20 | i)
+    order.sort()
+    rank = 0
+    for o in order:
+        id = o & 1048575
+        word = t.words[id]
+        n = __str_byte_len(word)
+        pairs: list[i64] = []
+        at = char_at(word, 0) % 8
+        while at < n:
+            a = t.ids.get_or(__str_slice(word, 0, at), -1)
+            b = t.ids.get_or(__str_slice(word, at, n), -1)
+            if a >= 0 and b >= 0:
+                pairs.append(a << 20 | b)
+            at += char_at(word, at) % 8
+        pairs.sort()
+        for p in pairs:
+            t.merges[p] = rank << 20 | id
+            rank += 1
 
 
 ## The tokenizer in a GGUF file.
@@ -352,20 +452,31 @@ def from_gguf(g: gguf.Gguf) -> Result[Tokenizer, str]:
             rules = pretokenize.LLAMA3
         elif pre == "qwen2":
             rules = pretokenize.QWEN2
+        elif pre == "gpt-2" or pre == "refact":  # the second is the name for Granite, whose own file has the rules of GPT-2
+            rules = pretokenize.GPT2
+    elif family == "llama":
+        rules = pretokenize.PIECES
     if rules < 0:
         return Err("E0607: unsupported tokenizer `" + family + "` with the rules `" + pre + "`")
     t = _empty(rules)
     t.words = g.texts("tokenizer.ggml.tokens")
     kinds = g.ints("tokenizer.ggml.token_type")
     for i in range(len(t.words)):
-        # 3: control token, 4: other added token. The rest is the vocabulary, and tokens that are not used.
+        # 2: unknown, 3: control token, 4: other added token, 6: byte. The rest is the vocabulary, and tokens that are
+        # not used.
         kind = kinds[i] if i < len(kinds) else 1
-        if kind == 3 or kind == 4:
-            _add(t, t.words[i], i, kind == 3)
-        elif kind == 1:
+        if kind == 2 or kind == 3 or kind == 4:
+            _add(t, t.words[i], i, kind != 4)
+        elif kind == 1 or kind == 6:
             t.ids[t.words[i]] = i
     rank = 0
-    for m in g.texts("tokenizer.ggml.merges"):
+    merges = g.texts("tokenizer.ggml.merges")
+    if t.pieces:
+        if g.flag("tokenizer.ggml.add_space_prefix", True):
+            t.in_front = _SPACE
+        if len(merges) == 0:
+            _merges_of(t, g.floats("tokenizer.ggml.scores"))
+    for m in merges:
         at = __str_find(m, " ", 0)
         if at < 0 or not _add_merge(
             t, __str_slice(m, 0, at), __str_slice(m, at + 1, __str_byte_len(m)), rank
@@ -375,7 +486,9 @@ def from_gguf(g: gguf.Gguf) -> Result[Tokenizer, str]:
     t.bos = max(-1, g.int("tokenizer.ggml.bos_token_id", -1))
     t.eos = max(-1, g.int("tokenizer.ggml.eos_token_id", -1))
     # Files of Llama 3 often do not say that they want it.
-    t.add_bos = g.flag("tokenizer.ggml.add_bos_token", rules == pretokenize.LLAMA3)
+    t.add_bos = g.flag(
+        "tokenizer.ggml.add_bos_token", rules == pretokenize.LLAMA3 or rules == pretokenize.PIECES
+    )
     t.add_eos = g.flag("tokenizer.ggml.add_eos_token", False)
     return _finish(t)
 
@@ -394,6 +507,9 @@ def _from_json(j: json.Json) -> Result[Tokenizer, str]:
     rules = _rules(json.get(j, "pre_tokenizer"))
     normalizer = json.text_or(json.get(json.get(j, "normalizer"), "type"), "")
     wanted = "NFC" if rules == pretokenize.QWEN2 else ""
+    if _has_pieces(j):
+        rules = pretokenize.PIECES
+        wanted = "Sequence"
     whole = json.bool_or(json.get(bpe, "ignore_merges"), False)
     if (
         rules < 0
@@ -401,8 +517,12 @@ def _from_json(j: json.Json) -> Result[Tokenizer, str]:
         or normalizer != wanted
         or whole != (rules == pretokenize.LLAMA3)
     ):
-        return Err("E0607: unsupported tokenizer: only those of Llama 3, Qwen2 and SmolLM2 are")
+        return Err(
+            "E0607: unsupported tokenizer: only those of GPT-2, Llama 2 and 3, Qwen2 and SmolLM2 are",
+        )
     t = _empty(rules)
+    if t.pieces:
+        t.in_front = _SPACE
     match json.get(bpe, "vocab"):
         case Map(vocab):
             for word in vocab:
@@ -451,7 +571,9 @@ def _from_json(j: json.Json) -> Result[Tokenizer, str]:
         rank += 1
     # The token for the start is in a template: [{"SpecialToken": {"id": "<|begin_of_text|>"}}, {"Sequence": ...}].
     processor = json.get(j, "post_processor")
-    for p in json.items(json.get(processor, "processors")):
+    steps: list[json.Json] = [processor]
+    steps.extend(json.items(json.get(processor, "processors")))
+    for p in steps:
         single = json.items(json.get(p, "single"))
         if len(single) == 2:
             t.bos = t.id(json.text_or(json.get(json.get(single[0], "SpecialToken"), "id"), ""))
@@ -459,8 +581,31 @@ def _from_json(j: json.Json) -> Result[Tokenizer, str]:
     return _finish(t)
 
 
+## Is this SentencePiece, as `tokenizers` writes it down?
+def _has_pieces(j: json.Json) -> bool:
+    steps = json.items(json.get(json.get(j, "normalizer"), "normalizers"))
+    match json.get(j, "pre_tokenizer"):
+        case Null:
+            pass
+        case _:
+            return False
+    return (
+        len(steps) == 2
+        and json.text_or(json.get(steps[0], "prepend"), "") == _SPACE
+        and json.text_or(json.get(json.get(steps[1], "pattern"), "String"), "") == " "
+        and json.text_or(json.get(steps[1], "content"), "") == _SPACE
+        and json.bool_or(json.get(json.get(j, "model"), "byte_fallback"), False)
+    )
+
+
 ## The family that a `pre_tokenizer` belongs to, or -1.
 def _rules(j: json.Json) -> i64:
+    if (
+        json.text_or(json.get(j, "type"), "") == "ByteLevel"
+        and not json.bool_or(json.get(j, "add_prefix_space"), True)
+        and json.bool_or(json.get(j, "use_regex"), True)
+    ):
+        return pretokenize.GPT2
     steps = json.items(json.get(j, "pretokenizers"))
     if len(steps) != 2 or json.text_or(json.get(steps[1], "type"), "") != "ByteLevel":
         return -1
