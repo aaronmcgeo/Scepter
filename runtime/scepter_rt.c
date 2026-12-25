@@ -148,17 +148,16 @@ SCT_BASELINE unsigned sct_cpu_has(void) {
 SCT_BASELINE const char *sct_cpu_name(void) {
     static char name[49];
     if (name[0] != 0) return name;
-    unsigned r[12];
-    memset(r, 0, sizeof r);
+    unsigned r[12] = {0};
     for (unsigned i = 0; i < 3; i++) __get_cpuid(0x80000002 + i, &r[4 * i], &r[4 * i + 1], &r[4 * i + 2], &r[4 * i + 3]);
     char text[49], *p = text;
-    memcpy(text, r, 48);
+    __builtin_memcpy(text, r, 48);
     text[48] = 0;
     while (*p == ' ') p++;
     size_t n = strlen(p);
     while (n > 0 && p[n - 1] == ' ') n--;
-    if (n == 0) return strcpy(name, "x86-64");
-    memcpy(name, p, n);
+    if (n == 0) return "x86-64";
+    __builtin_memcpy(name, p, n);
     name[n] = 0;
     return name;
 }
@@ -297,11 +296,9 @@ sct_caches sct_cpu_caches(void) {
 /* A program built for the processor of another computer would stop with nothing but "illegal instruction". */
 SCT_BASELINE void sct_cpu_require(unsigned needed) {
     if ((needed & ~sct_cpu_has()) == 0) return;
-    fprintf(stderr,
-            "error[E0512]: this program was built for another kind of processor\n"
-            "  = this one is: %s\n"
-            "  = help: `scepter build --release --portable` makes a program that runs on both\n",
-            sct_cpu_name());
+    fputs("error[E0512]: this program was built for another kind of processor\n  = this one is: ", stderr);
+    fputs(sct_cpu_name(), stderr);
+    fputs("\n  = help: `scepter build --release --portable` makes a program that runs on both\n", stderr);
     exit(70);
 }
 SCT_BASELINE __attribute__((constructor)) static void check_processor(void) { sct_cpu_require(SCT_CPU_BUILT); }

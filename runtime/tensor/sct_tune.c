@@ -453,6 +453,11 @@ static const char *name_of(unsigned built) {
 }
 #endif
 
+static void say_what_is_used(void) {
+    fprintf(stderr, "scepter: %s kernels on %s; settings from %s: blocks of %lld x (%lld x %lld)\n", sct_cpu_kernels,
+            sct_cpu_name(), source, (long long)sct_tune.depth, (long long)sct_tune.rows, (long long)sct_tune.columns);
+}
+
 SCT_BASELINE __attribute__((constructor)) static void start(void) {
     sct_cpu_require(SCT_CPU_BUILT);
 #ifdef SCT_PORTABLE
@@ -467,7 +472,5 @@ SCT_BASELINE __attribute__((constructor)) static void start(void) {
     sct_tune_run = tune;
     sct_tune_get = setting;
     const char *wish = getenv("SCEPTER_VERBOSE");
-    if (wish != NULL && wish[0] != 0 && wish[0] != '0')
-        fprintf(stderr, "scepter: %s kernels on %s; settings from %s: blocks of %lld x (%lld x %lld)\n", sct_cpu_kernels,
-                sct_cpu_name(), source, (long long)sct_tune.depth, (long long)sct_tune.rows, (long long)sct_tune.columns);
+    if (wish != NULL && wish[0] != 0 && wish[0] != '0') say_what_is_used();
 }

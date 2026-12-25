@@ -181,7 +181,9 @@ typedef struct sct_caches {
 sct_caches sct_cpu_caches(void);
 /* Ends the program with a message when this processor does not have all of these. */
 void sct_cpu_require(unsigned needed);
-/* A function that runs on every processor, in a file that is compiled for a special one. */
+/* A function that runs on every processor, in a file that is compiled for a special one. It must not call `printf`,
+ * `memcpy` and their relatives: on systems that check them (_FORTIFY_SOURCE, the default of gcc on Ubuntu) these are
+ * inline functions of the special kind, and gcc refuses to put them in here. `fputs` and `__builtin_memcpy` are fine. */
 #if defined(__x86_64__)
 #define SCT_BASELINE __attribute__((target("no-avx,no-bmi,no-bmi2")))
 #else
