@@ -1393,9 +1393,11 @@ void sct_key_error(sct_buf *label, const sct_loc *loc) {
 
 /* ---- the `par for` thread pool (P3-M7, DQ-38) ----
  *
- * Workers start on the first `par for` and live until the program ends. A loop is cut into chunks
- * (about 8 per thread, so uneven iterations still balance); every thread, the caller included,
- * takes the next chunk from a shared counter until none is left, and the caller returns when all
+ * Workers start on the first `par for` and live until the program ends. A loop is cut into chunks (about 8 per thread)
+ * and every thread, the caller included, gets a connected range of them. Who is ready first takes half of what the
+ * thread with the most work has left, and so on until nothing is left: fast cores do more chunks than slow ones, and
+ * iterations that take longer than others do no harm. (With one counter that all threads take the next chunk from,
+ * training a small GPT was 5% slower on an i3-1215U.) The caller returns when all
  * of them are done. A loop can use fewer threads than there are (`sct_i_set_threads`); the others
  * sleep on a condition of their own and cost nothing. Win32 threads on Windows, pthreads elsewhere. */
 
@@ -1405,7 +1407,7 @@ static struct {
     sct_par_body body;
     void *const *env;
     int64_t hi, chunk;
-    int64_t next;     /* the start of the next chunk (atomic) */
+    int64_t lo;
     int busy;         /* workers still running the current loop (atomic) */
     uint64_t round;   /* how many loops there were << 16 | threads of this one: wakes the workers (atomic) */
 } job;
@@ -1564,19 +1566,56 @@ static void prof_chunk(int64_t from) {
 }
 #endif
 
-static void run_chunks(void) {
-    for (;;) {
-        int64_t lo = __atomic_fetch_add(&job.next, job.chunk, __ATOMIC_RELAXED);
-        if (lo >= job.hi) return;
-        int64_t hi = job.hi - lo > job.chunk ? lo + job.chunk : job.hi;
+static void run_chunk(int64_t lo, int64_t hi) {
 #ifdef SCT_PROFILE
-        int64_t from = prof_now();
-        job.body(job.env, lo, hi);
-        prof_chunk(from);
+    int64_t from = prof_now();
+    job.body(job.env, lo, hi);
+    prof_chunk(from);
 #else
-        job.body(job.env, lo, hi);
+    job.body(job.env, lo, hi);
 #endif
+}
+
+/* What is left for each thread: the first chunk << 32 | the end. Only a thread itself puts chunks into its place, and
+ * only when there are none; everybody can take some away. No range comes back that a chunk was taken from, so a
+ * comparison of the whole number is enough. */
+static struct {
+    _Alignas(64) uint64_t left;
+} place[SCT_MOST_THREADS];
+
+static void run_chunks(int me) {
+    const int threads = THREADS_OF(__atomic_load_n(&job.round, __ATOMIC_RELAXED));
+    for (;;) {
+        uint64_t mine = __atomic_load_n(&place[me].left, __ATOMIC_ACQUIRE);
+        const uint32_t a = (uint32_t)(mine >> 32), b = (uint32_t)mine;
+        if (a < b) {
+            if (!__atomic_compare_exchange_n(&place[me].left, &mine, mine + (1ull << 32), false, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED))
+                continue;
+            const int64_t lo = job.lo + a * job.chunk;
+            run_chunk(lo, job.hi - lo > job.chunk ? lo + job.chunk : job.hi);
+            continue;
+        }
+        /* The later half of what the thread with the most work has left. */
+        uint64_t best = 0;
+        int from = -1;
+        uint32_t most = 0;
+        for (int i = 0; i < threads; i++) {
+            const uint64_t v = __atomic_load_n(&place[i].left, __ATOMIC_ACQUIRE);
+            const uint32_t x = (uint32_t)(v >> 32), y = (uint32_t)v;
+            if (i != me && x < y && y - x > most) best = v, from = i, most = y - x;
+        }
+        if (from < 0) return;
+        const uint32_t end = (uint32_t)best, half = (most + 1) / 2;
+        const uint64_t rest = (best & 0xffffffff00000000ull) | (end - half);
+        if (__atomic_compare_exchange_n(&place[from].left, &best, rest, false, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED))
+            __atomic_store_n(&place[me].left, (uint64_t)(end - half) << 32 | end, __ATOMIC_RELEASE);
     }
+}
+
+static void deal(int threads) {
+    const int64_t n = (job.hi - job.lo + job.chunk - 1) / job.chunk;
+    for (int i = 0; i < threads; i++)
+        __atomic_store_n(&place[i].left, (uint64_t)(n * i / threads) << 32 | (uint64_t)(n * (i + 1) / threads), __ATOMIC_RELAXED);
 }
 
 /* The loop that was the last one when worker number i was made. */
@@ -1606,7 +1645,7 @@ static void worker_loop(int me) {
             continue;
         }
         seen = now;
-        run_chunks();
+        run_chunks(me);
         if (__atomic_sub_fetch(&job.busy, 1, __ATOMIC_ACQ_REL) == 0) {
             pool_lock(); /* the caller looks at `busy` with the lock held before it sleeps */
             pool_signal_all(&pool_done);
@@ -1697,7 +1736,8 @@ void sct_par_for(sct_par_body body, void *const *env, int64_t lo, int64_t hi) {
     job.env = env;
     job.hi = hi;
     job.chunk = chunk > 0 ? chunk : 1;
-    job.next = lo;
+    job.lo = lo;
+    deal(threads);
     sct_par_active = 1;
 #ifdef SCT_PROFILE
     prof_loop_begins();
@@ -1709,7 +1749,7 @@ void sct_par_for(sct_par_body body, void *const *env, int64_t lo, int64_t hi) {
     pool_signal_all(&pool_wake);
     if (threads > THREADS_OF(last)) pool_signal_all(&pool_idle);
     pool_unlock();
-    run_chunks();
+    run_chunks(0);
     int spins = 0;
     while (__atomic_load_n(&job.busy, __ATOMIC_ACQUIRE) > 0 && spins++ < SPINS) spin_pause(spins);
     if (__atomic_load_n(&job.busy, __ATOMIC_ACQUIRE) > 0) {
