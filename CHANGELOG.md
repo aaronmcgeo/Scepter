@@ -31,6 +31,10 @@ All notable changes to Scepter. Versions follow [Semantic Versioning](https://se
   opened does it too, once, in 3 to 4 seconds. No setting changes a result.
 - `/stats` in the chat, `Session.read_speed` and `write_speed`, `orb.tuning`: how close a model is to what the processor can do.
 - `std.env.processor`, `std.env.kernels`; `python tasks.py tune-test`.
+- **Guessing ahead** (speculative decoding, docs/llm/speculative.md): `Session.guess_with(small)`, and `--draft` in the chat. A small model guesses
+  the next tokens and the large one checks several at once: 1.6 times as fast for SmolLM2 1.7B, 1.5 for 360M and 1.2 for Qwen2.5 1.5B on an i3-1215U, with exactly the same text at
+  temperature 0 and the same probabilities at any other.
+- Early exit (docs/llm/early-exit.md), off by default: `Session.exit_early`. It changes the text, and is not worth it with the models tried.
 
 ### Fixed
 

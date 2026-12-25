@@ -4,6 +4,16 @@ Newest first. Add rows with `/decision`.
 
 | Date | Decision | Reason |
 | --- | --- | --- |
+| 2026-12-25 | M8 also gets guesses from the text itself (prompt lookup, n-grams), measured on chat, code and summaries, with the same guarantee of the same text | Works without a second model, so also for Llama 3.2 1B, which has no smaller partner; decided by Aaron |
+| 2026-12-25 | Early exit is judged by how many words are those of the whole model, without perplexity | Enough to show that it is not worth it here; decided by Aaron |
+| 2026-12-25 | Up to 8 tokens at once are computed with exactly the arithmetic of one token, for every format of weights | Only then is a text with guesses provably the same as without, and not just nearly always. It costs nothing up to 6 tokens; autonomous default |
+| 2026-12-25 | How many tokens are guessed follows from expected gain and cost: the sizes of the two models, how sure the small one is, and how often it was right. No clock | The same seed has to give the same text on every run; autonomous default |
+| 2026-12-25 | Checking another token counts as 0.15 steps | Measured between 0.05 and 0.3; from 0.05 to 0.25 the speed is the same within what runs differ; autonomous default |
+| 2026-12-25 | A model can guess for itself with fewer layers (`Llm.thinner`), but nothing does that by default | 6 to 12% slower with SmolLM2-360M in all variants tried: too few guesses are right; autonomous default |
+| 2026-12-25 | Early exit is off by default, cannot be combined with guesses, and is in no table of speeds but its own | It changes the text, and with these models it is either not faster or much worse; autonomous default |
+| 2026-12-25 | Tokens that left early go through the later layers together with the next one that does not, at most 8 at once | Their keys and values are needed there, and together they cost little more than one; autonomous default |
+| 2026-12-25 | Tests with guesses force them and fail when none was wrong | The cost rule skipped all guesses in the first version of the test, and it was green; autonomous default |
+| 2026-12-25 | New models for the tests here: SmolLM2 360M and 1.7B, Qwen2.5 1.5B. CI uses only the very small ones made there | Same vocabulary as the small models; 2.6 GB are too much for the cache of the CI; autonomous default |
 | 2026-12-25 | Builds stay `-march=native`; `--portable` puts kernels for every level into the program and chooses when it starts | A native build has the best kernels for its computer already and needs no choice. Only somebody who gives a program away needs the others; autonomous default |
 | 2026-12-25 | A native program checks its processor first and stops with E0512 | "Illegal instruction" tells nobody what to do. The check itself is compiled without AVX; autonomous default |
 | 2026-12-25 | Five levels for x86-64 (plain, SSE4.2, AVX2, AVX2 with VNNI, AVX-512 with VNNI), two for ARM (NEON, with `sdot`). AVX-512 without VNNI uses the AVX2 level in portable programs | The steps of the x86-64 ABI, and the instruction for products of 8 bits, which makes the largest difference. Few processors have the one without the other; autonomous default |

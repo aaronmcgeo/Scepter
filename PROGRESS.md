@@ -9,14 +9,14 @@ Started 2026-12-24. Rules: CLAUDE.md "Working mode: autonomous (Phase 5)".
 
 ## Resume point of Phase 5
 
-**Now:** M5 (speed for each processor) is committed and pushed (2026-12-25, 5bb8c6d). CI: 8 of 10 jobs green; the new job ran the AVX-512 kernels on a real
-Xeon 6975P, all suites right. Two fail: release builds with gcc on Ubuntu (hardened `printf` in a function without AVX), and the ARM job, whose
-first step expected `sdot` from a machine that clang does not know.
-Both are fixed and pushed.
-**Next:** CI of that fix green; M6 (speculative decoding, early exit) is being written meanwhile. New models for it: smollm2-360m-gguf, qwen2.5-1.5b-gguf.
+**Now:** M7 (sparsity, mixture of experts) is next. M6 is committed; its CI run is the first with the exact rows on a real ARM processor and
+under the sanitizers.
+**For M8 (Aaron, 2026-12-25):** also guesses from the text itself (prompt lookup: what followed the last two or three tokens when they were there
+before), as a choice without a second model, for Llama 3.2 1B and any other. Measure it on chat, code and summaries. The same guarantee as in M6: at
+temperature 0 the same text, bit for bit, on 50 prompts. It fits into `Guesser` in stdlib/orb/llm.scep.
 **Tools for later:** Intel's emulator is `D:/DevCache/sde/sde.exe` (SCEPTER_SDE; it does not start from a path with a space). `python -m ziglang cc
 -target x86_64-linux-gnu` (or `aarch64-macos`) in `.venv` compiles the runtime for systems that are not here: do it before a push.
-**Snapshot:** `D:\Aaron\T3 Code\Scepter-snapshots\P5-M5-20261225-0100` (before M5).
+**Snapshot:** `D:\Aaron\T3 Code\Scepter-snapshots\P5-M6-20261225-0805` (before M6).
 **Not committed:** nothing.
 **Models:** `D:\Aaron\T3 Code\scepter-models` (docs/llm/models.md), 3.6 GB.
 
@@ -26,9 +26,9 @@ Both are fixed and pushed.
 - [x] M3: first chat
 - [x] M4: quantized kernels
 - [x] M5: speed per CPU
-- [ ] M6: speculative decoding, early exit
+- [x] M6: speculative decoding, early exit
 - [ ] M7: sparsity, mixture of experts
-- [ ] M8: profiles and an auto-tuner in Vizier
+- [ ] M8: profiles and an auto-tuner in Vizier; guesses from the text itself
 - [ ] M9: benchmarks
 - [ ] M10: release v0.5.0
 

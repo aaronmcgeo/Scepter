@@ -13,6 +13,9 @@ its own license.
 | `qwen2.5-0.5b-gguf` | small | [Qwen/Qwen2.5-0.5B-Instruct-GGUF](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/tree/9217f5db79) | Apache-2.0 |
 | `llama-3.2-1b` | the tokenizer and configuration of the main target | [unsloth/Llama-3.2-1B-Instruct](https://huggingface.co/unsloth/Llama-3.2-1B-Instruct/tree/5a8abab4a5) | Llama 3.2 Community License |
 | `llama-3.2-1b-gguf` | the main target | [bartowski/Llama-3.2-1B-Instruct-GGUF](https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF/tree/067b946cf0) | Llama 3.2 Community License |
+| `smollm2-360m-gguf` | guessing ahead: checks what the 135M model guesses | [bartowski/SmolLM2-360M-Instruct-GGUF](https://huggingface.co/bartowski/SmolLM2-360M-Instruct-GGUF/tree/7be6f65f1d) | Apache-2.0 |
+| `smollm2-1.7b-gguf` | the same | [bartowski/SmolLM2-1.7B-Instruct-GGUF](https://huggingface.co/bartowski/SmolLM2-1.7B-Instruct-GGUF/tree/1f03464768) | Apache-2.0 |
+| `qwen2.5-1.5b-gguf` | guessing ahead: checks what the 0.5B model guesses | [Qwen/Qwen2.5-1.5B-Instruct-GGUF](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/tree/91cad51170) | Apache-2.0 |
 
 | File | Bytes | SHA-256 |
 | --- | --- | --- |
@@ -37,3 +40,6 @@ its own license.
 | `llama-3.2-1b/tokenizer_config.json` | 54,669 | `9ddd255c19fe319c8d4e891163540382e9fbda99f394674f2a929efc47d57458` |
 | `llama-3.2-1b/chat_template.jinja` | 3,827 | `5816fce10444e03c2e9ee1ef8a4a1ea61ae7e69e438613f3b17b69d0426223a4` |
 | `llama-3.2-1b-gguf/Llama-3.2-1B-Instruct-Q4_K_M.gguf` | 807,694,464 | `6f85a640a97cf2bf5b8e764087b1e83da0fdb51d7c9fab7d0fece9385611df83` |
+| `smollm2-360m-gguf/SmolLM2-360M-Instruct-Q8_0.gguf` | 386,405,280 | `c004ac34cce45e03e4452bca472535bc371fcb0d07ae560bba2c57ce4a284b7b` |
+| `smollm2-1.7b-gguf/SmolLM2-1.7B-Instruct-Q4_K_M.gguf` | 1,055,609,824 | `77665ea4815999596525c636fbeb56ba8b080b46ae85efef4f0d986a139834d7` |
+| `qwen2.5-1.5b-gguf/qwen2.5-1.5b-instruct-q4_k_m.gguf` | 1,117,320,736 | `6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e` |

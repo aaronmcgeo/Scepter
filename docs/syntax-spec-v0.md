@@ -866,3 +866,4 @@ file (after the 20th it stops).
 | E0606 | unusable configuration | Sizes of the model are missing or make no sense. |
 | E0607 | unusable tokenizer | The tokenizer of a model is damaged, or of a kind that Scepter does not have. |
 | E0608 | incomplete model | A tensor of a model is missing or has another shape than its configuration says. |
+| E0609 | cannot guess | The model that guesses ahead has another vocabulary or remembers too little, or early exit has no such layer. |
