@@ -295,6 +295,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Build the compiler
         run: cargo build -p scepter-driver
+      # On a machine with AVX-512, clang needs more than a minute for the kernels with UBSan, and a test may take one.
+      - name: Build the tensor runtime once, so that no test has to wait for it
+        run: |
+          SCEPTER_BACKEND=c target/debug/scepter build tests/native/04_tensors.scep -o "$RUNNER_TEMP/first"
+          SCEPTER_BACKEND=llvm target/debug/scepter build tests/native/04_tensors.scep -o "$RUNNER_TEMP/first"
       - name: Examples, conformance, modules and memory tests under ASan, LSan and UBSan
         run: python tools/scep_test.py --backend native
         env:
