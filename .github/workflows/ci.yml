@@ -235,6 +235,14 @@ jobs:
         run: python tools/tune_test.py --only levels
         env:
           SCEPTER_CC: gcc
+      # Release builds with gcc were not tested anywhere, and once did not build at all.
+      - name: Release builds with gcc
+        run: |
+          python tools/scep_test.py --backend native --release
+          python tools/scep_test.py --backend native --release --dir tests/native
+        env:
+          SCEPTER_CC: gcc
+          SCEPTER_BACKEND: c
 
   # The kernels for ARM processors (NEON), on a real one: there is none in the house.
   arm:
@@ -251,8 +259,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo build -p scepter-driver
-      - name: The processor has the instructions that the kernels need
-        run: echo | clang -march=native -dM -E - | grep __ARM_FEATURE_DOTPROD
+      # Not every machine of this kind is known to clang; then a normal build has the kernels without `sdot`, and only
+      # the portable one below has both.
+      - name: Which processor it is, and whether clang knows it
+        run: |
+          grep -m2 "CPU implementer\|CPU part" /proc/cpuinfo
+          grep -m1 -o asimddp /proc/cpuinfo || true
+          echo | clang -march=native -dM -E - | grep __ARM_FEATURE_DOTPROD || true
       - run: python tools/scep_test.py --backend native --dir tests/native
       - name: Products with weights of every format, and very small models
         run: |
