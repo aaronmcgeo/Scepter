@@ -1,0 +1,33 @@
+# Reads a large JSON file five times and counts what is in it.
+
+from orb.io import json
+from std import env, fs
+
+
+def count(j: json.Json) -> i64:
+    n = 1
+    match j:
+        case List(items):
+            for x in items:
+                n += count(x)
+        case Map(m):
+            for k in m:
+                n += count(m[k])
+        case _:
+            pass
+    return n
+
+
+def main():
+    match fs.read_text(env.args()[0]):
+        case Err(e):
+            print(e)
+        case Ok(text):
+            total = 0
+            for _ in range(5):
+                match json.parse(text):
+                    case Ok(j):
+                        total += count(j)
+                    case Err(e):
+                        print(e)
+            print(total)

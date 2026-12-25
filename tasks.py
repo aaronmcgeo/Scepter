@@ -14,6 +14,9 @@ from collections.abc import Callable
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
+# Programs that are built here stay here, not in the cache of the user.
+os.environ.setdefault("SCEPTER_CACHE", str(ROOT / ".scepter-build"))
+os.environ.setdefault("SCEPTER_CACHE_MB", "4000")
 VENV = ROOT / ".venv"
 VENV_PY = VENV / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 
@@ -148,6 +151,9 @@ def check(args: list[str]) -> None:
     proto_test(args)
     examples([])  # all 20 examples pass since the type checker (M5)
     conformance([])  # the Rust compiler against the prototype (Phase 2)
+    # A program that counts, and one that uses the counts, print the same as always (profiles.md).
+    scep = [py(), str(ROOT / "tools" / "scep_test.py"), "--backend", "native", "--profile"]
+    run(*scep, "--dir", "examples", "--dir", "tests/native")
     if os.name == "nt":  # the laptop has a GPU; CI has a job of its own, with a software driver
         gpu_test([])
     if shutil.which("npm"):

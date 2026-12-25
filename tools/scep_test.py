@@ -27,6 +27,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -113,7 +114,7 @@ def normalize(text: str) -> str:
     return text.replace("\r\n", "\n")
 
 
-def run_backend(backend: str, path: Path, release: bool) -> Run:
+def run_backend(backend: str, path: Path, release: bool, profile: tuple[str, ...] = ()) -> Run:
     """Run `path` with one backend. The file is given relative to the repo root, with forward
     slashes, so messages read `examples/01_hello.scep:3:5` on every platform."""
     rel = path.relative_to(ROOT).as_posix()
@@ -122,7 +123,7 @@ def run_backend(backend: str, path: Path, release: bool) -> Run:
         cmd = [sys.executable, "-m", "scepter_proto", "run", rel]
     else:
         env = {**os.environ}
-        cmd = [str(EXE), "run", rel, *(["--release"] if release else [])]
+        cmd = [str(EXE), "run", rel, *(["--release"] if release else []), *profile]
     # `# stdin: text` lines are the program's standard input (none: an empty input, never the
     # terminal, so a program that reads cannot hang the test run).
     text = path.read_text(encoding="utf-8")
@@ -173,7 +174,7 @@ def check_expectations(name: str, run: Run, exp: Expectations) -> list[str]:
     return problems
 
 
-def run_test(path: Path, backend: str, release: bool) -> Result:
+def run_test(path: Path, backend: str, release: bool, profile: bool = False) -> Result:
     exp = parse_expectations(path.read_text(encoding="utf-8"))
     if release and backend != "proto" and DEBUG_ONLY_ERRORS & set(exp.runtime_errors):
         return Result([], skipped="debug builds only")
@@ -182,6 +183,19 @@ def run_test(path: Path, backend: str, release: bool) -> Result:
     if native_only:
         backends = ["native"]
     result = Result([])
+    if profile:
+        # Counting changes nothing but the speed, and neither does using the counts.
+        with tempfile.TemporaryDirectory(prefix="scepter profile ") as d:
+            file = Path(d) / "counts"
+            for what in ("--profile", "--use-profile"):
+                run = run_backend("native", path, release, (what, "--profile-file", str(file)))
+                result.runs[what] = run
+                result.problems += check_expectations(what, run, exp)
+                if not file.is_file() and not exp.compile_errors:
+                    result.problems.append("the program wrote no profile")
+                if not file.is_file():
+                    break
+        return result
     for b in backends:
         run = run_backend(b, path, release)
         result.runs[b] = run
@@ -231,6 +245,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--backend", choices=["proto", "native", "both"], default="proto")
     parser.add_argument("--release", action="store_true", help="native: compile with --release")
+    parser.add_argument(
+        "--profile", action="store_true", help="native: with counters, and then with the counts"
+    )
     parser.add_argument("--only", type=int, metavar="NN", help="only program number NN")
     parser.add_argument("--through", type=int, metavar="NN", help="only examples 1 to NN")
     parser.add_argument("--dir", action="append", type=Path, help="a directory of programs")
@@ -250,7 +267,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
-        results = list(pool.map(lambda p: run_test(p, args.backend, args.release), tests))
+        results = list(
+            pool.map(lambda p: run_test(p, args.backend, args.release, args.profile), tests)
+        )
 
     failed = 0
     for path, result in zip(tests, results, strict=True):

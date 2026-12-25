@@ -308,6 +308,10 @@ jobs:
         run: python tools/scep_test.py --backend native
         env:
           SCEPTER_BACKEND: llvm
+      - name: Programs that count how often each part runs, and programs that use the counts
+        run: python tools/scep_test.py --backend native --profile --dir examples --dir tests/conformance
+        env:
+          SCEPTER_BACKEND: c
       - name: RC fuzzing under the sanitizers (300 programs)
         run: python tools/rc_fuzz.py --count 300
         env:
