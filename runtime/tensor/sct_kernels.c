@@ -581,9 +581,13 @@ static float dot(const float *restrict x, const float *restrict b, int64_t k) {
         _Pragma("GCC unroll 8") for (int i = 0; i < 8; i++) s[i] += load(x + p + i * LANES) * load(b + p + i * LANES);
     }
     for (; p + LANES <= k; p += LANES) s[0] += load(x + p) * load(b + p);
-    float sum = lanes(((s[0] + s[1]) + (s[2] + s[3])) + ((s[4] + s[5]) + (s[6] + s[7])));
-    for (; p < k; p++) sum += x[p] * b[p];
-    return sum;
+    if (p < k) { /* the rest with zeros behind it: see dot_bf16 */
+        float u[LANES] = {0}, v[LANES] = {0};
+        memcpy(u, x + p, (size_t)(k - p) * sizeof(float));
+        memcpy(v, b + p, (size_t)(k - p) * sizeof(float));
+        s[0] += load(u) * load(v);
+    }
+    return lanes(((s[0] + s[1]) + (s[2] + s[3])) + ((s[4] + s[5]) + (s[6] + s[7])));
 }
 
 /* r[i] = (row i of x) . b, for 4 rows that are `ldx` apart: b is loaded once for all four. */
@@ -605,7 +609,9 @@ static void dots(const float *restrict x, int64_t ldx, const float *restrict b, 
     }
 }
 
-/* The same as `dot` with a row of bf16: each number is the upper half of an f32. */
+/* The same as `dot` with a row of bf16: each number is the upper half of an f32. Also the same bits, so there is no loop
+ * over single numbers at the end: a compiler may round such a loop once or twice for each number, and gcc did it
+ * differently in the two functions. */
 typedef uint16_t half8 __attribute__((vector_size(16), aligned(1)));
 typedef uint32_t word8 __attribute__((vector_size(32)));
 static inline vec_f32 load_bf16(const char *p) {
@@ -623,13 +629,14 @@ static float dot_bf16(const float *restrict x, const char *restrict b, int64_t k
             s[i] += load(x + p + i * LANES) * load_bf16(b + 2 * (p + i * LANES));
     }
     for (; p + LANES <= k; p += LANES) s[0] += load(x + p) * load_bf16(b + 2 * p);
-    float sum = lanes(((s[0] + s[1]) + (s[2] + s[3])) + ((s[4] + s[5]) + (s[6] + s[7])));
-    for (; p < k; p++) {
-        float v;
-        sct_unpack_row(SCT_BF16, b + 2 * p, 1, &v);
-        sum += x[p] * v;
+    if (p < k) {
+        float u[LANES] = {0};
+        char v[2 * LANES] = {0};
+        memcpy(u, x + p, (size_t)(k - p) * sizeof(float));
+        memcpy(v, b + 2 * p, (size_t)(k - p) * 2);
+        s[0] += load(u) * load_bf16(v);
     }
-    return sum;
+    return lanes(((s[0] + s[1]) + (s[2] + s[3])) + ((s[4] + s[5]) + (s[6] + s[7])));
 }
 
 typedef struct few {

@@ -149,6 +149,7 @@ normal mode".
 - Two things that CI finds can be tried here before a push: undefined behaviour in C (clang, `SCEPTER_BACKEND=c`,
   `SCEPTER_CFLAGS="-fsanitize=undefined -fsanitize-trap=undefined"`; a program that does it stops with exit code 3221225501), and
   the gcc of the Windows runner (`..\scepter-tools\gcc-15.2\mingw64\bin` in front of PATH, `SCEPTER_CC=gcc`).
+  After every change of a kernel, also run `python tools/tune_test.py --only levels` with that gcc: it rounds in other places than clang.
 - gcc on Ubuntu checks `printf`, `memcpy` and others by itself, which gcc on Windows does not. To try that here: gcc 15 with
   `SCEPTER_CFLAGS="-D_FORTIFY_SOURCE=2"` and `--release`. Linux and macOS code compiles with `python -m ziglang cc -target ...` in `.venv`.
 - CI lints with the newest Rust, the laptop with an older one. To try the newest: `rustup toolchain install <version>-x86_64-pc-windows-gnu --profile
