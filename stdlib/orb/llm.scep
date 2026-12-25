@@ -19,6 +19,9 @@ from std.string import ends_with
 # Tokens with which a model ends its answer. A file names one of them; models use the others too.
 _ENDS: list[str] = ["<|eot_id|>", "<|end_of_text|>", "<|eom_id|>", "<|im_end|>", "<|endoftext|>"]
 _AT_ONCE: i64 = 256  # tokens that are read in one step
+# Up to so many tokens at once give exactly the logits of one after the other (SCT_EXACT in runtime/tensor/sct_kernels.c).
+_EXACT: i64 = 8
+_CHECK: f64 = 0.15  # what checking one more token costs, measured in steps of the model that checks
 
 
 struct Llm:
@@ -42,7 +45,7 @@ struct Llm:
         room = max(1, min(context, self.config.context))
         return Session(
             self,
-            llama.cache(self.config, self.speed, self.next, room),
+            llama.cache(self.config, len(self.network.blocks), self.speed, self.next, room),
             [],
             orb.zeros(0),
             0,
@@ -50,6 +53,30 @@ struct Llm:
             0,
             0.0,
         )
+
+    ## This model with only every `step`-th layer, and the first and last `ends` ones. It answers badly, but fast enough to
+    ## guess for the whole model (Session.guess_with). Nothing is copied.
+    def thinner(self, step: i64, ends: i64) -> Llm:
+        n = len(self.network.blocks)
+        blocks: list[llama.Block] = []
+        for i in range(n):
+            if i < ends or i >= n - ends or (i - ends) % max(1, step) == 0:
+                blocks.append(self.network.blocks[i])
+        m = Llm(
+            self.config,
+            llama.Llama(self.network.embedding, blocks, self.network.head),
+            self.tokenizer,
+            self.template,
+            self.ends,
+            self.speed,
+            self.next,
+            self.read_threads,
+            self.write_threads,
+        )
+        m.head = self.head
+        m.weights = self.head + (self.weights - self.head) * len(blocks) // max(1, n)
+        m.weight_bytes = i64(f64(self.weight_bytes) * f64(m.weights) / f64(max(1, self.weights)))
+        return m
 
     ## What follows `prompt`.
     def generate(self, prompt: str, options: sample.Options) -> str:
@@ -90,6 +117,14 @@ struct Session:
     read_ms: f64
     written_tokens: i64
     written_ms: f64
+    guesser: Option[Guesser] = Nothing
+    # Early exit (docs/llm/early-exit.md): after `exit_layer` layers, a token of which the model is at least `exit_sure` sure is
+    # taken without the other layers. That changes the text. 0: off.
+    exit_layer: i64 = 0
+    exit_sure: f64 = 0.9
+    exits: i64 = 0  # how often that happened
+    waiting: list[Tensor[f32, ?, ?]] = []  # the last tokens, which only the first `exit_layer` layers have seen
+    rows: Tensor[f32, ?, ?] = orb.zeros(0, 0)  # the logits of all tokens of the last round of guesses
     reads: i64 = 0  # how many texts were read
     written_steps: i64 = 0  # how often the network ran for a token that was written
 
@@ -97,6 +132,12 @@ struct Session:
     ## too long, only the last part is read.
     def read(self, tokens: list[i64]):
         watch = time.stopwatch()
+        self._catch_up()
+        match self.guesser:
+            case Some(g):
+                g.session.read(tokens)
+            case Nothing:
+                pass
         first = max(0, len(tokens) - self.cache.room)
         same = 0
         while (
@@ -121,16 +162,109 @@ struct Session:
         self.reads += 1
         self.read_ms += watch.elapsed_ms()
 
+    ## From now on `small` guesses the next tokens, and this model checks several at once, which takes little longer than
+    ## one. The text stays the same with temperature 0, and as likely as before with any other. Returns "", or why it
+    ## cannot be.
+    def guess_with(self, small: Llm) -> str:
+        a = self.llm.tokenizer.words
+        b = small.tokenizer.words
+        same = len(a) == len(b)
+        for i in range(len(a) if same else 0):
+            if a[i] != b[i]:
+                same = False
+                break
+        if not same:
+            return "E0609: the model that guesses has another vocabulary"
+        if small.config.context < self.cache.room:
+            return "E0609: the model that guesses remembers fewer tokens than the context"
+        if self.exit_layer > 0:
+            return "E0609: guessing and early exit exclude each other"
+        s = small.session(self.cache.room)
+        if len(self.tokens) > 0:
+            s.read(self.tokens)
+        self.guesser = Some(
+            Guesser(s, f64(small.weight_bytes) / f64(max(1, self.llm.weight_bytes)))
+        )
+        return ""
+
+    ## From now on tokens that are clear after `layer` layers are taken at once. `sure`: from 0 to 1. Returns "", or why
+    ## it cannot be.
+    def exit_early(self, layer: i64, sure: f64) -> str:
+        match self.guesser:
+            case Some(_):
+                return "E0609: guessing and early exit exclude each other"
+            case Nothing:
+                pass
+        if layer < 1 or layer >= len(self.llm.network.blocks):
+            return "E0609: the model has no such layer in its middle"
+        self._catch_up()
+        self.exit_layer = layer
+        self.exit_sure = sure
+        return ""
+
+    ## One token through the first layers, and only if it is not clear then through the others, together with those that
+    ## have not been there yet.
+    def _short_step(self, token: i64):
+        net = self.llm.network
+        x = net.part(
+            net.start(orb.tensor([token])), self.cache, 0, self.exit_layer, self.cache.filled
+        )
+        self.cache.filled += 1
+        self.waiting.append(x)
+        early = net.logits(x)[0]
+        if len(self.waiting) < _EXACT and sample.sureness(early) >= self.exit_sure:
+            self.logits = early
+            self.exits += 1
+        else:
+            self._catch_up()
+
+    def _catch_up(self):
+        n = len(self.waiting)
+        if n == 0:
+            return
+        net = self.llm.network
+        x = net.part(
+            orb.concat(self.waiting, 0),
+            self.cache,
+            self.exit_layer,
+            len(net.blocks),
+            self.cache.filled - n,
+        )
+        self.logits = net.logits(x.slice(0, n - 1, n))[0]
+        self.waiting = []
+
     ## `last`: what follows is asked for; between the parts of a long text nobody looks at it.
     def _step(self, tokens: list[i64], last: bool):
         n = len(tokens)
         threads = self.llm.write_threads if n == 1 else self.llm.read_threads
         if threads > 0:
             env.set_threads(threads)
+        if n == 1 and last and self.exit_layer > 0:
+            self._short_step(tokens[0])
+            self.tokens.extend(tokens)
+            return
         x = self.llm.network.forward(orb.tensor(tokens), self.cache)
         if last:
             self.logits = self.llm.network.logits(x.slice(0, n - 1, n))[0]
         self.tokens.extend(tokens)
+
+    ## A token and guesses of what follows, with the logits of each of them.
+    def _step_all(self, token: i64, guesses: list[i64]):
+        tokens = [token]
+        tokens.extend(guesses)
+        threads = self.llm.write_threads if len(tokens) == 1 else self.llm.read_threads
+        if threads > 0:
+            env.set_threads(threads)
+        self.rows = self.llm.network.logits(
+            self.llm.network.forward(orb.tensor(tokens), self.cache)
+        )
+        self.tokens.extend(tokens)
+
+    ## Forgets everything after the first `n` tokens.
+    def _cut(self, n: i64):
+        while len(self.tokens) > n:
+            self.tokens.pop()
+        self.cache.filled = len(self.tokens)
 
     def full(self) -> bool:
         return self.cache.filled >= self.cache.room
@@ -154,6 +288,52 @@ struct Session:
         return Writer(self, sample.sampler(options), self.llm.tokenizer.stream(), -1, 0, "", "", "")
 
 
+## Guesses the next tokens for a session with a cheaper model.
+struct Guesser:
+    session: Session  # of the cheaper model, with the same text
+    cost: f64  # of one of its steps, measured in steps of the model that checks
+    trust: f64 = 0.7  # how often a guess was right lately
+    guessed: i64 = 0
+    right: i64 = 0
+
+    ## Fills `guesses` and what each was drawn from. `before`: the text so far; its last token has not been read by anybody.
+    ## The next guess is made if it is expected to bring more than it costs. No clock is used, so that the same seed gives
+    ## the same text.
+    def run(
+        self,
+        sampler: sample.Sampler,
+        before: list[i64],
+        most: i64,
+        guesses: list[i64],
+        drawn: list[sample.Choice],
+    ):
+        s = self.session
+        chance = 1.0  # that all guesses so far are right
+        tokens = 1.0  # expected from this round, and what it costs
+        cost = 1.0
+        while (len(guesses) < most and chance * self.trust > (self.cost + _CHECK) * tokens / cost):
+            new: list[i64] = []
+            for i in range(len(s.tokens), len(before)):
+                new.append(before[i])
+            s._step(new, True)
+            q = sampler.chances(s.logits, before)
+            token = sampler.draw(q)
+            guesses.append(token)
+            drawn.append(q)
+            before.append(token)
+            chance *= (sample.sureness(s.logits) if len(q.tokens) == 1 else sample.chance(q, token))
+            tokens += chance
+            cost += self.cost + _CHECK
+            if s.llm.ends.contains(token):
+                break
+
+    def learn(self, was_right: bool):
+        self.guessed += 1
+        if was_right:
+            self.right += 1
+        self.trust += 0.1 * ((1.0 if was_right else 0.0) - self.trust)
+
+
 ## Writes an answer, one token at a time:
 ##
 ##     w = session.writer(options)
@@ -168,6 +348,8 @@ struct Writer:
     text: str  # what the last step added; it can be empty, because a character can need several tokens
     answer: str  # everything so far
     end: str  # why it ended: "end" of the answer, "limit" of the options, or "context" is full
+    ready: list[i64] = []  # tokens that are certain already, because their guesses were right
+    at: i64 = 0  # the next of them
 
     ## False when the answer is complete.
     def next(self) -> bool:
@@ -178,13 +360,10 @@ struct Writer:
         watch = time.stopwatch()
         if self.count >= self.sampler.options.max_tokens:
             self.end = "limit"
-        elif self.last >= 0 and s.full():
+        elif self.at == len(self.ready) and self.last >= 0 and s.full():
             self.end = "context"
         else:
-            if self.last >= 0:
-                s._step([self.last], True)
-                s.written_steps += 1
-            token = self.sampler.pick(s.logits, s.tokens)
+            token = self._token()
             if s.llm.ends.contains(token):
                 self.end = "end"
             else:
@@ -198,6 +377,55 @@ struct Writer:
         if self.end == "":
             s.written_tokens += 1
         return self.end == "" or self.text != ""
+
+    def _token(self) -> i64:
+        s = self.session
+        if self.at == len(self.ready) and self.last >= 0:
+            self.ready = []
+            self.at = 0
+            match s.guesser:
+                case Some(g):
+                    self._round(g)
+                case Nothing:
+                    s._step([self.last], True)
+                    s.written_steps += 1
+        if self.at < len(self.ready):
+            self.at += 1
+            return self.ready[self.at - 1]
+        return self.sampler.pick(s.logits, s.tokens)
+
+    ## Several guesses, checked at once. The tokens that are certain then go into `ready`; there is at least one.
+    def _round(self, g: Guesser):
+        s = self.session
+        before: list[i64] = []
+        before.extend(s.tokens)
+        before.append(self.last)
+        known = len(before)
+        most = min(_EXACT - 1, self.sampler.options.max_tokens - self.count - 1)
+        guesses: list[i64] = []
+        drawn: list[sample.Choice] = []
+        g.run(self.sampler, before, min(most, s.cache.room - known), guesses, drawn)
+        if len(guesses) == 0:
+            g.trust = min(1.0, g.trust + 0.01)  # so that it is tried again some time
+        s._step_all(self.last, guesses)
+        s.written_steps += 1
+        while len(before) > known:
+            before.pop()
+        for i in range(len(guesses)):
+            token = self.sampler.checked(
+                self.sampler.chances(s.rows[i], before), drawn[i], guesses[i]
+            )
+            g.learn(token == guesses[i])
+            self.ready.append(token)
+            if token != guesses[i] or s.llm.ends.contains(token):
+                break
+            before.append(token)
+        right = len(before) - known
+        if right == len(guesses):
+            self.ready.append(self.sampler.pick(s.rows[right], before))
+        s.logits = s.rows[right]
+        s._cut(len(before))
+        g.session._cut(min(len(before), len(g.session.tokens)))
 
 
 def _finish(

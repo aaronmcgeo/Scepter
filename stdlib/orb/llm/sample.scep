@@ -56,13 +56,64 @@ struct Sampler:
             logits = penalize(logits, before, o.repeat_penalty)
         if o.temperature == 0.0:
             return logits.argmax(0).item()
-        c = choice(logits, o)
+        return self.draw(choice(logits, o))
+
+    ## What `pick` picks from. At temperature 0 that is one token.
+    def chances(self, logits: Tensor[f32, V], before: list[i64]) -> Choice:
+        o = self.options
+        if o.repeat_penalty != 1.0:
+            logits = penalize(logits, before, o.repeat_penalty)
+        if o.temperature == 0.0:
+            return Choice([logits.argmax(0).item()], [1.0])
+        return choice(logits, o)
+
+    ## One of the tokens, each as often as its probability says.
+    def draw(self, c: Choice) -> i64:
+        if len(c.tokens) == 1:
+            return c.tokens[0]
         at = self.rng.uniform()
         for i in range(len(c.p)):
             at -= c.p[i]
             if at < 0.0:
                 return c.tokens[i]
         return c.tokens[len(c.tokens) - 1]
+
+    ## `guess` was drawn from `q`; the answer is distributed like `p`: the guess itself with probability p / q, and otherwise
+    ## a token of which `p` has more than `q` (Leviathan et al. 2023, Chen et al. 2023; docs/llm/speculative.md).
+    def checked(self, p: Choice, q: Choice, guess: i64) -> i64:
+        have = chance(q, guess)
+        want = chance(p, guess)
+        if want >= have or self.rng.uniform() * have < want:
+            return guess
+        of: dict[i64, f64] = dict()
+        for i in range(len(q.tokens)):
+            of[q.tokens[i]] = q.p[i]
+        rest = Choice([], [])
+        total = 0.0
+        for i in range(len(p.tokens)):
+            more = p.p[i] - (of[p.tokens[i]] if of.contains(p.tokens[i]) else 0.0)
+            if more > 0.0:
+                rest.tokens.append(p.tokens[i])
+                rest.p.append(more)
+                total += more
+        if len(rest.tokens) == 0:
+            return guess  # p and q are the same but for rounding
+        for i in range(len(rest.p)):
+            rest.p[i] = rest.p[i] / total
+        return self.draw(rest)
+
+
+## The probability of a token.
+def chance(c: Choice, token: i64) -> f64:
+    for i in range(len(c.tokens)):
+        if c.tokens[i] == token:
+            return c.p[i]
+    return 0.0
+
+
+## The probability of the likeliest token, at temperature 1.
+def sureness(logits: Tensor[f32, V]) -> f64:
+    return 1.0 / f64(orb.exp(logits - logits.max().item()).sum().item())
 
 
 def sampler(options: Options) -> Sampler:

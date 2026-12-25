@@ -19,7 +19,10 @@ HELP: list[str] = [
     "  --system TEXT           what the model is told first",
     "  --max-tokens N          the longest answer (512)",
     "  --ctx N                 how many tokens the model remembers (2048)",
-    "  --threads N             how many threads it uses (3/4 of the logical cores to read, half to write)",
+    "  --threads N             how many threads it uses (what was measured: docs/tuning.md)",
+    "  --draft FILE            a much smaller model with the same vocabulary, which guesses ahead: faster",
+    "  --exit-layer N          take words that are clear after N layers at once: another text, rarely faster",
+    "  --exit-sure X           how clear, from 0 to 1 (0.9)",
     "  --temperature X         0 always takes the likeliest token (0.7)",
     "  --top-k N               only the N likeliest tokens; 0: all (40)",
     "  --top-p X               only the likeliest that have this probability together (0.95)",
@@ -71,6 +74,9 @@ def arguments() -> Arguments:
         "--min-p",
         "--repeat-penalty",
         "--seed",
+        "--draft",
+        "--exit-layer",
+        "--exit-sure",
     ]
     a = Arguments([], [], "")
     args = env.args()
@@ -114,6 +120,13 @@ def stats(s: llm.Session):
         "        ",
         part_of(s.write_speed(), "GB/s", tuning.memory_speed(), "what the memory delivers"),
     )
+    match s.guesser:
+        case Some(g):
+            print("guesses", g.guessed, "of which", g.right, "were right")
+        case Nothing:
+            pass
+    if s.exit_layer > 0:
+        print("exits  ", s.exits, "tokens after layer", s.exit_layer)
     print("kernels", env.kernels(), "on", env.processor())
     print("threads", s.llm.read_threads, "for reading,", s.llm.write_threads, "for writing")
     print("context", s.cache.filled, "of", s.cache.room, "tokens")
@@ -187,6 +200,8 @@ def main():
     )
     context = a.int("ctx", 2048)
     threads = a.int("threads", 0)
+    exit_layer = a.int("exit-layer", 0)
+    exit_sure = a.float("exit-sure", 0.9)
     if a.error == "" and a.text("model", "") == "":
         a.error = "--model is missing"
     if a.error == "":
@@ -204,6 +219,18 @@ def main():
                 m.read_threads = threads
                 m.write_threads = threads
             s = m.session(context)
+            problem = ""
+            if a.text("draft", "") != "":
+                match llm.load(a.text("draft", "")):
+                    case Err(e):
+                        problem = e
+                    case Ok(small):
+                        problem = s.guess_with(small)
+            if exit_layer > 0 and problem == "":
+                problem = s.exit_early(exit_layer, exit_sure)
+            if problem != "":
+                io.eprint(problem)
+                env.exit(1)
             system = a.text("system", "")
             prompt = a.text("prompt", "")
             if prompt == "":

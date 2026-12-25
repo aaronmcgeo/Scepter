@@ -65,10 +65,10 @@ struct Cache:
     filled: i64  # the positions that are there; making it smaller forgets the last ones
 
 
-## Room for `positions` tokens of text.
-def cache(c: config.LlmConfig, speed: list[f64], next: bool, positions: i64) -> Cache:
+## Room for `positions` tokens of text in a network of `count` layers.
+def cache(c: config.LlmConfig, count: i64, speed: list[f64], next: bool, positions: i64) -> Cache:
     layers: list[LayerCache] = []
-    for _ in range(c.layers):
+    for _ in range(count):
         layers.append(
             LayerCache(
                 orb.full(0.0, positions, c.kv_heads, c.head_size),
@@ -159,10 +159,19 @@ model Llama:
     ## Reads the next tokens of a text. The result says of each position what should follow it; `logits` turns it into
     ## a number for every token.
     def forward(self, tokens: Tensor[i64, T], cache: Cache) -> Tensor[f32, T, ?]:
-        x = orb._rows(self.embedding.weight, tokens)
-        for i in range(len(self.blocks)):
-            x = self.blocks[i].forward(x, cache.layers[i], cache.rope, cache.filled)
+        x = self.part(self.start(tokens), cache, 0, len(self.blocks), cache.filled)
         cache.filled += T
+        return x
+
+    def start(self, tokens: Tensor[i64, T]) -> Tensor[f32, T, ?]:
+        return orb._rows(self.embedding.weight, tokens)
+
+    ## The layers `first` .. `end` for tokens that stand at position `at` and after it.
+    def part(
+        self, x: Tensor[f32, T, C], cache: Cache, first: i64, end: i64, at: i64
+    ) -> Tensor[f32, T, C]:
+        for i in range(first, end):
+            x = self.blocks[i].forward(x, cache.layers[i], cache.rope, at)
         return x
 
     def logits(self, x: Tensor[f32, T, C]) -> Tensor[f32, T, ?]:
