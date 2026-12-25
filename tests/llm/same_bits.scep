@@ -24,13 +24,41 @@ def loss(m: nn.CausalSelfAttention, x: Tensor[f32, ?, ?, ?]) -> Tensor[f32]:
     return (y * y).mean()
 
 
+## The feed-forward parts of which only a piece is computed: up to 8 rows at once are like each of them alone too.
+def parts(g: gguf.Gguf):
+    norm = orb.rand(1, 256) + 0.5
+    router = orb.randn(2, 6, 256)
+    for f in ["f32", "f16", "bf16", "q8_0", "q4_0", "q4_k", "q6_k", "q4_1", "q5_0", "q5_1"]:
+        a = g.tensor("experts gate " + f)
+        b = g.tensor("experts up " + f)
+        c = g.tensor("experts down " + f)
+        d = g.tensor("neurons gate " + f)
+        e = g.tensor("neurons up " + f)
+        turned = orb._turned(g.tensor("neurons down " + f))
+        for rows in [1, 2, 5, 8, 13, 40]:
+            x = orb.randn(rows, rows, 256)
+            y = orb._experts(x, norm, 1e-5, router, a, b, c, 2)
+            z = orb._silent(x, norm, 1e-5, d, e, turned, 0.5)
+            show("experts " + f + " " + str(rows), y)
+            show("neurons " + f + " " + str(rows), z)
+            for i in range(rows if rows <= 8 else 0):
+                one = x.slice(0, i, i + 1)
+                y1 = orb._experts(one, norm, 1e-5, router, a, b, c, 2)
+                z1 = orb._silent(one, norm, 1e-5, d, e, turned, 0.5)
+                if (y[i] - y1[0]).abs().max().item() != 0.0:
+                    print("NOT THE SAME BITS: experts", f, "row", i, "of", rows)
+                if (z[i] - z1[0]).abs().max().item() != 0.0:
+                    print("NOT THE SAME BITS: neurons", f, "row", i, "of", rows)
+
+
 def packed(path: str):
     match gguf.read(path):
         case Err(e):
             print(e)
         case Ok(g):
+            parts(g)
             for t in g.tensors:
-                if len(t.shape) != 2:
+                if len(t.shape) != 2 or __str_find(t.name, "neurons", 0) >= 0:
                     continue
                 w = g.tensor(t.name)
                 for rows in [1, 2, 5, 13, 40]:

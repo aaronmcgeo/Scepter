@@ -108,12 +108,29 @@ def small_gguf(path: Path, seed: int = 1) -> None:
     brain = rng.normal(size=(2, 6)).astype("<f4").view("<u2")[:, 1::2]
     w.add_tensor("brain", brain.copy().view(np.uint8), raw_dtype=Q.BF16)
     w.add_tensor("cube", rng.normal(size=(2, 3, 5)).astype(np.float16))
+    w.add_tensor("four", rng.normal(size=(1, 1, 3, 5)).astype(np.float32))
+    w.add_tensor("four, a list", rng.normal(size=(1, 1, 1, 7)).astype(np.float32))
     for kind in list(FORMATS)[3:]:
         w.add_tensor(kind.name.lower(), blocks(rng, kind, 3, 512), raw_dtype=kind)
     w.write_header_to_file()
     w.write_kv_data_to_file()
     w.write_tensors_to_file()
     w.close()
+
+
+def weights(rng: np.random.Generator, kind: Q, *shape: int) -> tuple[np.ndarray, None, Q]:
+    """What `add_tensor` needs for random weights of this format."""
+    if kind in (Q.F32, Q.F16, Q.BF16):
+        plain = rng.normal(0, 0.1, shape)
+        if kind != Q.BF16:
+            return plain.astype(np.float32 if kind == Q.F32 else np.float16), None, kind
+        brain = plain.astype("<f4").view("<u2")[..., 1::2]
+        return brain.copy().view(np.uint8), None, kind
+    data = blocks(rng, kind, int(np.prod(shape[:-1])), shape[-1])
+    if kind == Q.Q8_0:
+        cells = data.reshape(len(data), -1, 34)[..., 2:]
+        cells[cells == 128] = 129
+    return data.reshape(*shape[:-1], -1), None, kind
 
 
 def product_file(path: Path) -> None:
@@ -133,6 +150,17 @@ def product_file(path: Path) -> None:
                     cells = data.reshape(rows, -1, 34)[..., 2:]
                     cells[cells == 128] = 129
                 w.add_tensor(f"{kind.name} {rows}", data, raw_dtype=kind)
+    # Feed-forward parts with 6 experts, and with 512 neurons.
+    for kind in FORMATS:
+        for name, *shape in (
+            ("experts gate", 6, 256, 256),
+            ("experts up", 6, 256, 256),
+            ("experts down", 6, 256, 256),
+            ("neurons gate", 512, 256),
+            ("neurons up", 512, 256),
+            ("neurons down", 256, 512),
+        ):
+            w.add_tensor(f"{name} {FORMATS[kind]}", *weights(rng, kind, *shape))
     w.write_header_to_file()
     w.write_kv_data_to_file()
     w.write_tensors_to_file()
@@ -153,14 +181,17 @@ def products(exe: Path, tmp: Path) -> None:
     apart = {k: float(np.abs(a[k] - b[k]).max() / (np.abs(b[k]).max() + 1e-30)) for k in b}
     worst = max(apart, key=lambda k: apart[k])
     check(apart[worst] < 1e-5, f"products: {worst}: {apart[worst]} from the plain way")
-    check(len(lines) == 34, f"products: {len(lines)} matrices")
+    check(len(lines) == 84, f"products: {len(lines)} matrices")
     for kind, rows, row, same, most in lines:
         # Quantized weights are multiplied with activations of 8 bits.
         limit = 1e-6 if kind in ("f32", "f16", "bf16") else 0.004
+        if kind in ("experts", "neurons"):  # three products, one after the other
+            limit = 1e-5 if rows in ("f32", "f16", "bf16") or kind == "neurons" else 0.03
         ok = same == "True" and float(most) < limit
         check(ok, f"products: {kind}, {rows} x {row}: rows equal {same}, products {most} apart")
     print(
-        f"products: {len({x[0] for x in lines})} formats, {len(lines)} matrices: right;"
+        f"products: {len({x[1] for x in lines if x[0] == 'experts'})} formats,"
+        f" {len(lines)} matrices and feed-forward parts: right;"
         f" the fast kernels at most {apart[worst]:.0e} from the plain ones"
     )
 
@@ -222,6 +253,14 @@ def same_fields(have: list[str], want: list[str]) -> bool:
     )
 
 
+def shape_of(t: gguf.ReaderTensor) -> list[int]:
+    """As in PyTorch. Some files have four dimensions for every tensor, the last ones of size 1."""
+    shape = [int(d) for d in t.shape]
+    while len(t.shape) == 4 and len(shape) > 1 and shape[-1] == 1:
+        shape.pop()
+    return shape[::-1]
+
+
 def compare_gguf(exe: Path, path: Path, tmp: Path, every: bool) -> str:
     out, values = tmp / "out.txt", tmp / "out.safetensors"
     reader = GGUFReader(path)
@@ -255,7 +294,7 @@ def compare_gguf(exe: Path, path: Path, tmp: Path, every: bool) -> str:
     want_tensors = [
         [
             t.name,
-            str([int(d) for d in reversed(t.shape)]),
+            str(shape_of(t)),
             FORMATS[t.tensor_type],
             str(int(t.data_offset)),
             str(int(t.n_bytes)),
@@ -426,9 +465,30 @@ def config_of(text: str) -> dict[str, str]:
 
 def compare_config(exe: Path, folder: Path, files: list[Path], tmp: Path) -> None:
     """config.json as `transformers` reads it, and the metadata of the same model's GGUF files."""
-    from transformers import AutoConfig
+    from transformers import AutoConfig, GraniteConfig
 
-    c = AutoConfig.from_pretrained(folder)
+    j = json.loads((folder / "config.json").read_text(encoding="utf-8"))
+    more: dict[str, float | int] = {}
+    if j.get("hidden_act") == "fatrelu":  # MiniCPM: `transformers` does not know it (llm_big.py)
+        c = GraniteConfig(**{k: v for k, v in j.items() if k not in ("hidden_act", "rope_scaling")})
+        c.model_type = "minicpm"
+        more = {
+            "embedding_scale": j["scale_emb"],
+            "residual_scale": j["scale_depth"] / j["num_hidden_layers"] ** 0.5,
+            "logit_scale": j["hidden_size"] / j["dim_model_base"],
+            "silent_below": j["hidden_act_param"],
+        }
+    else:
+        c = AutoConfig.from_pretrained(folder)
+        if c.model_type == "granitemoe":
+            more = {
+                "embedding_scale": c.embedding_multiplier,
+                "residual_scale": c.residual_multiplier,
+                "attention_scale": c.attention_multiplier,
+                "logit_scale": c.logits_scaling,
+                "experts": c.num_local_experts,
+                "experts_used": c.num_experts_per_tok,
+            }
     rope = dict(c.rope_parameters)
     kind = rope["rope_type"]
     want = {
@@ -445,16 +505,23 @@ def compare_config(exe: Path, folder: Path, files: list[Path], tmp: Path) -> Non
         "rope_base": rope["rope_theta"],
         "rope_scaling": '""' if kind == "default" else f'"{kind}"',
         "tied": c.tie_word_embeddings,
+        **more,
     }
 
     def same(have: dict[str, str], what: str) -> None:
         for key, v in want.items():
             h = have.get(key, "nothing")
-            number = key in ("norm_eps", "rope_base")
+            number = key in ("norm_eps", "rope_base", "silent_below") or key.endswith("_scale")
             ok = abs(float(h) - v) <= 1e-6 * abs(v) if number else h == str(v)
             check(ok, f"{what}: {key} is {h} instead of {v}")
 
-    same(config_of(run(exe, folder / "config.json", "config")), f"{folder.name}/config.json")
+    said = run(exe, folder / "config.json", "config")
+    if more:
+        # The file of ProSparse does not even say what it is.
+        want_error = "is supported in GGUF files only" if "model_type" in j else "E0605: "
+        check(want_error in said, f"{folder.name}/config.json: {said[:200]}")
+    else:
+        same(config_of(said), f"{folder.name}/config.json")
     for f in files:
         run(exe, f, tmp / "c.txt")
         found = records(tmp / "c.txt")

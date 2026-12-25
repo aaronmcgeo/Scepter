@@ -62,6 +62,7 @@ FILES = {
         "q4": "qwen2.5-0.5b-gguf/qwen2.5-0.5b-instruct-q4_k_m.gguf",
     },
     "llama-3.2-1b": {"q4": "llama-3.2-1b-gguf/Llama-3.2-1B-Instruct-Q4_K_M.gguf"},
+    "granite-1b-a400m": {"q4": "granite-1b-a400m-gguf/granite-3.1-1b-a400m-instruct-Q4_K_M.gguf"},
 }
 NAMES = {
     "scepter": "Scepter",
@@ -161,16 +162,25 @@ def work(model: str, engine: str, length: int = READ) -> tuple[float, float]:
     kind = engine.split("-")[1]
     file = MODELS / FILES[model][kind if kind[0] == "q" else "gguf-bf16"]
     size = numbers = last = 0
-    names = {t.name for t in GGUFReader(file).tensors}
-    for t in GGUFReader(file).tensors:
+    reader = GGUFReader(file)
+    names = {t.name for t in reader.tensors}
+    arch = str(reader.fields["general.architecture"].contents())
+    part = 1.0  # of the experts, for every token
+    if f"{arch}.expert_count" in reader.fields:
+        used, there = (
+            reader.fields[f"{arch}.expert_{k}"].contents() for k in ("used_count", "count")
+        )
+        part = used / there
+    for t in reader.tensors:
         if len(t.shape) < 2:
             continue
-        count = int(np.prod(t.shape))
+        share = part if "_exps" in t.name else 1.0
+        count = int(np.prod(t.shape) * share)
         head = t.name == ("output.weight" if "output.weight" in names else "token_embd.weight")
         if t.name == "token_embd.weight" and not head:
             continue  # only one row of it is read
         size += 2 * count if kind == "f32" else 0
-        size += int(t.n_bytes)
+        size += int(t.n_bytes * share)
         numbers += 0 if head else count
         last += count if head else 0
     return size / 1e9, 2 * (numbers + last / length) / 1e9

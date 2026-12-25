@@ -7,6 +7,7 @@ the other, so that it shares nothing with stdlib/orb/llm. `save` writes them in 
 from __future__ import annotations
 
 import json
+import os
 import random
 import re
 from collections import Counter
@@ -32,10 +33,18 @@ LAYER = {
     "post_attention_layernorm": "ffn_norm",
 }
 WHOLE = {"model.embed_tokens": "token_embd", "model.norm": "output_norm", "lm_head": "output"}
+EXPERTS = {
+    "experts.router": "ffn_gate_inp",
+    "experts.gate": "ffn_gate_exps",
+    "experts.up": "ffn_up_exps",
+    "experts.down": "ffn_down_exps",
+}
+SCALED = ("granite", "granitemoe", "minicpm")
 
 
 class Tiny:
-    """`arch`: llama (with Llama 3's slower positions and a matrix for the output) or qwen2."""
+    """`arch`: llama (with Llama 3's slower positions and a matrix for the output), qwen2, granite,
+    granitemoe (2 of 5 experts for every token) or minicpm (with neurons that can be silent)."""
 
     def __init__(self, arch: str, vocab: int, seed: int) -> None:
         self.arch, self.vocab = arch, vocab
@@ -43,10 +52,19 @@ class Tiny:
         self.heads, self.groups = 6, 2
         self.size = 8
         self.eps, self.base = 1e-5, 10000.0
+        self.scales = (3.0, 0.4, 0.5, 2.0) if arch in SCALED else (1.0, 1.0, 0.0, 1.0)
+        self.experts, self.used = (5, 2) if arch == "granitemoe" else (0, 0)
+        self.least = 0.3 if arch == "minicpm" else -1.0
+        if arch == "minicpm":
+            self.width, self.heads, self.groups = 64, 8, 4
+            self.scales = (3.0, 0.4, 0.0, 2.0)
         rng = np.random.default_rng(seed)
 
         def random_matrix(rows: int, columns: int) -> np.ndarray:
             return (rng.standard_normal((rows, columns)) / np.sqrt(columns)).astype(np.float32)
+
+        def random_cube(rows: int, columns: int) -> np.ndarray:
+            return np.stack([random_matrix(rows, columns) * 2 for _ in range(self.experts)])
 
         w: dict[str, np.ndarray] = {}
         w["model.embed_tokens.weight"] = random_matrix(vocab, self.width) * 4
@@ -62,9 +80,16 @@ class Tiny:
                 ("mlp.up_proj", self.hidden, self.width),
                 ("mlp.down_proj", self.width, self.hidden),
             ):
+                if self.experts > 0 and name.startswith("mlp."):
+                    continue
                 w[f"{p}{name}.weight"] = random_matrix(rows, columns) * 2
                 if arch == "qwen2" and name[-6:] in ("q_proj", "k_proj", "v_proj"):
                     w[f"{p}{name}.bias"] = random_matrix(1, rows)[0]
+            if self.experts > 0:
+                w[f"{p}experts.router.weight"] = random_matrix(self.experts, self.width) * 4
+                w[f"{p}experts.gate.weight"] = random_cube(self.hidden, self.width)
+                w[f"{p}experts.up.weight"] = random_cube(self.hidden, self.width)
+                w[f"{p}experts.down.weight"] = random_cube(self.width, self.hidden)
             for name in ("input_layernorm", "post_attention_layernorm"):
                 w[f"{p}{name}.weight"] = 1 + random_matrix(1, self.width)[0]
         w["model.norm.weight"] = 1 + random_matrix(1, self.width)[0]
@@ -92,15 +117,34 @@ class Tiny:
         z = (x[..., :half] + 1j * x[..., half:]) * np.exp(1j * self.speed * position)
         return np.concatenate([z.real, z.imag], -1)
 
+    def think(self, y: np.ndarray, apply: Callable[[str, np.ndarray], np.ndarray]) -> np.ndarray:
+        """The feed-forward part of a layer."""
+
+        def act(gate: np.ndarray) -> np.ndarray:
+            if self.least >= 0:
+                return np.where(gate >= self.least, gate, 0)
+            return gate / (1 + np.exp(-gate))
+
+        if self.experts == 0:
+            return apply("mlp.down_proj", act(apply("mlp.gate_proj", y)) * apply("mlp.up_proj", y))
+        likes = apply("experts.router", y)
+        best = np.argsort(-likes, kind="stable")[: self.used]
+        share = np.exp(likes[best]) / np.exp(likes[best]).sum()
+        gates, ups = apply("experts.gate", y), apply("experts.up", y)
+        downs = np.stack([act(gates[e]) * ups[e] for e in range(self.experts)])
+        out = [apply("experts.down", downs[e])[e] for e in best]
+        return sum(s * o for s, o in zip(share, out, strict=True))
+
     def answer(self, tokens: list[int], count: int) -> list[int]:
         """The likeliest tokens after these."""
+        embedding, residual, attention, logit = self.scales
         w = {k: v.astype(np.float64) for k, v in self.w.items()}
         past: list[tuple[list, list]] = [([], []) for _ in range(self.layers)]
         out: list[int] = []
         todo = list(tokens)
         position = 0
         while len(out) < count:
-            x = w["model.embed_tokens.weight"][todo.pop(0)]
+            x = w["model.embed_tokens.weight"][todo.pop(0)] * embedding
             for i, (keys, values) in enumerate(past):
 
                 def apply(name: str, v: np.ndarray, i: int = i) -> np.ndarray:
@@ -116,17 +160,17 @@ class Tiny:
                 heads = []
                 for h in range(self.heads):
                     g = h * self.groups // self.heads
-                    s = np.array([k[g] @ q[h] for k in keys]) / np.sqrt(self.size)
+                    s = np.array([k[g] @ q[h] for k in keys])
+                    s = s * attention if attention > 0 else s / np.sqrt(self.size)
                     p = np.exp(s - s.max())
                     heads.append(sum(a * v[g] for a, v in zip(p / p.sum(), values, strict=True)))
-                x = x + apply("self_attn.o_proj", np.concatenate(heads))
+                x = x + apply("self_attn.o_proj", np.concatenate(heads)) * residual
                 y = self.norm(x, w[f"model.layers.{i}.post_attention_layernorm.weight"])
-                gate = apply("mlp.gate_proj", y)
-                x = x + apply("mlp.down_proj", gate / (1 + np.exp(-gate)) * apply("mlp.up_proj", y))
+                x = x + self.think(y, apply) * residual
             position += 1
             if not todo:
                 head = w.get("lm_head.weight", w["model.embed_tokens.weight"])
-                out.append(int((head @ self.norm(x, w["model.norm.weight"])).argmax()))
+                out.append(int((head @ self.norm(x, w["model.norm.weight"]) / logit).argmax()))
                 todo.append(out[-1])
         return out
 
@@ -176,6 +220,17 @@ class Tiny:
             w.add_key_length(self.size)
             w.add_layer_norm_rms_eps(self.eps)
             w.add_rope_freq_base(self.base)
+            if self.arch in SCALED:
+                w.add_embedding_scale(self.scales[0])
+                w.add_residual_scale(self.scales[1])
+                if self.scales[2] > 0:
+                    w.add_attention_scale(self.scales[2])
+                w.add_logit_scale(self.scales[3])
+            if self.experts > 0:
+                w.add_expert_count(self.experts)
+                w.add_expert_used_count(self.used)
+            if self.least >= 0:
+                w.add_float32("scepter.silent_below", self.least)
             if self.arch == "llama":
                 w.add_tensor("rope_freqs.weight", self.slower.astype(np.float32))
             for name, v in weights.items():
@@ -184,12 +239,12 @@ class Tiny:
                     w.add_tensor(f"{WHOLE[stem]}.{kind}", v)
                     continue
                 _, _, i, part = stem.split(".", 3)
-                if self.arch == "llama" and part in ("self_attn.q_proj", "self_attn.k_proj"):
+                if self.arch != "qwen2" and part in ("self_attn.q_proj", "self_attn.k_proj"):
                     # llama.cpp keeps the two numbers of a pair next to each other.
                     heads = v.shape[0] // self.size
                     pairs = v.reshape(heads, 2, self.size // 2, *v.shape[1:])
                     v = pairs.swapaxes(1, 2).reshape(v.shape)
-                w.add_tensor(f"blk.{i}.{LAYER[part]}.{kind}", v)
+                w.add_tensor(f"blk.{i}.{(LAYER | EXPERTS)[part]}.{kind}", v)
 
         llm_tokens.as_gguf(tokenizer, rules, folder / "model.gguf", self.arch, more)
 
@@ -209,7 +264,13 @@ def test(tmp: Path, count: int, seed: int, damage: Callable[[bytes, random.Rando
     exe = build("run", False)
     cases = llm_tokens.texts()[:500]
     good: dict[str, bytes] = {}
-    for arch, rules in (("llama", "llama-bpe"), ("qwen2", "qwen2")):
+    for arch, rules in (
+        ("llama", "llama-bpe"),
+        ("qwen2", "qwen2"),
+        ("granite", "gpt-2"),
+        ("granitemoe", "gpt-2"),
+        ("minicpm", "pieces"),
+    ):
         tokenizer = llm_tokens.small_tokenizer(rules, cases)
         j = json.loads(tokenizer)
         vocab = len(set(j["model"]["vocab"].values()) | {a["id"] for a in j["added_tokens"]})
@@ -224,12 +285,28 @@ def test(tmp: Path, count: int, seed: int, damage: Callable[[bytes, random.Rando
             for p, a in zip(prompts, want, strict=True)
         )
         (tmp / "prompts.txt").write_text("".join(lines), encoding="utf-8", newline="\n")
-        for file in ("model.safetensors", "model.gguf"):
+        ways = [("model.gguf", "")]
+        if arch not in SCALED:
+            ways.append(("model.safetensors", ""))
+        if arch == "minicpm":
+            ways.append(("model.gguf", "SCEPTER_DENSE"))
+        for file, setting in ways:
+            os.environ |= {setting: "1"} if setting else {}
             rows = run(exe, folder / file, "greedy", tmp / "prompts.txt").splitlines()
+            os.environ.pop(setting, None)
             check([json.loads(r) for r in rows] == want, f"tiny {arch}, {file}: {rows} not {want}")
+        if arch in SCALED:
+            try:
+                said = run(exe, folder / "model.safetensors", "say", "a", 1)
+            except RuntimeError as e:
+                said = str(e)
+            check(
+                "is supported in GGUF files only" in said, f"tiny {arch}, safetensors: {said[:200]}"
+            )
         good[arch] = (folder / "model.gguf").read_bytes()
-        broken(exe, m, tmp / "broken", tokenizer, rules)
-    print("tiny: Llama and Qwen2 with random weights, from both formats: the tokens are right")
+        if arch not in SCALED:
+            broken(exe, m, tmp / "broken", tokenizer, rules)
+    print("tiny: Llama, Qwen2, Granite, experts and silent neurons: the tokens are right")
     fuzz(exe, tmp, good, count, seed, damage)
 
 

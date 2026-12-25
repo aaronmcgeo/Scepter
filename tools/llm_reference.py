@@ -18,6 +18,7 @@ import argparse
 import json
 from pathlib import Path
 
+import llm_big
 import torch
 import transformers
 from llm_common import MODELS, ROOT
@@ -28,6 +29,7 @@ NEW = 48  # tokens after every prompt
 COMPARED = 20  # prompts whose logits are compared
 POSITIONS = 32
 SAMPLES = 8
+GROUP = 17
 
 
 def sampled(position: int, vocab: int) -> list[int]:
@@ -40,31 +42,40 @@ def large(name: str) -> Path:
 
 
 def rows(name: str, model: torch.nn.Module) -> list[dict]:
-    tokenizer = transformers.AutoTokenizer.from_pretrained(MODELS / name)
-    out = []
+    if name == llm_big.SPARSE:
+        tokenizer = llm_big.tokenizer(name)
+    else:
+        tokenizer = transformers.AutoTokenizer.from_pretrained(MODELS / name)
+    if name == llm_big.EXPERTS:  # the date of today is in its template
+        ask = "strftime_now('%B %d, %Y')"
+        tokenizer.chat_template = tokenizer.chat_template.replace(ask, "'December 24, 2026'")
     large(name).mkdir(parents=True, exist_ok=True)
     prompts = json.loads((HERE / "prompts.json").read_text(encoding="utf-8"))
-    for i, p in enumerate(prompts):
+    texts = []
+    for p in prompts:
         text = p["text"]
-        if p["kind"] == "chat":
+        if p["kind"] == "chat" and name == llm_big.SPARSE:
+            text = f"<用户>{text.strip()}<AI>"
+        elif p["kind"] == "chat":
             messages = [{"role": "user", "content": text}]
             text = tokenizer.apply_chat_template(
                 messages, tokenize=False, add_generation_prompt=True, date_string="24 Dec 2026"
             )
-        ids = tokenizer(text, add_special_tokens=False)["input_ids"]
-        answer = model(torch.tensor([ids]), use_cache=True)
-        read, cache = answer.logits[0].float(), answer.past_key_values
-        after, greedy, margins = [read[-1]], [], []
-        while True:
-            top = after[-1].topk(2)
-            greedy.append(int(top.indices[0]))
-            margins.append(float(top.values[0] - top.values[1]))
-            if len(greedy) == NEW:
-                break
-            answer = model(torch.tensor([[greedy[-1]]]), past_key_values=cache, use_cache=True)
-            cache = answer.past_key_values
-            after.append(answer.logits[0, -1].float())
-        row = {"kind": p["kind"], "ids": ids, "greedy": greedy, "margin": round(min(margins), 4)}
+        # Only the sparse model wants its token for the start in front of every text.
+        texts.append(tokenizer(text, add_special_tokens=name == llm_big.SPARSE)["input_ids"])
+    if name in (llm_big.SPARSE, llm_big.EXPERTS):
+        # In groups, because what the model remembers of 50 texts is too much next to its weights.
+        answers = []
+        for at in range(0, len(texts), GROUP):
+            answers += all_at_once(model, texts[at : at + GROUP], COMPARED - at)
+    else:
+        answers = [one_by_one(model, ids) for ids in texts]
+    out = []
+    for i, (p, ids, (read, after)) in enumerate(zip(prompts, texts, answers, strict=True)):
+        tops = [x if x.ndim == 2 else two(x) for x in after]
+        greedy = [int(t[1, 0]) for t in tops]
+        margin = min(float(t[0, 0] - t[0, 1]) for t in tops)
+        row = {"kind": p["kind"], "ids": ids, "greedy": greedy, "margin": round(margin, 4)}
         if i < COMPARED:
             read, new = read[:POSITIONS].contiguous(), torch.stack(after[:POSITIONS])
             save_file({"read": read, "new": new}, large(name) / f"p{i:02}.safetensors")
@@ -76,6 +87,50 @@ def rows(name: str, model: torch.nn.Module) -> list[dict]:
                 ]
         out.append(row)
         print(f"{i:3} {row['margin']:8.4f}  {tokenizer.decode(greedy)[:90]!r}", flush=True)
+    return out
+
+
+Answer = tuple[torch.Tensor, list[torch.Tensor]]
+
+
+def one_by_one(model: torch.nn.Module, ids: list[int]) -> Answer:
+    """The logits of a text, and those after it and after each of the likeliest tokens."""
+    answer = model(torch.tensor([ids]), use_cache=True)
+    read, cache = answer.logits[0].float(), answer.past_key_values
+    after = [read[-1]]
+    while len(after) < NEW:
+        token = int(after[-1].argmax())
+        answer = model(torch.tensor([[token]]), past_key_values=cache, use_cache=True)
+        cache = answer.past_key_values
+        after.append(answer.logits[0, -1].float())
+    return read, after
+
+
+def two(x: torch.Tensor) -> torch.Tensor:
+    """The two largest numbers and where they were: [[number, number], [place, place]]."""
+    top = x.topk(2)
+    return torch.stack([top.values, top.indices.to(x.dtype)])
+
+
+def all_at_once(model: torch.nn.Module, texts: list[list[int]], compared: int) -> list[Answer]:
+    """The same for large models (tools/llm_big.py). The logits of the first texts are compared."""
+    caches = [transformers.DynamicCache() for _ in texts]
+    states = llm_big.together(model, texts, caches)
+    # All positions of all texts would be too much for the memory; only some are compared.
+    read = [
+        llm_big.logits(model, x[:POSITIONS]) if i < compared else torch.zeros(0)
+        for i, x in enumerate(states)
+    ]
+    ends = llm_big.logits(model, torch.stack([x[-1] for x in states]))
+    out = [(r, [e]) for r, e in zip(read, ends.unbind(), strict=True)]
+    for at in range(1, NEW):
+        last = [[int(after[-1].argmax())] for _, after in out]
+        ends = llm_big.logits(model, torch.cat(llm_big.together(model, last, caches)))
+        for i, ((_, after), e) in enumerate(zip(out, ends.unbind(), strict=True)):
+            if i >= compared:  # only the two likeliest are needed any more
+                after[-1] = two(after[-1])
+            after.append(e.clone())
+        print(f"  token {at + 1} of {NEW}", flush=True)
     return out
 
 
@@ -102,7 +157,7 @@ def dump(name: str, model: torch.nn.Module, layer: int) -> None:
         ("5 values", block.self_attn.v_proj),
         ("6 attention", block.self_attn),
         ("7 feed-forward norm", block.post_attention_layernorm),
-        ("8 feed-forward", block.mlp),
+        ("8 feed-forward", block.mlp if hasattr(block, "mlp") else block.block_sparse_moe),
         ("9 output", block),
     ):
         m.register_forward_hook(keep(what))
@@ -188,9 +243,12 @@ def main() -> None:
     if args.small:
         small()
         return
-    model = transformers.AutoModelForCausalLM.from_pretrained(
-        MODELS / args.model, dtype=torch.float32
-    )
+    if args.model in (llm_big.SPARSE, llm_big.EXPERTS):
+        model = llm_big.load(args.model)
+    else:
+        model = transformers.AutoModelForCausalLM.from_pretrained(
+            MODELS / args.model, dtype=torch.float32
+        )
     model.eval()
     if args.dump is not None:
         large(args.model).mkdir(parents=True, exist_ok=True)

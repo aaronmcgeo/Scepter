@@ -114,6 +114,37 @@ SET = [
         "Apache-2.0",
         ("qwen2.5-1.5b-instruct-q4_k_m.gguf",),
     ),
+    Model(
+        "prosparse-1b",
+        "sparse: 88% of the neurons are silent (tools/llm_sparse.py turns it into a GGUF file)",
+        "SparseLLM/ProSparse-MiniCPM-1B-sft",
+        "b5eda1f721",
+        "Apache-2.0",
+        (
+            "pytorch_model.bin",
+            "config.json",
+            "tokenizer.json",
+            "tokenizer.model",
+            "tokenizer_config.json",
+        ),
+    ),
+    Model(
+        "granite-1b-a400m",
+        "mixture of experts: the reference",
+        "ibm-granite/granite-3.1-1b-a400m-instruct",
+        "0da7a48b02",
+        "Apache-2.0",
+        ("model.safetensors", *JSON),
+        small=JSON,
+    ),
+    Model(
+        "granite-1b-a400m-gguf",
+        "mixture of experts: 8 of 32 for every token",
+        "bartowski/granite-3.1-1b-a400m-instruct-GGUF",
+        "940d2e1f9f",
+        "Apache-2.0",
+        ("granite-3.1-1b-a400m-instruct-Q4_K_M.gguf",),
+    ),
 ]
 
 

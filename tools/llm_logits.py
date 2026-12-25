@@ -29,10 +29,22 @@ from safetensors.numpy import load_file
 
 HERE = ROOT / "tests" / "llm" / "reference"
 LIMIT = 1e-3
+# In this model a neuron counts from 0.03 on, and not at all below. Rounding in the seventh digit
+# can move one over that border, and every number after it a little. Without the border the logits
+# agree as well as those of the others: `python tools/llm_sparse.py edge`.
+BORDER = {"prosparse-1b": 2.0}
+LARGE = ("granite-1b-a400m", "prosparse-1b")  # 2.7 GB for every token: 10 prompts, unless named
 # The same numbers in another file: name, the reference, the file.
 FILES = [
     ("smollm2-135m", "smollm2-135m", "smollm2-135m/model.safetensors"),
     ("qwen2.5-0.5b", "qwen2.5-0.5b", "qwen2.5-0.5b/model.safetensors"),
+    # Made by tools/llm_bf16_gguf.py and tools/llm_sparse.py, with the weights of the reference.
+    (
+        "granite-1b-a400m",
+        "granite-1b-a400m",
+        "granite-1b-a400m-gguf/granite-3.1-1b-a400m-instruct-BF16.gguf",
+    ),
+    ("prosparse-1b", "prosparse-1b", "prosparse-1b-gguf/ProSparse-MiniCPM-1B-BF16.gguf"),
 ]
 
 
@@ -63,7 +75,7 @@ def greedy(exe: Path, model: Path, name: str, reference: dict, prompts: Path) ->
 
 
 def logits(exe: Path, model: Path, name: str, reference: dict, prompts: Path, folder: Path) -> None:
-    if (folder / "p19.safetensors").is_file():
+    if (folder / f"p{len(reference['prompts'][:20]) - 1:02}.safetensors").is_file():
         rows = run(exe, model, "logits", prompts, folder, timeout=3600).splitlines()
         most = [max(float(r.split()[k]) for r in rows) for k in (0, 1)]
         what = "all logits"
@@ -79,7 +91,8 @@ def logits(exe: Path, model: Path, name: str, reference: dict, prompts: Path, fo
         check(at == len(got), f"{name}: {len(got)} positions, not {at}")
         most = [max(read), max(new)]
         what = "8 logits of each position"
-    check(max(most) <= LIMIT, f"{name}: logits differ by up to {max(most):.6f}")
+    limit = BORDER.get(name, LIMIT)
+    check(max(most) <= limit, f"{name}: logits differ by up to {max(most):.6f}")
     print(f"{name}: {what}: at most {most[0]:.6f} apart when reading, {most[1]:.6f} when writing")
 
 
@@ -88,7 +101,7 @@ def cuts(exe: Path, model: Path, name: str, prompts: Path) -> None:
     most = max(float(r.split()[-1]) for r in rows)
     ok = len(rows) == 6 and rows[-2].startswith("session 300 ")
     check(ok and rows[-1].startswith("again 6 "), f"{name}: cuts: {rows}")
-    check(most <= LIMIT, f"{name}: a text in parts differs by {most:.6f}")
+    check(most <= BORDER.get(name, LIMIT), f"{name}: a text in parts differs by {most:.6f}")
     print(f"{name}: a text in parts of any size: at most {most:.6f} apart")
 
 
@@ -196,10 +209,13 @@ def test(names: list[str], release: bool) -> None:
             print(f"{name}: skipped, {model} is not there (python tools/download_models.py)")
             continue
         reference = json.loads((HERE / f"{of}.json").read_text(encoding="utf-8"))
+        everything = write_prompts(reference, f"{name}-all")  # `cuts` makes one long text of them
+        if name in LARGE and name not in names:
+            reference["prompts"] = reference["prompts"][:10]
         prompts = write_prompts(reference, name)
         greedy(exe, model, name, reference, prompts)
         logits(exe, model, name, reference, prompts, MODELS / "reference" / of)
-        cuts(exe, model, name, prompts)
+        cuts(exe, model, name, everything)
         if name == "smollm2-135m":
             talk(model, name)
 
