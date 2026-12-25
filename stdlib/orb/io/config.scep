@@ -5,7 +5,7 @@ from orb.io import gguf, json
 
 
 struct LlmConfig:
-    arch: str  # "llama" (also SmolLM2) or "qwen2"
+    arch: str  # "llama" (also SmolLM2), "qwen2", "granite", "granitemoe" or "minicpm"
     name: str
     vocab: i64
     context: i64  # the longest text it was made for
@@ -25,14 +25,28 @@ struct LlmConfig:
     rope_original: i64
     attention_bias: bool  # on the queries, keys and values
     tied: bool  # the output uses the matrix of the embedding
+    # Granite and MiniCPM scale what goes from one part to the next.
+    embedding_scale: f64 = 1.0
+    residual_scale: f64 = 1.0  # what a layer adds
+    attention_scale: f64 = 0.0  # of queries times keys; 0: 1 / sqrt(head size)
+    logit_scale: f64 = 1.0  # the logits are divided by it
+    # A mixture of experts: several feed-forward parts, of which every token uses a few. 0: only one part.
+    experts: i64 = 0
+    experts_used: i64 = 0
+    # Neurons whose gate is smaller than this are silent. Below 0: none, the activation is SiLU.
+    silent_below: f64 = -1.0
 
 
 def supported() -> str:
-    return "llama, qwen2"
+    return "llama, qwen2, granite, granitemoe, minicpm"
 
 
 def _known(arch: str) -> bool:
-    return arch == "llama" or arch == "qwen2"
+    return arch == "llama" or arch == "qwen2" or _is_scaled(arch)
+
+
+def _is_scaled(arch: str) -> bool:
+    return arch == "granite" or arch == "granitemoe" or arch == "minicpm"
 
 
 def _unknown(arch: str) -> str:
@@ -58,6 +72,17 @@ def _check(c: LlmConfig) -> str:
         c.rope_base > 1.0 and c.rope_base < 1.0e12
     ):
         return "E0606: the model has no usable constants"
+    for v in [c.embedding_scale, c.residual_scale, c.logit_scale]:
+        if not (v > 1.0e-6 and v < 1.0e6):
+            return "E0606: the model has no usable constants"
+    if not (c.attention_scale >= 0.0 and c.attention_scale < 1.0e6) or not (c.silent_below < 1.0e6):
+        return "E0606: the model has no usable constants"
+    if c.experts < 0 or c.experts > 1024 or c.experts_used < min(1, c.experts) or (
+        c.experts_used > c.experts
+    ):
+        return "E0606: the model cannot use " + str(c.experts_used) + " of " + str(
+            c.experts
+        ) + " experts"
     if c.rope_scaling != "" and c.rope_scaling != "llama3":
         return "E0605: unsupported kind of position scaling `" + c.rope_scaling + "`"
     return ""
@@ -104,6 +129,20 @@ def from_gguf(g: gguf.Gguf) -> Result[LlmConfig, str]:
         arch == "qwen2",
         not g.has("output.weight"),
     )
+    if _is_scaled(arch):
+        old = arch == "minicpm"  # whose first files do not have the numbers
+        c.embedding_scale = g.float(p + "embedding_scale", 12.0 if old else 1.0)
+        c.residual_scale = g.float(
+            p + "residual_scale", 1.4 / f64(max(1, c.layers)) ** 0.5 if old else 1.0
+        )
+        c.attention_scale = g.float(p + "attention.scale", 0.0)
+        c.logit_scale = g.float(p + "logit_scale", f64(width) / 256.0 if old else 1.0)
+    if arch == "granitemoe":
+        c.experts = g.int(p + "expert_count", 0)
+        c.experts_used = g.int(p + "expert_used_count", 0)
+        if g.int(p + "expert_shared_feed_forward_length", 0) > 0:
+            return Err("E0605: unsupported architecture `granitemoe` with shared experts")
+    c.silent_below = g.float("scepter.silent_below", -1.0)  # from tools/llm_sparse.py
     wrong = _check(c)
     if wrong != "":
         return Err(wrong)
@@ -117,6 +156,8 @@ def from_json(text: str) -> Result[LlmConfig, str]:
             return Err("E0603: the file is damaged: config.json: " + e)
         case Ok(j):
             arch = json.text_or(json.get(j, "model_type"), "")
+            if _is_scaled(arch):
+                return Err("E0605: `" + arch + "` is supported in GGUF files only")
             if not _known(arch):
                 return Err(_unknown(arch))
             width = json.int_or(json.get(j, "hidden_size"), 0)

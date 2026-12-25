@@ -995,9 +995,8 @@ impl Ad<'_> {
             }
             _ => {
                 let help = match op {
-                    "attend" | "turn" | "project" | "project_normed" | "project_gated" | "rows" => {
-                        "it is for using a model, not for training it"
-                    }
+                    "attend" | "turn" | "project" | "project_normed" | "project_gated" | "rows"
+                    | "experts" | "silent" => "it is for using a model, not for training it",
                     _ => "a gradient of a gradient does not go through this operation yet",
                 };
                 return no_derivative(&format!("the tensor operation `{op}`"), self.loc, help);

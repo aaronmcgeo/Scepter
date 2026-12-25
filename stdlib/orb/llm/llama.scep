@@ -1,4 +1,5 @@
-# orb.llm.llama: the network of Llama, SmolLM2 and Qwen2, for reading and writing text (docs/llm/README.md).
+# orb.llm.llama: the network of Llama, SmolLM2, Qwen2, Granite and MiniCPM, for reading and writing text
+# (docs/llm/README.md).
 #
 # Every layer looks back at the text so far (attention) and then works on each position alone (feed-forward), and
 # adds both to what comes in. One text at a time: the first dimension is always the position.
@@ -116,6 +117,7 @@ model Attention:
     heads: i64
     groups: i64  # several heads can share their keys and values
     size: i64  # of a head
+    scale: f64  # of the queries, on top of 1 / sqrt(size)
 
     def forward(
         self, x: Tensor[f32, T, C], cache: LayerCache, rope: Rope, at: i64
@@ -123,7 +125,7 @@ model Attention:
         a = self.heads * self.size
         b = self.groups * self.size
         y = self.start.forward(x)
-        q = y.slice(1, 0, a).reshape(T, self.heads, self.size)
+        q = _scaled(y.slice(1, 0, a), self.scale).reshape(T, self.heads, self.size)
         k = y.slice(1, a, a + b).reshape(T, self.groups, self.size)
         v = y.slice(1, a + b, a + 2 * b).reshape(T, self.groups, self.size)
         cache.put(at, rope.turn(k, at), v)
@@ -131,30 +133,84 @@ model Attention:
         return self.out.forward(z.reshape(T, a))
 
 
-## down(silu(gate(x)) * up(x))
+def _scaled(x: Tensor[f32, *S], by: f64) -> Tensor[f32, *S]:
+    return x if by == 1.0 else x * by
+
+
+## down(act(gate(x)) * up(x))
 model FeedForward:
     start: Normed  # gate, up
     down: Weights
+    least: f64  # below 0: `act` is SiLU. Else it makes every number below `least` zero, and leaves the others.
 
     def forward(self, x: Tensor[f32, T, C]) -> Tensor[f32, T, ?]:
-        return orb._project_gated(self.start.forward(x), self.down.weight, self.down.bias)
+        return orb._project_gated(
+            self.start.forward(x), self.down.weight, self.down.bias, self.least
+        )
+
+
+## The same for a model in which most gates are zero: only the other neurons are computed (docs/llm/sparse.md).
+model SilentFeedForward:
+    norm: Tensor[f32, C]
+    eps: f64
+    gate: Tensor[packed, ?, ?]
+    up: Tensor[packed, ?, ?]
+    turned: Tensor[packed, ?, ?]  # `down` with a row for every neuron
+    least: f64
+
+    def forward(self, x: Tensor[f32, T, C]) -> Tensor[f32, T, C]:
+        return orb._silent(x, self.norm, self.eps, self.gate, self.up, self.turned, self.least)
+
+
+## Many feed-forward parts. For every token a router picks `used` of them, and their results are added up in proportion.
+model Experts:
+    norm: Tensor[f32, C]
+    eps: f64
+    router: Tensor[f32, ?, ?]
+    gate: Tensor[packed, ?, ?, ?]  # the first dimension is the expert
+    up: Tensor[packed, ?, ?, ?]
+    down: Tensor[packed, ?, ?, ?]
+    used: i64
+
+    def forward(self, x: Tensor[f32, T, C]) -> Tensor[f32, T, C]:
+        return orb._experts(
+            x, self.norm, self.eps, self.router, self.gate, self.up, self.down, self.used
+        )
+
+
+enum Thinking:
+    Dense(FeedForward)
+    Silent(SilentFeedForward)
+    Mixture(Experts)
 
 
 model Block:
     attention: Attention
-    feed_forward: FeedForward
+    thinking: Thinking
+    scale: f64  # of what a part adds
 
     def forward(
         self, x: Tensor[f32, T, C], cache: LayerCache, rope: Rope, at: i64
     ) -> Tensor[f32, T, C]:
-        x = x + self.attention.forward(x, cache, rope, at)
-        return x + self.feed_forward.forward(x)
+        x = x + _scaled(self.attention.forward(x, cache, rope, at), self.scale)
+        return x + _scaled(self.think(x), self.scale)
+
+    def think(self, x: Tensor[f32, T, C]) -> Tensor[f32, T, ?]:
+        match self.thinking:
+            case Dense(f):
+                return f.forward(x)
+            case Silent(f):
+                return f.forward(x)
+            case Mixture(f):
+                return f.forward(x)
 
 
 model Llama:
     embedding: Weights  # what each token means
     blocks: list[Block]
     head: Normed  # its matrix is often the same as `embedding`
+    embedding_scale: f64
+    logit_scale: f64
 
     ## Reads the next tokens of a text. The result says of each position what should follow it; `logits` turns it into
     ## a number for every token.
@@ -164,7 +220,7 @@ model Llama:
         return x
 
     def start(self, tokens: Tensor[i64, T]) -> Tensor[f32, T, ?]:
-        return orb._rows(self.embedding.weight, tokens)
+        return _scaled(orb._rows(self.embedding.weight, tokens), self.embedding_scale)
 
     ## The layers `first` .. `end` for tokens that stand at position `at` and after it.
     def part(
@@ -175,4 +231,4 @@ model Llama:
         return x
 
     def logits(self, x: Tensor[f32, T, C]) -> Tensor[f32, T, ?]:
-        return self.head.forward(x)
+        return _scaled(self.head.forward(x), 1.0 / self.logit_scale)

@@ -201,11 +201,17 @@ impl Gen<'_> {
                 a(3),
                 a(4)
             ),
-            "linear" | "project" | "project_gated" => {
+            "linear" | "project" => {
                 format!("sct_t_{op}({}, {}, {}, {l})", a(0), a(1), a(2))
             }
+            "experts" | "silent" => {
+                let args: Vec<String> = (0..args.len()).map(a).collect();
+                format!("sct_t_{op}({}, {l})", args.join(", "))
+            }
+            "turned" => format!("sct_t_turned({}, {l})", a(0)),
+            "neurons" => format!("sct_t_neurons({})", a(0)),
             "rows" => format!("sct_t_rows({}, {}, {l})", a(0), a(1)),
-            "layer_norm" | "layer_norm_back" | "attention" | "attend" => {
+            "layer_norm" | "layer_norm_back" | "attention" | "attend" | "project_gated" => {
                 format!("sct_t_{op}({}, {}, {}, {}, {l})", a(0), a(1), a(2), a(3))
             }
             "attention_back" | "turn" => format!(

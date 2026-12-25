@@ -39,6 +39,9 @@ struct Llm:
     weight_bytes: i64 = 0  # what is read from memory for every token that is written
     weights: i64 = 0  # how many numbers these are
     head: i64 = 0  # those of them that only the last token of a text needs
+    # The same for the neurons that can be silent, if all of them were active (docs/llm/sparse.md).
+    neuron_bytes: i64 = 0
+    neuron_weights: i64 = 0
 
     ## A text for this model to read and to go on with, of at most `context` tokens.
     def session(self, context: i64) -> Session:
@@ -64,7 +67,13 @@ struct Llm:
                 blocks.append(self.network.blocks[i])
         m = Llm(
             self.config,
-            llama.Llama(self.network.embedding, blocks, self.network.head),
+            llama.Llama(
+                self.network.embedding,
+                blocks,
+                self.network.head,
+                self.network.embedding_scale,
+                self.network.logit_scale,
+            ),
             self.tokenizer,
             self.template,
             self.ends,
@@ -80,11 +89,11 @@ struct Llm:
 
     ## What follows `prompt`.
     def generate(self, prompt: str, options: sample.Options) -> str:
-        return self._answer(self.tokenizer.encode_prompt(prompt), options)
+        return self._answer(self.tokenizer.encode_prompt(prompt), options, False)
 
     ## The answer to a conversation. A model without a known chat template reads the messages one after the other.
     def chat(self, messages: list[chat_template.Message], options: sample.Options) -> str:
-        return self._answer(self.conversation(messages), options)
+        return self._answer(self.conversation(messages), options, True)
 
     ## A conversation as tokens; after them the model answers.
     def conversation(self, messages: list[chat_template.Message]) -> list[i64]:
@@ -97,10 +106,12 @@ struct Llm:
                     text += m.content + "\n"
                 return self.tokenizer.encode_prompt(text)
 
-    def _answer(self, tokens: list[i64], options: sample.Options) -> str:
+    ## `trim`: without the space in front of the first word that SentencePiece writes.
+    def _answer(self, tokens: list[i64], options: sample.Options, trim: bool) -> str:
         s = self.session(len(tokens) + options.max_tokens)
         s.read(tokens)
         w = s.writer(options)
+        w.stream.starts = w.stream.starts and trim
         while w.next():
             pass
         return w.answer
@@ -274,18 +285,26 @@ struct Session:
     def write_speed(self) -> f64:
         if self.written_ms <= 0.0:
             return 0.0
-        return f64(self.written_steps) * f64(self.llm.weight_bytes) / self.written_ms / 1e6
+        each = f64(self.llm.weight_bytes) + active() * f64(self.llm.neuron_bytes)
+        return f64(self.written_steps) * each / self.written_ms / 1e6
 
     ## How many multiplications and additions with weights there were while reading, in 1e9 a second. That is what limits
     ## reading; compare it with orb.tuning.peak().
     def read_speed(self) -> f64:
         if self.read_ms <= 0.0:
             return 0.0
-        each = f64(self.read_tokens) * f64(self.llm.weights - self.llm.head)
+        each = f64(self.read_tokens) * (
+            f64(self.llm.weights - self.llm.head) + active() * f64(self.llm.neuron_weights)
+        )
         return 2.0 * (each + f64(self.reads) * f64(self.llm.head)) / self.read_ms / 1e6
 
     def writer(self, options: sample.Options) -> Writer:
         return Writer(self, sample.sampler(options), self.llm.tokenizer.stream(), -1, 0, "", "", "")
+
+
+## Which part of the neurons that can be silent was active so far, from 0 to 1.
+def active() -> f64:
+    return f64(orb._neurons(0)) / f64(max(1, orb._neurons(1)))
 
 
 ## Guesses the next tokens for a session with a cheaper model.
@@ -452,6 +471,8 @@ def _finish(
             size = weights.size(files, c)
             m.weight_bytes = size[0]
             m.weights = size[1]
+            m.neuron_bytes = size[2]
+            m.neuron_weights = size[3]
             m.head = c.vocab * c.width
             if not __env_has("SCEPTER_THREADS"):
                 # Measured the first time that a model is opened on this computer (docs/tuning.md); without that, what is

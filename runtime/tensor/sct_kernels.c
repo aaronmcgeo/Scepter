@@ -1419,6 +1419,7 @@ typedef struct prepare {
     sct_row8 *rows;
     int64_t from, k, each; /* numbers of a row before and after; bytes of `room` for a row */
     int how;
+    float least; /* GATED: below 0 for silu; else what is smaller than this becomes 0, and the rest stays */
 } prepare;
 
 static void prepare_body(void *const *env, int64_t lo, int64_t hi) {
@@ -1432,11 +1433,16 @@ static void prepare_body(void *const *env, int64_t lo, int64_t hi) {
             const float scale = 1.0f / sqrtf(dot(x, x, g->k) / (float)g->k + g->eps);
             for (int64_t j = 0; j < g->k; j++) y[j] = x[j] * scale * w[j];
             row = y;
-        } else if (g->how == GATED) { /* silu(first half) * second half */
+        } else if (g->how == GATED) { /* act(first half) * second half */
             float *restrict y = g->to + i * g->k;
             const float *restrict u = x + g->k;
-            SCT_LOOP
-            for (int64_t j = 0; j < g->k; j++) y[j] = x[j] / (1.0f + sct_k_exp_f32(-x[j])) * u[j];
+            const float least = g->least;
+            if (least >= 0) {
+                for (int64_t j = 0; j < g->k; j++) y[j] = x[j] >= least ? x[j] * u[j] : 0.0f;
+            } else {
+                SCT_LOOP
+                for (int64_t j = 0; j < g->k; j++) y[j] = x[j] / (1.0f + sct_k_exp_f32(-x[j])) * u[j];
+            }
             row = y;
         }
         if (g->room != NULL) g->rows[i] = sct_row8_make(row, g->k, g->room + i * g->each);
@@ -1465,7 +1471,7 @@ static void parts_body(void *const *env, int64_t lo, int64_t hi) {
 }
 
 /* Each row of x, prepared once, times every matrix: their results stand next to each other. */
-static sct_tensor project_all(sct_tensor x, int how, sct_tensor norm, double eps, sct_tensor *w, int64_t count,
+static sct_tensor project_all(sct_tensor x, int how, sct_tensor norm, double eps, double least, sct_tensor *w, int64_t count,
                               sct_tensor *bias, const sct_loc *loc) {
     need_f32(x, loc);
     if (count < 1 || count > MOST_PARTS) sct_shape_error("one to four matrices at once", &count, 1, NULL, 0, loc);
@@ -1517,7 +1523,7 @@ static sct_tensor project_all(sct_tensor x, int how, sct_tensor norm, double eps
     char *buffer = (char *)sct_buffer_new((size_t)(floats + m * (each + (int64_t)sizeof(sct_row8))));
     prepare g = {(const float *)sct_t_read(flat_x), flat_norm != NULL ? (const float *)sct_t_read(flat_norm) : NULL, (float)eps,
                  how == AS_IT_IS ? NULL : (float *)(void *)buffer, whole_numbers ? buffer + floats : NULL,
-                 (sct_row8 *)(void *)(buffer + floats + m * each), from, k, each, how};
+                 (sct_row8 *)(void *)(buffer + floats + m * each), from, k, each, how, (float)least};
     void *env[] = {&g};
     if (how != AS_IT_IS || whole_numbers) run_tasks(prepare_body, env, m, m * k);
     const float *rows = how == AS_IT_IS ? g.x : g.to;
@@ -1565,17 +1571,380 @@ static sct_tensor project_all(sct_tensor x, int how, sct_tensor norm, double eps
 }
 
 sct_tensor sct_t_project(sct_tensor x, sct_tensor w, sct_tensor bias, const sct_loc *loc) {
-    return project_all(x, AS_IT_IS, NULL, 0, &w, 1, &bias, loc);
+    return project_all(x, AS_IT_IS, NULL, 0, -1, &w, 1, &bias, loc);
 }
 
-sct_tensor sct_t_project_gated(sct_tensor x, sct_tensor w, sct_tensor bias, const sct_loc *loc) {
-    return project_all(x, GATED, NULL, 0, &w, 1, &bias, loc);
+sct_tensor sct_t_project_gated(sct_tensor x, sct_tensor w, sct_tensor bias, double least, const sct_loc *loc) {
+    return project_all(x, GATED, NULL, 0, least, &w, 1, &bias, loc);
 }
 
 sct_tensor sct_t_project_normed(sct_tensor x, sct_tensor norm, double eps, sct_tensor *w, int64_t count,
                                 sct_tensor *bias, int64_t biases, const sct_loc *loc) {
     if (biases != count) sct_shape_error("every matrix needs a bias, if only an empty one", &count, 1, &biases, 1, loc);
-    return project_all(x, NORMED, norm, eps, w, count, bias, loc);
+    return project_all(x, NORMED, norm, eps, -1, w, count, bias, loc);
+}
+
+/* ---- feed-forward parts of which only a piece is computed (docs/llm/sparse.md) ---- */
+
+/* The bytes of a packed matrix, and the format its kernels take. */
+static const char *packed_at(sct_tensor w) { return (const char *)w->st->ptr + w->offset; }
+static int kernel_type(sct_tensor w) {
+    return w->dtype == SCT_PACKED_F32 && (uintptr_t)packed_at(w) % 4 == 0 ? SCT_F32 : w->dtype;
+}
+
+/* `m` rows times a matrix of n rows at w, as one of several parts of a loop. */
+typedef struct rows_of {
+    const float *x; /* as f32, one after the other; only for formats without a kernel for whole numbers */
+    const sct_row8 *rows;
+    int64_t m, k;
+} rows_of;
+
+static int64_t part_of(part *q, rows_of x, int type, int packed, const char *w, int64_t n, float *y, int64_t y_row) {
+    const int64_t bytes = sct_packed_bytes(packed, x.k);
+    q->env[0] = &q->as;
+    q->tasks = (n + FEW_ROWS - 1) / FEW_ROWS;
+    if (sct_dot8_known(type)) {
+        q->as.w = (whole){NULL, w, y, x.rows, x.m, x.k, n, bytes, y_row, type, use_reference()};
+        q->body = x.m > SCT_EXACT && sct_tiles_known(type) && !use_reference() ? tiles_body : whole_body;
+    } else {
+        q->as.f = (few){x.x, NULL, w, y, x.m, x.k, n, x.k, bytes, type, y_row};
+        q->body = few_body;
+    }
+    return q->tasks;
+}
+
+static int64_t whole_lines(int64_t bytes) { return (bytes + 63) / 64 * 64; }
+
+static void need_matrix(sct_tensor w, int64_t a, int64_t b, int64_t c, const sct_loc *loc) {
+    const int64_t want[3] = {a, b, c};
+    const int from = a >= 0 ? 0 : b >= 0 ? 1 : 2;
+    if (w->ndim != 3 - from || memcmp(w->shape, want + from, (size_t)(3 - from) * sizeof(int64_t)) != 0)
+        sct_shape_error("the weights do not fit", want + from, 3 - from, w->shape, w->ndim, loc);
+}
+
+/* ---- a mixture of experts ----
+ *
+ * Every token goes to the `used` experts that the router likes best, and the answers are added up in proportion. The
+ * tokens of an expert are computed together, so that its weights are read once; those of the others are not read. */
+
+typedef struct routing {
+    prepare rows;
+    const float *router; /* [experts, k] */
+    int64_t experts, used;
+    int32_t *chosen; /* [m, used]: the best first */
+    float *share;
+} routing;
+
+static void routing_body(void *const *env, int64_t lo, int64_t hi) {
+    const routing *g = (const routing *)env[0];
+    void *rows_env[] = {(void *)(uintptr_t)&g->rows};
+    prepare_body(rows_env, lo, hi);
+    const int64_t k = g->rows.k;
+    for (int64_t i = lo; i < hi; i++) {
+        int32_t *best = g->chosen + i * g->used;
+        float *s = g->share + i * g->used;
+        int64_t n = 0;
+        for (int64_t e = 0; e < g->experts; e++) {
+            const float v = dot(g->rows.to + i * k, g->router + e * k, k);
+            int64_t at = n;
+            if (n == g->used && !(v > s[n - 1])) continue;
+            if (n < g->used) n++;
+            else at--;
+            for (; at > 0 && v > s[at - 1]; at--) s[at] = s[at - 1], best[at] = best[at - 1];
+            s[at] = v, best[at] = (int32_t)e;
+        }
+        float all = 0;
+        for (int64_t j = n - 1; j >= 0; j--) all += s[j] = expf(s[j] - s[0]);
+        for (int64_t j = 0; j < n; j++) s[j] /= all;
+    }
+}
+
+typedef struct mixing {
+    const float *y, *share;
+    const int64_t *place; /* [m, used]: the row of y */
+    float *out;
+    int64_t used, k;
+} mixing;
+
+static void mixing_body(void *const *env, int64_t lo, int64_t hi) {
+    const mixing *g = (const mixing *)env[0];
+    for (int64_t i = lo; i < hi; i++) {
+        float *restrict to = g->out + i * g->k;
+        memset(to, 0, (size_t)g->k * sizeof(float));
+        for (int64_t j = 0; j < g->used; j++) {
+            const float s = g->share[i * g->used + j], *restrict y = g->y + g->place[i * g->used + j] * g->k;
+            for (int64_t c = 0; c < g->k; c++) to[c] += s * y[c];
+        }
+    }
+}
+
+sct_tensor sct_t_experts(sct_tensor x, sct_tensor norm, double eps, sct_tensor router, sct_tensor gate, sct_tensor up,
+                         sct_tensor down, int64_t used, const sct_loc *loc) {
+    need_f32(x, loc);
+    need_f32(norm, loc);
+    need_f32(router, loc);
+    if (x->ndim != 2 || gate->ndim != 3) sct_shape_error("the weights do not fit", x->shape, x->ndim, gate->shape, gate->ndim, loc);
+    const int64_t m = x->shape[0], k = x->shape[1], experts = gate->shape[0], h = gate->shape[1];
+    need_matrix(norm, -1, -1, k, loc);
+    need_matrix(router, -1, experts, k, loc);
+    need_matrix(gate, experts, h, k, loc);
+    need_matrix(up, experts, h, k, loc);
+    need_matrix(down, experts, k, h, loc);
+    if (used < 1 || used > experts) sct_shape_error("so many experts are not there", &used, 1, &experts, 1, loc);
+    SCT_TIME("experts", m * used * 3 * h * k);
+    sct_tensor r = sct_t_new(SCT_F32, 2, x->shape, SCT_CPU);
+    if (m * k * h == 0) {
+        memset(r->st->ptr, 0, r->st->bytes);
+        return r;
+    }
+    const int tg = kernel_type(gate), tu = kernel_type(up), td = kernel_type(down);
+    const bool whole_in = sct_dot8_known(tg) || sct_dot8_known(tu), float_in = !sct_dot8_known(tg) || !sct_dot8_known(tu);
+    const bool whole_out = sct_dot8_known(td);
+    const int64_t pairs = m * used;
+    const int64_t each_in = whole_in ? whole_lines((int64_t)sct_row8_bytes(k)) : 0;
+    const int64_t each_out = whole_out ? whole_lines((int64_t)sct_row8_bytes(h)) : 0;
+    const int64_t f = (int64_t)sizeof(float);
+    /* Everything that is needed on the way, in one buffer. */
+    const int64_t sizes[] = {m * k * f, m * each_in, m * (int64_t)sizeof(sct_row8), pairs * 4, pairs * f, pairs * 8,
+                             pairs * (int64_t)sizeof(sct_row8), float_in ? pairs * k * f : 0, pairs * 2 * h * f,
+                             pairs * h * f, pairs * each_out, pairs * (int64_t)sizeof(sct_row8), pairs * k * f,
+                             experts * 2 * (int64_t)sizeof(part), (experts + 1) * 8};
+    enum { NORMED_X, ROOM_IN, ROWS_IN, CHOSEN, SHARE, PLACE, ROWS_OF, GATHERED, WIDE, GATED_X, ROOM_OUT, ROWS_OUT, ANSWERS, PARTS_, FIRST_, PIECES };
+    char *at[PIECES], *buffer;
+    int64_t bytes = 0;
+    for (int i = 0; i < PIECES; i++) bytes += whole_lines(sizes[i]);
+    buffer = (char *)sct_buffer_new((size_t)bytes);
+    bytes = 0;
+    for (int i = 0; i < PIECES; i++) at[i] = buffer + bytes, bytes += whole_lines(sizes[i]);
+    float *normed = (float *)(void *)at[NORMED_X], *share = (float *)(void *)at[SHARE], *wide = (float *)(void *)at[WIDE];
+    float *gathered = (float *)(void *)at[GATHERED], *answers = (float *)(void *)at[ANSWERS];
+    sct_row8 *rows_in = (sct_row8 *)(void *)at[ROWS_IN], *rows = (sct_row8 *)(void *)at[ROWS_OF];
+    int32_t *chosen = (int32_t *)(void *)at[CHOSEN];
+    int64_t *place = (int64_t *)(void *)at[PLACE], *first = (int64_t *)(void *)at[FIRST_];
+    part *parts = (part *)(void *)at[PARTS_];
+
+    /* 1. Norm the tokens and choose their experts. */
+    sct_tensor flat_x = flat(x), flat_norm = flat(norm), flat_router = flat(router);
+    routing g = {{(const float *)sct_t_read(flat_x), (const float *)sct_t_read(flat_norm), (float)eps, normed,
+                  whole_in ? at[ROOM_IN] : NULL, rows_in, k, k, each_in, NORMED, -1},
+                 (const float *)sct_t_read(flat_router), experts, used, chosen, share};
+    void *env[] = {&g};
+    run_tasks(routing_body, env, m, m * k * experts / 8);
+
+    /* 2. The tokens of every expert stand together: rows first[e] .. first[e + 1]. */
+    memset(first, 0, (size_t)(experts + 1) * 8);
+    for (int64_t p = 0; p < pairs; p++) first[chosen[p] + 1]++;
+    for (int64_t e = 0; e < experts; e++) first[e + 1] += first[e];
+    for (int64_t p = 0; p < pairs; p++) place[p] = first[chosen[p]]++;
+    for (int64_t e = experts; e > 0; e--) first[e] = first[e - 1];
+    first[0] = 0;
+    for (int64_t p = 0; p < pairs; p++) {
+        if (whole_in) rows[place[p]] = rows_in[p / used];
+        if (float_in) memcpy(gathered + place[p] * k, normed + p / used * k, (size_t)(k * f));
+    }
+
+    /* 3. gate and up. */
+    const int64_t gate_bytes = h * sct_packed_bytes(gate->dtype, k), up_bytes = h * sct_packed_bytes(up->dtype, k);
+    const int64_t down_bytes = k * sct_packed_bytes(down->dtype, h);
+    int64_t count = 0, tasks = 0;
+    for (int64_t e = 0; e < experts; e++) {
+        const int64_t n = first[e + 1] - first[e];
+        if (n == 0) continue;
+        const rows_of in = {float_in ? gathered + first[e] * k : NULL, rows + first[e], n, k};
+        float *y = wide + first[e] * 2 * h;
+        tasks += part_of(&parts[count++], in, tg, gate->dtype, packed_at(gate) + e * gate_bytes, h, y, 2 * h);
+        tasks += part_of(&parts[count++], in, tu, up->dtype, packed_at(up) + e * up_bytes, h, y + h, 2 * h);
+    }
+    void *all[] = {parts};
+    run_tasks(parts_body, all, tasks, pairs * 2 * h * k / 8);
+
+    /* 4. silu(gate) * up. */
+    float *gated = (float *)(void *)at[GATED_X];
+    sct_row8 *rows_out = (sct_row8 *)(void *)at[ROWS_OUT];
+    prepare between = {wide, NULL, 0, gated, whole_out ? at[ROOM_OUT] : NULL, rows_out, 2 * h, h, each_out, GATED, -1};
+    void *between_env[] = {&between};
+    run_tasks(prepare_body, between_env, pairs, pairs * h);
+
+    /* 5. down. */
+    count = tasks = 0;
+    for (int64_t e = 0; e < experts; e++) {
+        const int64_t n = first[e + 1] - first[e];
+        if (n == 0) continue;
+        const rows_of in = {gated + first[e] * h, rows_out + first[e], n, h};
+        tasks += part_of(&parts[count++], in, td, down->dtype, packed_at(down) + e * down_bytes, k, answers + first[e] * k, k);
+    }
+    run_tasks(parts_body, all, tasks, pairs * h * k / 8);
+
+    /* 6. Every token puts the answers together, the best expert first. */
+    mixing mix = {answers, share, place, (float *)r->st->ptr, used, k};
+    void *mix_env[] = {&mix};
+    run_tasks(mixing_body, mix_env, m, pairs * k);
+
+    sct_buffer_free(buffer);
+    sct_drop(&flat_x->hdr);
+    sct_drop(&flat_norm->hdr);
+    sct_drop(&flat_router->hdr);
+    return on_device(r, x->st->device);
+}
+
+/* ---- silent neurons ----
+ *
+ * y = down @ (act(gate @ x) * (up @ x)), where act makes everything below `least` zero. A neuron whose gate is zero adds
+ * nothing, so its rows of `up` and `down` are not read. For that `turned` has a row for each neuron, not for each output:
+ * it is `down` turned round (sct_t_turned). */
+
+/* y += a * row, for the formats that sct_t_turned makes. */
+static void add_row(int type, const char *restrict row, int64_t k, float a, float *restrict y) {
+    if (type == SCT_Q8_0) {
+        sct_add8(row, k, a, y);
+    } else if (type == SCT_F32) {
+        const float *restrict b = (const float *)(const void *)row;
+        for (int64_t i = 0; i < k; i++) y[i] += a * b[i];
+    } else {
+        int64_t i = 0;
+        for (; i + LANES <= k; i += LANES) *(vec_f32 *)(y + i) += a * load_bf16(row + 2 * i);
+        for (; i < k; i++) {
+            float v;
+            sct_unpack_row(SCT_BF16, row + 2 * i, 1, &v);
+            y[i] += a * v;
+        }
+    }
+}
+
+/* Neurons that are added up on their own. The sums are then added in this order, whoever computes them, so that the bits
+ * depend neither on the threads nor on how many tokens there are. */
+#define NEURONS 256
+
+typedef struct silent {
+    const float *gate; /* [m, h] */
+    const sct_row8 *rows;
+    const float *x;
+    const char *up, *turned;
+    float *sums; /* a task for each range of neurons: [ranges, m, k] */
+    float *out;
+    int64_t m, k, h, up_bytes, turned_bytes, ranges;
+    int up_type, turned_type;
+    float least;
+    int64_t *active; /* for each task */
+} silent;
+
+/* What the neurons of a range add to `m` tokens from `first` on. */
+static int64_t silent_range(const silent *g, int64_t range, int64_t first, int64_t m, float *restrict y, float *wide) {
+    const int64_t end = (range + 1) * NEURONS < g->h ? (range + 1) * NEURONS : g->h, k = g->k;
+    int64_t active = 0;
+    memset(y, 0, (size_t)(m * k) * sizeof(float));
+    for (int64_t j = range * NEURONS; j < end; j++) {
+        const char *up = g->up + j * g->up_bytes, *turned = g->turned + j * g->turned_bytes;
+        bool ready = false;
+        for (int64_t i = 0; i < m; i++) {
+            const float a = g->gate[(first + i) * g->h + j];
+            if (!(a >= g->least)) continue;
+            float v;
+            if (g->rows != NULL) {
+                v = (use_reference() ? sct_dot8_plain : sct_dot8)(g->up_type, up, k, &g->rows[first + i]);
+            } else {
+                if (!ready && g->up_type != SCT_F32) sct_unpack_row(g->up_type, up, k, wide);
+                ready = true;
+                v = dot(g->x + (first + i) * k, g->up_type == SCT_F32 ? (const float *)(const void *)up : wide, k);
+            }
+            add_row(g->turned_type, turned, k, a * v, y + i * k);
+            active++;
+        }
+    }
+    return active;
+}
+
+static void add_to(float *restrict y, const float *restrict x, int64_t n) {
+    for (int64_t i = 0; i < n; i++) y[i] += x[i];
+}
+
+/* Few tokens: every task has a range of neurons and sums of its own. */
+static void ranges_body(void *const *env, int64_t lo, int64_t hi) {
+    const silent *g = (const silent *)env[0];
+    float *wide = (float *)sct_buffer_new((size_t)g->k * sizeof(float));
+    for (int64_t t = lo; t < hi; t++) g->active[t] = silent_range(g, t, 0, g->m, g->sums + t * g->m * g->k, wide);
+    sct_buffer_free(wide);
+}
+
+/* Many: every task has some tokens and goes over all neurons. */
+static void tokens_body(void *const *env, int64_t lo, int64_t hi) {
+    const silent *g = (const silent *)env[0];
+    float *y = (float *)sct_buffer_new((size_t)((SCT_EXACT + 1) * g->k) * sizeof(float));
+    for (int64_t t = lo; t < hi; t++) {
+        const int64_t first = t * SCT_EXACT, m = g->m - first < SCT_EXACT ? g->m - first : SCT_EXACT;
+        g->active[t] = 0;
+        for (int64_t range = 0; range < g->ranges; range++) {
+            g->active[t] += silent_range(g, range, first, m, y, y + SCT_EXACT * g->k);
+            if (range == 0) memcpy(g->out + first * g->k, y, (size_t)(m * g->k) * sizeof(float));
+            else add_to(g->out + first * g->k, y, m * g->k);
+        }
+    }
+    sct_buffer_free(y);
+}
+
+sct_tensor sct_t_silent(sct_tensor x, sct_tensor norm, double eps, sct_tensor gate, sct_tensor up, sct_tensor turned,
+                        double least, const sct_loc *loc) {
+    need_f32(x, loc);
+    need_f32(norm, loc);
+    if (x->ndim != 2 || gate->ndim != 2) sct_shape_error("the weights do not fit", x->shape, x->ndim, gate->shape, gate->ndim, loc);
+    const int64_t m = x->shape[0], k = x->shape[1], h = gate->shape[0];
+    need_matrix(norm, -1, -1, k, loc);
+    need_matrix(gate, -1, h, k, loc);
+    need_matrix(up, -1, h, k, loc);
+    need_matrix(turned, -1, h, k, loc);
+    const int tt = kernel_type(turned);
+    if (tt != SCT_Q8_0 && tt != SCT_BF16 && tt != SCT_F32)
+        sct_shape_error("this matrix has to come from _turned", turned->shape, turned->ndim, NULL, 0, loc);
+    SCT_TIME("silent", m * h * k);
+    sct_tensor r = sct_t_new(SCT_F32, 2, x->shape, SCT_CPU);
+    if (m * k * h == 0) {
+        memset(r->st->ptr, 0, r->st->bytes);
+        return r;
+    }
+    const int tg = kernel_type(gate), tu = kernel_type(up);
+    const bool whole = sct_dot8_known(tg) || sct_dot8_known(tu);
+    const int64_t each = whole ? whole_lines((int64_t)sct_row8_bytes(k)) : 0, f = (int64_t)sizeof(float);
+    const int64_t ranges = (h + NEURONS - 1) / NEURONS, blocks = (m + SCT_EXACT - 1) / SCT_EXACT;
+    const bool few_tokens = m <= SCT_EXACT;
+    const int64_t a = whole_lines(m * k * f), b = a + m * each, c = b + whole_lines(m * (int64_t)sizeof(sct_row8));
+    const int64_t d = c + whole_lines(m * h * f), e = d + whole_lines((few_tokens ? ranges : blocks) * 8);
+    char *buffer = (char *)sct_buffer_new((size_t)(e + (few_tokens ? ranges * m * k * f : 0)));
+    float *normed = (float *)(void *)buffer, *gates = (float *)(void *)(buffer + c);
+    sct_row8 *rows = (sct_row8 *)(void *)(buffer + b);
+    int64_t *active = (int64_t *)(void *)(buffer + d);
+
+    sct_tensor flat_x = flat(x), flat_norm = flat(norm);
+    prepare g = {(const float *)sct_t_read(flat_x), (const float *)sct_t_read(flat_norm), (float)eps, normed,
+                 whole ? buffer + a : NULL, rows, k, k, each, NORMED, -1};
+    void *env[] = {&g};
+    run_tasks(prepare_body, env, m, m * k);
+
+    /* The gate decides, so it is computed for every neuron. A small model of it that only guesses which neurons matter was
+     * tried: it would have to pass half of them to find nearly all (docs/llm/sparse.md). */
+    part p;
+    const int64_t tasks = part_of(&p, (rows_of){normed, rows, m, k}, tg, gate->dtype, packed_at(gate), h, gates, h);
+    run_tasks(p.body, p.env, tasks, m * h * k / 8);
+
+    silent s = {gates, sct_dot8_known(tu) ? rows : NULL, normed, packed_at(up), packed_at(turned), (float *)(void *)(buffer + e),
+                (float *)r->st->ptr, m, k, h, sct_packed_bytes(up->dtype, k), sct_packed_bytes(turned->dtype, k), ranges, tu, tt,
+                (float)least, active};
+    void *silent_env[] = {&s};
+    int64_t sum = 0;
+    if (few_tokens) {
+        run_tasks(ranges_body, silent_env, ranges, m * h * k / 8);
+        memcpy(s.out, s.sums, (size_t)(m * k * f));
+        for (int64_t t = 1; t < ranges; t++) add_to(s.out, s.sums + t * m * k, m * k);
+        for (int64_t t = 0; t < ranges; t++) sum += active[t];
+    } else {
+        run_tasks(tokens_body, silent_env, blocks, m * h * k / 8);
+        for (int64_t t = 0; t < blocks; t++) sum += active[t];
+    }
+    sct_neurons[0] += sum;
+    sct_neurons[1] += m * h;
+    sct_buffer_free(buffer);
+    sct_drop(&flat_x->hdr);
+    sct_drop(&flat_norm->hdr);
+    return on_device(r, x->st->device);
 }
 
 /* ---- what the processor can do at most (sct_tune.c) ---- */

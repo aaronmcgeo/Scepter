@@ -466,7 +466,7 @@ const CREATE: [&str; 8] = [
 ];
 
 /// What `orb` itself is written with: several operations of a transformer in one pass (docs/vizier.md).
-const FUSED: [&str; 10] = [
+const FUSED: [&str; 14] = [
     "_gelu",
     "_linear",
     "_layer_norm",
@@ -477,6 +477,10 @@ const FUSED: [&str; 10] = [
     "_project_normed",
     "_project_gated",
     "_rows",
+    "_experts",
+    "_silent",
+    "_turned",
+    "_neurons",
 ];
 
 /// What `orb.io` reads files with (runtime/tensor/sct_map.c).
@@ -489,7 +493,7 @@ const FILES: [&str; 6] = [
     "_touch",
 ];
 /// The operations that take a packed tensor.
-const PACKED: [&str; 9] = [
+const PACKED: [&str; 12] = [
     "to_f32",
     "size",
     "ndim",
@@ -499,6 +503,9 @@ const PACKED: [&str; 9] = [
     "_rows",
     "_project_normed",
     "_project_gated",
+    "_experts",
+    "_silent",
+    "_turned",
 ];
 
 pub fn is_packed(t: &Type) -> bool {
@@ -1414,9 +1421,31 @@ fn rule(c: &mut Call) -> Res<OpCall> {
             if let (Some(d), Some(n)) = (dims.last_mut(), s.first()) {
                 *d = n.clone();
             }
-            let args = vec![x.0, w, bias.0];
+            let args = vec![x.0, w, bias.0, c.number("least")?];
             call("project_gated", args, vec![], tensor(Prim::F32, dims))
         }
+        "_experts" => {
+            let [x, norm] = c.f32_tensors(["x", "norm"])?;
+            let eps = c.number("eps")?;
+            let [router] = c.f32_tensors(["router"])?;
+            let (gate, up, down) = (c.packed("gate")?, c.packed("up")?, c.packed("down")?);
+            let used = c.typed("used", &I64)?;
+            let args = vec![x.0, norm.0, eps, router.0, gate, up, down, used];
+            call("experts", args, vec![], tensor(Prim::F32, x.1))
+        }
+        "_silent" => {
+            let [x, norm] = c.f32_tensors(["x", "norm"])?;
+            let eps = c.number("eps")?;
+            let (gate, up, turned) = (c.packed("gate")?, c.packed("up")?, c.packed("turned")?);
+            let args = vec![x.0, norm.0, eps, gate, up, turned, c.number("least")?];
+            call("silent", args, vec![], tensor(Prim::F32, x.1))
+        }
+        "_turned" => {
+            let (w, mut dims) = c.packed_shape("weight")?;
+            dims.reverse();
+            call("turned", vec![w], vec![], tensor(Prim::Packed, dims))
+        }
+        "_neurons" => call("neurons", vec![c.typed("which", &I64)?], vec![], I64),
         "_project" => {
             let [x] = c.f32_tensors(["x"])?;
             let (w, mut turned) = c.packed_shape("weight")?;

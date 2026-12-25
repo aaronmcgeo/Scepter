@@ -234,3 +234,73 @@ sct_tensor sct_t_rows(sct_tensor t, sct_tensor index, const sct_loc *loc) {
     }
     return r;
 }
+
+/* ---- a matrix turned round ---- */
+
+int64_t sct_neurons[2];
+int64_t sct_t_neurons(int64_t which) { return sct_neurons[which != 0]; }
+
+/* The nearest f16. */
+static uint16_t half_of(float v) {
+    uint32_t w, base;
+    memcpy(&w, &v, 4);
+    const uint32_t twice = w + w, sign = w & 0x80000000u;
+    uint32_t bias = twice & 0xff000000u;
+    if (bias < 0x71000000u) bias = 0x71000000u;
+    bias = (bias >> 1) + 0x07800000u;
+    float b;
+    memcpy(&b, &bias, 4);
+    b += (fabsf(v) * 0x1.0p+112f) * 0x1.0p-110f;
+    memcpy(&base, &b, 4);
+    const uint32_t bits = (base >> 13 & 0x7c00u) + (base & 0x0fffu);
+    return (uint16_t)(sign >> 16 | (twice > 0xff000000u ? 0x7e00u : bits));
+}
+
+/* 32 rows of w become one block in every row of the result. */
+static void turned_body(void *const *env, int64_t lo, int64_t hi) {
+    const sct_tensor w = (sct_tensor)env[0];
+    unsigned char *out = (unsigned char *)env[1];
+    const int type = *(const int *)env[2];
+    const int64_t n = w->shape[1], bytes = sct_packed_bytes(w->dtype, n), out_bytes = sct_packed_bytes(type, w->shape[0]);
+    float *rows = (float *)sct_buffer_new((size_t)(32 * n) * sizeof(float));
+    for (int64_t b = lo; b < hi; b++) {
+        if (type != SCT_Q8_0) { /* the same numbers in another order */
+            const size_t size = type == SCT_BF16 ? 2 : 4;
+            for (int64_t i = 32 * b; i < 32 * b + 32; i++)
+                for (int64_t j = 0; j < n; j++)
+                    memcpy(out + j * out_bytes + i * (int64_t)size,
+                           (const char *)w->st->ptr + w->offset + i * bytes + j * (int64_t)size, size);
+            continue;
+        }
+        for (int64_t i = 0; i < 32; i++)
+            sct_unpack_row(w->dtype, (const char *)w->st->ptr + w->offset + (32 * b + i) * bytes, n, rows + i * n);
+        for (int64_t j = 0; j < n; j++) {
+            unsigned char *to = out + j * out_bytes + 34 * b;
+            float top = 0;
+            for (int i = 0; i < 32; i++) top = fabsf(rows[i * n + j]) > top ? fabsf(rows[i * n + j]) : top;
+            const float scale = top / 127.0f, up = top > 0 ? 127.0f / top : 0.0f;
+            const uint16_t h = half_of(scale);
+            memcpy(to, &h, 2);
+            for (int i = 0; i < 32; i++) {
+                /* The largest number can become a little more than 127; what is not a number becomes 0. */
+                const float v = rows[i * n + j] * up;
+                to[2 + i] = (unsigned char)(int8_t)(v > 127.0f ? 127 : v < -127.0f ? -127 : v == v ? lroundf(v) : 0);
+            }
+        }
+    }
+    sct_buffer_free(rows);
+}
+
+/* A packed matrix [m, n] as [n, m], in memory: f32 and bf16 as they are, everything else in q8_0. */
+sct_tensor sct_t_turned(sct_tensor w, const sct_loc *loc) {
+    if (w->ndim != 2 || w->shape[0] % 32 != 0)
+        sct_shape_error("only a matrix with a multiple of 32 rows can be turned round", w->shape, w->ndim, NULL, 0, loc);
+    const int64_t m = w->shape[0], n = w->shape[1];
+    int type = w->dtype == SCT_BF16 || w->dtype == SCT_PACKED_F32 ? w->dtype : SCT_Q8_0;
+    sct_storage *st = sct_t_storage((size_t)(n * sct_packed_bytes(type, m)), SCT_CPU);
+    st->ptr = sct_buffer_new(st->bytes);
+    struct sct_tensor_obj t = {.dtype = type, .ndim = 2, .shape = {n, m}, .stride = {m, 1}};
+    void *env[] = {w, st->ptr, &type};
+    sct_par_for(turned_body, env, 0, m / 32);
+    return sct_t_over(st, &t);
+}

@@ -76,6 +76,16 @@ struct Loader:
             return llama.Weights(self.tensor(name + ".weight"), self.vector(name + ".bias", rows))
         return llama.Weights(self.tensor(name + ".weight"), orb.zeros(0))
 
+    ## The matrices of all experts.
+    def cube(self, name: str, rows: i64, columns: i64) -> Tensor[packed, ?, ?, ?]:
+        if self.fits(name, [self.c.experts, rows, columns]):
+            return self.tensor(name)
+        match self.files:
+            case OfGguf(g):
+                return orb._view(g.file, 0, "f32", [0, 0, 0])
+            case OfSafetensors(w):
+                return orb._view(w.files[0], 0, "f32", [0, 0, 0])
+
     def _empty(self) -> Tensor[packed, ?, ?]:
         match self.files:
             case OfGguf(g):
@@ -98,10 +108,6 @@ struct Loader:
             self.linear(i, "key", c.width, groups, c.attention_bias),
             self.linear(i, "value", c.width, groups, c.attention_bias),
         ]
-        two = [
-            self.linear(i, "gate", c.width, c.hidden, False),
-            self.linear(i, "up", c.width, c.hidden, False),
-        ]
         return llama.Block(
             llama.Attention(
                 llama.normed(self.norm(self._name(i, "attention norm") + ".weight"), three),
@@ -109,16 +115,71 @@ struct Loader:
                 c.heads,
                 c.kv_heads,
                 c.head_size,
+                1.0 if c.attention_scale == 0.0 else c.attention_scale * f64(c.head_size) ** 0.5,
             ),
-            llama.FeedForward(
-                llama.normed(self.norm(self._name(i, "feed-forward norm") + ".weight"), two),
-                self.linear(i, "down", c.hidden, c.width, False),
-            ),
+            self.thinking(i),
+            c.residual_scale,
+        )
+
+    def thinking(self, i: i64) -> llama.Thinking:
+        c = self.c
+        norm = self.norm(self._name(i, "feed-forward norm") + ".weight")
+        if c.experts > 0:
+            router = self.matrix(self._name(i, "router"), c.experts, c.width, False)
+            return llama.Thinking.Mixture(
+                llama.Experts(
+                    norm.weight,
+                    norm.eps,
+                    router.weight.to_f32(),
+                    self.cube(self._name(i, "gates") + ".weight", c.hidden, c.width),
+                    self.cube(self._name(i, "ups") + ".weight", c.hidden, c.width),
+                    self.cube(self._name(i, "downs") + ".weight", c.width, c.hidden),
+                    c.experts_used,
+                ),
+            )
+        gate = self.linear(i, "gate", c.width, c.hidden, False)
+        up = self.linear(i, "up", c.width, c.hidden, False)
+        down = self.linear(i, "down", c.hidden, c.width, False)
+        if is_silent(c) and self.error == "":
+            return llama.Thinking.Silent(
+                llama.SilentFeedForward(
+                    norm.weight,
+                    norm.eps,
+                    gate.weight,
+                    up.weight,
+                    orb._turned(down.weight),
+                    c.silent_below,
+                ),
+            )
+        return llama.Thinking.Dense(
+            llama.FeedForward(llama.normed(norm, [gate, up]), down, c.silent_below)
         )
 
 
+## Is it worth looking for silent neurons? SCEPTER_DENSE computes all of them, for comparing.
+def is_silent(c: config.LlmConfig) -> bool:
+    return (
+        c.experts == 0
+        and c.silent_below >= 0.0
+        and c.width % 32 == 0
+        and not __env_has("SCEPTER_DENSE")
+    )
+
+
 _PARTS: list[str] = [
-    "query", "key", "value", "out", "gate", "up", "down", "attention norm", "feed-forward norm"
+    "query",
+    "key",
+    "value",
+    "out",
+    "gate",
+    "up",
+    "down",
+    "attention norm",
+    "feed-forward norm",
+    "router",
+    "gates",
+    "ups",
+    "downs",
 ]
 _GGUF: list[str] = [
     "attn_q",
@@ -130,6 +191,10 @@ _GGUF: list[str] = [
     "ffn_down",
     "attn_norm",
     "ffn_norm",
+    "ffn_gate_inp",
+    "ffn_gate_exps",
+    "ffn_up_exps",
+    "ffn_down_exps",
 ]
 _HF: list[str] = [
     "self_attn.q_proj",
@@ -177,17 +242,36 @@ def network(files: Files, c: config.LlmConfig) -> Result[llama.Llama, str]:
         loader.fits("rope_freqs.weight", [c.head_size // 2])
     if loader.error != "":
         return Err(loader.error)
-    return Ok(llama.Llama(words, blocks, llama.normed(last, [out])))
+    return Ok(
+        llama.Llama(words, blocks, llama.normed(last, [out]), c.embedding_scale, c.logit_scale),
+    )
 
 
-## The bytes and the numbers of the matrices that every token is multiplied with.
+## The bytes and the numbers of the matrices that every token is multiplied with; and those that depend on how many neurons
+## are active.
 def size(files: Files, c: config.LlmConfig) -> list[i64]:
     bytes = 0
     numbers = 0
+    some_bytes = 0
+    some_numbers = 0
+    silent = is_silent(c)
     match files:
         case OfGguf(g):
             for t in g.tensors:
-                if len(t.shape) == 2 and (c.tied or t.name != "token_embd.weight"):
+                if len(t.shape) == 3 and c.experts > 0:
+                    bytes += t.bytes * c.experts_used // c.experts
+                    numbers += c.experts_used * t.shape[1] * t.shape[2]
+                elif len(t.shape) != 2 or not c.tied and t.name == "token_embd.weight":
+                    continue
+                elif silent and __str_find(t.name, "ffn_down", 0) >= 0:
+                    # Turned round: bf16 and f32 stay as they are, the rest becomes q8_0.
+                    plain = t.format == "bf16" or t.format == "f32"
+                    some_bytes += t.bytes if plain else t.shape[0] * t.shape[1] // 32 * 34
+                    some_numbers += t.shape[0] * t.shape[1]
+                elif silent and __str_find(t.name, "ffn_up", 0) >= 0:
+                    some_bytes += t.bytes
+                    some_numbers += t.shape[0] * t.shape[1]
+                else:
                     bytes += t.bytes
                     numbers += t.shape[0] * t.shape[1]
         case OfSafetensors(w):
@@ -195,7 +279,7 @@ def size(files: Files, c: config.LlmConfig) -> list[i64]:
                 if len(t.shape) == 2 and (c.tied or t.name != "model.embed_tokens.weight"):
                     bytes += t.bytes
                     numbers += t.shape[0] * t.shape[1]
-    return [bytes, numbers]
+    return [bytes, numbers, some_bytes, some_numbers]
 
 
 ## Loads the file into memory now, on all threads. Otherwise the first question would do it, piece by piece.
@@ -226,10 +310,10 @@ def speeds(files: Files, c: config.LlmConfig) -> list[f64]:
     return llama.speeds(c)
 
 
-## In GGUF files of Llama the two numbers of a pair are next to each other (see Rope in llama.scep).
+## In GGUF files of all but Qwen2 the two numbers of a pair are next to each other (see Rope in llama.scep).
 def next_to_each_other(files: Files, c: config.LlmConfig) -> bool:
     match files:
         case OfGguf(_):
-            return c.arch == "llama"
+            return c.arch != "qwen2"
         case _:
             return False

@@ -270,6 +270,9 @@ struct _Reader:
             if self.error == "" and d <= 0:
                 self.fail("the tensor `" + name + "` has a dimension of size " + str(d))
             dims.append(d)
+        # The quantizer of llama.cpp writes four dimensions for every tensor, also for a list of numbers.
+        while n == 4 and len(dims) > 1 and dims[len(dims) - 1] == 1:
+            dims.pop()
         dims.reverse()
         kind = self.int(4, False)
         at = self.int(8, False)

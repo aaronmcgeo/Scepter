@@ -66,6 +66,10 @@ float sct_dot8(int type, const void *row, int64_t k, const sct_row8 *x);
 float sct_dot8_plain(int type, const void *row, int64_t k, const sct_row8 *x);
 /* The same for up to 8 rows of x: the same bits as sct_dot8 for each of them. */
 void sct_dots8(int type, const void *row, int64_t k, const sct_row8 *x, int m, float *out);
+/* y += a * row, for a row of q8_0. */
+void sct_add8(const void *row, int64_t k, float a, float *y);
+/* How many neurons sct_t_silent has computed so far, and how many there were. */
+extern int64_t sct_neurons[2];
 /* 16 rows of weights next to each other, and up to SCT_TILE_ROWS rows of x times all of them: as many as there are
  * registers for. */
 #if defined(__AVX512F__) && defined(__AVX512VNNI__)

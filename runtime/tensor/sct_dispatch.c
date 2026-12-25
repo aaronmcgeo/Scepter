@@ -33,8 +33,16 @@
       (sct_tensor x, sct_tensor norm, double eps, sct_tensor *w, int64_t count, sct_tensor *bias, int64_t biases, \
        const sct_loc *loc), \
       (x, norm, eps, w, count, bias, biases, loc)) \
-    F(sct_tensor, sct_t_project_gated, (sct_tensor x, sct_tensor w, sct_tensor bias, const sct_loc *loc), \
-      (x, w, bias, loc)) \
+    F(sct_tensor, sct_t_project_gated, (sct_tensor x, sct_tensor w, sct_tensor bias, double least, const sct_loc *loc), \
+      (x, w, bias, least, loc)) \
+    F(sct_tensor, sct_t_experts, \
+      (sct_tensor x, sct_tensor norm, double eps, sct_tensor router, sct_tensor gate, sct_tensor up, sct_tensor down, \
+       int64_t used, const sct_loc *loc), \
+      (x, norm, eps, router, gate, up, down, used, loc)) \
+    F(sct_tensor, sct_t_silent, \
+      (sct_tensor x, sct_tensor norm, double eps, sct_tensor gate, sct_tensor up, sct_tensor turned, double least, \
+       const sct_loc *loc), \
+      (x, norm, eps, gate, up, turned, least, loc)) \
     F(int64_t, sct_limit, (int kind, const void *p, int64_t bytes), (kind, p, bytes)) \
     F(void, sct_unpack_row, (int type, const void *from, int64_t n, float *out), (type, from, n, out))
 

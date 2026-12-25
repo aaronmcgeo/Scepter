@@ -213,6 +213,29 @@ float sct_dot8_plain(int type, const void *row, int64_t k, const sct_row8 *x) {
     return (float)all;
 }
 
+/* y += a * row, for a row of q8_0: what a neuron adds to the outputs (sct_t_silent). */
+void sct_add8(const void *row, int64_t k, float a, float *restrict y) {
+    typedef int8_t bytes8 __attribute__((vector_size(8)));
+    typedef float floats8 __attribute__((vector_size(32), aligned(4)));
+    const unsigned char *p = (const unsigned char *)row;
+    for (int64_t i = 0; i < k; i += 32, p += 34) {
+#if defined(__F16C__)
+        const float s = a * _mm_cvtss_f32(_mm_cvtph_ps(_mm_loadu_si16(p)));
+#elif defined(__aarch64__)
+        __fp16 h;
+        memcpy(&h, p, 2);
+        const float s = a * (float)h;
+#else
+        const float s = a * half(p);
+#endif
+        _Pragma("GCC unroll 4") for (int j = 0; j < 32; j += 8) {
+            bytes8 q;
+            memcpy(&q, p + 2 + j, 8);
+            *(floats8 *)(y + i + j) += s * __builtin_convertvector(q, floats8);
+        }
+    }
+}
+
 /* ---- the fast way ---- */
 
 #if defined(__AVX2__) && defined(__FMA__) && defined(__F16C__)
