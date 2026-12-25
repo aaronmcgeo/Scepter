@@ -423,14 +423,38 @@ pub fn kernels(p: &Program) -> Option<String> {
     let mut out = String::from(
         "/* The fused kernels, written by Vizier. Do not edit. */\n#include \"sct_kmath.h\"\n#include \"sct_tensor_impl.h\"\n\n",
     );
+    // A portable program (sct_level.h) has the loops once for each level. What describes them to the rest of the
+    // program is there once, and calls the loop of the level that was chosen.
+    let count = p.kernels.len();
+    out.push_str("#if !defined(SCT_PORTABLE) || defined(SCT_LEVEL)\n");
+    for (i, k) in p.kernels.iter().enumerate() {
+        kernel_loop(&mut out, i, k);
+    }
+    if count > 0 {
+        let names: Vec<_> = (0..count).map(|i| format!("sct_kf{i}")).collect();
+        let _ = writeln!(
+            out,
+            "#ifdef SCT_LEVEL\nextern const sct_kernel_fn SCT_JOIN(sct_fused, SCT_LEVEL)[];\nconst sct_kernel_fn SCT_JOIN(sct_fused, SCT_LEVEL)[] = {{{}}};\n#endif",
+            names.join(", ")
+        );
+        out.push_str("#else\nSCT_FUSED_TABLES\n");
+        for i in 0..count {
+            let _ = writeln!(
+                out,
+                "static void sct_kf{i}(int64_t n, void *out, const void *const *in, const double *s) {{ sct_fused[sct_level][{i}](n, out, in, s); }}"
+            );
+        }
+    }
+    out.push_str("#endif\n\n#ifndef SCT_LEVEL\n");
     for (i, k) in p.kernels.iter().enumerate() {
         let shaders = if gpu { gpu::shaders(k) } else { None };
         let fields = shader_arrays(&mut out, &format!("{i}"), shaders.as_ref());
-        kernel(&mut out, i, k, &fields);
+        describe(&mut out, i, k, &fields);
     }
     if gpu {
         own_kernels(&mut out);
     }
+    out.push_str("#endif\n");
     Some(out)
 }
 
@@ -494,10 +518,8 @@ fn words(out: &mut String, name: &str, code: &[u32]) {
     out.push_str("\n};\n");
 }
 
-fn kernel(out: &mut String, id: usize, k: &Kernel, shaders: &str) {
+fn kernel_loop(out: &mut String, id: usize, k: &Kernel) {
     let text = k.text();
-    let is_wide = |p: &Prim| *p == Prim::I64;
-    let int64 = k.inputs.iter().any(is_wide) || k.nodes.iter().any(|n| is_wide(&n.1));
     let _ = writeln!(
         out,
         "/* {text} */\nstatic void sct_kf{id}(int64_t n, void *out, const void *const *in, const double *s) {{\n    (void)in;\n    (void)s;"
@@ -562,11 +584,17 @@ fn kernel(out: &mut String, id: usize, k: &Kernel, shaders: &str) {
         };
         let _ = writeln!(out, "        {unused}const {t} v{i} = {e};");
     }
+    let _ = writeln!(out, "        o[i] = v{};\n    }}\n}}\n", k.nodes.len() - 1);
+}
+
+/// What the runtime knows about a kernel (`sct_kernel`).
+fn describe(out: &mut String, id: usize, k: &Kernel, shaders: &str) {
+    let is_wide = |p: &Prim| *p == Prim::I64;
+    let int64 = k.inputs.iter().any(is_wide) || k.nodes.iter().any(|n| is_wide(&n.1));
     let _ = writeln!(
         out,
-        "        o[i] = v{};\n    }}\n}}\nconst sct_kernel sct_k{id} = {{{:?}, sct_kf{id}, {}, {}, {shaders}, {}, {int64}}};\n",
-        k.nodes.len() - 1,
-        text,
+        "const sct_kernel sct_k{id} = {{{:?}, sct_kf{id}, {}, {}, {shaders}, {}, {int64}}};",
+        k.text(),
         k.inputs.len(),
         code(k.out()),
         k.scalars

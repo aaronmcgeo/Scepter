@@ -1,0 +1,7 @@
+# `scepter tune`: finds the fastest settings for this processor (docs/tuning.md).
+
+from orb import tuning
+
+
+def main():
+    print(tuning.measure())

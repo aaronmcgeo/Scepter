@@ -4,80 +4,16 @@
  * Work is cut into pieces whose sizes depend only on the shapes, never on the number of threads, and
  * partial sums are added in a fixed order: a program computes the same bits on every machine with the
  * same instruction set. */
-#if defined(SCT_PROFILE) && !defined(_GNU_SOURCE)
-#define _GNU_SOURCE /* clock_gettime */
-#endif
 #include "sct_tensor.h"
 
 #include "sct_kmath.h"
 #include "sct_tensor_impl.h"
-
-#if defined(SCT_PROFILE) && defined(_WIN32)
-#include <windows.h>
-#endif
-
-#ifdef SCT_PROFILE
-#include <time.h>
-#define PROFILED 512
-static struct {
-    const char *name;
-    int64_t ns, calls, items;
-} profile[PROFILED];
-
-int64_t sct_profile_now(void) {
-    struct timespec t;
-#ifdef _WIN32
-    LARGE_INTEGER f, c;
-    QueryPerformanceFrequency(&f);
-    QueryPerformanceCounter(&c);
-    (void)t;
-    return (int64_t)((double)c.QuadPart * 1e9 / (double)f.QuadPart);
-#else
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    return (int64_t)t.tv_sec * 1000000000 + t.tv_nsec;
-#endif
-}
-
-static void print_profile(void) {
-    int64_t all = 0;
-    for (int i = 0; i < PROFILED; i++) all += profile[i].ns;
-    fprintf(stderr, "%10s %6s %8s %12s %8s\n", "ms", "%", "calls", "items/call", "G/s");
-    for (;;) {
-        int top = 0;
-        for (int i = 1; i < PROFILED; i++)
-            if (profile[i].ns > profile[top].ns) top = i;
-#ifndef SCT_PROFILE_FROM
-#define SCT_PROFILE_FROM 200 /* leave out what took less than this part of the time */
-#endif
-        if (profile[top].ns * SCT_PROFILE_FROM < all || profile[top].ns == 0) return;
-        fprintf(stderr, "%10.1f %6.1f %8lld %12lld %8.2f  %.90s\n", (double)profile[top].ns / 1e6,
-                100.0 * (double)profile[top].ns / (double)all, (long long)profile[top].calls,
-                (long long)(profile[top].items / profile[top].calls),
-                (double)profile[top].items / (double)profile[top].ns, profile[top].name);
-        profile[top].ns = 0;
-    }
-}
-
-void sct_profile_end(sct_timer *t) {
-    int64_t ns = sct_profile_now() - t->start;
-    int i = 0;
-    while (i < PROFILED - 1 && profile[i].name != NULL && strcmp(profile[i].name, t->name) != 0) i++;
-    if (i == 0 && profile[0].name == NULL) atexit(print_profile);
-    if (profile[i].name == NULL) profile[i].name = strcpy((char *)malloc(strlen(t->name) + 1), t->name);
-    profile[i].ns += ns;
-    profile[i].calls++;
-    profile[i].items += t->items;
-}
-#endif
 
 #define BLOCK 1024      /* items a kernel sees at once: they fit the first-level cache */
 #ifndef SCT_TASK
 #define SCT_TASK 8
 #endif
 #define TASK (BLOCK * SCT_TASK) /* the smallest piece of work for a thread, in items */
-#ifndef SCT_SERIAL
-#define SCT_SERIAL 32768 /* below this many items one thread is faster than waking the others */
-#endif
 #define MAX_INPUTS 12
 
 /* ---- packing: any view, as consecutive items ---- */
@@ -157,7 +93,7 @@ static void pack(const view *v, int64_t lo, int64_t n, char *out) {
 
 /* Run `body` over 0..tasks, on the thread pool when there is enough work. */
 static void run_tasks(sct_par_body body, void *const *env, int64_t tasks, int64_t items) {
-    if (items < SCT_SERIAL) body(env, 0, tasks);
+    if (items < sct_tune.serial) body(env, 0, tasks);
     else sct_par_for(body, env, 0, tasks);
 }
 
@@ -461,53 +397,61 @@ sct_tensor sct_t_accumulate(sct_tensor a, sct_tensor b, const sct_loc *loc) {
  *
  * The method of GotoBLAS and BLIS: copy blocks of both matrices into the order in which the innermost
  * kernel reads them, so that it always finds its data in the caches. The kernel computes MR x NR items
- * of the result, in 12 vector registers; vectors of the compiler's own kind become AVX2 with FMA, NEON
- * or whatever the machine has. */
+ * of the result; vectors of the compiler's own kind become AVX-512, AVX2 with FMA, NEON or whatever the machine
+ * has. */
 
-/* Sizes of the blocks. They can be set when compiling, so that bench/phase4/gemm_bench.c can try others
- * without a new compiler: -DSCT_KC=512 and so on. */
+/* The size of a vector, and how many rows of the result the kernel computes: as many as there are registers for. The
+ * columns are two vectors. Where vectors are smaller than 32 bytes but there are 32 of them (ARM), two make one. */
+#if defined(__AVX512F__) && defined(__AVX512BW__) && defined(__AVX512VL__)
+#define VEC 64
+#define MR 12
+#elif defined(__AVX2__) || defined(__ARM_NEON)
+#define VEC 32
 #define MR 6
-#ifndef SCT_KC
-#define SCT_KC 384
+#else
+#define VEC 16
+#define MR 6
 #endif
-#ifndef SCT_MC
-#define SCT_MC (MR * 8)
-#endif
-#ifndef SCT_NC
-#define SCT_NC 96
-#endif
-#define KC SCT_KC
-#define MC SCT_MC /* rows and columns of the result that one task computes */
-#define NC SCT_NC
+#define NR_F32 (VEC / 2)
+#define NR_F64 (VEC / 4)
+/* The sizes of the blocks come from the caches (sct_tune.c). Any size gives the same bits: a sum goes on where the
+ * block before it stopped. */
+#define KC sct_tune.depth
+#define MC (MR * sct_tune.rows) /* rows and columns of the result that one task computes */
+#define NC sct_tune.columns
 
 #define DEFINE_GEMM(T, NAME, NR) \
-    typedef T vec_##NAME __attribute__((vector_size(32), aligned(sizeof(T)))); \
+    typedef T wide_##NAME __attribute__((vector_size(VEC), aligned(sizeof(T)))); \
     /* The kernel: MR x NR items of c, from k columns and rows. `add`: to what is there already. */ \
     static void micro_##NAME(int64_t k, const T *restrict a, const T *restrict b, T *restrict c, int64_t ldc, \
                              int64_t mr, int64_t nr, bool add) { \
-        enum { L = 32 / sizeof(T) }; \
-        vec_##NAME r[MR][2]; \
-        memset(r, 0, sizeof r); \
+        enum { L = VEC / sizeof(T) }; \
+        wide_##NAME r[MR][2]; \
+        T tmp[MR][NR]; \
+        const bool all = mr == MR && nr == NR; \
+        if (!add) memset(r, 0, sizeof r); \
+        else if (all) for (int i = 0; i < MR; i++) memcpy(r[i], c + i * ldc, sizeof r[i]); \
+        else { \
+            memset(tmp, 0, sizeof tmp); \
+            for (int64_t i = 0; i < mr; i++) \
+                for (int64_t j = 0; j < nr; j++) tmp[i][j] = c[i * ldc + j]; \
+            memcpy(r, tmp, sizeof r); \
+        } \
         for (int64_t p = 0; p < k; p++, a += MR, b += NR) { \
-            vec_##NAME b0 = *(const vec_##NAME *)b, b1 = *(const vec_##NAME *)(b + L); \
-            _Pragma("GCC unroll 6") for (int i = 0; i < MR; i++) { \
-                vec_##NAME x = a[i] - (vec_##NAME){0}; \
+            wide_##NAME b0 = *(const wide_##NAME *)b, b1 = *(const wide_##NAME *)(b + L); \
+            _Pragma("GCC unroll 12") for (int i = 0; i < MR; i++) { \
+                wide_##NAME x = a[i] - (wide_##NAME){0}; \
                 r[i][0] += x * b0; \
                 r[i][1] += x * b1; \
             } \
         } \
-        if (mr == MR && nr == NR) { \
-            for (int i = 0; i < MR; i++) { \
-                vec_##NAME *o = (vec_##NAME *)(c + i * ldc), *q = (vec_##NAME *)(c + i * ldc + L); \
-                *o = add ? *o + r[i][0] : r[i][0]; \
-                *q = add ? *q + r[i][1] : r[i][1]; \
-            } \
+        if (all) { \
+            for (int i = 0; i < MR; i++) memcpy(c + i * ldc, r[i], sizeof r[i]); \
             return; \
         } \
-        T tmp[MR][NR]; \
         memcpy(tmp, r, sizeof tmp); \
         for (int64_t i = 0; i < mr; i++) \
-            for (int64_t j = 0; j < nr; j++) c[i * ldc + j] = add ? c[i * ldc + j] + tmp[i][j] : tmp[i][j]; \
+            for (int64_t j = 0; j < nr; j++) c[i * ldc + j] = tmp[i][j]; \
     } \
     typedef struct job_##NAME { \
         const T *a, *b; \
@@ -548,16 +492,16 @@ sct_tensor sct_t_accumulate(sct_tensor a, sct_tensor b, const sct_loc *loc) {
     } \
     static void part_##NAME(void *const *env, int64_t lo, int64_t hi) { \
         const job_##NAME *g = (const job_##NAME *)env[0]; \
-        const int64_t wide = (g->n + NC - 1) / NC, n = g->n; \
+        const int64_t mc = MC, nc = NC, wide = (g->n + nc - 1) / nc, n = g->n; \
         for (int64_t t = lo; t < hi; t++) { \
-            int64_t i0 = t / wide * MC, j0 = t % wide * NC; \
-            for (int64_t j = j0; j < j0 + NC && j < n; j += NR) \
-                for (int64_t i = i0; i < i0 + MC && i < g->m; i += MR) \
+            int64_t i0 = t / wide * mc, j0 = t % wide * nc; \
+            for (int64_t j = j0; j < j0 + nc && j < n; j += NR) \
+                for (int64_t i = i0; i < i0 + mc && i < g->m; i += MR) \
                     micro_##NAME(g->k, g->pa + i * g->k, g->pb + j * g->k, g->c + i * n + j, n, \
                                  g->m - i < MR ? g->m - i : MR, n - j < NR ? n - j : NR, g->add); \
             if (g->bias == NULL) continue; \
-            const int64_t j1 = j0 + NC < n ? j0 + NC : n; \
-            for (int64_t i = i0; i < i0 + MC && i < g->m; i++) \
+            const int64_t j1 = j0 + nc < n ? j0 + nc : n; \
+            for (int64_t i = i0; i < i0 + mc && i < g->m; i++) \
                 for (int64_t j = j0; j < j1; j++) g->c[i * n + j] += g->bias[j]; \
         } \
     } \
@@ -577,20 +521,20 @@ sct_tensor sct_t_accumulate(sct_tensor a, sct_tensor b, const sct_loc *loc) {
                 } \
             return; \
         } \
-        int64_t rows = (m + MR - 1) / MR, strips = (n + NR - 1) / NR, deep = k < KC ? k : KC; \
+        int64_t rows = (m + MR - 1) / MR, strips = (n + NR - 1) / NR, most = KC, deep = k < most ? k : most; \
         T *pa = (T *)sct_buffer_new((size_t)((rows * MR + strips * NR) * deep) * sizeof(T)); \
-        for (int64_t p = 0; p < k; p += KC) { \
-            int64_t kc = k - p < KC ? k - p : KC; \
+        for (int64_t p = 0; p < k; p += most) { \
+            int64_t kc = k - p < most ? k - p : most; \
             job_##NAME g = {a + p * a_col, b + p * b_row, c, pa, pa + rows * MR * deep, m, kc, n, \
-                            a_row, a_col, b_row, b_col, rows, p + KC < k ? NULL : bias, p > 0}; \
+                            a_row, a_col, b_row, b_col, rows, p + most < k ? NULL : bias, p > 0}; \
             void *env[] = {&g}; \
             run_tasks(pack_##NAME, env, rows + strips, (m + n) * kc); \
             run_tasks(part_##NAME, env, (m + MC - 1) / MC * ((n + NC - 1) / NC), m * n * kc / 8); \
         } \
         sct_buffer_free(pa); \
     }
-DEFINE_GEMM(float, f32, 16)
-DEFINE_GEMM(double, f64, 8)
+DEFINE_GEMM(float, f32, NR_F32)
+DEFINE_GEMM(double, f64, NR_F64)
 
 /* ---- a few rows times a matrix ----
  *
@@ -612,6 +556,7 @@ DEFINE_GEMM(double, f64, 8)
 static bool are_few(int64_t rows, int64_t items) { return rows <= (items < 262144 ? SCT_FEW : SCT_FEW_LARGE); }
 
 #define LANES 8
+typedef float vec_f32 __attribute__((vector_size(32), aligned(4)));
 static inline vec_f32 load(const float *p) { return *(const vec_f32 *)p; }
 static inline float lanes(vec_f32 v) {
     float t[LANES];
@@ -620,14 +565,14 @@ static inline float lanes(vec_f32 v) {
 }
 
 /* x . b. One row after the other, with eight sums: memory delivers a row fastest when it is read in one go, and
- * AHEAD bytes early (measured on an i3-1215U: 22 GB/s, against 17 for four rows at a time). */
-#define AHEAD 1024
+ * sct_tune.ahead bytes early (measured on an i3-1215U: 22 GB/s, against 17 for four rows at a time). */
 static float dot(const float *restrict x, const float *restrict b, int64_t k) {
+    const int64_t ahead = sct_tune.ahead;
     vec_f32 s[8];
     memset(s, 0, sizeof s);
     int64_t p = 0;
     for (; p + 8 * LANES <= k; p += 8 * LANES) {
-        for (int i = 0; i < 4; i++) __builtin_prefetch((const char *)(b + p) + AHEAD + 64 * i);
+        for (int i = 0; i < 4; i++) __builtin_prefetch((const char *)(b + p) + ahead + 64 * i);
         _Pragma("GCC unroll 8") for (int i = 0; i < 8; i++) s[i] += load(x + p + i * LANES) * load(b + p + i * LANES);
     }
     for (; p + LANES <= k; p += LANES) s[0] += load(x + p) * load(b + p);
@@ -662,12 +607,13 @@ static inline vec_f32 load_bf16(const char *p) {
     return (vec_f32)(__builtin_convertvector(*(const half8 *)p, word8) << 16);
 }
 static float dot_bf16(const float *restrict x, const char *restrict b, int64_t k) {
+    const int64_t ahead = sct_tune.ahead;
     vec_f32 s[8];
     memset(s, 0, sizeof s);
     int64_t p = 0;
     for (; p + 8 * LANES <= k; p += 8 * LANES) {
-        __builtin_prefetch(b + 2 * p + AHEAD);
-        __builtin_prefetch(b + 2 * p + AHEAD + 64);
+        __builtin_prefetch(b + 2 * p + ahead);
+        __builtin_prefetch(b + 2 * p + ahead + 64);
         _Pragma("GCC unroll 8") for (int i = 0; i < 8; i++)
             s[i] += load(x + p + i * LANES) * load_bf16(b + 2 * (p + i * LANES));
     }
@@ -938,22 +884,6 @@ sct_tensor sct_t_layer_norm_back(sct_tensor g, sct_tensor x, sct_tensor w, doubl
     return on_device(r, g->st->device);
 }
 
-sct_tensor sct_t_part(sct_tensor all, sct_tensor like, int64_t k, const sct_loc *loc) {
-    if (all->ndim == like->ndim + 1 && all->ndim > 1 && all->shape[0] == 3) return sct_t_select(all, 0, k, loc);
-    const int64_t n = sct_t_numel(like), at = k == 0 ? 0 : sct_t_numel(all) - (3 - k) * n;
-    sct_tensor cut = sct_t_slice(all, 0, at, at + n, loc), r = sct_t_reshape_as(cut, like, loc);
-    sct_drop(&cut->hdr);
-    return r;
-}
-
-sct_tensor sct_t_unpart(sct_tensor g, sct_tensor all, int64_t k, const sct_loc *loc) {
-    if (all->ndim == g->ndim + 1 && all->ndim > 1 && all->shape[0] == 3) return sct_t_unselect(g, all, 0, k, loc);
-    const int64_t n = sct_t_numel(g), at = k == 0 ? 0 : sct_t_numel(all) - (3 - k) * n;
-    sct_tensor row = sct_t_reshape(g, &n, 1, loc), r = sct_t_unslice(row, all, 0, at, loc);
-    sct_drop(&row->hdr);
-    return r;
-}
-
 /* ---- attention ----
  *
  * One task computes one head, with rows of q in blocks: the scores of a block fit the first-level caches, and
@@ -976,18 +906,19 @@ static void pack_left(float *to, strided a, int64_t m, int64_t k) {
 /* Columns of `b` (k x n). */
 static void pack_right(float *to, strided b, int64_t k, int64_t n) {
     job_f32 g = {.b = b.p, .pb = to, .n = n, .k = k, .b_row = b.row, .b_col = b.col};
-    for (int64_t q = 0; q * 16 < n; q++) pack_b_f32(&g, q);
+    for (int64_t q = 0; q * NR_F32 < n; q++) pack_b_f32(&g, q);
 }
 
 /* c (m x n, rows `ldc` apart) = or += a @ b, both packed. `b` may have been packed with more rows, `kb`. */
 static void product_packed(int64_t m, int64_t k, int64_t n, const float *a, const float *b, int64_t kb, float *c,
                            int64_t ldc, bool add) {
-    for (int64_t p = 0; p < k; p += KC) {
-        const int64_t deep = k - p < KC ? k - p : KC;
-        for (int64_t j = 0; j < n; j += 16)
+    const int64_t most = KC;
+    for (int64_t p = 0; p < k; p += most) {
+        const int64_t deep = k - p < most ? k - p : most;
+        for (int64_t j = 0; j < n; j += NR_F32)
             for (int64_t i = 0; i < m; i += MR)
-                micro_f32(deep, a + i * k + p * MR, b + j * kb + p * 16, c + i * ldc + j, ldc,
-                          m - i < MR ? m - i : MR, n - j < 16 ? n - j : 16, add || p > 0);
+                micro_f32(deep, a + i * k + p * MR, b + j * kb + p * NR_F32, c + i * ldc + j, ldc,
+                          m - i < MR ? m - i : MR, n - j < NR_F32 ? n - j : NR_F32, add || p > 0);
     }
 }
 
@@ -1055,7 +986,7 @@ static float *head_out(const heads *h, int64_t i) {
 static void attention_body(void *const *env, int64_t lo, int64_t hi) {
     const heads *h = (const heads *)env[0];
     const int64_t t = h->t, d = h->d, most = t > d ? t : d;
-    const int64_t keys = up(t, 16) * d, values = up(d, 16) * t;
+    const int64_t keys = up(t, NR_F32) * d, values = up(d, NR_F32) * t;
     float *buf = (float *)sct_buffer_new((size_t)(keys + values + ROWS * (t + most)) * sizeof(float));
     float *k = buf, *v = k + keys, *s = v + values, *left = s + ROWS * t;
     for (int64_t i = lo; i < hi; i++) {
@@ -1079,11 +1010,11 @@ static void attention_body(void *const *env, int64_t lo, int64_t hi) {
 static void attention_back_body(void *const *env, int64_t lo, int64_t hi) {
     const heads *h = (const heads *)env[0];
     const int64_t t = h->t, d = h->d, most = t > d ? t : d, third = h->n * t * d;
-    const int64_t wide = up(t, 16) * d, deep = up(d, 16) * t;
-    const int64_t size = 2 * wide + deep + 2 * ROWS * t + up(most, MR) * (ROWS > d ? ROWS : d) + ROWS * most + up(d, 16) * ROWS;
+    const int64_t wide = up(t, NR_F32) * d, deep = up(d, NR_F32) * t;
+    const int64_t size = 2 * wide + deep + 2 * ROWS * t + up(most, MR) * (ROWS > d ? ROWS : d) + ROWS * most + up(d, NR_F32) * ROWS;
     float *buf = (float *)sct_buffer_new((size_t)size * sizeof(float));
     float *kt = buf, *vt = kt + wide, *k = vt + wide, *s = k + deep, *a = s + ROWS * t, *right = a + ROWS * t;
-    float *left = right + up(d, 16) * ROWS;
+    float *left = right + up(d, NR_F32) * ROWS;
     const float scale = 1.0f / sqrtf((float)d);
     for (int64_t i = lo; i < hi; i++) {
         const strided g = head_of(h->g, i), q = head_of(h->q, i), keys = head_of(h->k, i), v = head_of(h->v, i);
@@ -1228,7 +1159,7 @@ static void attend_body(void *const *env, int64_t lo, int64_t hi) {
     const attend *h = (const attend *)env[0];
     const int64_t d = h->d, most = h->n > d ? h->n : d;
     const float scale = 1.0f / sqrtf((float)d);
-    const int64_t wide = up(h->n, 16) * d, deep = up(d, 16) * h->n;
+    const int64_t wide = up(h->n, NR_F32) * d, deep = up(d, NR_F32) * h->n;
     float *buf = h->scores != NULL ? NULL : (float *)sct_buffer_new((size_t)(wide + deep + ROWS * (h->n + most)) * sizeof(float));
     for (int64_t i = lo; i < hi; i++) {
         const int64_t g = i / h->share, row = h->row;
@@ -1354,28 +1285,25 @@ typedef struct project {
     int64_t y_row;
 } project;
 
-#ifndef SCT_BLOCK
-#define SCT_BLOCK 65536 /* numbers */
-#endif
-/* Whole strips of 16 rows, few enough that they fit the second-level cache twice. */
+/* Whole strips, few enough that they fit the second-level cache twice. */
 static int64_t block_rows(int64_t k) {
-    const int64_t rows = SCT_BLOCK / k / 16 * 16;
-    return rows < 16 ? 16 : rows > NC ? NC : rows;
+    const int64_t rows = sct_tune.block / k / NR_F32 * NR_F32;
+    return rows < NR_F32 ? NR_F32 : rows > NC ? NC : rows;
 }
 
 /* Every other number of two vectors: the first halves, or the second halves. */
 #define FIRST(a, b) __builtin_shufflevector(a, b, 0, 8, 1, 9, 2, 10, 3, 11)
 #define SECOND(a, b) __builtin_shufflevector(a, b, 4, 12, 5, 13, 6, 14, 7, 15)
 
-/* What pack_right makes of 16 rows of k numbers, straight from bf16: 8 x 8 numbers are turned at a time, and
+/* What pack_right makes of NR_F32 rows of k numbers, straight from bf16: 8 x 8 numbers are turned at a time, and
  * become f32 when they are written. Interleaving row i with row i + 4 three times turns them. */
 static void pack_bf16(const char *w, int64_t bytes, int64_t k, float *restrict out) {
     int64_t p = 0;
     for (; p + 8 <= k; p += 8) {
-        for (int half = 0; half < 2; half++) {
+        for (int part = 0; part < NR_F32 / 8; part++) {
             half8 r[8], t[8];
             for (int i = 0; i < 8; i++) {
-                const char *row = w + (8 * half + i) * bytes + 2 * p;
+                const char *row = w + (8 * part + i) * bytes + 2 * p;
                 if (p % 32 == 0) __builtin_prefetch(row + 256);
                 memcpy(&r[i], row, sizeof r[i]);
             }
@@ -1384,11 +1312,11 @@ static void pack_bf16(const char *w, int64_t bytes, int64_t k, float *restrict o
                 memcpy(r, t, sizeof r);
             }
             for (int i = 0; i < 8; i++)
-                *(vec_f32 *)(out + (p + i) * 16 + 8 * half) = load_bf16((const char *)&r[i]);
+                *(vec_f32 *)(out + (p + i) * NR_F32 + 8 * part) = load_bf16((const char *)&r[i]);
         }
     }
     for (; p < k; p++)
-        for (int i = 0; i < 16; i++) sct_unpack_row(SCT_BF16, w + i * bytes + 2 * p, 1, out + p * 16 + i);
+        for (int i = 0; i < NR_F32; i++) sct_unpack_row(SCT_BF16, w + i * bytes + 2 * p, 1, out + p * NR_F32 + i);
 }
 
 /* Quantized weights: x as whole numbers of 8 bits (sct_quant.c), and every row of w read once. */
@@ -1423,9 +1351,9 @@ static void tiles_body(void *const *env, int64_t lo, int64_t hi) {
     for (int64_t t = lo; t < hi; t++) {
         const int64_t j = 16 * t, n = g->n - j < 16 ? g->n - j : 16;
         sct_strip8(g->type, g->w + j * g->bytes, g->bytes, (int)n, g->k, strip);
-        for (int64_t i = 0; i < g->m; i += 6) {
-            const int m = g->m - i < 6 ? (int)(g->m - i) : 6;
-            float last[6 * 16], *y = n == 16 ? g->y + i * g->y_row + j : last;
+        for (int64_t i = 0; i < g->m; i += SCT_TILE_ROWS) {
+            const int m = g->m - i < SCT_TILE_ROWS ? (int)(g->m - i) : SCT_TILE_ROWS;
+            float last[SCT_TILE_ROWS * 16], *y = n == 16 ? g->y + i * g->y_row + j : last;
             const int64_t ldy = n == 16 ? g->y_row : 16;
             sct_tiles8(g->type, strip, g->k, &g->rows[i], m, y, ldy);
             for (int r = 0; r < m; r++) {
@@ -1451,7 +1379,7 @@ static void project_body(void *const *env, int64_t lo, int64_t hi) {
         const int64_t j = t * g->block, n = g->n - j < g->block ? g->n - j : g->block;
         int64_t i = 0;
         if (g->type == SCT_BF16)
-            for (; i + 16 <= n; i += 16) pack_bf16(g->w + (j + i) * g->bytes, g->bytes, g->k, right + i * g->k);
+            for (; i + NR_F32 <= n; i += NR_F32) pack_bf16(g->w + (j + i) * g->bytes, g->bytes, g->k, right + i * g->k);
         for (int64_t q = i; q < n; q++) sct_unpack_row(g->type, g->w + (j + q) * g->bytes, g->k, rows + q * g->k);
         pack_right(right + i * g->k, (strided){rows + i * g->k, 1, g->k}, g->k, n - i);
         product_packed(g->m, g->k, n, g->left, right, g->k, g->y + j, g->y_row, false);
@@ -1629,4 +1557,35 @@ sct_tensor sct_t_project_normed(sct_tensor x, sct_tensor norm, double eps, sct_t
                                 sct_tensor *bias, int64_t biases, const sct_loc *loc) {
     if (biases != count) sct_shape_error("every matrix needs a bias, if only an empty one", &count, 1, &biases, 1, loc);
     return project_all(x, NORMED, norm, eps, w, count, bias, loc);
+}
+
+/* ---- what the processor can do at most (sct_tune.c) ---- */
+
+/* The bytes of p, a multiple of 256, read as in `dot`; or twelve sums that depend on nothing else, so that every
+ * multiplier is busy all the time. */
+int64_t sct_limit(int kind, const void *p, int64_t bytes) {
+    typedef uint64_t bits __attribute__((vector_size(VEC), aligned(1)));
+    static SCT_UNUSED volatile float keep; /* so that the compiler cannot leave the work out */
+    if (kind == SCT_LIMIT_MEMORY) {
+        bits s[4];
+        memset(s, 0, sizeof s);
+        for (int64_t i = 0; i < bytes; i += 4 * VEC) {
+            const char *q = (const char *)p + i;
+            for (int k = 0; k < 4 * VEC; k += 64) __builtin_prefetch(q + 1024 + k);
+            _Pragma("GCC unroll 4") for (int k = 0; k < 4; k++) s[k] ^= *(const bits *)(q + k * VEC);
+        }
+        s[0] ^= s[1] ^ s[2] ^ s[3];
+        keep = (float)(s[0][0] ^ s[0][1]);
+        return bytes;
+    }
+    enum { STEPS = 200000, EACH = VEC / sizeof(float) };
+    wide_f32 s[12], a = (wide_f32){0} + 1e-9f, b = (wide_f32){0} + 0.5f;
+    memset(s, 0, sizeof s);
+    for (int64_t i = 0; i < STEPS; i++) {
+        __asm__ volatile("" ::: "memory");
+        _Pragma("GCC unroll 12") for (int k = 0; k < 12; k++) s[k] = s[k] * b + a;
+    }
+    for (int k = 1; k < 12; k++) s[0] += s[k];
+    keep = s[0][0];
+    return (int64_t)STEPS * 12 * EACH * 2;
 }

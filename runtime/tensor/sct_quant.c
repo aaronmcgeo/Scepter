@@ -10,6 +10,114 @@
 
 #include "sct_tensor_impl.h"
 
+/* ---- to f32: the plain code that every fast kernel is compared with ---- */
+
+static inline float half(const unsigned char *p) {
+    uint16_t h;
+    memcpy(&h, p, 2);
+    uint32_t sign = (uint32_t)(h & 0x8000) << 16, exponent = (h >> 10) & 31, fraction = h & 1023;
+    if (exponent == 0) { /* zero, and numbers below 2^-14 */
+        float f = (float)fraction * 0x1p-24f;
+        return sign ? -f : f;
+    }
+    uint32_t bits = sign | (exponent == 31 ? 255u << 23 : (exponent + 112) << 23) | fraction << 13;
+    float f;
+    memcpy(&f, &bits, 4);
+    return f;
+}
+
+static void unpack_q8_0(const unsigned char *b, float *out) {
+    float d = half(b);
+    for (int i = 0; i < 32; i++) out[i] = (float)(int8_t)b[2 + i] * d;
+}
+
+static void unpack_q4_0(const unsigned char *b, float *out) {
+    float d = half(b);
+    for (int i = 0; i < 16; i++) {
+        out[i] = (float)((b[2 + i] & 15) - 8) * d;
+        out[i + 16] = (float)((b[2 + i] >> 4) - 8) * d;
+    }
+}
+
+/* Like q4_0, but from a minimum instead of around 0. */
+static void unpack_q4_1(const unsigned char *b, float *out) {
+    float d = half(b), min = half(b + 2);
+    for (int i = 0; i < 16; i++) {
+        out[i] = (float)(b[4 + i] & 15) * d + min;
+        out[i + 16] = (float)(b[4 + i] >> 4) * d + min;
+    }
+}
+
+/* The fifth bits of all 32 numbers come first, in 4 bytes. q5_0 is around 0, q5_1 has a minimum. */
+static void unpack_q5(const unsigned char *b, float *out, bool minimum) {
+    float d = half(b), min = minimum ? half(b + 2) : -16 * d;
+    const unsigned char *high = b + (minimum ? 4 : 2), *q = high + 4;
+    for (int i = 0; i < 32; i++) {
+        int low = i < 16 ? q[i] & 15 : q[i - 16] >> 4;
+        out[i] = (float)(low | ((high[i / 8] >> (i % 8)) & 1) << 4) * d + min;
+    }
+}
+
+/* 256 numbers: a scale and a minimum in f16, 8 scales and 8 minima of 6 bits in 12 bytes, 128 bytes of numbers. */
+static void unpack_q4_k(const unsigned char *b, float *out) {
+    float d = half(b), dmin = half(b + 2);
+    const unsigned char *s = b + 4, *q = b + 16;
+    for (int j = 0; j < 8; j++) {
+        int k = j & 3;
+        int scale = j < 4 ? s[k] & 63 : (s[k + 8] & 15) | ((s[k] >> 2) & 48);
+        int min = j < 4 ? s[k + 4] & 63 : (s[k + 8] >> 4) | ((s[k + 4] >> 2) & 48);
+        /* 64 numbers share 32 bytes: the first 32 are the lower halves, the next 32 the upper ones. */
+        const unsigned char *from = q + j / 2 * 32;
+        float a = d * (float)scale, m = dmin * (float)min;
+        for (int i = 0; i < 32; i++) out[32 * j + i] = a * (float)(j & 1 ? from[i] >> 4 : from[i] & 15) - m;
+    }
+}
+
+/* 256 numbers: the lower 4 bits of each, the upper 2, 16 scales of 8 bits, one scale in f16. */
+static void unpack_q6_k(const unsigned char *b, float *out) {
+    const unsigned char *low = b, *high = b + 128;
+    float d = half(b + 208);
+    for (int i = 0; i < 256; i++) {
+        /* In each group of 128, byte i of `low` holds numbers i and i + 64; byte i of `high` holds four. */
+        int group = i / 128, at = i % 128;
+        int l = low[group * 64 + at % 64], h = high[group * 32 + at % 32];
+        int v = (at < 64 ? l & 15 : l >> 4) | ((h >> (at / 32 * 2)) & 3) << 4;
+        out[i] = d * (float)(int8_t)b[192 + i / 16] * (float)(v - 32);
+    }
+}
+
+void sct_unpack_row(int type, const void *from, int64_t n, float *out) {
+    const unsigned char *p = (const unsigned char *)from;
+    if (type == SCT_BF16) { /* the upper half of an f32; what models are published in */
+        for (int64_t i = 0; i < n; i++) {
+            uint16_t h;
+            memcpy(&h, p + 2 * i, 2);
+            const uint32_t bits = (uint32_t)h << 16;
+            memcpy(out + i, &bits, 4);
+        }
+        return;
+    }
+    if (type == SCT_PACKED_F32) {
+        memcpy(out, p, (size_t)n * 4);
+        return;
+    }
+    const int64_t numbers = type < SCT_Q8_0 ? 1 : type == SCT_Q4_K || type == SCT_Q6_K ? 256 : 32;
+    const int64_t bytes = sct_packed_bytes(type, numbers);
+    for (int64_t i = 0; i < n; i += numbers, p += bytes, out += numbers) {
+        switch (type) {
+        case SCT_BYTES: *out = (float)*p; break;
+        case SCT_F16: *out = half(p); break;
+        case SCT_Q8_0: unpack_q8_0(p, out); break;
+        case SCT_Q4_0: unpack_q4_0(p, out); break;
+        case SCT_Q4_K: unpack_q4_k(p, out); break;
+        case SCT_Q4_1: unpack_q4_1(p, out); break;
+        case SCT_Q5_0: unpack_q5(p, out, false); break;
+        case SCT_Q5_1: unpack_q5(p, out, true); break;
+        default: unpack_q6_k(p, out);
+        }
+    }
+}
+
 /* ---- activations ---- */
 
 size_t sct_row8_bytes(int64_t k) {
@@ -108,14 +216,16 @@ float sct_dot8_plain(int type, const void *row, int64_t k, const sct_row8 *x) {
 /* ---- the fast way ---- */
 
 #if defined(__AVX2__) && defined(__FMA__) && defined(__F16C__)
+#define FAST 1
 #define INLINE static inline __attribute__((always_inline))
-#define AHEAD 1024
 
 /* Four neighbouring products added up, eight times: u without a sign, s with one. */
 INLINE __m256i products(__m256i u, __m256i s) {
 #if defined(__AVXVNNI__)
+#define WITH_VNNI 1
     return _mm256_dpbusd_avx_epi32(_mm256_setzero_si256(), u, s);
 #elif defined(__AVX512VNNI__) && defined(__AVX512VL__)
+#define WITH_VNNI 1
     return _mm256_dpbusd_epi32(_mm256_setzero_si256(), u, s);
 #else
     /* Two products fit 16 bits: 2 * 127 * 128 < 32768. */
@@ -191,11 +301,12 @@ INLINE __m256 blocks32(int type, int64_t size, const unsigned char *p, const sct
 }
 
 INLINE float row32(int type, int64_t size, const unsigned char *p, int64_t k, const sct_row8 *x) {
+    const int64_t ahead = sct_tune.ahead;
     __m256 sum = _mm256_setzero_ps();
     const int64_t n = k / 32;
     int64_t b = 0;
     for (; b + 8 <= n; b += 8) {
-        for (int64_t i = 0; i < 8 * size; i += 64) _mm_prefetch((const char *)(p + b * size + AHEAD + i), _MM_HINT_T0);
+        for (int64_t i = 0; i < 8 * size; i += 64) _mm_prefetch((const char *)(p + b * size + ahead + i), _MM_HINT_T0);
         sum = blocks32(type, size, p + b * size, x, b, 8, sum);
     }
     if (b < n) sum = blocks32(type, size, p + b * size, x, b, (int)(n - b), sum);
@@ -204,10 +315,11 @@ INLINE float row32(int type, int64_t size, const unsigned char *p, int64_t k, co
 
 /* 256 numbers: d and dmin in f16, 8 scales and 8 minima of 6 bits in 12 bytes, 128 bytes of numbers. */
 INLINE float row_q4_k(const unsigned char *p, int64_t k, const sct_row8 *x) {
+    const int64_t ahead = sct_tune.ahead;
     __m256 sum = _mm256_setzero_ps();
     const __m256i low = _mm256_set1_epi8(15);
     for (int64_t b = 0; b < k / 32; b += 8, p += 144) {
-        for (int i = 0; i < 144; i += 64) _mm_prefetch((const char *)(p + AHEAD + i), _MM_HINT_T0);
+        for (int i = 0; i < 144; i += 64) _mm_prefetch((const char *)(p + ahead + i), _MM_HINT_T0);
         uint32_t u[3], six = 0x3f3f3f3f, four = 0x0f0f0f0f, two = 0x30303030;
         memcpy(u, p + 4, 12);
         const uint32_t scale[2] = {u[0] & six, (u[2] & four) | (u[0] >> 2 & two)};
@@ -230,12 +342,13 @@ INLINE float row_q4_k(const unsigned char *p, int64_t k, const sct_row8 *x) {
 
 /* 256 numbers: 128 bytes with the lower 4 bits, 64 with the upper 2, a scale of 8 bits for every 16, d in f16. */
 INLINE float row_q6_k(const unsigned char *p, int64_t k, const sct_row8 *x) {
+    const int64_t ahead = sct_tune.ahead;
     __m256 sum = _mm256_setzero_ps();
     const __m256i low = _mm256_set1_epi8(15), two = _mm256_set1_epi8(0x30), middle = _mm256_set1_epi8(32);
     /* The first 16 numbers of a block are in the lower half of a vector, the others in the upper half. */
     const __m128i order = _mm_setr_epi8(0, 2, 4, 6, 1, 3, 5, 7, 8, 10, 12, 14, 9, 11, 13, 15);
     for (int64_t b = 0; b < k / 32; b += 8, p += 210) {
-        for (int i = 0; i < 210; i += 64) _mm_prefetch((const char *)(p + AHEAD + i), _MM_HINT_T0);
+        for (int i = 0; i < 210; i += 64) _mm_prefetch((const char *)(p + ahead + i), _MM_HINT_T0);
         const __m128i scale = _mm_shuffle_epi8(_mm_loadu_si128((const __m128i *)(p + 192)), order);
         const __m256 d = _mm256_broadcastss_ps(_mm_cvtph_ps(_mm_loadu_si16(p + 208)));
         for (int g = 0; g < 2; g++) {
@@ -272,29 +385,16 @@ float sct_dot8(int type, const void *row, int64_t k, const sct_row8 *x) {
     }
 }
 
-/* ---- many rows of x: a product of matrices ----
- *
- * 16 rows of weights are laid side by side: 4 numbers of the first row, 4 of the second, and so on. One instruction then
- * multiplies 4 numbers of x with 4 numbers of each of 8 rows and adds up, and nothing has to be folded afterwards.
- * The instruction wants one side without a sign: x + 128, and what that adds is taken away again. It has to add
- * four products without overflow, which only the VNNI instructions do. */
-#if defined(__AVXVNNI__) || (defined(__AVX512VNNI__) && defined(__AVX512VL__))
-#define TILES 1
-#if defined(__AVXVNNI__)
-#define ADD_PRODUCTS(to, u, s) _mm256_dpbusd_avx_epi32(to, u, s)
-#else
-#define ADD_PRODUCTS(to, u, s) _mm256_dpbusd_epi32(to, u, s)
-#endif
+/* ---- a strip: 16 rows of weights side by side (see below) ---- */
 
-/* What 32 columns of 16 rows become. A scale belongs to 32 numbers of a row, or to 16 (Q6_K). */
+/* What 32 columns of 16 rows become: 4 numbers of the first row, 4 of the second, and so on. A scale belongs to 32
+ * numbers of a row, or to 16 (Q6_K). */
 typedef struct tile {
     float scale[2][16];
-    int32_t start[2][16]; /* takes away what the 128 adds */
+    int32_t start[2][16]; /* takes away what the 128 adds (below), or 0 */
     float min[16];
     int8_t w[8][16][4];
 } tile;
-
-size_t sct_strip8_bytes(int64_t k) { return (size_t)(k / 32) * sizeof(tile); }
 
 static bool halves_scaled(int type) { return type == SCT_Q6_K; }
 static bool has_min(int type) { return type == SCT_Q4_K || type == SCT_Q4_1 || type == SCT_Q5_1; }
@@ -361,7 +461,7 @@ INLINE void strip_of(int type, const unsigned char *w, int64_t bytes, int rows, 
     for (int64_t b = 0; b < k / 32; b++, t++) {
         memset(t, 0, offsetof(tile, w));
         for (int half = 0; half < 2; half++) {
-            __m256i r[8], sum[2] = {_mm256_setzero_si256(), _mm256_setzero_si256()};
+            __m256i r[8];
             for (int i = 0; i < 8; i++) {
                 const int at = 8 * half + i;
                 const unsigned char *row = w + at * bytes;
@@ -373,205 +473,197 @@ INLINE void strip_of(int type, const unsigned char *w, int64_t bytes, int rows, 
                 }
             }
             turn(r);
+            for (int i = 0; i < 8; i++) _mm256_storeu_si256((__m256i *)t->w[i][8 * half], r[i]);
+#ifdef WITH_VNNI
+            __m256i sum[2] = {_mm256_setzero_si256(), _mm256_setzero_si256()};
             for (int i = 0; i < 8; i++) {
                 __m256i *s = &sum[halves_scaled(type) ? i / 4 : 0];
-                *s = ADD_PRODUCTS(*s, _mm256_set1_epi8((char)128), r[i]);
-                _mm256_storeu_si256((__m256i *)t->w[i][8 * half], r[i]);
+                *s = _mm256_sub_epi32(*s, products(_mm256_set1_epi8((char)128), r[i]));
             }
-            for (int g = 0; g < 2; g++)
-                _mm256_storeu_si256((__m256i *)&t->start[g][8 * half], _mm256_sub_epi32(_mm256_setzero_si256(), sum[g]));
-        }
-    }
-}
-
-bool sct_tiles_known(int type) { return sct_dot8_known(type); }
-
-/* 16 rows of weights (or fewer: zeros take their place), ready for sct_tiles8. */
-void sct_strip8(int type, const void *w, int64_t bytes, int rows, int64_t k, void *strip) {
-    const unsigned char *p = (const unsigned char *)w;
-    tile *t = (tile *)strip;
-    switch (type) {
-    case SCT_Q8_0: strip_of(SCT_Q8_0, p, bytes, rows, k, t); break;
-    case SCT_Q4_0: strip_of(SCT_Q4_0, p, bytes, rows, k, t); break;
-    case SCT_Q5_0: strip_of(SCT_Q5_0, p, bytes, rows, k, t); break;
-    case SCT_Q4_1: strip_of(SCT_Q4_1, p, bytes, rows, k, t); break;
-    case SCT_Q5_1: strip_of(SCT_Q5_1, p, bytes, rows, k, t); break;
-    case SCT_Q4_K: strip_of(SCT_Q4_K, p, bytes, rows, k, t); break;
-    default: strip_of(SCT_Q6_K, p, bytes, rows, k, t);
-    }
-}
-
-/* `m` rows of x (at most 6) times the 16 rows of a strip: 12 sums, 2 registers of weights and one of x. */
-INLINE void tiles(const tile *t, int64_t k, const sct_row8 *x, int m, bool split, bool min, float *y, int64_t ldy) {
-    __m256 f[6][2];
-    for (int i = 0; i < m; i++) f[i][0] = f[i][1] = _mm256_setzero_ps();
-    for (int64_t b = 0; b < k / 32; b++, t++) {
-        for (int g = 0; g < (split ? 2 : 1); g++) {
-            const __m256i s0 = bytes32(&t->start[g][0]), s1 = bytes32(&t->start[g][8]);
-            __m256i a[6][2];
-            for (int i = 0; i < m; i++) a[i][0] = s0, a[i][1] = s1;
-            const int from = split ? 4 * g : 0, to = split ? 4 * g + 4 : 8;
-#pragma GCC unroll 8
-            for (int q = from; q < to; q++) {
-                const __m256i w0 = bytes32(t->w[q][0]), w1 = bytes32(t->w[q][8]);
-#pragma GCC unroll 6
-                for (int i = 0; i < m; i++) {
-                    int32_t four;
-                    memcpy(&four, x[i].u + 32 * b + 4 * q, 4);
-                    const __m256i u = _mm256_set1_epi32(four);
-                    a[i][0] = ADD_PRODUCTS(a[i][0], u, w0);
-                    a[i][1] = ADD_PRODUCTS(a[i][1], u, w1);
-                }
-            }
-            const __m256 d0 = _mm256_loadu_ps(&t->scale[g][0]), d1 = _mm256_loadu_ps(&t->scale[g][8]);
-#pragma GCC unroll 6
-            for (int i = 0; i < m; i++) {
-                const __m256 s = _mm256_broadcast_ss(&x[i].s[b]);
-                f[i][0] = _mm256_fmadd_ps(_mm256_cvtepi32_ps(a[i][0]), _mm256_mul_ps(d0, s), f[i][0]);
-                f[i][1] = _mm256_fmadd_ps(_mm256_cvtepi32_ps(a[i][1]), _mm256_mul_ps(d1, s), f[i][1]);
-            }
-        }
-        if (!min) continue;
-        const __m256 m0 = _mm256_loadu_ps(&t->min[0]), m1 = _mm256_loadu_ps(&t->min[8]);
-        for (int i = 0; i < m; i++) {
-            const __m256 s = _mm256_broadcast_ss(&x[i].sum[b]);
-            f[i][0] = _mm256_fmadd_ps(m0, s, f[i][0]);
-            f[i][1] = _mm256_fmadd_ps(m1, s, f[i][1]);
-        }
-    }
-    for (int i = 0; i < m; i++) _mm256_storeu_ps(y + i * ldy, f[i][0]), _mm256_storeu_ps(y + i * ldy + 8, f[i][1]);
-}
-
-#define TILES_OF(M) \
-    case M: \
-        if (split) tiles(t, k, x, M, true, false, y, ldy); \
-        else if (min) tiles(t, k, x, M, false, true, y, ldy); \
-        else tiles(t, k, x, M, false, false, y, ldy); \
-        break;
-
-void sct_tiles8(int type, const void *strip, int64_t k, const sct_row8 *x, int m, float *y, int64_t ldy) {
-    const tile *t = (const tile *)strip;
-    const bool split = halves_scaled(type), min = has_min(type);
-    switch (m) {
-        TILES_OF(1)
-        TILES_OF(2)
-        TILES_OF(3)
-        TILES_OF(4)
-        TILES_OF(5)
-        TILES_OF(6)
-    }
-}
+            for (int g = 0; g < 2; g++) _mm256_storeu_si256((__m256i *)&t->start[g][8 * half], sum[g]);
 #endif
+        }
+    }
+}
 
-#elif defined(__ARM_NEON) && defined(__ARM_FEATURE_DOTPROD)
-#include <arm_neon.h>
+#elif defined(__ARM_NEON) || defined(__SSSE3__)
+#define FAST 1
 #define INLINE static inline __attribute__((always_inline))
-#define AHEAD 1024
 
-/* ARM: `sdot` multiplies 16 pairs of numbers with a sign and adds up four at a time, so nothing has to change sides. */
-typedef struct block {
-    int8x16_t a, b;
-} block;
+/* 16 bytes at once: ARM, and x86 before AVX2. The compiler's own vectors do everything but one step: multiplying 16
+ * pairs of numbers with a sign and adding up four neighbours. */
+typedef int8_t s8x16 __attribute__((vector_size(16)));
+typedef uint8_t u8x16 __attribute__((vector_size(16)));
+typedef int32_t i32x4 __attribute__((vector_size(16)));
+typedef float f32x4 __attribute__((vector_size(16)));
 
+#if defined(__ARM_NEON)
+#include <arm_neon.h>
+INLINE i32x4 add_products(i32x4 to, s8x16 w, s8x16 x) {
+    const int8x16_t a = (int8x16_t)w, b = (int8x16_t)x;
+#if defined(__ARM_FEATURE_DOTPROD)
+    return (i32x4)vdotq_s32((int32x4_t)to, a, b);
+#else
+    /* Two products fit 16 bits: 2 * 127 * 128 < 32768. */
+    const int16x8_t two = vpaddq_s16(vmull_s8(vget_low_s8(a), vget_low_s8(b)), vmull_high_s8(a, b));
+    return (i32x4)vpadalq_s16((int32x4_t)to, two);
+#endif
+}
 INLINE float f16(const unsigned char *p) {
     uint16_t h;
     memcpy(&h, p, 2);
     return vgetq_lane_f32(vcvt_f32_f16(vreinterpret_f16_u16(vdup_n_u16(h))), 0);
 }
+#else
+#include <tmmintrin.h>
+INLINE i32x4 add_products(i32x4 to, s8x16 w, s8x16 x) {
+    /* The sign of x goes over to w. */
+    const __m128i two = _mm_maddubs_epi16(_mm_abs_epi8((__m128i)x), _mm_sign_epi8((__m128i)w, (__m128i)x));
+    return to + (i32x4)_mm_madd_epi16(two, _mm_set1_epi16(1));
+}
+INLINE float f16(const unsigned char *p) { return half(p); }
+#endif
 
-INLINE uint8x16_t bytes16(const unsigned char *p) { return vld1q_u8(p); }
-INLINE block with_sign(uint8x16_t a, uint8x16_t b) { return (block){vreinterpretq_s8_u8(a), vreinterpretq_s8_u8(b)}; }
+typedef struct block {
+    s8x16 a, b;
+} block;
+
+INLINE u8x16 bytes16(const void *p) {
+    u8x16 v;
+    memcpy(&v, p, 16);
+    return v;
+}
+INLINE f32x4 floats4(const float *p) {
+    f32x4 v;
+    memcpy(&v, p, 16);
+    return v;
+}
 
 /* 16 bits as 16 bytes: all ones where the bit is set. */
-INLINE uint8x16_t spread(const unsigned char *p) {
-    static const uint8_t mask[16] = {1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128};
-    return vtstq_u8(vcombine_u8(vdup_n_u8(p[0]), vdup_n_u8(p[1])), vld1q_u8(mask));
+INLINE u8x16 spread(const unsigned char *p) {
+    const u8x16 mask = {1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128};
+    const uint8_t a = p[0], b = p[1];
+    const u8x16 v = {a, a, a, a, a, a, a, a, b, b, b, b, b, b, b, b};
+    return (u8x16)((v & mask) == mask);
 }
 
 /* The 32 numbers of a block, as whole numbers. */
 INLINE block numbers(int type, const unsigned char *p) {
-    if (type == SCT_Q8_0) return with_sign(bytes16(p + 2), bytes16(p + 18));
-    const uint8x16_t v = bytes16(p + (type == SCT_Q4_0 ? 2 : type == SCT_Q5_0 ? 6 : type == SCT_Q4_1 ? 4 : 8));
-    uint8x16_t a = vandq_u8(v, vdupq_n_u8(15)), b = vshrq_n_u8(v, 4);
-    if (type == SCT_Q4_0) a = vsubq_u8(a, vdupq_n_u8(8)), b = vsubq_u8(b, vdupq_n_u8(8));
-    if (type == SCT_Q5_0) /* minus 16 where the fifth bit is not set */
-        a = vorrq_u8(a, vbicq_u8(vdupq_n_u8(0xf0), spread(p + 2))), b = vorrq_u8(b, vbicq_u8(vdupq_n_u8(0xf0), spread(p + 4)));
-    if (type == SCT_Q5_1)
-        a = vorrq_u8(a, vandq_u8(spread(p + 4), vdupq_n_u8(16))), b = vorrq_u8(b, vandq_u8(spread(p + 6), vdupq_n_u8(16)));
-    return with_sign(a, b);
+    if (type == SCT_Q8_0) return (block){(s8x16)bytes16(p + 2), (s8x16)bytes16(p + 18)};
+    const u8x16 v = bytes16(p + (type == SCT_Q4_0 ? 2 : type == SCT_Q5_0 ? 6 : type == SCT_Q4_1 ? 4 : 8));
+    u8x16 a = v & 15, b = v >> 4;
+    if (type == SCT_Q4_0) a -= 8, b -= 8;
+    if (type == SCT_Q5_0) a |= ~spread(p + 2) & 0xf0, b |= ~spread(p + 4) & 0xf0; /* minus 16 without the fifth bit */
+    if (type == SCT_Q5_1) a |= spread(p + 4) & 16, b |= spread(p + 6) & 16;
+    return (block){(s8x16)a, (s8x16)b};
 }
 
-INLINE int32x4_t half_product(int8x16_t w, const int8_t *x) { return vdotq_s32(vdupq_n_s32(0), w, vld1q_s8(x)); }
-INLINE int32x4_t product(block w, const int8_t *x) { return vdotq_s32(half_product(w.a, x), w.b, vld1q_s8(x + 16)); }
+/* Block j of the 8 in 256 numbers of Q4_K, its scale and its minimum. */
+INLINE block numbers_q4_k(const unsigned char *p, int j, int *scale, int *min) {
+    const unsigned char *s = p + 4;
+    const int i = j & 3;
+    *scale = j < 4 ? s[i] & 63 : (s[i + 8] & 15) | ((s[i] >> 2) & 48);
+    *min = j < 4 ? s[i + 4] & 63 : (s[i + 8] >> 4) | ((s[i + 4] >> 2) & 48);
+    const u8x16 u = bytes16(p + 16 + 32 * (j / 2)), v = bytes16(p + 32 + 32 * (j / 2));
+    return j & 1 ? (block){(s8x16)(u >> 4), (s8x16)(v >> 4)} : (block){(s8x16)(u & 15), (s8x16)(v & 15)};
+}
+
+/* The same for Q6_K, where every 16 numbers have a scale. */
+INLINE block numbers_q6_k(const unsigned char *p, int j) {
+    const int g = j / 4, i = j % 4;
+    s8x16 r[2];
+    for (int half = 0; half < 2; half++) {
+        u8x16 v = bytes16(p + 64 * g + 32 * (i & 1) + 16 * half), h = bytes16(p + 128 + 32 * g + 16 * half);
+        v = i >= 2 ? v >> 4 : v & 15;
+        h = i == 0 ? h << 4 : i == 1 ? h << 2 : i == 2 ? h : h >> 2;
+        r[half] = (s8x16)((v | (h & 0x30)) - 32);
+    }
+    return (block){r[0], r[1]};
+}
+
+INLINE i32x4 product(block w, const int8_t *x) {
+    return add_products(add_products((i32x4){0}, w.a, (s8x16)bytes16(x)), w.b, (s8x16)bytes16(x + 16));
+}
+
+/* 4 x 4 numbers, turned: rows become columns. */
+INLINE void turn(i32x4 *r) {
+    const i32x4 a = __builtin_shufflevector(r[0], r[1], 0, 4, 1, 5), b = __builtin_shufflevector(r[2], r[3], 0, 4, 1, 5);
+    const i32x4 c = __builtin_shufflevector(r[0], r[1], 2, 6, 3, 7), d = __builtin_shufflevector(r[2], r[3], 2, 6, 3, 7);
+    r[0] = __builtin_shufflevector(a, b, 0, 1, 4, 5), r[1] = __builtin_shufflevector(a, b, 2, 3, 6, 7);
+    r[2] = __builtin_shufflevector(c, d, 0, 1, 4, 5), r[3] = __builtin_shufflevector(c, d, 2, 3, 6, 7);
+}
+
+/* The four numbers of each of s[0..4] added up. */
+INLINE f32x4 fold(i32x4 *s) {
+    turn(s);
+    return __builtin_convertvector(s[0] + s[1] + s[2] + s[3], f32x4);
+}
+INLINE float total(f32x4 v) { return (v[0] + v[2]) + (v[1] + v[3]); }
 
 INLINE float row32(int type, int64_t size, const unsigned char *p, int64_t k, const sct_row8 *x) {
+    const int64_t ahead = sct_tune.ahead;
     const bool min = type == SCT_Q4_1 || type == SCT_Q5_1;
     const int64_t n = k / 32;
-    float32x4_t sum = vdupq_n_f32(0);
-    float rest = 0;
-    int64_t b = 0;
-    for (; b + 4 <= n; b += 4) { /* four sums are folded into one vector and scaled at once */
+    f32x4 sum = {0};
+    for (int64_t b = 0; b < n; b += 4) { /* four sums are folded into one vector and scaled at once */
         const unsigned char *q = p + b * size;
-        for (int64_t i = 0; i < 4 * size; i += 64) __builtin_prefetch(q + AHEAD + i);
-        int32x4_t s[4];
-        float d[4], m[4];
-        for (int i = 0; i < 4; i++) {
+        const int count = n - b < 4 ? (int)(n - b) : 4;
+        if (count == 4)
+            for (int64_t i = 0; i < 4 * size; i += 64) __builtin_prefetch(q + ahead + i);
+        i32x4 s[4] = {{0}};
+        f32x4 d = {0}, low = {0};
+        for (int i = 0; i < count; i++) {
             s[i] = product(numbers(type, q + i * size), x->q + 32 * (b + i));
             d[i] = f16(q + i * size);
-            m[i] = min ? f16(q + i * size + 2) : 0;
+            if (min) low[i] = f16(q + i * size + 2);
         }
-        const int32x4_t all = vpaddq_s32(vpaddq_s32(s[0], s[1]), vpaddq_s32(s[2], s[3]));
-        sum = vfmaq_f32(sum, vcvtq_f32_s32(all), vmulq_f32(vld1q_f32(d), vld1q_f32(x->s + b)));
-        if (min) sum = vfmaq_f32(sum, vld1q_f32(m), vld1q_f32(x->sum + b));
+        /* Behind the last block there are zeros for four more (row8_in). */
+        sum += fold(s) * (d * floats4(x->s + b));
+        if (min) sum += low * floats4(x->sum + b);
     }
-    for (; b < n; b++) {
-        const unsigned char *q = p + b * size;
-        rest += (float)vaddvq_s32(product(numbers(type, q), x->q + 32 * b)) * f16(q) * x->s[b];
-        if (min) rest += f16(q + 2) * x->sum[b];
-    }
-    return vaddvq_f32(sum) + rest;
+    return total(sum);
 }
 
 INLINE float row_q4_k(const unsigned char *p, int64_t k, const sct_row8 *x) {
-    float sum = 0;
+    const int64_t ahead = sct_tune.ahead;
+    f32x4 sum = {0};
     for (int64_t b = 0; b < k / 32; b += 8, p += 144) {
-        for (int i = 0; i < 144; i += 64) __builtin_prefetch(p + AHEAD + i);
-        const unsigned char *s = p + 4;
+        for (int i = 0; i < 144; i += 64) __builtin_prefetch(p + ahead + i);
         const float d = f16(p), dmin = f16(p + 2);
-        for (int j = 0; j < 8; j++) {
-            const int i = j & 3;
-            const int scale = j < 4 ? s[i] & 63 : (s[i + 8] & 15) | ((s[i] >> 2) & 48);
-            const int min = j < 4 ? s[i + 4] & 63 : (s[i + 8] >> 4) | ((s[i + 4] >> 2) & 48);
-            const uint8x16_t u = bytes16(p + 16 + 32 * (j / 2)), v = bytes16(p + 32 + 32 * (j / 2)), low = vdupq_n_u8(15);
-            const block w = j & 1 ? with_sign(vshrq_n_u8(u, 4), vshrq_n_u8(v, 4)) : with_sign(vandq_u8(u, low), vandq_u8(v, low));
-            sum += (float)vaddvq_s32(product(w, x->q + 32 * (b + j))) * (d * (float)scale) * x->s[b + j];
-            sum -= dmin * (float)min * x->sum[b + j];
+        for (int g = 0; g < 8; g += 4) {
+            i32x4 s[4], scale = {0}, min = {0};
+            for (int i = 0; i < 4; i++) {
+                int a, m;
+                s[i] = product(numbers_q4_k(p, g + i, &a, &m), x->q + 32 * (b + g + i));
+                scale[i] = a, min[i] = m;
+            }
+            sum += fold(s) * (d * __builtin_convertvector(scale, f32x4) * floats4(x->s + b + g));
+            sum -= dmin * __builtin_convertvector(min, f32x4) * floats4(x->sum + b + g);
         }
     }
-    return sum;
+    return total(sum);
 }
 
 INLINE float row_q6_k(const unsigned char *p, int64_t k, const sct_row8 *x) {
-    float sum = 0;
-    const uint8x16_t low = vdupq_n_u8(15), two = vdupq_n_u8(0x30), middle = vdupq_n_u8(32);
+    const int64_t ahead = sct_tune.ahead;
+    f32x4 sum = {0};
     for (int64_t b = 0; b < k / 32; b += 8, p += 210) {
-        for (int i = 0; i < 210; i += 64) __builtin_prefetch(p + AHEAD + i);
+        for (int i = 0; i < 210; i += 64) __builtin_prefetch(p + ahead + i);
         const float d = f16(p + 208);
-        for (int j = 0; j < 8; j++) {
-            const int g = j / 4, i = j % 4;
-            float part = 0;
-            for (int half = 0; half < 2; half++) { /* every 16 numbers have a scale of their own */
-                uint8x16_t v = bytes16(p + 64 * g + 32 * (i & 1) + 16 * half), h = bytes16(p + 128 + 32 * g + 16 * half);
-                v = i >= 2 ? vshrq_n_u8(v, 4) : vandq_u8(v, low);
-                h = i == 0 ? vshlq_n_u8(h, 4) : i == 1 ? vshlq_n_u8(h, 2) : i == 2 ? h : vshrq_n_u8(h, 2);
-                const int8x16_t w = vreinterpretq_s8_u8(vsubq_u8(vorrq_u8(v, vandq_u8(h, two)), middle));
-                const float scale = (float)(int8_t)p[192 + 2 * j + half];
-                part += (float)vaddvq_s32(half_product(w, x->q + 32 * (b + j) + 16 * half)) * scale;
+        for (int j = 0; j < 8; j += 2) {
+            i32x4 s[4], scale = {0};
+            f32x4 of = {0};
+            for (int i = 0; i < 2; i++) {
+                const block w = numbers_q6_k(p, j + i);
+                const int8_t *v = x->q + 32 * (b + j + i);
+                s[2 * i] = add_products((i32x4){0}, w.a, (s8x16)bytes16(v));
+                s[2 * i + 1] = add_products((i32x4){0}, w.b, (s8x16)bytes16(v + 16));
+                for (int h = 0; h < 2; h++) scale[2 * i + h] = (int8_t)p[192 + 2 * (j + i) + h], of[2 * i + h] = x->s[b + j + i];
             }
-            sum += part * d * x->s[b + j];
+            sum += fold(s) * (d * __builtin_convertvector(scale, f32x4) * of);
         }
     }
-    return sum;
+    return total(sum);
 }
 
 bool sct_dot8_known(int type) { return type >= SCT_Q8_0 && type <= SCT_Q5_1; }
@@ -589,6 +681,55 @@ float sct_dot8(int type, const void *row, int64_t k, const sct_row8 *x) {
     }
 }
 
+/* ---- a strip: 16 rows of weights side by side (see below) ---- */
+
+/* What 32 columns of 16 rows become: 4 numbers of the first row, 4 of the second, and so on. A scale belongs to 32
+ * numbers of a row, or to 16 (Q6_K). */
+typedef struct tile {
+    float scale[2][16];
+    int32_t start[2][16]; /* takes away what the 128 adds (below), or 0 */
+    float min[16];
+    int8_t w[8][16][4];
+} tile;
+
+static bool halves_scaled(int type) { return type == SCT_Q6_K; }
+static bool has_min(int type) { return type == SCT_Q4_K || type == SCT_Q4_1 || type == SCT_Q5_1; }
+
+INLINE void strip_of(int type, const unsigned char *w, int64_t bytes, int rows, int64_t k, tile *t) {
+    const int64_t step = sct_packed_bytes(type, 256) / 8;
+    for (int64_t b = 0; b < k / 32; b++, t++) {
+        memset(t, 0, rows < 16 ? sizeof *t : offsetof(tile, w));
+        for (int four = 0; four < rows; four += 4) {
+            i32x4 r[2][4] = {{{0}}};
+            for (int at = four; at < four + 4 && at < rows; at++) {
+                const unsigned char *row = w + at * bytes, *p = row + b * step;
+                __builtin_prefetch(p + 320);
+                block v;
+                if (type == SCT_Q4_K) {
+                    int scale, min;
+                    p = row + b / 8 * 144;
+                    v = numbers_q4_k(p, (int)(b % 8), &scale, &min);
+                    t->scale[0][at] = f16(p) * (float)scale;
+                    t->min[at] = -f16(p + 2) * (float)min;
+                } else if (type == SCT_Q6_K) {
+                    p = row + b / 8 * 210;
+                    v = numbers_q6_k(p, (int)(b % 8));
+                    for (int h = 0; h < 2; h++) t->scale[h][at] = f16(p + 208) * (float)(int8_t)p[192 + 2 * (b % 8) + h];
+                } else {
+                    v = numbers(type, p);
+                    t->scale[0][at] = f16(p);
+                    if (has_min(type)) t->min[at] = f16(p + 2);
+                }
+                r[0][at - four] = (i32x4)v.a, r[1][at - four] = (i32x4)v.b;
+            }
+            for (int h = 0; h < 2; h++) {
+                turn(r[h]);
+                for (int i = 0; i < 4; i++) memcpy(t->w[4 * h + i][four], &r[h][i], 16);
+            }
+        }
+    }
+}
+
 #else
 
 /* Without a kernel for this processor, weights become f32 (sct_kernels.c). */
@@ -601,8 +742,149 @@ float sct_dot8(int type, const void *row, int64_t k, const sct_row8 *x) { return
 
 #endif
 
-#ifndef TILES
-/* Without such an instruction, the rows of x are multiplied one after the other. */
+#ifdef FAST
+/* ---- many rows of x: a product of matrices ----
+ *
+ * One instruction multiplies 4 numbers of a row of x with 4 numbers of each of 4, 8 or 16 rows of weights and adds up,
+ * and nothing has to be folded afterwards. The VNNI instructions want one side without a sign: x + 128, and what that
+ * adds is taken away again (`start`). The other ways need no such thing. */
+#if defined(__AVX512F__) && defined(__AVX512VNNI__)
+#define WIDE 64
+#elif defined(__AVX2__)
+#define WIDE 32
+#else
+#define WIDE 16
+#endif
+#define PARTS (64 / WIDE) /* vectors for the 16 rows of a strip */
+/* A loop that is written out completely: the sums of a tile have to stay in registers. */
+#if defined(__clang__)
+#define UNROLLED _Pragma("clang loop unroll(full)")
+#else
+#define UNROLLED _Pragma("GCC unroll 16")
+#endif
+/* The same for each of them. Written out and not as a loop: a compiler unrolls only the innermost loop completely, and
+ * that has to be the one over the rows of x, or the sums do not stay in registers. */
+#define PART(v, ...) { enum { v }; __VA_ARGS__ }
+#if WIDE == 64
+#define EACH_PART(v, ...) { PART(v = 0, __VA_ARGS__) }
+#elif WIDE == 32
+#define EACH_PART(v, ...) { PART(v = 0, __VA_ARGS__) PART(v = 1, __VA_ARGS__) }
+#else
+#define EACH_PART(v, ...) \
+    { PART(v = 0, __VA_ARGS__) PART(v = 1, __VA_ARGS__) PART(v = 2, __VA_ARGS__) PART(v = 3, __VA_ARGS__) }
+#endif
+typedef int32_t wide_i __attribute__((vector_size(WIDE), aligned(4), may_alias)); /* also over bytes */
+typedef float wide_f __attribute__((vector_size(WIDE), aligned(4)));
+
+/* `to` plus the products of four numbers of x, at `at`, with a vector of weights. `positive`: no weight has a sign. */
+INLINE wide_i add_four(wide_i to, const sct_row8 *x, int64_t at, wide_i w, bool positive) {
+    int32_t four;
+#if defined(WITH_VNNI)
+    (void)positive;
+    memcpy(&four, x->u + at, 4);
+#if WIDE == 64
+    return (wide_i)_mm512_dpbusd_epi32((__m512i)to, _mm512_set1_epi32(four), (__m512i)w);
+#elif defined(__AVXVNNI__)
+    return (wide_i)_mm256_dpbusd_avx_epi32((__m256i)to, _mm256_set1_epi32(four), (__m256i)w);
+#else
+    return (wide_i)_mm256_dpbusd_epi32((__m256i)to, _mm256_set1_epi32(four), (__m256i)w);
+#endif
+#elif defined(__AVX2__)
+    memcpy(&four, x->q + at, 4);
+    const __m256i v = _mm256_set1_epi32(four), ones = _mm256_set1_epi16(1);
+    if (positive) return to + (wide_i)_mm256_madd_epi16(_mm256_maddubs_epi16((__m256i)w, v), ones);
+    int32_t size;
+    memcpy(&size, x->a + at, 4);
+    return to + (wide_i)_mm256_madd_epi16(_mm256_maddubs_epi16(_mm256_set1_epi32(size), _mm256_sign_epi8((__m256i)w, v)), ones);
+#else
+    (void)positive;
+    memcpy(&four, x->q + at, 4);
+    return (wide_i)add_products((i32x4)to, (s8x16)w, (s8x16)(i32x4){four, four, four, four});
+#endif
+}
+
+size_t sct_strip8_bytes(int64_t k) { return (size_t)(k / 32) * sizeof(tile); }
+bool sct_tiles_known(int type) { return sct_dot8_known(type); }
+
+/* 16 rows of weights (or fewer: zeros take their place), ready for sct_tiles8. */
+void sct_strip8(int type, const void *w, int64_t bytes, int rows, int64_t k, void *strip) {
+    const unsigned char *p = (const unsigned char *)w;
+    tile *t = (tile *)strip;
+    switch (type) {
+    case SCT_Q8_0: strip_of(SCT_Q8_0, p, bytes, rows, k, t); break;
+    case SCT_Q4_0: strip_of(SCT_Q4_0, p, bytes, rows, k, t); break;
+    case SCT_Q5_0: strip_of(SCT_Q5_0, p, bytes, rows, k, t); break;
+    case SCT_Q4_1: strip_of(SCT_Q4_1, p, bytes, rows, k, t); break;
+    case SCT_Q5_1: strip_of(SCT_Q5_1, p, bytes, rows, k, t); break;
+    case SCT_Q4_K: strip_of(SCT_Q4_K, p, bytes, rows, k, t); break;
+    default: strip_of(SCT_Q6_K, p, bytes, rows, k, t);
+    }
+}
+
+/* `m` rows of x (at most SCT_TILE_ROWS) times the 16 rows of a strip. The sums stay in registers. */
+INLINE void tiles(const tile *t, int64_t k, const sct_row8 *x, int m, bool split, bool min, float *y, int64_t ldy) {
+    wide_f f[SCT_TILE_ROWS][PARTS];
+    UNROLLED
+    for (int i = 0; i < m; i++) EACH_PART(v, f[i][v] = (wide_f){0};)
+    for (int64_t b = 0; b < k / 32; b++, t++) {
+        for (int g = 0; g < (split ? 2 : 1); g++) {
+            const wide_i *start = (const wide_i *)t->start[g];
+            const wide_f *scale = (const wide_f *)t->scale[g];
+            wide_i a[SCT_TILE_ROWS][PARTS];
+            UNROLLED
+            for (int i = 0; i < m; i++) EACH_PART(v, a[i][v] = start[v];)
+            const int from = split ? 4 * g : 0, to = split ? 4 * g + 4 : 8;
+            UNROLLED
+            for (int q = from; q < to; q++) {
+                const wide_i *w = (const wide_i *)(const void *)t->w[q];
+                UNROLLED
+                for (int i = 0; i < m; i++) EACH_PART(v, a[i][v] = add_four(a[i][v], &x[i], 32 * b + 4 * q, w[v], min);)
+            }
+            UNROLLED
+            for (int i = 0; i < m; i++)
+                EACH_PART(v, f[i][v] += __builtin_convertvector(a[i][v], wide_f) * (scale[v] * x[i].s[b]);)
+        }
+        if (!min) continue;
+        const wide_f *low = (const wide_f *)t->min;
+        UNROLLED
+        for (int i = 0; i < m; i++) EACH_PART(v, f[i][v] += low[v] * x[i].sum[b];)
+    }
+    for (int i = 0; i < m; i++) memcpy(y + i * ldy, f[i], sizeof f[i]);
+}
+
+#define TILES_OF(M) \
+    case M: \
+        if (split) tiles(t, k, x, M, true, false, y, ldy); \
+        else if (min) tiles(t, k, x, M, false, true, y, ldy); \
+        else tiles(t, k, x, M, false, false, y, ldy); \
+        break;
+
+void sct_tiles8(int type, const void *strip, int64_t k, const sct_row8 *x, int m, float *y, int64_t ldy) {
+    const tile *t = (const tile *)strip;
+    const bool split = halves_scaled(type), min = has_min(type);
+    switch (m) {
+        TILES_OF(1)
+        TILES_OF(2)
+#if SCT_TILE_ROWS > 2
+        TILES_OF(3)
+        TILES_OF(4)
+#endif
+#if SCT_TILE_ROWS > 4
+        TILES_OF(5)
+        TILES_OF(6)
+#endif
+#if SCT_TILE_ROWS > 6
+        TILES_OF(7)
+        TILES_OF(8)
+        TILES_OF(9)
+        TILES_OF(10)
+        TILES_OF(11)
+        TILES_OF(12)
+#endif
+    }
+}
+
+#else
 bool sct_tiles_known(int type) {
     (void)type;
     return false;

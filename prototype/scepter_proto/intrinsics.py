@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import math
 import os
+import platform
 import sys
 import time
 from collections.abc import Callable
@@ -175,6 +176,10 @@ IMPLEMENTATIONS: dict[str, Callable[..., Any]] = {
     "__set_threads": lambda n: None,
     "__peak_memory": lambda: 0,
     "__cores": lambda: os.cpu_count() or 1,
+    "__processor": lambda: platform.processor() or "unknown",
+    "__kernels": lambda: "",
+    "__tune": lambda again: "",
+    "__setting": lambda name: 0.0,
     "__arg_count": lambda: len(PROGRAM_ARGS),
     "__arg": lambda i: PROGRAM_ARGS[i] if 0 <= i < len(PROGRAM_ARGS) else "",
     "__env_has": lambda name: name in os.environ,

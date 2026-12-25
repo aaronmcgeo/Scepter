@@ -4,7 +4,7 @@
 #
 # /reset forgets the conversation, /stats shows speed and memory, /exit ends it. `--help` lists the options.
 
-from orb import llm
+from orb import llm, tuning
 from orb.llm import sample
 from orb.text.chat_template import Message
 from std import env, io
@@ -98,9 +98,24 @@ def per_second(tokens: i64, ms: f64) -> str:
     return fixed(1000.0 * f64(tokens) / max(ms, 0.001), 1) + " tokens per second"
 
 
+## `speed`, and which part of the most that the processor can do; `most` is 0.0 if nobody measured that.
+def part_of(speed: f64, unit: str, most: f64, what: str) -> str:
+    text = fixed(speed, 1) + " " + unit
+    if most > 0.0:
+        text += ", " + fixed(100.0 * speed / most, 0) + "% of " + what
+    return text
+
+
 def stats(s: llm.Session):
     print("read   ", s.read_tokens, "tokens,", per_second(s.read_tokens, s.read_ms))
+    print("        ", part_of(s.read_speed(), "GFLOP/s", tuning.peak(), "the peak"))
     print("written", s.written_tokens, "tokens,", per_second(s.written_tokens, s.written_ms))
+    print(
+        "        ",
+        part_of(s.write_speed(), "GB/s", tuning.memory_speed(), "what the memory delivers"),
+    )
+    print("kernels", env.kernels(), "on", env.processor())
+    print("threads", s.llm.read_threads, "for reading,", s.llm.write_threads, "for writing")
     print("context", s.cache.filled, "of", s.cache.room, "tokens")
     print("memory ", env.peak_memory() // 1000000, "MB at most")
 

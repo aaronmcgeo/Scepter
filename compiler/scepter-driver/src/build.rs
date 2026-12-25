@@ -7,8 +7,12 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
-use scepter_codegen_c::{GPU_FILES, RUNTIME_C, RUNTIME_H, TENSOR_FILES, runtime_text};
+use scepter_codegen_c::{
+    DISPATCH_FILE, GPU_FILES, LEVEL_FILES, RUNTIME_C, RUNTIME_H, TENSOR_FILES, runtime_text,
+};
 
 use crate::cc::{CCompiler, CcKind};
 
@@ -19,6 +23,29 @@ pub struct Mode {
     pub release: bool,
     /// Also drop the bounds and division checks (for benchmarks only).
     pub unchecked: bool,
+    /// For every processor of this kind, not only for this one: the kernels are there once for each level.
+    pub portable: bool,
+}
+
+/// The levels of a portable program (runtime/tensor/sct_level.h) and the C compiler flags of each; the first one is what
+/// everything but the kernels is compiled for. None: this machine has no levels.
+fn levels(target: &str) -> Option<&'static [(&'static str, &'static [&'static str])]> {
+    if target.starts_with("x86_64") {
+        return Some(&[
+            ("plain", &["-march=x86-64"]),
+            ("sse42", &["-march=x86-64-v2"]),
+            ("avx2", &["-march=x86-64-v3"]),
+            ("avx2_vnni", &["-march=x86-64-v3", "-mavxvnni"]),
+            ("avx512_vnni", &["-march=x86-64-v4", "-mavx512vnni"]),
+        ]);
+    }
+    if target.starts_with("aarch64") || target.starts_with("arm64") {
+        return Some(&[
+            ("neon", &["-march=armv8-a"]),
+            ("neon_dotprod", &["-march=armv8.2-a+dotprod"]),
+        ]);
+    }
+    None
 }
 
 impl Mode {
@@ -27,7 +54,7 @@ impl Mode {
         let mut f: Vec<String> = Vec::new();
         if self.release {
             f.extend(["-O3", "-fwrapv", "-DSCT_RELEASE"].map(String::from));
-            if cc.kind != CcKind::ZigCc {
+            if cc.kind != CcKind::ZigCc && !self.portable {
                 f.push("-march=native".to_string());
             }
             // GCC on Windows cannot align the stack to 32 bytes (GCC bug 54412): with AVX it
@@ -113,7 +140,21 @@ pub fn build(
                 .to_string(),
         );
     }
+    let levels = match (mode.portable, levels(&cc.target())) {
+        (false, _) => None,
+        (true, Some(l)) if cc.kind != CcKind::ZigCc => Some(l),
+        (true, Some(_)) => return Err("`--portable` needs clang or gcc, not `zig cc`".to_string()),
+        (true, None) => {
+            return Err(format!(
+                "`--portable` knows x86-64 and 64-bit ARM, not `{}`",
+                cc.target()
+            ));
+        }
+    };
     let mut flags = mode.flags(cc);
+    if let Some(l) = levels {
+        flags.extend(l[0].1.iter().map(ToString::to_string));
+    }
     // Extra C flags from the environment, e.g. sanitizers in CI: SCEPTER_CFLAGS="-fsanitize=address".
     if let Ok(extra) = std::env::var("SCEPTER_CFLAGS") {
         flags.extend(extra.split_whitespace().map(String::from));
@@ -136,6 +177,7 @@ pub fn build(
     let tensor_text: Vec<_> = TENSOR_FILES
         .iter()
         .chain(if gpu { GPU_FILES } else { &[] })
+        .chain(mode.portable.then_some(&DISPATCH_FILE))
         .map(|&(name, text)| (name, runtime_text(name, text)))
         .collect();
     let tensor_files: Vec<(&str, &str)> = tensor_text.iter().map(|(n, t)| (*n, &**t)).collect();
@@ -189,42 +231,62 @@ pub fn build(
         .chain(flags.iter().map(String::as_str))
         .collect();
     let rt = ("scepter_rt.h", &*header);
-    let mut objects = vec![object(
-        cc,
-        &cc_id,
-        ("scepter_rt.c", &*runtime),
-        &[rt],
-        &args,
-        verbose,
-    )?];
+    let mut jobs: Vec<Job> = vec![Job {
+        file: ("scepter_rt.c", &*runtime),
+        args: args.iter().map(ToString::to_string).collect(),
+    }];
     let mut headers = vec![rt];
     if let Some(t) = tensors {
         headers.extend(tensor_files.iter().filter(|f| f.0.ends_with(".h")));
         // The tensor runtime and the kernels are always optimized: a debug build checks the program,
-        // not the arithmetic loops.
-        let mut fast = args.clone();
-        fast.extend([
+        // not the arithmetic loops. They take no part in link-time optimization: a call is for a whole
+        // tensor, so there is nothing to inline, and every program would optimize all of them again.
+        let mut fast: Vec<String> = args
+            .iter()
+            .filter(|a| **a != "-flto")
+            .map(ToString::to_string)
+            .collect();
+        let mut add = |flag: &str| fast.push(flag.to_string());
+        for flag in [
             "-O3",
             "-g0",
             "-ffp-contract=fast",
             "-fno-math-errno",
             "-fno-trapping-math",
             "-fwrapv",
-        ]);
-        if cc.kind != CcKind::ZigCc {
-            fast.push("-march=native");
+        ] {
+            add(flag);
+        }
+        if mode.portable {
+            add("-DSCT_PORTABLE");
+        } else if cc.kind != CcKind::ZigCc {
+            add("-march=native");
         }
         if cfg!(windows) && cc.kind == CcKind::Gcc {
-            fast.push("-Wa,-muse-unaligned-vector-move");
+            add("-Wa,-muse-unaligned-vector-move");
         }
         if gpu {
-            fast.push("-DSCT_GPU_BACKEND");
+            add("-DSCT_GPU_BACKEND");
         }
         let code = tensor_files.iter().filter(|f| f.0.ends_with(".c")).copied();
         for file in code.chain(t.kernels.as_deref().map(|k| ("kernels.c", k))) {
-            objects.push(object(cc, &cc_id, file, &headers, &fast, verbose)?);
+            let has_levels = LEVEL_FILES.contains(&file.0);
+            let mut job = |flags: &[&str], define: Option<String>| {
+                let mut args = fast.clone();
+                args.extend(flags.iter().map(ToString::to_string).chain(define));
+                jobs.push(Job { file, args });
+            };
+            for (name, flags) in levels.filter(|_| has_levels).unwrap_or(&[]) {
+                job(flags, Some(format!("-DSCT_LEVEL={name}")));
+            }
+            // Of the kernels of the program there is a file without a level too: what describes them.
+            if levels.is_none() || !has_levels || file.0 == "kernels.c" {
+                let release = || format!("-DSCT_VERSION=\"{version}\"");
+                job(&[], (file.0 == "sct_tune.c").then(release));
+            }
         }
     }
+    let objects = compile_all(cc, &cc_id, &jobs, &headers, verbose)?;
     for (name, text) in sources.iter().chain(&headers) {
         fs::write(dir.join(name), text).map_err(|e| format!("cannot write {name}: {e}"))?;
     }
@@ -288,6 +350,47 @@ pub fn build(
         dir,
         cached: false,
     })
+}
+
+/// A C file, and the flags it is compiled with.
+struct Job<'a> {
+    file: (&'a str, &'a str),
+    args: Vec<String>,
+}
+
+/// The objects of all files, in order. What is not there yet is compiled several at a time.
+fn compile_all(
+    cc: &CCompiler,
+    cc_id: &str,
+    jobs: &[Job],
+    headers: &[(&str, &str)],
+    verbose: bool,
+) -> Result<Vec<PathBuf>, String> {
+    // The C compiler needs up to 300 MB for a file.
+    let cores = std::thread::available_parallelism().map_or(1, usize::from);
+    let workers = cores.div_ceil(2).min(jobs.len()).max(1);
+    let next = AtomicUsize::new(0);
+    let done: Vec<Mutex<Option<Result<PathBuf, String>>>> =
+        jobs.iter().map(|_| Mutex::new(None)).collect();
+    std::thread::scope(|s| {
+        for _ in 0..workers {
+            s.spawn(|| {
+                while let Some(i) =
+                    Some(next.fetch_add(1, Ordering::Relaxed)).filter(|i| *i < jobs.len())
+                {
+                    let args: Vec<&str> = jobs[i].args.iter().map(String::as_str).collect();
+                    let result = object(cc, cc_id, jobs[i].file, headers, &args, verbose);
+                    if let Ok(mut slot) = done[i].lock() {
+                        *slot = Some(result);
+                    }
+                }
+            });
+        }
+    });
+    let missing = || Err("a C file was not compiled".to_string());
+    done.into_iter()
+        .map(|r| r.into_inner().ok().flatten().unwrap_or_else(missing))
+        .collect()
 }
 
 /// A C file compiled with these flags. The runtime is the same for every program, so its objects are

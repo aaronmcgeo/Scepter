@@ -1,0 +1,20 @@
+# orb.tuning: what is fastest on this processor. docs/tuning.md
+
+import orb
+
+
+## Tries sizes of blocks and numbers of threads, for about ten seconds, and keeps the fastest for every program of
+## this user. It changes how fast tensors are, never what they contain. Returns what it found, as text.
+def measure() -> str:
+    orb.zeros(1)
+    return __tune(True)
+
+
+## How many bytes this processor reads from memory at most, in GB a second; 0.0 when it was never measured.
+def memory_speed() -> f64:
+    return __setting("memory")
+
+
+## How many multiplications and additions it does at most, in 1e9 a second; 0.0 when it was never measured.
+def peak() -> f64:
+    return __setting("peak")

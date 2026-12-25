@@ -30,6 +30,10 @@ pub const TENSOR_FILES: &[(&str, &str)] = &[
         include_str!("../../../runtime/tensor/sct_tensor_impl.h"),
     ),
     (
+        "sct_level.h",
+        include_str!("../../../runtime/tensor/sct_level.h"),
+    ),
+    (
         "sct_kmath.h",
         include_str!("../../../runtime/tensor/sct_kmath.h"),
     ),
@@ -57,7 +61,20 @@ pub const TENSOR_FILES: &[(&str, &str)] = &[
         "sct_grad.c",
         include_str!("../../../runtime/tensor/sct_grad.c"),
     ),
+    (
+        "sct_tune.c",
+        include_str!("../../../runtime/tensor/sct_tune.c"),
+    ),
 ];
+
+/// Chooses the kernels when a portable program starts.
+pub const DISPATCH_FILE: (&str, &str) = (
+    "sct_dispatch.c",
+    include_str!("../../../runtime/tensor/sct_dispatch.c"),
+);
+
+/// The files with kernels: a portable program has them once for each level (`sct_level.h`).
+pub const LEVEL_FILES: &[&str] = &["sct_kernels.c", "sct_quant.c", "kernels.c"];
 
 /// The Vulkan back end, linked into programs that ask for a device (`runtime/gpu/`).
 pub const GPU_FILES: &[(&str, &str)] = &[

@@ -18,6 +18,23 @@ typedef struct sct_product {
     int64_t shape[SCT_MAX_DIMS + 2];
 } sct_product;
 
+/* ---- settings for this processor (sct_tune.c) ----
+ * From the sizes of the caches, or measured once by `scepter tune`. They decide how fast a program is and never what it
+ * computes: every value gives the same bits. */
+typedef struct sct_settings {
+    int64_t depth;         /* of a block in a product of matrices: a strip of it stays in the first-level cache */
+    int64_t rows, columns; /* of the result that a task computes: strips of rows, and columns (a multiple of 32) */
+    int64_t block;         /* numbers of packed weights that are unpacked at once */
+    int64_t ahead;         /* how many bytes early memory is asked for */
+    int64_t serial;        /* below this many items one thread is faster than waking the others */
+    int64_t read_threads, write_threads; /* of a language model; 0: not measured */
+    double memory, peak;   /* what the processor can do at most, in GB/s and GFLOP/s; 0: not measured */
+} sct_settings;
+extern sct_settings sct_tune;
+/* A piece of work that does nothing but reading memory, or multiplying and adding: how many bytes, or operations, it was. */
+enum { SCT_LIMIT_MEMORY, SCT_LIMIT_PEAK };
+int64_t sct_limit(int kind, const void *p, int64_t bytes);
+
 void *sct_buffer_new(size_t bytes);
 /* The number of the size class of a buffer, and its real size. */
 uint32_t sct_size_class(size_t bytes, size_t *size);
@@ -47,7 +64,21 @@ bool sct_dot8_known(int type);
 /* One row of weights times x, and the same in the plain way. */
 float sct_dot8(int type, const void *row, int64_t k, const sct_row8 *x);
 float sct_dot8_plain(int type, const void *row, int64_t k, const sct_row8 *x);
-/* 16 rows of weights next to each other, and up to 6 rows of x times all of them. */
+/* 16 rows of weights next to each other, and up to SCT_TILE_ROWS rows of x times all of them: as many as there are
+ * registers for. */
+#if defined(__AVX512F__) && defined(__AVX512VNNI__)
+#define SCT_TILE_ROWS 12
+#elif defined(__AVXVNNI__)
+#define SCT_TILE_ROWS 6
+#elif defined(__AVX2__)
+#ifndef SCT_TILE_ROWS
+#define SCT_TILE_ROWS 4 /* one product takes three instructions, and registers between them */
+#endif
+#elif defined(__ARM_NEON)
+#define SCT_TILE_ROWS 4
+#else
+#define SCT_TILE_ROWS 2
+#endif
 bool sct_tiles_known(int type);
 size_t sct_strip8_bytes(int64_t k);
 void sct_strip8(int type, const void *w, int64_t bytes, int rows, int64_t k, void *strip);

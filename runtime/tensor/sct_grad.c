@@ -188,3 +188,21 @@ void sct_t_concat_back(sct_tensor *grads, int64_t n, sct_tensor g, int64_t axis,
         at += len;
     }
 }
+
+/* ---- the parts of a gradient that three operands share ---- */
+
+sct_tensor sct_t_part(sct_tensor all, sct_tensor like, int64_t k, const sct_loc *loc) {
+    if (all->ndim == like->ndim + 1 && all->ndim > 1 && all->shape[0] == 3) return sct_t_select(all, 0, k, loc);
+    const int64_t n = sct_t_numel(like), at = k == 0 ? 0 : sct_t_numel(all) - (3 - k) * n;
+    sct_tensor cut = sct_t_slice(all, 0, at, at + n, loc), r = sct_t_reshape_as(cut, like, loc);
+    sct_drop(&cut->hdr);
+    return r;
+}
+
+sct_tensor sct_t_unpart(sct_tensor g, sct_tensor all, int64_t k, const sct_loc *loc) {
+    if (all->ndim == g->ndim + 1 && all->ndim > 1 && all->shape[0] == 3) return sct_t_unselect(g, all, 0, k, loc);
+    const int64_t n = sct_t_numel(g), at = k == 0 ? 0 : sct_t_numel(all) - (3 - k) * n;
+    sct_tensor row = sct_t_reshape(g, &n, 1, loc), r = sct_t_unslice(row, all, 0, at, loc);
+    sct_drop(&row->hdr);
+    return r;
+}

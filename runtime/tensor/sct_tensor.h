@@ -16,6 +16,7 @@
 #define SCT_TENSOR_H
 
 #include "scepter_rt.h"
+#include "sct_level.h"
 
 #define SCT_MAX_DIMS 8
 

@@ -1,16 +1,75 @@
 /* sct_tensor.c: tensor objects, the buffer pool and the reference implementation of every primitive
  * (sct_tensor.h). The fast paths are in sct_kernels.c. */
+#if defined(SCT_PROFILE) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE /* clock_gettime */
+#endif
 #include "sct_tensor.h"
 
 #include "sct_tensor_impl.h"
 
+#ifdef SCT_PROFILE
+#include <time.h>
+#endif
 #ifdef _WIN32
 #include <malloc.h>
-#ifdef SCT_GUARD
+#if defined(SCT_GUARD) || defined(SCT_PROFILE)
 #include <windows.h>
 #endif
 #elif defined(SCT_GUARD)
 #include <sys/mman.h>
+#endif
+
+#ifdef SCT_PROFILE
+#define PROFILED 512
+static struct {
+    const char *name;
+    int64_t ns, calls, items;
+} profile[PROFILED];
+
+int64_t sct_profile_now(void) {
+    struct timespec t;
+#ifdef _WIN32
+    LARGE_INTEGER f, c;
+    QueryPerformanceFrequency(&f);
+    QueryPerformanceCounter(&c);
+    (void)t;
+    return (int64_t)((double)c.QuadPart * 1e9 / (double)f.QuadPart);
+#else
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (int64_t)t.tv_sec * 1000000000 + t.tv_nsec;
+#endif
+}
+
+static void print_profile(void) {
+    int64_t all = 0;
+    for (int i = 0; i < PROFILED; i++) all += profile[i].ns;
+    fprintf(stderr, "%10s %6s %8s %12s %8s\n", "ms", "%", "calls", "items/call", "G/s");
+    for (;;) {
+        int top = 0;
+        for (int i = 1; i < PROFILED; i++)
+            if (profile[i].ns > profile[top].ns) top = i;
+#ifndef SCT_PROFILE_FROM
+#define SCT_PROFILE_FROM 200 /* leave out what took less than this part of the time */
+#endif
+        if (profile[top].ns * SCT_PROFILE_FROM < all || profile[top].ns == 0) return;
+        fprintf(stderr, "%10.1f %6.1f %8lld %12lld %8.2f  %.90s\n", (double)profile[top].ns / 1e6,
+                100.0 * (double)profile[top].ns / (double)all, (long long)profile[top].calls,
+                (long long)(profile[top].items / profile[top].calls),
+                (double)profile[top].items / (double)profile[top].ns, profile[top].name);
+        profile[top].ns = 0;
+    }
+}
+
+void sct_profile_end(sct_timer *t) {
+    int64_t ns = sct_profile_now() - t->start;
+    int i = 0;
+    while (i < PROFILED - 1 && profile[i].name != NULL && strcmp(profile[i].name, t->name) != 0) i++;
+    if (i == 0 && profile[0].name == NULL) atexit(print_profile);
+    if (profile[i].name == NULL) profile[i].name = strcpy((char *)malloc(strlen(t->name) + 1), t->name);
+    profile[i].ns += ns;
+    profile[i].calls++;
+    profile[i].items += t->items;
+}
 #endif
 
 /* ---- the buffer pool ----

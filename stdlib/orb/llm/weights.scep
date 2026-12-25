@@ -180,6 +180,24 @@ def network(files: Files, c: config.LlmConfig) -> Result[llama.Llama, str]:
     return Ok(llama.Llama(words, blocks, llama.normed(last, [out])))
 
 
+## The bytes and the numbers of the matrices that every token is multiplied with.
+def size(files: Files, c: config.LlmConfig) -> list[i64]:
+    bytes = 0
+    numbers = 0
+    match files:
+        case OfGguf(g):
+            for t in g.tensors:
+                if len(t.shape) == 2 and (c.tied or t.name != "token_embd.weight"):
+                    bytes += t.bytes
+                    numbers += t.shape[0] * t.shape[1]
+        case OfSafetensors(w):
+            for t in w.tensors:
+                if len(t.shape) == 2 and (c.tied or t.name != "model.embed_tokens.weight"):
+                    bytes += t.bytes
+                    numbers += t.shape[0] * t.shape[1]
+    return [bytes, numbers]
+
+
 ## Loads the file into memory now, on all threads. Otherwise the first question would do it, piece by piece.
 def touch(files: Files):
     match files:

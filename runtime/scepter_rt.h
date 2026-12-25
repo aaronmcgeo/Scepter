@@ -125,6 +125,70 @@ extern uint64_t sct_stat_rc_ops;
  * inside a running one runs on the calling thread. */
 typedef void (*sct_par_body)(void *const *env, int64_t lo, int64_t hi);
 void sct_par_for(sct_par_body body, void *const *env, int64_t lo, int64_t hi);
+/* What sct_i_set_threads was last called with. */
+int64_t sct_threads_wanted(void);
+
+/* ---- the processor ----
+ *
+ * Kernels exist for several kinds of processors. SCT_CPU_V2 to V4 are the levels x86-64-v2 to v4 of the x86-64 ABI:
+ * SSE4.2; AVX2 with FMA and F16C; AVX-512 (F, BW, CD, DQ, VL). The others are the instructions that multiply numbers
+ * of 8 bits and add up four products: AVX-VNNI, AVX512-VNNI, and `sdot` of ARM. */
+enum { SCT_CPU_V2 = 1, SCT_CPU_V3 = 2, SCT_CPU_V4 = 4, SCT_CPU_VNNI = 8, SCT_CPU_VNNI512 = 16, SCT_CPU_DOT = 32 };
+
+/* What the code of the file that includes this one was compiled for. */
+#if defined(__SSE4_2__) && defined(__SSSE3__)
+#define SCT_BUILT_V2 SCT_CPU_V2
+#else
+#define SCT_BUILT_V2 0
+#endif
+#if defined(__AVX2__) && defined(__FMA__) && defined(__F16C__)
+#define SCT_BUILT_V3 SCT_CPU_V3
+#else
+#define SCT_BUILT_V3 0
+#endif
+#if defined(__AVX512F__) && defined(__AVX512BW__) && defined(__AVX512DQ__) && defined(__AVX512VL__)
+#define SCT_BUILT_V4 SCT_CPU_V4
+#else
+#define SCT_BUILT_V4 0
+#endif
+#if defined(__AVXVNNI__)
+#define SCT_BUILT_VNNI SCT_CPU_VNNI
+#else
+#define SCT_BUILT_VNNI 0
+#endif
+#if defined(__AVX512VNNI__) && defined(__AVX512VL__)
+#define SCT_BUILT_VNNI512 SCT_CPU_VNNI512
+#else
+#define SCT_BUILT_VNNI512 0
+#endif
+#if defined(__ARM_FEATURE_DOTPROD)
+#define SCT_BUILT_DOT SCT_CPU_DOT
+#else
+#define SCT_BUILT_DOT 0
+#endif
+#define SCT_CPU_BUILT \
+    (SCT_BUILT_V2 | SCT_BUILT_V3 | SCT_BUILT_V4 | SCT_BUILT_VNNI | SCT_BUILT_VNNI512 | SCT_BUILT_DOT)
+
+/* What this processor can do, and the system lets a program use. */
+unsigned sct_cpu_has(void);
+/* Its name, as it gives it itself. */
+const char *sct_cpu_name(void);
+/* In bytes, 0 if unknown. On a chip with fast and slow cores: the smaller first-level cache, and the smaller part of a
+ * second-level cache for each thread that shares it. */
+typedef struct sct_caches {
+    int64_t l1, l2, l3;
+} sct_caches;
+sct_caches sct_cpu_caches(void);
+/* Ends the program with a message when this processor does not have all of these. */
+void sct_cpu_require(unsigned needed);
+/* A function that runs on every processor, in a file that is compiled for a special one. */
+#if defined(__x86_64__)
+#define SCT_BASELINE __attribute__((target("no-avx,no-bmi,no-bmi2")))
+#else
+#define SCT_BASELINE
+#endif
+/* Which kernels the program uses, for people: "avx2-vnni"; "" without tensors. */
+extern const char *sct_cpu_kernels;
 
 static inline void sct_dup(sct_obj *o) {
     if (o != NULL) {
@@ -949,6 +1013,13 @@ int64_t sct_i_today(void);
 void sct_i_set_threads(int64_t n);
 int64_t sct_i_peak_memory(void);
 int64_t sct_i_cores(void);
+sct_str sct_i_processor(void);
+sct_str sct_i_kernels(void);
+sct_str sct_i_tune(bool again);
+double sct_i_setting(sct_str name);
+/* Settings for this processor (runtime/tensor/sct_tune.c); NULL without tensors. */
+extern sct_str (*sct_tune_run)(bool again);
+extern double (*sct_tune_get)(sct_str name);
 int64_t sct_i_arg_count(void);
 sct_str sct_i_arg(int64_t i);
 bool sct_i_env_has(sct_str name);

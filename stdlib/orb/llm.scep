@@ -33,6 +33,9 @@ struct Llm:
     # the processor, writing by the memory, so the best numbers differ.
     read_threads: i64 = 0
     write_threads: i64 = 0
+    weight_bytes: i64 = 0  # what is read from memory for every token that is written
+    weights: i64 = 0  # how many numbers these are
+    head: i64 = 0  # those of them that only the last token of a text needs
 
     ## A text for this model to read and to go on with, of at most `context` tokens.
     def session(self, context: i64) -> Session:
@@ -87,6 +90,8 @@ struct Session:
     read_ms: f64
     written_tokens: i64
     written_ms: f64
+    reads: i64 = 0  # how many texts were read
+    written_steps: i64 = 0  # how often the network ran for a token that was written
 
     ## Makes `tokens` the text so far. What it has in common with the text before is not read again. Of a text that is
     ## too long, only the last part is read.
@@ -113,6 +118,7 @@ struct Session:
             self._step(part, end == len(tokens))
             at = end
         self.read_tokens += len(tokens) - first - same
+        self.reads += 1
         self.read_ms += watch.elapsed_ms()
 
     ## `last`: what follows is asked for; between the parts of a long text nobody looks at it.
@@ -128,6 +134,21 @@ struct Session:
 
     def full(self) -> bool:
         return self.cache.filled >= self.cache.room
+
+    ## How fast weights were read from memory while writing, in GB a second. That is what limits writing; compare it
+    ## with orb.tuning.memory_speed().
+    def write_speed(self) -> f64:
+        if self.written_ms <= 0.0:
+            return 0.0
+        return f64(self.written_steps) * f64(self.llm.weight_bytes) / self.written_ms / 1e6
+
+    ## How many multiplications and additions with weights there were while reading, in 1e9 a second. That is what limits
+    ## reading; compare it with orb.tuning.peak().
+    def read_speed(self) -> f64:
+        if self.read_ms <= 0.0:
+            return 0.0
+        each = f64(self.read_tokens) * f64(self.llm.weights - self.llm.head)
+        return 2.0 * (each + f64(self.reads) * f64(self.llm.head)) / self.read_ms / 1e6
 
     def writer(self, options: sample.Options) -> Writer:
         return Writer(self, sample.sampler(options), self.llm.tokenizer.stream(), -1, 0, "", "", "")
@@ -162,6 +183,7 @@ struct Writer:
         else:
             if self.last >= 0:
                 s._step([self.last], True)
+                s.written_steps += 1
             token = self.sampler.pick(s.logits, s.tokens)
             if s.llm.ends.contains(token):
                 self.end = "end"
@@ -199,10 +221,20 @@ def _finish(
             next = weights.next_to_each_other(files, c)
             weights.touch(files)
             m = Llm(c, net, t, chat_template.recognize(template), ends, speed, next)
+            size = weights.size(files, c)
+            m.weight_bytes = size[0]
+            m.weights = size[1]
+            m.head = c.vocab * c.width
             if not __env_has("SCEPTER_THREADS"):
-                # Best on a processor with 8 logical cores (docs/llm/README.md).
-                m.read_threads = max(1, env.cores() * 3 // 4)
-                m.write_threads = max(1, env.cores() // 2)
+                # Measured the first time that a model is opened on this computer (docs/tuning.md); without that, what is
+                # best on a processor with 8 logical cores.
+                __tune(False)
+                m.read_threads = i64(__setting("read_threads"))
+                m.write_threads = i64(__setting("write_threads"))
+                if m.read_threads == 0:
+                    m.read_threads = max(1, env.cores() * 3 // 4)
+                if m.write_threads == 0:
+                    m.write_threads = max(1, env.cores() // 2)
             return Ok(m)
 
 

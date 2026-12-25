@@ -45,6 +45,7 @@ IO_INTRINSICS = frozenset(
         "__eprint",
         "__write",
         "__set_threads",
+        "__tune",
         "__file_read",
         "__file_write",
         "__file_exists",

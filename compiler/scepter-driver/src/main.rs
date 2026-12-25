@@ -46,6 +46,9 @@ const MODEL_INFO: (&str, &str) = (
     include_str!("../../../examples/llm/model_info.scep"),
 );
 
+/// `scepter tune`.
+const TUNE: (&str, &str) = ("tune.scep", include_str!("tune.scep"));
+
 const EXIT_OK: u8 = 0;
 const EXIT_USAGE: u8 = 2;
 const EXIT_COMPILE_ERROR: u8 = 65;
@@ -59,11 +62,13 @@ const USAGE: &str =
        scepter fmt <files or folders> [--check]
        scepter lsp
        scepter model-info <model.gguf or model.safetensors>
+       scepter tune
        scepter --version
 
 options:
   --release          optimize (-O3); integer overflow wraps, bounds and division checks stay
   --unchecked        with --release: also drop bounds and division checks (benchmarks only)
+  --portable         for other computers too: kernels for several processors, chosen when the program starts
   --cc <compiler>    the C compiler (default: SCEPTER_CC, clang, gcc, zig cc)
   -o <file>          where `build` writes the executable
   --keep-c           `build`: also write the generated C next to the executable
@@ -88,6 +93,7 @@ struct Options {
     dump_sir: bool,
     release: bool,
     unchecked: bool,
+    portable: bool,
     keep_c: bool,
     debug_lines: bool,
     no_rc_opt: bool,
@@ -123,6 +129,7 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
             "--dump-sir" => opts.dump_sir = true,
             "--release" => opts.release = true,
             "--unchecked" => opts.unchecked = true,
+            "--portable" => opts.portable = true,
             "--keep-c" => opts.keep_c = true,
             "--debug-lines" => opts.debug_lines = true,
             "--no-rc-opt" => opts.no_rc_opt = true,
@@ -170,6 +177,10 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
     if opts.check {
         return Err("`--check` belongs to `fmt`".to_string());
     }
+    if positional == ["tune"] {
+        opts.command = "tune".to_string();
+        return Ok(opts);
+    }
     let [command, file] = positional.as_slice() else {
         return Err("expected a command and a file".to_string());
     };
@@ -207,6 +218,12 @@ fn main() -> ExitCode {
                 o.program_args = vec![std::mem::replace(&mut o.file, MODEL_INFO.0.to_string())];
                 o.command = "run".to_string();
                 o.built_in = Some(MODEL_INFO.1);
+            }
+            if o.command == "tune" {
+                o.file = TUNE.0.to_string();
+                o.command = "run".to_string();
+                o.release = true;
+                o.built_in = Some(TUNE.1);
             }
             o
         }
@@ -355,6 +372,8 @@ fn run(opts: &Options) -> u8 {
     let mode = Mode {
         release: opts.release,
         unchecked: opts.unchecked,
+        // The variable is for tests, which then need no option of their own.
+        portable: opts.portable || std::env::var("SCEPTER_PORTABLE").is_ok_and(|v| v == "1"),
     };
     // LLVM is the default where it is fast: the C compiler is clang (it compiles the IR) and lld is
     // there for link-time optimization (without LTO the C helpers stay calls, slower than C).
@@ -379,7 +398,7 @@ fn run(opts: &Options) -> u8 {
     }
     let target = compiler.target();
     // Release builds use -march=native (not with zig cc): give the IR the helpers' CPU attributes.
-    let fn_attrs = if opts.release && compiler.kind == CcKind::Clang {
+    let fn_attrs = if opts.release && !mode.portable && compiler.kind == CcKind::Clang {
         compiler.native_attrs()
     } else {
         None
@@ -424,10 +443,23 @@ fn run(opts: &Options) -> u8 {
         return finish_build(opts, &built, &c_source);
     }
     // `run`
-    let mut program = Command::new(&built.exe);
+    // For tests on processors that are not there: what starts the program, for example Intel's emulator.
+    let with = std::env::var("SCEPTER_RUN_WITH").unwrap_or_default();
+    let mut words = with.split_whitespace();
+    let mut program = match words.next() {
+        Some(first) => {
+            let mut c = Command::new(first);
+            c.args(words).arg(&built.exe);
+            c
+        }
+        None => Command::new(&built.exe),
+    };
     program.args(&opts.program_args);
     if opts.gpu_report {
         program.env("SCEPTER_GPU_REPORT", "1");
+    }
+    if opts.verbose {
+        program.env("SCEPTER_VERBOSE", "1");
     }
     match program.status() {
         Ok(status) => status.code().map_or(EXIT_INTERNAL, |c| c as u8),

@@ -2,6 +2,9 @@
 #if defined(SCT_PROFILE) && !defined(_GNU_SOURCE)
 #define _GNU_SOURCE /* clock_gettime and sched_getcpu */
 #endif
+#if defined(__APPLE__)
+#define _DARWIN_C_SOURCE /* sysctlbyname */
+#endif
 #if !defined(_WIN32)
 #define _XOPEN_SOURCE 700 /* sigaltstack and sigaction, which -std=c11 would otherwise hide */
 #endif
@@ -25,6 +28,13 @@
 #include <signal.h>
 #include <sys/resource.h>
 #include <unistd.h>
+#endif
+#if defined(__x86_64__)
+#include <cpuid.h>
+#elif defined(__APPLE__)
+#include <sys/sysctl.h>
+#elif defined(__linux__)
+#include <sys/auxv.h>
 #endif
 
 /* ---- start-up ---- */
@@ -91,6 +101,210 @@ static void install_overflow_handler(void) {
 }
 #endif
 #endif /* SCT_RELEASE */
+
+/* ---- the processor ---- */
+
+const char *sct_cpu_kernels = "";
+sct_str (*sct_tune_run)(bool again) = NULL;
+double (*sct_tune_get)(sct_str name) = NULL;
+
+#if defined(__x86_64__)
+SCT_BASELINE static uint64_t enabled_by_system(void) {
+    uint32_t a, d;
+    __asm__ volatile("xgetbv" : "=a"(a), "=d"(d) : "c"(0));
+    return (uint64_t)d << 32 | a;
+}
+
+SCT_BASELINE unsigned sct_cpu_has(void) {
+    static unsigned known = 0;
+    static int asked = 0;
+    if (asked) return known;
+    unsigned a, b, c, d, r = 0;
+    if (__get_cpuid(1, &a, &b, &c, &d)) {
+        const unsigned v2 = bit_SSE3 | bit_SSSE3 | bit_SSE4_1 | bit_SSE4_2 | bit_POPCNT | bit_CMPXCHG16B;
+        const unsigned v3 = bit_AVX | bit_FMA | bit_F16C | bit_MOVBE | bit_OSXSAVE;
+        unsigned extended = 0, most = 0, e, b7 = 0, c7 = 0;
+        const bool is_v2 = (c & v2) == v2, first = is_v2 && (c & v3) == v3;
+        /* The system has to save the wide registers when it changes threads: bits 1 and 2 for AVX, 5 to 7 for AVX-512. */
+        const uint64_t saved = c & bit_OSXSAVE ? enabled_by_system() : 0;
+        if (__get_cpuid(0x80000001, &a, &b, &e, &d)) extended = e;
+        if (__get_cpuid_count(7, 0, &most, &b7, &c7, &d) == 0) most = 0, b7 = 0, c7 = 0;
+        if (is_v2) r |= SCT_CPU_V2;
+        const unsigned b3 = bit_AVX2 | bit_BMI | bit_BMI2, b4 = bit_AVX512F | bit_AVX512BW | bit_AVX512CD | bit_AVX512DQ | bit_AVX512VL;
+        if (first && (saved & 6) == 6 && (b7 & b3) == b3 && (extended & bit_LZCNT)) {
+            r |= SCT_CPU_V3;
+            if (most >= 1 && __get_cpuid_count(7, 1, &a, &b, &c, &d) && (a & (1u << 4))) r |= SCT_CPU_VNNI;
+            if ((saved & 0xe6) == 0xe6 && (b7 & b4) == b4) {
+                r |= SCT_CPU_V4;
+                if (c7 & bit_AVX512VNNI) r |= SCT_CPU_VNNI512;
+            }
+        }
+    }
+    known = r;
+    asked = 1;
+    return r;
+}
+
+SCT_BASELINE const char *sct_cpu_name(void) {
+    static char name[49];
+    if (name[0] != 0) return name;
+    unsigned r[12];
+    memset(r, 0, sizeof r);
+    for (unsigned i = 0; i < 3; i++) __get_cpuid(0x80000002 + i, &r[4 * i], &r[4 * i + 1], &r[4 * i + 2], &r[4 * i + 3]);
+    char text[49], *p = text;
+    memcpy(text, r, 48);
+    text[48] = 0;
+    while (*p == ' ') p++;
+    size_t n = strlen(p);
+    while (n > 0 && p[n - 1] == ' ') n--;
+    if (n == 0) return strcpy(name, "x86-64");
+    memcpy(name, p, n);
+    name[n] = 0;
+    return name;
+}
+#elif defined(__aarch64__)
+unsigned sct_cpu_has(void) {
+#if defined(_WIN32)
+    return IsProcessorFeaturePresent(43 /* PF_ARM_V82_DP_INSTRUCTIONS_AVAILABLE */) ? SCT_CPU_DOT : 0;
+#elif defined(__APPLE__)
+    int yes = 0;
+    size_t size = sizeof yes;
+    return sysctlbyname("hw.optional.arm.FEAT_DotProd", &yes, &size, NULL, 0) == 0 && yes ? SCT_CPU_DOT : 0;
+#elif defined(__linux__)
+    return getauxval(AT_HWCAP) & (1UL << 20) /* HWCAP_ASIMDDP */ ? SCT_CPU_DOT : 0;
+#else
+    return SCT_CPU_BUILT;
+#endif
+}
+
+const char *sct_cpu_name(void) {
+    static char name[128];
+    if (name[0] != 0) return name;
+    strcpy(name, "ARM");
+#if defined(__APPLE__)
+    size_t size = sizeof name - 1;
+    sysctlbyname("machdep.cpu.brand_string", name, &size, NULL, 0);
+#elif defined(__linux__)
+    /* No name anywhere, only the numbers of who made it and of the model. */
+    FILE *f = fopen("/proc/cpuinfo", "r");
+    unsigned maker = 0, part = 0;
+    char line[256];
+    while (f != NULL && fgets(line, sizeof line, f) != NULL) {
+        const char *at = strchr(line, ':');
+        if (at != NULL && strncmp(line, "CPU implementer", 15) == 0) maker = (unsigned)strtoul(at + 1, NULL, 0);
+        if (at != NULL && strncmp(line, "CPU part", 8) == 0) part = (unsigned)strtoul(at + 1, NULL, 0);
+    }
+    if (f != NULL) fclose(f);
+    snprintf(name, sizeof name, "ARM %02x-%03x", maker, part);
+#endif
+    return name;
+}
+#else
+unsigned sct_cpu_has(void) { return SCT_CPU_BUILT; }
+const char *sct_cpu_name(void) { return "unknown"; }
+#endif
+
+static int64_t smaller(int64_t a, int64_t b) { return a == 0 || (b > 0 && b < a) ? b : a; }
+
+#if defined(_WIN32)
+sct_caches sct_cpu_caches(void) {
+    sct_caches r = {0, 0, 0};
+    DWORD bytes = 0;
+    GetLogicalProcessorInformation(NULL, &bytes);
+    SYSTEM_LOGICAL_PROCESSOR_INFORMATION *all = (SYSTEM_LOGICAL_PROCESSOR_INFORMATION *)malloc(bytes + 1);
+    if (all != NULL && GetLogicalProcessorInformation(all, &bytes)) {
+        for (size_t i = 0; i < bytes / sizeof *all; i++) {
+            if (all[i].Relationship != RelationCache || all[i].Cache.Type == CacheInstruction) continue;
+            const int64_t size = (int64_t)all[i].Cache.Size;
+            const int threads = __builtin_popcountll((unsigned long long)all[i].ProcessorMask);
+            if (all[i].Cache.Level == 1) r.l1 = smaller(r.l1, size);
+            if (all[i].Cache.Level == 2) r.l2 = smaller(r.l2, size / (threads > 0 ? threads : 1));
+            if (all[i].Cache.Level == 3 && size > r.l3) r.l3 = size;
+        }
+    }
+    free(all);
+    return r;
+}
+#elif defined(__APPLE__)
+static int64_t ask_system(const char *name) {
+    int64_t v = 0;
+    size_t size = sizeof v;
+    return sysctlbyname(name, &v, &size, NULL, 0) == 0 ? v : 0;
+}
+sct_caches sct_cpu_caches(void) {
+    /* perflevel1: the slow cores; their second-level cache belongs to a group of them. */
+    const int64_t share = ask_system("hw.perflevel1.cpusperl2");
+    const int64_t l1 = smaller(ask_system("hw.perflevel0.l1dcachesize"), ask_system("hw.perflevel1.l1dcachesize"));
+    const int64_t l2 = ask_system("hw.perflevel1.l2cachesize") / (share > 0 ? share : 1);
+    return (sct_caches){l1 > 0 ? l1 : ask_system("hw.l1dcachesize"), l2 > 0 ? l2 : ask_system("hw.l2cachesize"), 0};
+}
+#else
+/* The first number in a small file of the system, and what stands behind it; -1: no such file. */
+static int64_t number_in(int cpu, int index, const char *what, char *after) {
+    char path[128], text[256];
+    snprintf(path, sizeof path, "/sys/devices/system/cpu/cpu%d/cache/index%d/%s", cpu, index, what);
+    FILE *f = fopen(path, "r");
+    if (f == NULL) return -1;
+    char *end = text;
+    long long v = -1;
+    if (fgets(text, sizeof text, f) != NULL) v = strtoll(text, &end, 10);
+    fclose(f);
+    *after = *end;
+    return end == text ? 0 : v;
+}
+
+/* How many threads share a cache: the size of a list like "0-1" or "0,8". */
+static int64_t sharing(int cpu, int index) {
+    char path[128], text[512];
+    snprintf(path, sizeof path, "/sys/devices/system/cpu/cpu%d/cache/index%d/shared_cpu_list", cpu, index);
+    FILE *f = fopen(path, "r");
+    if (f == NULL) return 1;
+    int64_t n = 0;
+    if (fgets(text, sizeof text, f) != NULL) {
+        for (char *p = text; *p >= '0' && *p <= '9';) {
+            const long a = strtol(p, &p, 10), b = *p == '-' ? strtol(p + 1, &p, 10) : a;
+            n += b - a + 1;
+            if (*p == ',') p++;
+        }
+    }
+    fclose(f);
+    return n > 0 ? n : 1;
+}
+
+sct_caches sct_cpu_caches(void) {
+    sct_caches r = {0, 0, 0};
+    const long last = sysconf(_SC_NPROCESSORS_CONF) - 1;
+    /* Fast cores have the first numbers, slow ones the last. */
+    for (int k = 0; k < 2; k++) {
+        const int cpu = k == 0 || last < 0 ? 0 : (int)last;
+        for (int i = 0; i < 8; i++) {
+            char kind = 0, unit = 0, none;
+            const int64_t level = number_in(cpu, i, "level", &none);
+            if (level < 0) break;
+            number_in(cpu, i, "type", &kind); /* Data, Instruction or Unified */
+            int64_t size = number_in(cpu, i, "size", &unit);
+            if (kind == 'I' || size <= 0) continue;
+            size *= unit == 'K' ? 1024 : unit == 'M' ? 1048576 : 1;
+            if (level == 1) r.l1 = smaller(r.l1, size);
+            if (level == 2) r.l2 = smaller(r.l2, size / sharing(cpu, i));
+            if (level == 3 && size > r.l3) r.l3 = size;
+        }
+    }
+    return r;
+}
+#endif
+
+/* A program built for the processor of another computer would stop with nothing but "illegal instruction". */
+SCT_BASELINE void sct_cpu_require(unsigned needed) {
+    if ((needed & ~sct_cpu_has()) == 0) return;
+    fprintf(stderr,
+            "error[E0512]: this program was built for another kind of processor\n"
+            "  = this one is: %s\n"
+            "  = help: `scepter build --release --portable` makes a program that runs on both\n",
+            sct_cpu_name());
+    exit(70);
+}
+SCT_BASELINE __attribute__((constructor)) static void check_processor(void) { sct_cpu_require(SCT_CPU_BUILT); }
 
 static int sct_argc_ = 0;
 static char **sct_argv_ = NULL; /* UTF-8; argv[0] is the program */
@@ -1679,9 +1893,14 @@ static int logical_cores(void) {
 }
 
 int64_t sct_i_cores(void) { return logical_cores(); }
+sct_str sct_i_processor(void) { return sct_str_repair(sct_cpu_name(), (int64_t)strlen(sct_cpu_name())); }
+sct_str sct_i_tune(bool again) { return sct_tune_run != NULL ? sct_tune_run(again) : SCT_STR("", 0); }
+double sct_i_setting(sct_str name) { return sct_tune_get != NULL ? sct_tune_get(name) : 0; }
+sct_str sct_i_kernels(void) { return SCT_STR(sct_cpu_kernels, (int64_t)strlen(sct_cpu_kernels)); }
 
 /* 0: SCEPTER_THREADS, or one for each logical core. */
 static int pool_wanted = 0;
+int64_t sct_threads_wanted(void) { return pool_wanted; }
 void sct_i_set_threads(int64_t n) { pool_wanted = n < 1 ? 0 : n > SCT_MOST_THREADS ? SCT_MOST_THREADS : (int)n; }
 
 static int threads_by_default(void) {

@@ -40,6 +40,14 @@ __set_threads(i64) -> None
 __peak_memory() -> i64
 # how many threads the processor runs at once
 __cores() -> i64
+# the name of the processor; which kernels tensors use on it ("" without tensors)
+__processor() -> str
+__kernels() -> str
+# measures what is fastest on this processor and keeps it in a file, if that was never done or when asked
+# for; says what it found. And one of the settings: read_threads, write_threads, memory (GB/s), peak
+# (GFLOP/s); 0 when it was not measured (docs/tuning.md)
+__tune(bool) -> str
+__setting(str) -> f64
 
 # standard input and error
 __read_line() -> str
