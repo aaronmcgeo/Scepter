@@ -21,7 +21,6 @@ _ENDS: list[str] = ["<|eot_id|>", "<|end_of_text|>", "<|eom_id|>", "<|im_end|>",
 _AT_ONCE: i64 = 256  # tokens that are read in one step
 # Up to so many tokens at once give exactly the logits of one after the other (SCT_EXACT in runtime/tensor/sct_kernels.c).
 _EXACT: i64 = 8
-_CHECK: f64 = 0.15  # what checking one more token costs, measured in steps of the model that checks
 
 
 struct Llm:
@@ -42,6 +41,16 @@ struct Llm:
     # The same for the neurons that can be silent, if all of them were active (docs/llm/sparse.md).
     neuron_bytes: i64 = 0
     neuron_weights: i64 = 0
+
+    ## What it costs to check one more token in a step, as a part of the step. The weights are read once for all tokens, so
+    ## it is little, but every token chooses experts of its own. (Measured: about 0.3, and 0.5 with 8 of 32 experts. A little
+    ## less is better, because a guess that is tried also teaches how good guesses are.)
+    def check_cost(self) -> f64:
+        c = self.config
+        if c.experts == 0:
+            return 0.2
+        chosen = 3 * c.layers * c.experts_used * c.hidden * c.width
+        return 0.2 + 0.4 * f64(chosen) / f64(max(1, self.weights))
 
     ## A text for this model to read and to go on with, of at most `context` tokens.
     def session(self, context: i64) -> Session:
@@ -129,6 +138,7 @@ struct Session:
     written_tokens: i64
     written_ms: f64
     guesser: Option[Guesser] = Nothing
+    lookup: Option[Lookup] = Nothing
     # Early exit (docs/llm/early-exit.md): after `exit_layer` layers, a token of which the model is at least `exit_sure` sure is
     # taken without the other layers. That changes the text. 0: off.
     exit_layer: i64 = 0
@@ -161,6 +171,13 @@ struct Session:
         while len(self.tokens) > same:
             self.tokens.pop()
         self.cache.filled = same
+        match self.lookup:
+            case Some(l):
+                if l.known > same:  # another text: what was found in the old one would hide places in the new one
+                    l.places = dict()
+                    l.known = 0
+            case Nothing:
+                pass
         at = first + same
         while at < len(tokens):
             end = min(len(tokens), at + _AT_ONCE)
@@ -194,24 +211,48 @@ struct Session:
         if len(self.tokens) > 0:
             s.read(self.tokens)
         self.guesser = Some(
-            Guesser(s, f64(small.weight_bytes) / f64(max(1, self.llm.weight_bytes)))
+            Guesser(
+                s,
+                f64(small.weight_bytes) / f64(max(1, self.llm.weight_bytes)),
+                self.llm.check_cost(),
+            ),
         )
+        return ""
+
+    ## From now on what followed the last words when they were there before is guessed to follow again, and this model
+    ## checks several tokens at once. That needs no second model and costs next to nothing, and helps where a text repeats
+    ## itself: summaries, code, questions about a text. The text stays the same, as with `guess_with`. With both, the small
+    ## model guesses where the text has nothing to say.
+    def guess_from_text(self) -> str:
+        if self.exit_layer > 0:
+            return "E0609: guessing and early exit exclude each other"
+        self.lookup = Some(Lookup(dict(), self.llm.check_cost()))
         return ""
 
     ## From now on tokens that are clear after `layer` layers are taken at once. `sure`: from 0 to 1. Returns "", or why
     ## it cannot be.
     def exit_early(self, layer: i64, sure: f64) -> str:
-        match self.guesser:
-            case Some(_):
-                return "E0609: guessing and early exit exclude each other"
-            case Nothing:
-                pass
+        if self._guesses():
+            return "E0609: guessing and early exit exclude each other"
         if layer < 1 or layer >= len(self.llm.network.blocks):
             return "E0609: the model has no such layer in its middle"
         self._catch_up()
         self.exit_layer = layer
         self.exit_sure = sure
         return ""
+
+    ## Does anybody guess for this session?
+    def _guesses(self) -> bool:
+        match self.guesser:
+            case Some(_):
+                return True
+            case Nothing:
+                pass
+        match self.lookup:
+            case Some(_):
+                return True
+            case Nothing:
+                return False
 
     ## One token through the first layers, and only if it is not clear then through the others, together with those that
     ## have not been there yet.
@@ -311,6 +352,7 @@ def active() -> f64:
 struct Guesser:
     session: Session  # of the cheaper model, with the same text
     cost: f64  # of one of its steps, measured in steps of the model that checks
+    check: f64  # what it costs to check one more token (Llm.check_cost)
     trust: f64 = 0.7  # how often a guess was right lately
     guessed: i64 = 0
     right: i64 = 0
@@ -330,7 +372,9 @@ struct Guesser:
         chance = 1.0  # that all guesses so far are right
         tokens = 1.0  # expected from this round, and what it costs
         cost = 1.0
-        while (len(guesses) < most and chance * self.trust > (self.cost + _CHECK) * tokens / cost):
+        while (
+            len(guesses) < most and chance * self.trust > (self.cost + self.check) * tokens / cost
+        ):
             new: list[i64] = []
             for i in range(len(s.tokens), len(before)):
                 new.append(before[i])
@@ -342,7 +386,7 @@ struct Guesser:
             before.append(token)
             chance *= (sample.sureness(s.logits) if len(q.tokens) == 1 else sample.chance(q, token))
             tokens += chance
-            cost += self.cost + _CHECK
+            cost += self.cost + self.check
             if s.llm.ends.contains(token):
                 break
 
@@ -351,6 +395,81 @@ struct Guesser:
         if was_right:
             self.right += 1
         self.trust += 0.1 * ((1.0 if was_right else 0.0) - self.trust)
+
+
+## Guesses from the text itself: what followed the last four tokens, or three or two, when they were there before.
+struct Lookup:
+    places: dict[i64, i64]  # some tokens in a row to the place of the one behind them; the last time counts
+    check: f64  # what it costs to check one more token (Llm.check_cost)
+    known: i64 = 0  # so many tokens of the text are in `places`
+    trust: list[f64] = [0.1, 0.3, 0.5, 0.6]  # how often a guess was right lately, after one to four tokens
+    sizes: list[i64] = [4, 3, 2]  # so many tokens in a row are looked for; one alone costs more than it brings
+    size: i64 = 0  # how many tokens the guesses of this round are based on; 0: there are none
+    guessed: i64 = 0
+    right: i64 = 0
+
+    ## Fills `guesses` like `Guesser.run`.
+    def run(
+        self,
+        ends: set[i64],
+        before: list[i64],
+        most: i64,
+        guesses: list[i64],
+        drawn: list[sample.Choice],
+    ):
+        n = len(before)
+        for at in range(self.known, n):
+            for size in self.sizes:
+                if at >= size:
+                    self.places[_pattern(before, at, size)] = at
+        self.known = n
+        self.size = 0
+        at = -1
+        for size in self.sizes:
+            if at < 0 and n >= size:
+                at = self.places.get_or(_pattern(before, n, size), -1)
+                # The text can be another one by now, and different tokens can have the same number.
+                fits = at >= size and at < n
+                for i in range(1, size + 1 if fits else 0):
+                    fits = fits and before[at - i] == before[n - i]
+                if fits:
+                    self.size = size
+                else:
+                    at = -1
+        if at < 0:
+            return
+        trust = self.trust[self.size - 1]
+        chance = 1.0  # as in `Guesser.run`, but a guess costs nothing before it is checked
+        tokens = 1.0
+        cost = 1.0
+        while len(guesses) < most and chance * trust > self.check * tokens / cost:
+            token = before[at]
+            guesses.append(token)
+            drawn.append(sample.Choice([token], [1.0]))
+            before.append(token)
+            at += 1
+            chance *= trust
+            tokens += chance
+            cost += self.check
+            if ends.contains(token):
+                break
+        if len(guesses) == 0:
+            self.trust[self.size - 1] = trust + 0.01  # so that it is tried again some time
+
+    def learn(self, was_right: bool):
+        self.guessed += 1
+        if was_right:
+            self.right += 1
+        i = self.size - 1
+        self.trust[i] += 0.1 * ((1.0 if was_right else 0.0) - self.trust[i])
+
+
+## The `size` tokens in front of place `at`, as one number below 2^40.
+def _pattern(tokens: list[i64], at: i64, size: i64) -> i64:
+    out = size
+    for i in range(at - size, at):
+        out = (out * 1000003 + tokens[i]) & 1099511627775
+    return out
 
 
 ## Writes an answer, one token at a time:
@@ -402,19 +521,18 @@ struct Writer:
         if self.at == len(self.ready) and self.last >= 0:
             self.ready = []
             self.at = 0
-            match s.guesser:
-                case Some(g):
-                    self._round(g)
-                case Nothing:
-                    s._step([self.last], True)
-                    s.written_steps += 1
+            if s._guesses():
+                self._round()
+            else:
+                s._step([self.last], True)
+                s.written_steps += 1
         if self.at < len(self.ready):
             self.at += 1
             return self.ready[self.at - 1]
         return self.sampler.pick(s.logits, s.tokens)
 
     ## Several guesses, checked at once. The tokens that are certain then go into `ready`; there is at least one.
-    def _round(self, g: Guesser):
+    def _round(self):
         s = self.session
         before: list[i64] = []
         before.extend(s.tokens)
@@ -423,9 +541,21 @@ struct Writer:
         most = min(_EXACT - 1, self.sampler.options.max_tokens - self.count - 1)
         guesses: list[i64] = []
         drawn: list[sample.Choice] = []
-        g.run(self.sampler, before, min(most, s.cache.room - known), guesses, drawn)
-        if len(guesses) == 0:
-            g.trust = min(1.0, g.trust + 0.01)  # so that it is tried again some time
+        most = min(most, s.cache.room - known)
+        match s.lookup:
+            case Some(l):
+                l.run(s.llm.ends, before, most, guesses, drawn)
+            case Nothing:
+                pass
+        from_text = len(guesses) > 0
+        match s.guesser:
+            case Some(g):
+                if not from_text:
+                    g.run(self.sampler, before, most, guesses, drawn)
+                    if len(guesses) == 0:
+                        g.trust = min(1.0, g.trust + 0.01)  # so that it is tried again some time
+            case Nothing:
+                pass
         s._step_all(self.last, guesses)
         s.written_steps += 1
         while len(before) > known:
@@ -434,7 +564,7 @@ struct Writer:
             token = self.sampler.checked(
                 self.sampler.chances(s.rows[i], before), drawn[i], guesses[i]
             )
-            g.learn(token == guesses[i])
+            self._learn(token == guesses[i], from_text)
             self.ready.append(token)
             if token != guesses[i] or s.llm.ends.contains(token):
                 break
@@ -444,7 +574,25 @@ struct Writer:
             self.ready.append(self.sampler.pick(s.rows[right], before))
         s.logits = s.rows[right]
         s._cut(len(before))
-        g.session._cut(min(len(before), len(g.session.tokens)))
+        match s.guesser:
+            case Some(g):
+                g.session._cut(min(len(before), len(g.session.tokens)))
+            case Nothing:
+                pass
+
+    def _learn(self, was_right: bool, from_text: bool):
+        if from_text:
+            match self.session.lookup:
+                case Some(l):
+                    l.learn(was_right)
+                case Nothing:
+                    pass
+        else:
+            match self.session.guesser:
+                case Some(g):
+                    g.learn(was_right)
+                case Nothing:
+                    pass
 
 
 def _finish(

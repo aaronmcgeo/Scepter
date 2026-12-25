@@ -21,6 +21,7 @@ HELP: list[str] = [
     "  --ctx N                 how many tokens the model remembers (2048)",
     "  --threads N             how many threads it uses (what was measured: docs/tuning.md)",
     "  --draft FILE            a much smaller model with the same vocabulary, which guesses ahead: faster",
+    "  --lookup                guess what follows from where the same words were before: faster when text repeats",
     "  --exit-layer N          take words that are clear after N layers at once: another text, rarely faster",
     "  --exit-sure X           how clear, from 0 to 1 (0.9)",
     "  --temperature X         0 always takes the likeliest token (0.7)",
@@ -89,7 +90,11 @@ def arguments() -> Arguments:
             for line in HELP:
                 print(line)
             env.exit(0)
-        if not found:
+        if args[i] == "--lookup":
+            a.names.append(args[i])
+            a.values.append("yes")
+            i -= 1  # it has no value
+        elif not found:
             a.error = "unknown option " + args[i]
         elif i + 1 == len(args):
             a.error = args[i] + " needs a value"
@@ -123,6 +128,11 @@ def stats(s: llm.Session):
     match s.guesser:
         case Some(g):
             print("guesses", g.guessed, "of which", g.right, "were right")
+        case Nothing:
+            pass
+    match s.lookup:
+        case Some(l):
+            print("guesses", l.guessed, "from the text, of which", l.right, "were right")
         case Nothing:
             pass
     if s.exit_layer > 0:
@@ -226,6 +236,8 @@ def main():
                         problem = e
                     case Ok(small):
                         problem = s.guess_with(small)
+            if a.text("lookup", "") != "" and problem == "":
+                problem = s.guess_from_text()
             if exit_layer > 0 and problem == "":
                 problem = s.exit_early(exit_layer, exit_sure)
             if problem != "":

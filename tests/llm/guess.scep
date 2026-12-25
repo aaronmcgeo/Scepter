@@ -6,13 +6,14 @@
 #     guess drawn <model> <small> <prompts> <draws>    the same with two models: the third token of a text
 #     guess exit <model> <prompts> <count> <layer> <sure>    early exit against the whole model
 #
-# <small> is a model, `self` for the same one, or `thin:<step>:<ends>` for it with fewer layers.
+# <small> is a model, `self` for the same one, or `thin:<step>:<ends>` for it with fewer layers; or `text`, where the text
+# itself guesses; or `text+` and one of the others.
 
 import orb
 from orb import llm
 from orb.llm import sample
 from std import env, fs, time
-from std.string import split, starts_with, to_float, to_int
+from std.string import replace, split, starts_with, to_float, to_int
 
 
 def number(text: str) -> i64:
@@ -81,13 +82,36 @@ def write(s: llm.Session, prompt: list[i64], o: sample.Options) -> list[i64]:
     return out
 
 
-def guessing(m: llm.Llm, small: llm.Llm, room: i64) -> llm.Session:
+def guessing(m: llm.Llm, who: str, room: i64) -> llm.Session:
     s = m.session(room)
-    problem = s.guess_with(small)
+    problem = ""
+    if starts_with(who, "text"):
+        problem = s.guess_from_text()
+    if problem == "" and who != "text":
+        problem = s.guess_with(small_of(m, replace(who, "text+", "")))
     if problem != "":
         print(problem)
         env.exit(1)
     return s
+
+
+## How many guesses there were, how many were right, and how many came from the text.
+def counts(s: llm.Session) -> list[i64]:
+    out = [0, 0, 0]
+    match s.guesser:
+        case Some(g):
+            out[0] += g.guessed
+            out[1] += g.right
+        case Nothing:
+            pass
+    match s.lookup:
+        case Some(l):
+            out[0] += l.guessed
+            out[1] += l.right
+            out[2] += l.guessed
+        case Nothing:
+            pass
+    return out
 
 
 ## Guesses even where they cost more than they bring: a test without guesses proves nothing.
@@ -95,15 +119,23 @@ def force(s: llm.Session):
     match s.guesser:
         case Some(g):
             g.cost = 0.0
+            g.check = 0.0
             g.trust = 1.0
+        case Nothing:
+            pass
+    match s.lookup:
+        case Some(l):
+            l.trust = [1.0, 1.0, 1.0, 1.0]
+            l.sizes = [4, 3, 2, 1]
+            l.check = 0.0
         case Nothing:
             pass
 
 
-def same(m: llm.Llm, small: llm.Llm, all: list[list[i64]], count: i64):
+def same(m: llm.Llm, who: str, all: list[list[i64]], count: i64):
     good = 0
     plain = m.session(2048)
-    s = guessing(m, small, 2048)
+    s = guessing(m, who, 2048)
     for p in all:
         a = write(plain, p, sample.greedy(count))
         force(s)
@@ -116,28 +148,18 @@ def same(m: llm.Llm, small: llm.Llm, all: list[list[i64]], count: i64):
             good += 1
         else:
             print("different:", a, b)
-    match s.guesser:
-        case Some(g):
-            print("same", good, "of", len(all), "guessed", g.guessed, "right", g.right)
-        case Nothing:
-            pass
+    n = counts(s)
+    print("same", good, "of", len(all), "guessed", n[0], "right", n[1], "from-text", n[2])
 
 
-def speed(m: llm.Llm, small: llm.Llm, all: list[list[i64]], count: i64, temperature: f64):
+def speed(m: llm.Llm, who: str, all: list[list[i64]], count: i64, temperature: f64):
     o = sample.Options(temperature=temperature, max_tokens=count, seed=1)
     plain = m.session(2048)
-    s = guessing(m, small, 2048)
+    s = guessing(m, who, 2048)
     for i in range(len(all)):
         ms: list[f64] = [0.0, 0.0]
-        guessed = 0
-        right = 0
+        n = counts(s)
         steps = s.written_steps
-        match s.guesser:
-            case Some(g):
-                guessed = g.guessed
-                right = g.right
-            case Nothing:
-                pass
         for k in [i % 2, 1 - i % 2]:  # taking turns
             if k == 0:
                 before = plain.written_ms
@@ -147,13 +169,8 @@ def speed(m: llm.Llm, small: llm.Llm, all: list[list[i64]], count: i64, temperat
                 before = s.written_ms
                 write(s, all[i], o)
                 ms[1] = s.written_ms - before
-        match s.guesser:
-            case Some(g):
-                guessed = g.guessed - guessed
-                right = g.right - right
-            case Nothing:
-                pass
-        print(count, ms[0], ms[1], guessed, right, s.written_steps - steps)
+        now = counts(s)
+        print(count, ms[0], ms[1], now[0] - n[0], now[1] - n[1], s.written_steps - steps)
     print("memory", env.peak_memory() // 1000000)
 
 
@@ -170,9 +187,9 @@ def rule(draws: i64):
     print(count)
 
 
-def drawn(m: llm.Llm, small: llm.Llm, prompt: list[i64], draws: i64):
-    plain = m.session(256)
-    s = guessing(m, small, 256)
+def drawn(m: llm.Llm, who: str, prompt: list[i64], draws: i64):
+    plain = m.session(512)
+    s = guessing(m, who, 512)
     for session in [plain, s]:
         count: dict[i64, i64] = dict()
         for i in range(draws):
@@ -183,11 +200,8 @@ def drawn(m: llm.Llm, small: llm.Llm, prompt: list[i64], draws: i64):
         for t in count:
             print(t, count[t])
         print("-")
-    match s.guesser:
-        case Some(g):
-            print("guessed", g.guessed, "right", g.right)
-        case Nothing:
-            pass
+    n = counts(s)
+    print("guessed", n[0], "right", n[1])
 
 
 def exits(m: llm.Llm, all: list[list[i64]], count: i64, layer: i64, sure: f64):
@@ -230,11 +244,10 @@ def main():
     if a[0] == "exit":
         exits(m, prompts(a[2]), number(a[3]), number(a[4]), decimal(a[5]))
         return
-    small = small_of(m, a[2])
     all = prompts(a[3])
     if a[0] == "same":
-        same(m, small, all, number(a[4]))
+        same(m, a[2], all, number(a[4]))
     elif a[0] == "speed":
-        speed(m, small, all, number(a[4]), decimal(a[5]))
+        speed(m, a[2], all, number(a[4]), decimal(a[5]))
     else:
-        drawn(m, small, all[0], number(a[4]))
+        drawn(m, a[2], all[0], number(a[4]))
