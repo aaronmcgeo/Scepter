@@ -9,9 +9,11 @@ Started 2026-12-24. Rules: CLAUDE.md "Working mode: autonomous (Phase 5)".
 
 ## Resume point of Phase 5
 
-**Now:** M5 (speed for each processor) is committed and pushed (2026-12-25): docs/tuning.md, docs/study/phase5-M5.md.
-**Next:** CI of M5 green (new: the job "kernels for every processor", and the ARM job with both ARM levels), a snapshot, then M6 (speculative
-decoding, early exit).
+**Now:** M5 (speed for each processor) is committed and pushed (2026-12-25, 5bb8c6d). CI: 8 of 10 jobs green; the new job ran the AVX-512 kernels on a real
+Xeon 6975P, all suites right. Two fail: release builds with gcc on Ubuntu (hardened `printf` in a function without AVX), and the ARM job, whose
+first step expected `sdot` from a machine that clang does not know.
+Both are fixed and pushed.
+**Next:** CI of that fix green; M6 (speculative decoding, early exit) is being written meanwhile. New models for it: smollm2-360m-gguf, qwen2.5-1.5b-gguf.
 **Tools for later:** Intel's emulator is `D:/DevCache/sde/sde.exe` (SCEPTER_SDE; it does not start from a path with a space). `python -m ziglang cc
 -target x86_64-linux-gnu` (or `aarch64-macos`) in `.venv` compiles the runtime for systems that are not here: do it before a push.
 **Snapshot:** `D:\Aaron\T3 Code\Scepter-snapshots\P5-M5-20261225-0100` (before M5).

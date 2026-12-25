@@ -31,9 +31,8 @@ stops at once with [E0512](syntax-spec-v0.md) and says so, instead of crashing.
   `scepter: avx2-vnni kernels on 12th Gen Intel(R) Core(TM) i3-1215U; settings from tune.json: ...`. In a program, `std.env.kernels()` and
   `std.env.processor()` say the same, and so does `/stats` in the chat.
 
-**Tested on:** `plain` to `avx2-vnni` on an i3-1215U, `neon-dotprod` and `neon` on the ARM machine of the CI, and
-`avx512-vnni` on Intel's emulator. The emulator says that the results are right and says nothing about speed: **how fast the
-AVX-512 kernels are was never measured.**
+**Tested on:** `plain` to `avx2-vnni` on an i3-1215U, and all five levels for x86-64 on a Xeon 6975P (a machine of the CI) and on Intel's emulator. The ARM
+levels run on the ARM machine of the CI. **How fast the AVX-512 kernels are was never measured.**
 
 ## Settings
 

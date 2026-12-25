@@ -24,8 +24,8 @@ All notable changes to Scepter. Versions follow [Semantic Versioning](https://se
   Q4_1, on processors with AVX2 (faster with VNNI) and ARM. The perplexity is within 0.1% of llama.cpp's for three models.
   `python tasks.py perplexity`.
 - **Programs for every processor** (docs/tuning.md): `--portable` builds one program with kernels for plain x86-64, SSE4.2, AVX2, AVX2 with
-  VNNI and AVX-512, or for ARM with and without `sdot`, and the best are chosen when it starts. The AVX-512 ones are tested on
-  an emulator and their speed is not measured.
+  VNNI and AVX-512, or for ARM with and without `sdot`, and the best are chosen when it starts. The AVX-512 ones give
+  the right results on a Xeon; their speed is not measured.
 - A program that needs instructions which the processor does not have says so (E0512) instead of crashing.
 - **`scepter tune`** finds the fastest block sizes and numbers of threads for a processor. The first language model that is
   opened does it too, once, in 3 to 4 seconds. No setting changes a result.

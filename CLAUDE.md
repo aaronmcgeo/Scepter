@@ -149,6 +149,8 @@ normal mode".
 - Two things that CI finds can be tried here before a push: undefined behaviour in C (clang, `SCEPTER_BACKEND=c`,
   `SCEPTER_CFLAGS="-fsanitize=undefined -fsanitize-trap=undefined"`; a program that does it stops with exit code 3221225501), and
   the gcc of the Windows runner (`..\scepter-tools\gcc-15.2\mingw64\bin` in front of PATH, `SCEPTER_CC=gcc`).
+- gcc on Ubuntu checks `printf`, `memcpy` and others by itself, which gcc on Windows does not. To try that here: gcc 15 with
+  `SCEPTER_CFLAGS="-D_FORTIFY_SOURCE=2"` and `--release`. Linux and macOS code compiles with `python -m ziglang cc -target ...` in `.venv`.
 - CI lints with the newest Rust, the laptop with an older one. To try the newest: `rustup toolchain install <version>-x86_64-pc-windows-gnu --profile
   minimal -c clippy`, then `cargo +<version>-x86_64-pc-windows-gnu clippy --workspace --all-targets -- -D warnings` with gcc 15 in front of PATH and
   its own CARGO_TARGET_DIR (with the old gcc its programs crash).
