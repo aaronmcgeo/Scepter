@@ -125,6 +125,7 @@ def check(seed: int, tmp: Path, backend: list[str]) -> str:
         got = run([str(EXE), "run", str(path), *mode, *backend], env)
         if got != want:
             keep = ROOT / ".scepter-build" / path.name
+            keep.parent.mkdir(exist_ok=True)
             keep.write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
             return f"seed {seed} {' '.join(mode)}: see {keep}\n  want {want}\n  got  {got}"
     return ""
