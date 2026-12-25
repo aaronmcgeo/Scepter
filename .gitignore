@@ -21,7 +21,14 @@ desktop.ini
 
 # Secrets and local settings
 .env*
-.claude/settings.local.json
+
+# Internal working files: kept on disk, not in the repository
+/.claude/
+/CLAUDE.md
+/PROGRESS.md
+/docs/audit-*.md
+/docs/study/
+/docs/ideas.md
 
 .scepter-build/
 

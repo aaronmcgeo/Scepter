@@ -9,4 +9,4 @@ Scepter's real lexer will. A parser can then treat a block like `{ ... }` in C.
 
 **Done when:** every test passes, with none skipped.
 
-**Status:** a reference solution is in place and every test passes (written in autonomous mode, see CLAUDE.md). Read `STUDY.md` for how it works and 3 changes to try. To practise from scratch, replace the function bodies with `TODO(human)` stubs in a scratch copy and use the tests as the spec.
+**Status:** a reference solution is in place and every test passes (written in autonomous mode). Read `STUDY.md` for how it works and 3 changes to try. To practise from scratch, replace the function bodies with `TODO(human)` stubs in a scratch copy and use the tests as the spec.

@@ -1,7 +1,7 @@
 # Learning exercises (Phase 0)
 
 The tests are the spec. The indent lexer, both calculators and micrograd have reference solutions
-with a `STUDY.md` each (autonomous mode, see CLAUDE.md). pylox is still yours: follow the book.
+with a `STUDY.md` each (written in autonomous mode). pylox is still yours: follow the book.
 Unimplemented Python code shows as **skipped**.
 
 | Exercise | Study guide | Book | Run its tests |
@@ -12,6 +12,6 @@ Unimplemented Python code shows as **skipped**.
 | [lox](lox/) | Module 2 | *Crafting Interpreters* part 2, ch. 4 to 13 | `python tasks.py lox --upto 13` |
 | [micrograd](micrograd/) | Module 4 | – | `.venv\Scripts\python.exe -m pytest learning/micrograd` |
 
-Order: indent-lexer → calculator/python → lox → micrograd → calculator/rust (see PROGRESS.md).
+Order: indent-lexer → calculator/python → lox → micrograd → calculator/rust.
 
 Everything at once: `python tasks.py test`.

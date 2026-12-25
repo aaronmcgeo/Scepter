@@ -194,7 +194,7 @@ The Stage 0 compiler: Scepter v0 programs compile to native executables through 
 - 75 conformance programs (`tests/conformance/`), a 348-program corpus from the prototype's tests,
   and differential testers that compare the compiler with the prototype (`tools/`).
 - Benchmarks against hand-written C (`bench/`, results in `bench/RESULTS.md`).
-- Docs: docs/compiler-architecture.md, docs/phase2-report.md, docs/study/phase2-M1..M7.md.
+- Docs: docs/compiler-architecture.md, docs/phase2-report.md.
 
 ### Changed (language, in the spec, the prototype and the compiler together)
 

@@ -1,5 +1,5 @@
-"""Race the last release against the working tree, on every benchmark (the performance rule of
-CLAUDE.md): `python tasks.py bench-compare`.
+"""Race the last release against the working tree, on every benchmark, before every
+release: `python tasks.py bench-compare`.
 
     python bench/compare.py [--base v0.3.0] [--threads 4,6,8] [--rounds 4] [--record NAME]
                             [--only orb|c]

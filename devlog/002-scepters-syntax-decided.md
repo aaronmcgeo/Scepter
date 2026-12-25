@@ -5,7 +5,7 @@ phase: 1
 draft: true
 ---
 
-<!-- DRAFT written by Claude in autonomous mode, from the repo (git log, PROGRESS.md,
+<!-- DRAFT written by Claude in autonomous mode, from the repo (git log,
 docs/decisions.md). Every fact below was checked against the repo on 2026-12-21. Edit it in your
 own voice before publishing; nothing here is published. -->
 

@@ -7,7 +7,7 @@ language server and an extension for VS Code. Release v0.4.0.
 
 | Criterion | State |
 | --- | --- |
-| Gate: v0.3.0 released, CI green, audit (docs/audit-phase4.md) | ✅ |
+| Gate: v0.3.0 released, CI green, audit | ✅ |
 | SIMD `vec` extended: whole numbers, `fma`, comparisons, `select` | ✅ AVX2 here; NEON is left to clang and was **not tried on ARM** |
 | Aliasing proofs, with a loop that vectorizes because of them | ✅ they are from v0.3.0; new are the evidence (docs/simd.md) and a negative test |
 | Every row faster than PyTorch on the CPU | ✅ with 4 and 6 threads; ❌ with 8 for the two smallest products (see Speed) |
