@@ -80,9 +80,13 @@ Build modes are only `-D` flags on the same C file: debug (default), `--release`
 
 Programs with tensors are also linked with the files of `runtime/tensor/` and with `kernels.c`, the program's own fused loops.
 They are always optimized, take no part in link-time optimization, and each is compiled once and kept in
-`.scepter-build/rt-<hash>/`; several are compiled at the same time. With `--portable` the files with kernels (`sct_kernels.c`,
+`rt-<hash>/` in the cache; several are compiled at the same time. With `--portable` the files with kernels (`sct_kernels.c`,
 `sct_quant.c`, `kernels.c`) are compiled once for each level of processors, with `-DSCT_LEVEL=<name>` as an ending on every
 name (`sct_level.h`); `sct_dispatch.c` chooses when the program starts. docs/tuning.md.
+
+The cache (`cache.rs`) is one folder for the user: `%LOCALAPPDATA%\scepter\cache` on Windows, `~/.cache/scepter` elsewhere (or below `XDG_CACHE_HOME`).
+`SCEPTER_CACHE` chooses another one. It can be deleted at any time. What was not used for 30 days goes by itself, and the oldest too when it is
+larger than 500 MB (`SCEPTER_CACHE_MB`).
 
 ## Memory
 

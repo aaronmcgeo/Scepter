@@ -145,7 +145,7 @@ which is less than a tenth of a second here.
 
 ### Cache
 
-The compiled shaders are kept in `.scepter-build/gpu/`, one file per GPU and driver version. The first run of a
+The compiled shaders are kept in the folder `gpu` of the [cache](compiler-architecture.md), one file per GPU and driver version. The first run of a
 program takes longer; delete the folder whenever you like.
 
 ## Tests

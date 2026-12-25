@@ -108,3 +108,41 @@ processors, from a Pentium 4 to a Sapphire Rapids, and has to choose the right k
 
 For your own experiments: `SCEPTER_PORTABLE=1` makes every build portable, and `SCEPTER_RUN_WITH="<sde> -hsw --"` puts something in front of
 every program that `scepter run` starts.
+
+## Evolution: a kernel for this very processor
+
+`scepter tune` only turns the knobs of the kernels. This also changes the kernel itself:
+
+```sh
+scepter tune --evolve matmul                 # three minutes
+scepter tune --evolve matmul --seconds 900   # longer finds more
+scepter tune --evolve none                   # forget it
+```
+
+It breeds variants of the matrix product. Each has six genes: how many rows (`MR`) and vectors (`WIDE`) the innermost loop computes, how many steps are unrolled
+(`STEPS`), and the sizes of the blocks (`depth`, `rows`, `columns`). The fastest ones are mixed and changed, and the children are measured.
+
+**A variant that is only fast cannot win.** Each one first computes five products, which are compared with a plain loop, number by number, and with those of the
+normal kernel, bit by bit. At the end the best three run against the normal kernel, 9 turns each. Only a winner that is at least 3% faster is kept. Then every
+build on this computer uses it, except for `--portable`. It is kept in the [cache](compiler-architecture.md), in `evolved-kernels.txt`.
+
+15 minutes on the i3-1215U (2026-12-26): 620 variants, none of them wrong, and this final:
+
+| | GFLOP/s | |
+| --- | --- | --- |
+| the normal kernel (6 rows, 2 vectors) | 327 | |
+| **4 rows, 2 vectors, 2 steps, depth 256, rows 3, columns 64** | **357** | **1.09x** |
+| 4 rows, 2 vectors, 4 steps, depth 256, rows 4, columns 192 | 357 | 1.09x |
+| 4 rows, 2 vectors, 1 step, depth 128, rows 3, columns 64 | 355 | 1.09x |
+
+What that means for programs (`bench/phase4`, medians of 72 runs, taking turns):
+
+| | 4 threads | 8 threads |
+| --- | --- | --- |
+| products of 256, 512, 1,024 numbers | 1.43x, 1.13x, 1.08x | 1.01x, 0.98x, 1.06x |
+| a small network, training and using | 0.96x, 0.96x | 1.04x, 1.15x |
+| a GPT, training | 1.03x | 1.03x |
+| a GPT, using | 1.10x | 1.07x |
+
+Textbooks compute as many rows as there are registers for, which is 6. This processor has two fast cores and four slow ones, and the slow ones seem to prefer 4;
+that is a guess, the search does not say why. The normal kernel stays as it is, because one processor is no proof for the others.

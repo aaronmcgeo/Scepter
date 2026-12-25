@@ -37,6 +37,12 @@ All notable changes to Scepter. Versions follow [Semantic Versioning](https://se
 - **Models of which only a part is computed** (docs/llm/sparse.md): mixtures of experts (Granite 3.1 1B-A400M), and models whose neurons are mostly
   silent (ProSparse-MiniCPM-1B). Writing is 2.9 times as fast as with all experts, and 1.3 to 1.4 times as fast as with all
   neurons. With the experts, Scepter reads a prompt 2.1 to 2.6 times as fast as llama.cpp and writes 6% slower.
+- **Guesses from the text itself** (docs/llm/speculative.md): `Session.guess_from_text`, and `--lookup` in the chat. Without a second model, with exactly the same
+  text at temperature 0. Llama 3.2 1B writes summaries 1.3 times as fast; SmolLM2 1.7B and Qwen2.5 1.5B return changed code 1.8 to 1.9 times as fast.
+- **Profiles** (docs/profiles.md): `--profile` and `--use-profile`. The tokenizer became 9% faster, tight loops stay as they are.
+- **`scepter tune --evolve matmul`** (docs/tuning.md) breeds a matrix kernel for this computer. Every variant has to give the right numbers, and the same bits as
+  the normal kernel. On an i3-1215U it found one that is 9% faster.
+- Builds are kept in one folder for the user, which tidies itself, and no longer in `.scepter-build` next to each program (docs/compiler-architecture.md).
 - Tokenizers of the GPT-2 and SentencePiece kinds; the chat formats of Granite and MiniCPM; GGUF files whose tensors all have four dimensions.
 - Early exit (docs/llm/early-exit.md), off by default: `Session.exit_early`. It changes the text, and is not worth it with the models tried.
 

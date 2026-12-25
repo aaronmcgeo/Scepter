@@ -4,6 +4,13 @@ Newest first. Add rows with `/decision`.
 
 | Date | Decision | Reason |
 | --- | --- | --- |
+| 2026-12-26 | Finished builds are kept in one folder for the user, not in `.scepter-build` next to each program; what is not used for 30 days goes, and the oldest above 500 MB | Asked for by Aaron: a program should leave nothing behind in the folder of the user; autonomous default |
+| 2026-12-26 | Guesses from the text itself (`--lookup`) are a choice, like `--draft`, and not on by default | They change no word, but for some answers they cost a few percent. Asked for by Aaron; autonomous default |
+| 2026-12-26 | They look at the last four, three or two tokens | Simulated on 36 answers of Llama 3.2 1B with the measured cost of a check: longer patterns bring nothing, and one token alone costs more than it brings; autonomous default |
+| 2026-12-26 | Profiles use counters of our own, not clang's | Clang needs a library that MinGW does not have, and these also work with the C back end and name functions of Scepter; autonomous default |
+| 2026-12-26 | With a profile, LLVM is not told how often functions are called that call themselves, or that call such a one | Otherwise it inlines less of the recursion: `fib` was 14% slower; autonomous default |
+| 2026-12-26 | `scepter tune --evolve` only takes a winner that gives the same bits as the normal kernel and is at least 3% faster in a final of 9 turns | Search finds lucky measurements too; the final sorts them out; autonomous default |
+| 2026-12-26 | The normal matrix kernel stays 6 x 16, although 4 x 16 was 9% faster on an i3-1215U | One processor is no proof for all others; whoever wants the best for his own runs the search; autonomous default |
 | 2026-12-25 | Active neurons are found exactly, from the gate. No predictor | Measured for ProSparse-MiniCPM-1B: a linear predictor misses 1 of 14 active neurons and still computes 1.5 to 5 times as many; autonomous default |
 | 2026-12-25 | The matrix `down` of a sparse model is turned round when a file is opened, in q8_0 (bf16 and f32 stay as they are) | Then a neuron is one row. With bf16 the sparse way is the same arithmetic as the reference, which makes it testable; autonomous default |
 | 2026-12-25 | Sums of neurons are added in ranges of 256, in a fixed order | The bits depend neither on the threads nor on how many tokens there are, so guessing ahead stays exact; autonomous default |

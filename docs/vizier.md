@@ -7,6 +7,7 @@ It reads and writes SIR, the compiler's intermediate form (`--dump-sir` prints i
 | --- | --- | --- | --- |
 | 1 | simplify | `simplify.rs` | computes constants, joins blocks, removes dead code |
 | 2 | grad | `ad.rs`, `ad/rules.rs` | writes the functions that `grad` asks for (docs/grad.md) |
+| | profile | `profile.rs` | gives every block a counter, and reads what was counted the last time ([profiles.md](profiles.md)) |
 | 3 | inline | `inline.rs` | puts short tensor functions into their callers, empties unused library functions |
 | 4 | fuse | `fuse.rs` | joins tensor operations into kernels |
 | 5 | reference counting | `rc.rs`, `rc_opt.rs` | counts references, then removes most counting (docs/memory-model.md) |

@@ -26,6 +26,7 @@ The network, the tokenizer, the sampling and the reading of the files are writte
 | `--ctx N` | how many tokens the model remembers (2048) |
 | `--threads N` | how many threads it uses, for everything (otherwise what was [measured](../tuning.md) when a model was opened for the first time) |
 | `--draft FILE` | a much smaller model with the same vocabulary [guesses ahead](speculative.md): the same text, faster |
+| `--lookup` | guesses what follows from where the same words [were before](speculative.md#without-a-second-model-the-text-itself): the same text, faster when it repeats itself |
 | `--exit-layer N --exit-sure X` | [early exit](early-exit.md): another text, rarely faster |
 | `--temperature --top-k --top-p --min-p --repeat-penalty --seed` | [sampling.md](sampling.md) |
 
