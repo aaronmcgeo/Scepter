@@ -211,6 +211,31 @@ jobs:
           python tools/download_models.py
       - run: python tasks.py llm-test
 
+  # One program with kernels for every kind of x86 processor, and the test suites with each of them that this machine
+  # can run. Some of these machines have AVX-512, others do not: the first step says which one it was.
+  levels:
+    name: kernels for every processor (ubuntu-latest)
+    runs-on: ubuntu-latest
+    env:
+      SCEPTER_CC: clang
+    steps:
+      - run: grep -m1 "model name" /proc/cpuinfo; grep -m1 -o "avx512_vnni\|avx_vnni" /proc/cpuinfo || true
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y lld
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: |
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -r requirements-dev.txt
+      - run: python tasks.py tune-test --suites
+      - name: The same program compiled by gcc
+        run: python tools/tune_test.py --only levels
+        env:
+          SCEPTER_CC: gcc
+
   # The kernels for ARM processors (NEON), on a real one: there is none in the house.
   arm:
     name: ARM (ubuntu-24.04-arm)
@@ -234,6 +259,8 @@ jobs:
           python -m pip install gguf numpy safetensors tokenizers==0.23.3
           python tools/llm_test.py --only small
           python tools/llm_test.py --only tiny --fuzz 200
+      - name: With and without the instruction for products of 8 bits; measured settings
+        run: python tools/tune_test.py --suites
 
   # Compiled programs under AddressSanitizer, LeakSanitizer and UndefinedBehaviorSanitizer (Linux,
   # clang). SCT_NO_POOL turns off the free lists so every object goes back to malloc/free, where

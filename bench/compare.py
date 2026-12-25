@@ -36,6 +36,7 @@ from pathlib import Path
 
 BENCH = Path(__file__).resolve().parent
 ROOT = BENCH.parent
+os.environ.setdefault("SCEPTER_TUNE", "off")  # the settings that everybody starts with
 sys.path[:0] = [str(BENCH), str(BENCH / "phase4")]
 from ab import alone  # noqa: E402
 from run import compile_works, compiled, pytorch, show  # noqa: E402

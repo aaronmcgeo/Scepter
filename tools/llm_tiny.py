@@ -197,6 +197,14 @@ class Tiny:
 Change = Callable[[dict[str, np.ndarray]], None]
 
 
+def make(folder: Path) -> None:
+    """One very small model in `folder`."""
+    tokenizer = llm_tokens.small_tokenizer("llama-bpe", llm_tokens.texts()[:500])
+    j = json.loads(tokenizer)
+    vocab = len(set(j["model"]["vocab"].values()) | {a["id"] for a in j["added_tokens"]})
+    Tiny("llama", vocab, 1).save(folder, tokenizer, "llama-bpe")
+
+
 def test(tmp: Path, count: int, seed: int, damage: Callable[[bytes, random.Random], bytes]) -> None:
     exe = build("run", False)
     cases = llm_tokens.texts()[:500]

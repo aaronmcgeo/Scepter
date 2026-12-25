@@ -8,6 +8,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 MODELS = Path(os.environ.get("SCEPTER_MODELS", ROOT.parent / "scepter-models"))
+# Tests and races use the settings that everybody starts with, and leave the file of the user
+# alone (docs/tuning.md).
+os.environ.setdefault("SCEPTER_TUNE", "off")
 EXE = ".exe" if os.name == "nt" else ""
 failed: list[str] = []
 
@@ -29,7 +32,7 @@ def build(name: str, release: bool, folder: str = "tests/llm") -> Path:
 
 def run(exe: Path, *args: object, timeout: float = 600, typed: str = "") -> str:
     """What it prints. `typed`: what somebody types."""
-    cmd = [str(exe), *map(str, args)]
+    cmd = [*os.environ.get("SCEPTER_RUN_WITH", "").split(), str(exe), *map(str, args)]
     r = subprocess.run(cmd, input=typed.encode(), capture_output=True, timeout=timeout, cwd=ROOT)
     out = r.stdout.decode("utf-8", "replace") + r.stderr.decode("utf-8", "replace")
     if r.returncode != 0:

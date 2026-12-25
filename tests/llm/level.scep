@@ -1,0 +1,13 @@
+# Which kernels this program uses, and whether they multiply right (tools/tune_test.py).
+
+import orb
+from std import env
+
+
+def main():
+    a = orb.arange(70 * 90).to_f32().reshape(70, 90) / 100.0
+    c = (a @ a.transpose(0, 1))[69][69].item()
+    want = 0.0
+    for i in range(69 * 90, 70 * 90):
+        want += f64(i) / 100.0 * (f64(i) / 100.0)
+    print(env.kernels(), "ok" if abs(f64(c) - want) < want * 1e-5 else "wrong")

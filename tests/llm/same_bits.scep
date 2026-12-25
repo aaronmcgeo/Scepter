@@ -1,0 +1,60 @@
+# Prints every number of many kinds of tensor work, for tools/tune_test.py: with other block sizes, thresholds and numbers
+# of threads the text has to stay the same, down to the last digit.
+#
+#     same_bits <file.gguf>     the file of tools/llm_test.py with a matrix of every format
+
+import orb
+from orb import nn
+from orb.io import gguf
+from std import env
+
+
+def show(name: str, x: Tensor[f32, *S]):
+    print(name, x.reshape(x.numel()).tolist())
+
+
+def sizes(m: i64, k: i64, n: i64):
+    a = orb.randn(m, m, k)
+    b = orb.randn(n, k, n)
+    show("product " + str(m) + " " + str(k) + " " + str(n), a @ b)
+
+
+def loss(m: nn.CausalSelfAttention, x: Tensor[f32, ?, ?, ?]) -> Tensor[f32]:
+    y = m.forward(x)
+    return (y * y).mean()
+
+
+def packed(path: str):
+    match gguf.read(path):
+        case Err(e):
+            print(e)
+        case Ok(g):
+            for t in g.tensors:
+                if len(t.shape) != 2:
+                    continue
+                w = g.tensor(t.name)
+                for rows in [1, 2, 5, 13, 40]:
+                    x = orb.randn(rows, rows, t.shape[1])
+                    show(t.name + " " + str(rows), orb._project(x, w, orb.zeros(0)))
+
+
+def main():
+    # Depths around the sizes of a block, and widths that leave a rest.
+    sizes(7, 1000, 33)
+    sizes(50, 385, 100)
+    sizes(49, 2100, 17)
+    sizes(3, 500, 700)
+    sizes(120, 64, 95)
+    x = orb.randn(5, 6, 70, 48)
+    m = nn.causal_self_attention(48, 4, 1)
+    show("attention", m.forward(x))
+    r = value_and_grad(loss)(m, x)
+    for g in orb.parameters(r.grad):
+        show("gradient", g)
+    print("loss", r.value.item(), (x * 1.5 + 2.0).sum().item(), orb.exp(x).mean(2).sum().item())
+    many = orb.randn(7, 300, 401)
+    show("elementwise", orb.gelu(many * 0.5) + many)
+    show("reduced", many.sum(0))
+    d = many.to_f64()
+    print("f64", (d @ d.transpose(0, 1)).flatten().tolist())
+    packed(env.args()[0])

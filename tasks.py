@@ -116,6 +116,14 @@ def llm_test(args: list[str]) -> None:
     run(py(), str(ROOT / "tools" / "llm_test.py"), *args)
 
 
+def tune_test(args: list[str]) -> None:
+    """Kernels for every kind of processor, and measured settings: they change no result. With
+    Intel's emulator (SCEPTER_SDE=path of sde.exe) also for processors that are not there. --suites:
+    the large test suites on every level."""
+    run("cargo", "build", "-p", "scepter-driver")
+    run(py(), str(ROOT / "tools" / "tune_test.py"), *args)
+
+
 def perplexity(args: list[str]) -> None:
     run("cargo", "build", "-p", "scepter-driver")
     run(py(), str(ROOT / "tools" / "llm_perplexity.py"), *args)
@@ -136,6 +144,7 @@ def check(args: list[str]) -> None:
         return
     orb_test(args)
     llm_test([])
+    tune_test([])
     proto_test(args)
     examples([])  # all 20 examples pass since the type checker (M5)
     conformance([])  # the Rust compiler against the prototype (Phase 2)
@@ -309,6 +318,7 @@ TASKS: dict[str, tuple[Callable[[list[str]], None], str]] = {
     ),
     "memory": (memory, "RC fuzzing: random programs must be leak-free and match the prototype"),
     "perplexity": (perplexity, "how well quantized models predict a text, against llama.cpp"),
+    "tune-test": (tune_test, "kernels for every kind of processor, and measured settings"),
     "llm-test": (
         llm_test,
         "model files and language models (--only small|fuzz|tokens|tiny|real|model)",

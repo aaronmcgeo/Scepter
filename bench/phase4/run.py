@@ -24,6 +24,7 @@ from ab import alone
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
+os.environ.setdefault("SCEPTER_TUNE", "off")  # the settings that everybody starts with
 EXE = ROOT / "target" / "debug" / ("scepter.exe" if os.name == "nt" else "scepter")
 Times = dict[str, list[float]]
 

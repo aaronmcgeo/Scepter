@@ -1,6 +1,7 @@
 # How fast a model reads and writes:
 #     speed <model> <threads> <tokens to read> <tokens to write> <rounds> [<threads for writing>]
 #
+# With 0 threads the model decides, as in every other program.
 # Prints for every round: milliseconds for reading, tokens per second for reading and for writing. The first round
 # also loads the pages of the file; the line before says how long opening the model took.
 
@@ -26,8 +27,9 @@ def main():
         case Ok(m):
             print("open", watch.elapsed_ms())
             m.ends.clear()
-            m.read_threads = number(1)
-            m.write_threads = number(5) if len(env.args()) > 5 else number(1)
+            if number(1) > 0:
+                m.read_threads = number(1)
+                m.write_threads = number(5) if len(env.args()) > 5 else number(1)
             s = m.session(number(2) + number(3) + 1)
             for round in range(number(4)):
                 tokens: list[i64] = []

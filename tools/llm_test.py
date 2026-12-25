@@ -114,11 +114,9 @@ def small_gguf(path: Path, seed: int = 1) -> None:
     w.close()
 
 
-def products(exe: Path, tmp: Path) -> None:
-    """x @ w^T + bias with weights of every format as they are in the file: against w as f32, and
-    the fast kernels against the plain ones."""
+def product_file(path: Path) -> None:
+    """Matrices of every format, with row lengths that fit the kernels and others."""
     rng = np.random.default_rng(3)
-    path = tmp / "products.gguf"
     w = gguf.GGUFWriter(path, "llama")
     for rows, row in ((201, 512), (3, 256), (33, 576), (100, 77), (17, 1300)):
         plain = rng.normal(size=(rows, row))
@@ -137,6 +135,13 @@ def products(exe: Path, tmp: Path) -> None:
     w.write_kv_data_to_file()
     w.write_tensors_to_file()
     w.close()
+
+
+def products(exe: Path, tmp: Path) -> None:
+    """x @ w^T + bias with weights of every format as they are in the file: against w as f32, and
+    the fast kernels against the plain ones."""
+    path = tmp / "products.gguf"
+    product_file(path)
     fast, slow = tmp / "fast.safetensors", tmp / "plain.safetensors"
     lines = [line.split(" ") for line in run(exe, "project", path, fast).splitlines()]
     os.environ["SCEPTER_TENSOR"] = "reference"

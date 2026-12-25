@@ -30,6 +30,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+os.environ.setdefault("SCEPTER_TUNE", "off")  # the settings that everybody starts with
 BENCH = ROOT / "bench"
 BUILD = BENCH / "build"
 EXE_SUFFIX = ".exe" if os.name == "nt" else ""
