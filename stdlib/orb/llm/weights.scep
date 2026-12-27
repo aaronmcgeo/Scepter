@@ -282,14 +282,18 @@ def size(files: Files, c: config.LlmConfig) -> list[i64]:
     return [bytes, numbers, some_bytes, some_numbers]
 
 
-## Loads the file into memory now, on all threads. Otherwise the first question would do it, piece by piece.
-def touch(files: Files):
+## Loads the weights into memory now, on all threads. Otherwise the first question would do it, piece by piece. If the table
+## of the tokens is not also the last matrix, only a row of it is needed for each token: it stays in the file.
+def touch(files: Files, c: config.LlmConfig):
     match files:
         case OfGguf(g):
-            orb._touch(g.file)
+            for t in g.tensors:
+                if c.tied or t.name != "token_embd.weight":
+                    orb._touch(g.tensor(t.name))
         case OfSafetensors(w):
-            for file in w.files:
-                orb._touch(file)
+            for t in w.tensors:
+                if c.tied or t.name != "model.embed_tokens.weight":
+                    orb._touch(w.tensor(t.name))
 
 
 ## How fast every pair of numbers of a head turns. GGUF files of Llama 3 say how much slower each pair is, instead of

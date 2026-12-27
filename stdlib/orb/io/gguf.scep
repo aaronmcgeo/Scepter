@@ -29,6 +29,20 @@ struct Items:
     at: i64
 
 
+## The strings of a list, one after the other, while `left` is above 0.
+struct Texts:
+    file: Tensor[packed, ?]
+    at: i64
+    left: i64
+
+    def next(self) -> str:
+        n = orb._int_at(self.file, self.at, 8, False)
+        text = orb._text_at(self.file, self.at + 8, n)
+        self.at += 8 + n
+        self.left -= 1
+        return text
+
+
 struct TensorInfo:
     name: str
     shape: list[i64]  # as in PyTorch: the last dimension is the one whose items are next to each other
@@ -112,14 +126,15 @@ struct Gguf:
     ## A list of strings, or an empty list.
     def texts(self, key: str) -> list[str]:
         out: list[str] = []
-        a = self._items(key)
-        if a.kind == 8:
-            at = a.at
-            for _ in range(a.count):
-                n = orb._int_at(self.file, at, 8, False)
-                out.append(orb._text_at(self.file, at + 8, n))
-                at += 8 + n
+        each = self.texts_one_by_one(key)
+        while each.left > 0:
+            out.append(each.next())
         return out
+
+    ## The same without having all of them in memory: a tokenizer has 280,000 merges.
+    def texts_one_by_one(self, key: str) -> Texts:
+        a = self._items(key)
+        return Texts(self.file, a.at, a.count if a.kind == 8 else 0)
 
     ## A list of whole numbers, or an empty list.
     def ints(self, key: str) -> list[i64]:

@@ -43,14 +43,22 @@ struct Llm:
     neuron_weights: i64 = 0
 
     ## What it costs to check one more token in a step, as a part of the step. The weights are read once for all tokens, so
-    ## it is little, but every token chooses experts of its own. (Measured: about 0.3, and 0.5 with 8 of 32 experts. A little
-    ## less is better, because a guess that is tried also teaches how good guesses are.)
+    ## a step for one takes as long as the memory needs for them, and each further token only what the processor needs to
+    ## compute it: 0.12 on a laptop with fast instructions for 8 bits, 0.6 on an old server without them. What both can do
+    ## was measured once (docs/tuning.md); 0.15 without that. Every token chooses experts of its own, so some of these are read
+    ## for it alone.
     def check_cost(self) -> f64:
         c = self.config
+        memory = __setting("memory")
+        peak = __setting("peak")
+        cost = 0.15
+        if memory > 0.0 and peak > 0.0 and self.weights > 0:
+            compute = 2.0 * f64(self.weights) / peak
+            cost = compute / max(compute, f64(self.weight_bytes) / memory)
         if c.experts == 0:
-            return 0.2
+            return cost
         chosen = 3 * c.layers * c.experts_used * c.hidden * c.width
-        return 0.2 + 0.4 * f64(chosen) / f64(max(1, self.weights))
+        return min(1.0, cost + 0.2 * f64(chosen) / f64(max(1, self.weights)))
 
     ## A text for this model to read and to go on with, of at most `context` tokens.
     def session(self, context: i64) -> Session:
@@ -614,7 +622,7 @@ def _finish(
                     ends.add(t.id(name))
             speed = weights.speeds(files, c)
             next = weights.next_to_each_other(files, c)
-            weights.touch(files)
+            weights.touch(files, c)
             m = Llm(c, net, t, chat_template.recognize(template), ends, speed, next)
             size = weights.size(files, c)
             m.weight_bytes = size[0]

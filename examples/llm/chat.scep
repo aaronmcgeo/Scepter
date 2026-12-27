@@ -21,7 +21,7 @@ HELP: list[str] = [
     "  --ctx N                 how many tokens the model remembers (2048)",
     "  --threads N             how many threads it uses (what was measured: docs/tuning.md)",
     "  --draft FILE            a much smaller model with the same vocabulary, which guesses ahead: faster",
-    "  --lookup                guess what follows from where the same words were before: faster when text repeats",
+    "  --no-lookup             do not guess what follows from where the same words were before (docs/llm/speculative.md)",
     "  --exit-layer N          take words that are clear after N layers at once: another text, rarely faster",
     "  --exit-sure X           how clear, from 0 to 1 (0.9)",
     "  --temperature X         0 always takes the likeliest token (0.7)",
@@ -90,7 +90,7 @@ def arguments() -> Arguments:
             for line in HELP:
                 print(line)
             env.exit(0)
-        if args[i] == "--lookup":
+        if args[i] == "--no-lookup":
             a.names.append(args[i])
             a.values.append("yes")
             i -= 1  # it has no value
@@ -236,7 +236,7 @@ def main():
                         problem = e
                     case Ok(small):
                         problem = s.guess_with(small)
-            if a.text("lookup", "") != "" and problem == "":
+            if a.text("no-lookup", "") == "" and exit_layer == 0 and problem == "":
                 problem = s.guess_from_text()
             if exit_layer > 0 and problem == "":
                 problem = s.exit_early(exit_layer, exit_sure)

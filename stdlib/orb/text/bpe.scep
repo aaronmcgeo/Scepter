@@ -470,13 +470,14 @@ def from_gguf(g: gguf.Gguf) -> Result[Tokenizer, str]:
         elif kind == 1 or kind == 6:
             t.ids[t.words[i]] = i
     rank = 0
-    merges = g.texts("tokenizer.ggml.merges")
+    merges = g.texts_one_by_one("tokenizer.ggml.merges")
     if t.pieces:
         if g.flag("tokenizer.ggml.add_space_prefix", True):
             t.in_front = _SPACE
-        if len(merges) == 0:
+        if merges.left == 0:
             _merges_of(t, g.floats("tokenizer.ggml.scores"))
-    for m in merges:
+    while merges.left > 0:
+        m = merges.next()
         at = __str_find(m, " ", 0)
         if at < 0 or not _add_merge(
             t, __str_slice(m, 0, at), __str_slice(m, at + 1, __str_byte_len(m)), rank
