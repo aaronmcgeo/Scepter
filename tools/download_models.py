@@ -91,6 +91,14 @@ SET = [
         (f"{LLAMA}-Q4_K_M.gguf",),
     ),
     Model(
+        "llama-3.2-3b-gguf",
+        "as large as 8 GB of memory allow",
+        "bartowski/Llama-3.2-3B-Instruct-GGUF",
+        "5ab33fa94d",
+        "Llama 3.2 Community License",
+        ("Llama-3.2-3B-Instruct-Q4_K_M.gguf",),
+    ),
+    Model(
         "smollm2-360m-gguf",
         "guessing ahead: checks what the 135M model guesses",
         "bartowski/SmolLM2-360M-Instruct-GGUF",

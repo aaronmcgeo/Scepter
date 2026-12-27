@@ -4,7 +4,8 @@
     python tools/llm_speed.py read [MODEL ...] [--engines NAMES] [--lengths 38,512,2048]
     python tools/llm_speed.py tune [MODEL ...] [--engines NAMES] [--counts 1,2,3,4,5,6,8]
 
-Engines: scepter, llama, official or torch, and the format: bf16, f32 (only torch), q8 (Q8_0),
+Engines: scepter, llama, official or torch, and the format: bf16, f32 (only torch), q8 (Q8_0; for
+torch: its dynamic quantization to 8 bits, with one scale for a whole matrix),
 q4 (Q4_K_M), q40 (Q4_0); for example scepter-q8. `llama` is llama.cpp built from source for this
 processor (docs/llm/speed.md says how), in LLAMA_CPP or ../scepter-tools/llama.cpp/build-native/bin;
 `official` is its published build, in ../scepter-tools/llama.cpp/b<number>/bin. They are only
@@ -24,8 +25,9 @@ Shown are the median and the range of all timed runs.
 The limits are measured too (bench/llm/limits.c). Writing is limited by the memory: every token
 reads all matrices once, and GB/s counts those bytes and nothing else. Reading is limited by the
 processor: GFLOP/s counts a multiplication and an addition for each weight and token, and nothing
-else. So both are a little lower than what the machine really does. Use mains power and leave the
-laptop alone.
+else. So both are a little lower than what the machine really does. "First token" is how long the
+prompt takes, "memory" the most that the program had in RAM, with the pages of the model file. "GHz"
+is the clock of one core right after each turn. Use mains power and leave the laptop alone.
 """
 
 from __future__ import annotations
@@ -39,6 +41,7 @@ import statistics
 import subprocess
 import sys
 import time
+from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
@@ -62,6 +65,7 @@ FILES = {
         "q4": "qwen2.5-0.5b-gguf/qwen2.5-0.5b-instruct-q4_k_m.gguf",
     },
     "llama-3.2-1b": {"q4": "llama-3.2-1b-gguf/Llama-3.2-1B-Instruct-Q4_K_M.gguf"},
+    "llama-3.2-3b": {"q4": "llama-3.2-3b-gguf/Llama-3.2-3B-Instruct-Q4_K_M.gguf"},
     "granite-1b-a400m": {"q4": "granite-1b-a400m-gguf/granite-3.1-1b-a400m-instruct-Q4_K_M.gguf"},
 }
 NAMES = {
@@ -71,11 +75,25 @@ NAMES = {
     "official": "llama.cpp, official",
 }
 Runs = tuple[list[float], list[float]]  # tokens per second: reading, writing
+most_memory: dict[tuple[str, str], int] = {}  # model, engine: bytes in RAM, with mapped files
 
 
 def prompt(turn: int) -> list[int]:
     """The same as in tests/llm/speed.scep."""
     return [(i * 7919 + turn * 104729 + 11) % 40000 for i in range(READ)]
+
+
+def on_battery() -> bool:
+    battery = psutil.sensors_battery()
+    return battery is not None and not battery.power_plugged
+
+
+def stay_awake() -> None:
+    """Windows would turn the screen off, and slow everything down that runs then."""
+    if os.name == "nt":
+        import ctypes
+
+        ctypes.windll.kernel32.SetThreadExecutionState(0x80000003)
 
 
 def torch_run(model: str, threads: tuple[int, int], rounds: int, dtype: str) -> None:
@@ -84,9 +102,11 @@ def torch_run(model: str, threads: tuple[int, int], rounds: int, dtype: str) -> 
     import transformers
 
     torch.set_grad_enabled(False)
-    kind = {"f32": torch.float32, "bf16": torch.bfloat16}[dtype]
+    kind = {"f32": torch.float32, "bf16": torch.bfloat16, "q8": torch.float32}[dtype]
     start = time.perf_counter()
     m = transformers.AutoModelForCausalLM.from_pretrained(MODELS / model, dtype=kind).eval()
+    if dtype == "q8":  # PyTorch's own way to whole numbers of 8 bits on a CPU
+        m = torch.ao.quantization.quantize_dynamic(m, {torch.nn.Linear}, dtype=torch.qint8)
     print("open", (time.perf_counter() - start) * 1000)
     for turn in range(rounds):
         ids = torch.tensor([prompt(turn)])
@@ -125,10 +145,43 @@ def path_of(model: str, engine: str) -> Path:
     return MODELS / FILES[model].get(kind, "missing")
 
 
+def output(cmd: Sequence[object], who: tuple[str, str]) -> str:
+    """What a program prints; how much memory it had at most goes to `most_memory`."""
+    p = subprocess.Popen(
+        [*map(str, cmd)], text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+    )
+    seen = psutil.Process(p.pid)
+    while True:
+        try:
+            out, err = p.communicate(timeout=0.05)
+            break
+        except subprocess.TimeoutExpired:
+            with contextlib.suppress(psutil.Error):
+                now = seen.memory_info()
+                most_memory[who] = max(most_memory.get(who, 0), getattr(now, "peak_wset", now.rss))
+    if p.returncode != 0:
+        raise RuntimeError(f"{cmd[0]}: exit code {p.returncode}: {err[-500:]}")
+    return out
+
+
 def once(
     model: str, engine: str, threads: tuple[int, int], runs: int, write: int, length: int = READ
 ) -> Runs:
-    """One turn: the timed runs of one engine."""
+    """One turn: the timed runs of one engine. On battery a laptop is up to three times slower, so
+    what was measured there does not count."""
+    while True:
+        while on_battery():
+            print("on battery: waiting for the charger", file=sys.stderr, flush=True)
+            time.sleep(20)
+        got = one_turn(model, engine, threads, runs, write, length)
+        if not on_battery():
+            clock((model, engine))
+            return got
+
+
+def one_turn(
+    model: str, engine: str, threads: tuple[int, int], runs: int, write: int, length: int
+) -> Runs:
     who, kind = engine.split("-")
     if who in ("llama", "official"):
         cmd = [llama_folder(who) / f"llama-bench{EXE}", "-m", path_of(model, engine), "-r", runs]
@@ -140,10 +193,8 @@ def once(
         ):
             if write < 2 and len(both) == 1:
                 return both[0], []
-            r = subprocess.run(
-                [*map(str, [*cmd, "-t", t, *what])], capture_output=True, text=True, check=True
-            )
-            both.append([float(v) for v in json.loads(r.stdout)[0]["samples_ts"]])
+            out = output([*cmd, "-t", t, *what], (model, engine))
+            both.append([float(v) for v in json.loads(out)[0]["samples_ts"]])
         return both[0], both[1]
     if who == "scepter":
         exe = ROOT / ".scepter-build" / "llm" / f"speed{EXE}"
@@ -151,8 +202,8 @@ def once(
     else:
         cmd = [sys.executable, __file__, "race", model, "--torch", kind]
         cmd += ["--threads", f"{threads[0]},{threads[1]}", "--runs", runs]
-    r = subprocess.run([*map(str, cmd)], capture_output=True, text=True, check=True)
-    _open, _warm, *timed, _memory = r.stdout.splitlines()
+    _open, _warm, *timed, memory = output(cmd, (model, engine)).splitlines()
+    most_memory[model, engine] = int(memory.split()[1]) * 1000000  # it knows best itself
     rows = [[float(v) for v in line.split()] for line in timed]
     return [row[1] for row in rows], [row[2] for row in rows]
 
@@ -160,7 +211,9 @@ def once(
 def work(model: str, engine: str, length: int = READ) -> tuple[float, float]:
     """GB that writing a token reads, and GFLOP that reading a token of a prompt takes."""
     kind = engine.split("-")[1]
-    file = MODELS / FILES[model][kind if kind[0] == "q" else "gguf-bf16"]
+    # The shapes are the same in every file of a model, so any will do for bf16 and f32.
+    kinds = [kind] if kind[0] == "q" else ["gguf-bf16", "q8", "q4"]
+    file = next(f for f in (MODELS / FILES[model][k] for k in kinds) if f.is_file())
     size = numbers = last = 0
     reader = GGUFReader(file)
     names = {t.name for t in reader.tensors}
@@ -179,11 +232,28 @@ def work(model: str, engine: str, length: int = READ) -> tuple[float, float]:
         head = t.name == ("output.weight" if "output.weight" in names else "token_embd.weight")
         if t.name == "token_embd.weight" and not head:
             continue  # only one row of it is read
-        size += 2 * count if kind == "f32" else 0
-        size += int(t.n_bytes * share)
+        size += int(t.n_bytes * share) if kind[0] == "q" else count * {"f32": 4, "bf16": 2}[kind]
         numbers += 0 if head else count
         last += count if head else 0
     return size / 1e9, 2 * (numbers + last / length) / 1e9
+
+
+clocks: dict[tuple[str, str], list[float]] = {}  # model, engine: GHz right after each turn
+
+
+def clock(who: tuple[str, str]) -> None:
+    """Notes how fast the processor runs now (bench/llm/clock.c): hot or on battery it is slower."""
+    exe = ROOT / ".scepter-build" / "llm" / f"clock{EXE}"
+    if who not in clocks and not clocks:
+        source = str(ROOT / "bench" / "llm" / "clock.c")
+        subprocess.run(["clang", "-O2", source, "-o", str(exe)], check=True)
+    out = subprocess.run([str(exe)], capture_output=True, text=True, check=True).stdout
+    clocks.setdefault(who, []).append(float(out))
+
+
+def ghz(who: tuple[str, str]) -> str:
+    seen = clocks[who]
+    return f"{statistics.median(seen):.1f} ({min(seen):.1f} to {max(seen):.1f})"
 
 
 def limits() -> tuple[float, float]:
@@ -202,7 +272,11 @@ def limits() -> tuple[float, float]:
 
 def others(when: str) -> None:
     """How busy other programs keep the processor: a race means nothing next to a video."""
-    before = {p.pid: sum(p.cpu_times()[:2]) for p in psutil.process_iter() if p.pid > 4}
+    before = {}
+    for p in psutil.process_iter():
+        if p.pid > 4:
+            with contextlib.suppress(psutil.Error):  # it may just have ended
+                before[p.pid] = sum(p.cpu_times()[:2])
     time.sleep(10)
     used: dict[str, float] = {}
     for p in psutil.process_iter(["name"]):
@@ -228,8 +302,8 @@ def race(args: argparse.Namespace) -> None:
     print(f"Limits: {gb:.1f} GB/s, {gflop:.0f} GFLOP/s. {count} timed runs each, median (range).")
     print(f"Threads: {args.threads[0]} for reading, {args.threads[1]} for writing.\n")
     print("| Model | Engine | Writing, tokens/s | GB/s | of the memory ", end="")
-    print("| Reading, tokens/s | GFLOP/s | of the peak |")
-    print("| --- | --- | --- | --- | --- | --- | --- | --- |", flush=True)
+    print("| Reading, tokens/s | GFLOP/s | of the peak | First token, ms | Memory, MB | GHz |")
+    print("|" + " --- |" * 11, flush=True)
     for model in args.models:
         engines = [e for e in args.engines if e[:5] == "torch" or path_of(model, e).is_file()]
         got: dict[str, Runs] = {e: ([], []) for e in engines}
@@ -252,6 +326,8 @@ def race(args: argparse.Namespace) -> None:
                 f"{100 * a / gb:.0f}%",
             ]
             cells += [shown(read), f"{b:.0f}", f"{100 * b / gflop:.0f}%"]
+            cells += [f"{1000 * READ / statistics.median(read):.0f}"]
+            cells += [f"{most_memory.get((model, e), 0) / 1e6:.0f}", ghz((model, e))]
             print("| " + " | ".join(cells) + " |", flush=True)
 
 
@@ -327,6 +403,7 @@ def main() -> None:
         torch_run(args.models[0], args.threads, args.runs + 1, args.torch)
         return
     build("speed", True)
+    stay_awake()
     if args.what == "tune":
         args.engines = args.engines or ["scepter-bf16"]
         tune(args)

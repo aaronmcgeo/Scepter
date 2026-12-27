@@ -5,7 +5,7 @@ test:   with guesses, the text is the same as without, whoever guesses and howev
         distributed as without guesses.
 speed:  how much faster it is, and how often a guess is right: 50 prompts, with and without guesses
         taking turns.
-text:   the same without a second model, where the text itself guesses (`--lookup` in the chat): 12
+text:   the same without a second model, where the text itself guesses (as the chat does it): 12
         questions of a chat, 12 about code and 12 summaries, and whether the text stays the same.
 exit:   early exit: the speed, how many words are those that the whole model would choose, and the
         perplexity of the text by the whole model.
@@ -228,8 +228,8 @@ def tasks(whose: str, kinds: tuple[str, ...], path: Path) -> int:
     return len(rows)
 
 
-def by_text(exe: Path, args: argparse.Namespace) -> None:
-    print(f"{args.count} tokens after each question, temperature 0\n")
+def by_text(exe: Path, args: argparse.Namespace, temperature: float) -> None:
+    print(f"\n{args.count} tokens after each question, temperature {temperature}\n")
     print("| Model | | without | with | faster | for one question | right | tokens in a step |")
     print("| --- | --- | --- | --- | --- | --- | --- | --- |", flush=True)
     kinds = ("chat", "code", "summary")
@@ -243,7 +243,7 @@ def by_text(exe: Path, args: argparse.Namespace) -> None:
                 continue
             for kind in kinds:
                 tasks(whose, (kind,), path)
-                ask = (MODELS / file, "text", path, args.count, 0.0)
+                ask = (MODELS / file, "text", path, args.count, temperature)
                 rows = numbers(run(exe, "speed", *ask, timeout=7200))
                 n, a, b, guessed, right, steps = (sum(r[i] for r in rows) for i in range(6))
                 each = [r[1] / r[2] for r in rows]
@@ -254,6 +254,8 @@ def by_text(exe: Path, args: argparse.Namespace) -> None:
                 ]
                 cells += [f"{100 * right / max(guessed, 1):.0f}%", f"{n / steps:.2f}"]
                 print("| " + " | ".join(cells) + " |", flush=True)
+            if temperature > 0:  # another text, with the same probabilities: `test` checks that
+                continue
             count = tasks(whose, kinds, path)
             out = run(exe, "same", MODELS / file, "text", path, 64, timeout=7200)
             words = out.strip().split("\n")[-1].split()
@@ -303,7 +305,8 @@ def main() -> int:
     elif args.what == "speed":
         speed(exe, args)
     elif args.what == "text":
-        by_text(exe, args)
+        for temperature in args.temperature:
+            by_text(exe, args, temperature)
     else:
         leave(exe, args)
     print("llm_guess:", f"{len(failed)} failed" if failed else "done")

@@ -25,6 +25,7 @@ import os
 import random
 import statistics
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -294,9 +295,10 @@ def edge() -> None:
 
 
 def speed(turns: int, threads: tuple[int, int]) -> None:
-    from llm_speed import others, shown
+    from llm_speed import on_battery, others, shown, stay_awake
 
     exe = build("sparse", True)
+    stay_awake()
     others("before")
     count = 64
     ways: list[tuple[str, str, Path, bool]] = []
@@ -323,6 +325,8 @@ def speed(turns: int, threads: tuple[int, int]) -> None:
             what = "all" if whole and model == EXPERTS else "speed"
             args = (exe, file, what, lists[model], count, *threads)
             said = dense(*args) if whole else run(*args, timeout=3600)
+            if on_battery():
+                sys.exit("the charger was unplugged: these numbers would be worth nothing")
             for line in said.splitlines():
                 read, read_ms, wrote, write_ms, part = map(float, line.split())
                 got[name][0].append(1000 * read / read_ms)

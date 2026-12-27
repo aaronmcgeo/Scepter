@@ -1,5 +1,6 @@
 # The small GPT of examples/ai/tiny_gpt.scep with made-up data: one training step, and one forward pass.
-# Prints one line per timing; bench/phase4/run.py reads them.
+# Prints one line per timing; bench/phase4/run.py reads them. With a third argument, `large`: 25 million parameters
+# instead of 1.8, and 4 texts at once instead of 16 (bench/phase5/run.py).
 
 import orb
 from orb import nn, optim
@@ -56,13 +57,15 @@ def loss(m: Gpt, x: Tensor[i64, B, T], y: Tensor[i64, B, T]) -> Tensor[f32]:
 def main():
     device = orb.device(env.args()[0])
     steps = len(env.args()[1])  # as many steps as the second argument has characters
-    m = gpt(65, 128, 192, 6, 4)
+    large = len(env.args()) > 2
+    m = gpt(65, 128, 512, 8, 8) if large else gpt(65, 128, 192, 6, 4)
+    texts = 4 if large else 16
     moved: list[Tensor[f32, *S]] = []
     for p in orb.parameters(m):
         moved.append(p.to(device))
     orb.set_parameters(m, moved)
-    x = (orb.rand(1, 16, 128) * 65.0).to_i64().to(device)
-    y = (orb.rand(2, 16, 128) * 65.0).to_i64().to(device)
+    x = (orb.rand(1, texts, 128) * 65.0).to_i64().to(device)
+    y = (orb.rand(2, texts, 128) * 65.0).to_i64().to(device)
     opt = optim.AdamW(0.001)
     watch = time.stopwatch()
     for i in range(steps + 5):
