@@ -7,6 +7,19 @@ All notable changes to Scepter. Versions follow [Semantic Versioning](https://se
 ### Added
 
 - `scepter migrate` renames `.sct` files to `.scep`, for a whole folder; `--dry-run` only says which.
+- `scepter clean` deletes finished builds and says how much that was; `--project` only those of a folder, `--legacy` the `.scepter-build` folders that v0.4 left next to
+  programs. `scepter cache info` says where they are and how many (docs/compiler-architecture.md).
+
+### Changed
+
+- The build cache may have 2 GB before the oldest builds go (it was 500 MB). On a Mac it is in `~/Library/Caches/Scepter`; the old one in
+  `~/.cache/scepter` can be deleted.
+- A program that is built already starts faster: `scepter run` of "Hello, world!" takes 130 ms instead of 176 (i3-1215U, 40 runs each).
+- Another version of the C compiler, or another processor, no longer uses builds that were made for the old one.
+
+### Fixed
+
+- Two `scepter run` of the same program at the same time, before it was built, could start a program that was only half written.
 
 ### Removed
 

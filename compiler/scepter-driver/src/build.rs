@@ -1,8 +1,8 @@
 //! From generated C to an executable: write the files, call the C compiler, cache the result.
 //!
 //! Everything lives in `<cache>/<hash>/` (cache.rs). The hash covers the generated C,
-//! the runtime, the compiler version, the C compiler and every flag, so an unchanged program is not
-//! rebuilt, and a changed anything is.
+//! the runtime, the compiler version, the C compiler, every flag and what the processor can do, so an unchanged
+//! program is not rebuilt, and a changed anything is.
 
 use std::fs;
 use std::path::PathBuf;
@@ -89,6 +89,44 @@ fn fnv1a(parts: &[&[u8]]) -> u64 {
     h
 }
 
+/// What makes a difference for `-march=native`: a home folder can be shared by several computers, or move to another one. On x86-64
+/// everything the processor says about itself, so that nothing new can be missing here.
+fn processor() -> String {
+    #[cfg(target_arch = "x86_64")]
+    {
+        use std::arch::x86_64::{__cpuid, __cpuid_count};
+        // Not the first ebx: it has the number of the core in it.
+        let (a, b, c) = (__cpuid(1), __cpuid_count(7, 0), __cpuid_count(7, 1));
+        let words = [
+            a.eax,
+            a.ecx,
+            a.edx,
+            b.ebx,
+            b.ecx,
+            b.edx,
+            c.eax,
+            c.edx,
+            __cpuid(0x8000_0001).ecx,
+        ];
+        let avx = std::arch::is_x86_feature_detected!("avx"); // the system has to allow it, too
+        format!("{words:x?} {avx}")
+    }
+    #[cfg(target_arch = "aarch64")]
+    {
+        let mut has: Vec<&str> = Vec::new();
+        macro_rules! look {
+            ($($name:tt)*) => { $(if std::arch::is_aarch64_feature_detected!($name) { has.push($name); })* };
+        }
+        look!("aes" "bf16" "dotprod" "fhm" "fp16" "i8mm" "lse" "lse2" "rcpc" "rcpc2" "sha3" "sm4" "sve" "sve2");
+        // Linux also says which kind of core it is.
+        let info = fs::read_to_string("/proc/cpuinfo").unwrap_or_default();
+        let part = info.lines().find(|l| l.starts_with("CPU part"));
+        format!("{} {}", has.join(" "), part.unwrap_or(""))
+    }
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+    String::new()
+}
+
 pub fn exe_suffix() -> &'static str {
     if cfg!(windows) { ".exe" } else { "" }
 }
@@ -96,7 +134,7 @@ pub fn exe_suffix() -> &'static str {
 /// The result of a build.
 pub struct Built {
     pub exe: PathBuf,
-    #[allow(dead_code)] // kept for diagnostics
+    /// Its entry in the cache.
     pub dir: PathBuf,
     /// True when the executable was already there (nothing was compiled).
     pub cached: bool,
@@ -135,8 +173,9 @@ pub fn build(
     lto: bool,
     tensors: Option<&Tensors>,
 ) -> Result<Built, String> {
-    // Somebody may empty the cache at any time, also in the middle of this: then everything is made again.
-    for _ in 0..2 {
+    // Somebody may empty the cache at any time, also in the middle of this: then everything is made again. Twenty times is only a
+    // limit, so that this ends.
+    for _ in 0..20 {
         match build_once(sources, cc, mode, version, verbose, lto, tensors) {
             Err(e) if e == GONE => {}
             done => return done,
@@ -147,6 +186,11 @@ pub fn build(
 
 /// The error for files that were there a moment ago.
 const GONE: &str = "files disappeared from the cache while they were used";
+
+/// What went wrong with a folder: somebody emptied the cache, or something else.
+fn gone(own: &std::path::Path, why: String) -> String {
+    if own.is_dir() { why } else { GONE.to_string() }
+}
 
 fn build_once(
     sources: &[(&str, &str)],
@@ -190,7 +234,11 @@ fn build_once(
         flags.push("-flto".to_string());
         link_flags.push("-fuse-ld=lld".to_string());
     }
-    let cc_id = cc.describe();
+    let cc_id = if mode.portable {
+        cc.identity()
+    } else {
+        format!("{} {}", cc.identity(), processor())
+    };
     if tensors.is_some_and(|t| t.gpu) {
         // Programs keep the compiled shaders here between runs, if the folder is there.
         let _ = fs::create_dir_all(cache::root().join("gpu"));
@@ -232,10 +280,12 @@ fn build_once(
     parts.push(flag_text.as_bytes());
     let hash = fnv1a(&parts);
     let root = cache::root();
+    let _ = cache::prepare(&root); // if it cannot be written, the building says so
     let dir = root.join(format!("{hash:016x}"));
     let exe = dir.join(format!("prog{}", exe_suffix()));
     if exe.is_file() {
         cache::touch(&dir);
+        cache::tidy(&root);
         if verbose {
             eprintln!("scepter: using the cached build {}", dir.display());
         }
@@ -245,7 +295,11 @@ fn build_once(
             cached: true,
         });
     }
-    fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    // Several compilers may build the same program at once. Each does it in a folder of its own, and the renaming at the end is
+    // the moment the program exists: nobody ever starts half of one.
+    let own = cache::own_folder(&dir)
+        .map_err(|e| format!("cannot write to the cache {}: {e}", dir.display()))?;
+    let own_exe = own.join(format!("prog{}", exe_suffix()));
     let common = [
         "-std=c11",
         "-Wall",
@@ -327,11 +381,20 @@ fn build_once(
     }
     let objects = compile_all(cc, &cc_id, &jobs, &headers, verbose)?;
     for (name, text) in sources.iter().chain(&headers) {
-        fs::write(dir.join(name), text).map_err(|e| format!("cannot write {name}: {e}"))?;
+        fs::write(own.join(name), text)
+            .map_err(|e| gone(&own, format!("cannot write {name}: {e}")))?;
     }
 
     let mut cmd = cc.command();
     cmd.args(&args);
+    if !mode.release {
+        // The program says where its sources are for good.
+        cmd.arg(format!(
+            "-fdebug-prefix-map={}={}",
+            own.display(),
+            dir.display()
+        ));
+    }
     if cc.kind == CcKind::Gcc {
         // Once gcc has inlined a text of a known length into the copying of any text (`sct_copy`), it warns about
         // the branches for other lengths, which cannot be reached. In the runtime itself these warnings stay.
@@ -342,12 +405,12 @@ fn build_once(
         ]);
     }
     cmd.args(&link_flags);
-    cmd.arg("-I").arg(&dir);
+    cmd.arg("-I").arg(&own);
     for (name, _) in sources {
-        cmd.arg(dir.join(name));
+        cmd.arg(own.join(name));
     }
     cmd.args(&objects);
-    cmd.arg("-o").arg(&exe);
+    cmd.arg("-o").arg(&own_exe);
     // Link flags depend on what the C compiler targets, not on the system the compiler runs on.
     let target = cc.target();
     if target.contains("msvc") {
@@ -375,18 +438,27 @@ fn build_once(
     }
     let output = run_quiet(&mut cmd)?;
     if !output.status.success() {
-        let _ = fs::remove_file(&exe);
-        if objects.iter().any(|o| !o.is_file()) {
+        if !own.is_dir() || objects.iter().any(|o| !o.is_file()) {
             return Err(GONE.to_string());
         }
         return Err(format!(
             "the C compiler rejected the generated code (a compiler bug). Output:\n{}{}\nThe generated file is {}",
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr),
-            dir.join(sources.first().map_or("prog.c", |s| s.0))
+            own.join(sources.first().map_or("prog.c", |s| s.0))
                 .display()
         ));
     }
+    // The sources go with it, for whoever looks for a mistake. The program is the last one.
+    for f in fs::read_dir(&own).into_iter().flatten().flatten() {
+        if f.path() != own_exe {
+            let _ = fs::rename(f.path(), dir.join(f.file_name()));
+        }
+    }
+    // On Windows a program that is running cannot be replaced, but then it is there already.
+    cache::publish(&own_exe, &exe)
+        .map_err(|e| gone(&own, format!("cannot write {}: {e}", exe.display())))?;
+    let _ = fs::remove_dir_all(&own);
     cache::touch(&dir);
     cache::tidy(&root);
     Ok(Built {
@@ -460,10 +532,11 @@ fn object(
     }
     // Several compilers may get here at once: each writes files of its own, and the rename is the
     // moment the object exists.
-    let own = dir.join(std::process::id().to_string());
-    fs::create_dir_all(&own).map_err(|e| format!("cannot create {}: {e}", own.display()))?;
+    let own = cache::own_folder(&dir)
+        .map_err(|e| format!("cannot write to the cache {}: {e}", dir.display()))?;
     for (name, text) in headers.iter().chain([&(name, text)]) {
-        fs::write(own.join(name), text).map_err(|e| format!("cannot write {name}: {e}"))?;
+        fs::write(own.join(name), text)
+            .map_err(|e| gone(&own, format!("cannot write {name}: {e}")))?;
     }
     let mut cmd = cc.command();
     cmd.args(args).arg("-c").arg(own.join(name));
@@ -483,13 +556,8 @@ fn object(
             String::from_utf8_lossy(&output.stderr)
         ));
     }
-    if fs::rename(own.join(&file), &object).is_err() && !object.is_file() {
-        return Err(if own.is_dir() {
-            format!("cannot write {}", object.display())
-        } else {
-            GONE.to_string()
-        });
-    }
+    cache::publish(&own.join(&file), &object)
+        .map_err(|e| gone(&own, format!("cannot write {}: {e}", object.display())))?;
     let _ = fs::remove_dir_all(&own);
     cache::touch(&dir);
     Ok(object)
@@ -503,6 +571,17 @@ fn run_quiet(cmd: &mut Command) -> Result<std::process::Output, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_processor_is_always_the_same_one() {
+        // On every core, also when some of them are of another kind.
+        let first = processor();
+        let more: Vec<_> = (0..16).map(|_| std::thread::spawn(processor)).collect();
+        for t in more {
+            assert_eq!(t.join().unwrap(), first);
+        }
+        assert!(first.len() > 8 || !cfg!(target_arch = "x86_64"), "{first}");
+    }
 
     #[test]
     fn the_hash_depends_on_every_part() {

@@ -939,9 +939,12 @@ static void cache_folder(char *to, size_t size) {
         const char *name, *below;
     } places[] = {{"SCEPTER_CACHE", ""},
 #ifdef _WIN32
-                  {"LOCALAPPDATA", "/scepter/cache"},
+                  {"LOCALAPPDATA", "/Scepter/cache"},
 #endif
                   {"XDG_CACHE_HOME", "/scepter"},
+#ifdef __APPLE__
+                  {"HOME", "/Library/Caches/Scepter"},
+#endif
                   {"HOME", "/.cache/scepter"}};
     to[0] = 0;
     for (size_t i = 0; i < sizeof places / sizeof *places && to[0] == 0; i++) {

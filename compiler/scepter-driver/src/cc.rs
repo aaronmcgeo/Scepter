@@ -6,6 +6,7 @@
 use std::env;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::OnceLock;
 
 /// Which family a C compiler belongs to; decides the command line flags.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,6 +21,23 @@ pub enum CcKind {
 pub struct CCompiler {
     pub kind: CcKind,
     pub path: PathBuf,
+    /// What it says about itself; asked once.
+    about: OnceLock<String>,
+}
+
+/// Everything that a program says, on both ways.
+fn said(cmd: &mut Command) -> String {
+    let text = |o: std::process::Output| [o.stderr, o.stdout].concat();
+    cmd.output().map_or_else(
+        |_| String::new(),
+        |o| String::from_utf8_lossy(&text(o)).into_owned(),
+    )
+}
+
+/// The target in the answer to `-v`.
+fn target_in(text: &str) -> String {
+    let line = |l: &str| Some(l.strip_prefix("Target:")?.trim().to_lowercase());
+    text.lines().find_map(line).unwrap_or_default()
 }
 
 impl CCompiler {
@@ -28,15 +46,34 @@ impl CCompiler {
         format!("{:?} ({})", self.kind, self.path.display())
     }
 
+    /// What `-v` says: the version, where the compiler and its libraries are, and the target.
+    fn about(&self) -> &str {
+        self.about.get_or_init(|| {
+            // gcc says it in the language of the user otherwise.
+            let mut text = said(self.command().arg("-v").env("LC_ALL", "C"));
+            if self.kind == CcKind::ZigCc {
+                // `zig cc` only knows the version of the clang in it.
+                text += &said(Command::new(&self.path).arg("version"));
+            }
+            if target_in(&text).is_empty() {
+                text += &format!(
+                    "\nTarget: {}\n",
+                    said(self.command().arg("-dumpmachine")).trim()
+                );
+            }
+            text
+        })
+    }
+
+    /// For the build cache: also changes when another version takes the place of this one.
+    pub fn identity(&self) -> String {
+        format!("{} {}", self.describe(), self.about())
+    }
+
     /// The target the compiler builds for (`x86_64-w64-mingw32`, `x86_64-pc-windows-msvc`,
-    /// `x86_64-linux-gnu` ...), asked with `-dumpmachine`. Empty if the compiler does not say.
+    /// `x86_64-linux-gnu` ...). Empty if the compiler does not say.
     pub fn target(&self) -> String {
-        let mut cmd = self.command();
-        cmd.arg("-dumpmachine");
-        cmd.output()
-            .ok()
-            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_lowercase())
-            .unwrap_or_default()
+        target_in(self.about())
     }
 
     /// The `"target-cpu"` and `"target-features"` attributes this compiler gives a function at
@@ -137,6 +174,7 @@ pub fn detect(requested: Option<&str>) -> Result<CCompiler, String> {
         return Ok(CCompiler {
             kind: kind_of(&name),
             path,
+            about: OnceLock::new(),
         });
     }
     for (name, kind) in [
@@ -146,7 +184,11 @@ pub fn detect(requested: Option<&str>) -> Result<CCompiler, String> {
         ("cl", CcKind::Msvc),
     ] {
         if let Some(path) = find_on_path(name) {
-            return Ok(CCompiler { kind, path });
+            return Ok(CCompiler {
+                kind,
+                path,
+                about: OnceLock::new(),
+            });
         }
     }
     Err(
@@ -168,6 +210,30 @@ mod tests {
         assert_eq!(kind_of("zig.exe"), CcKind::ZigCc);
         assert_eq!(kind_of("cl.exe"), CcKind::Msvc);
         assert_eq!(kind_of("cc"), CcKind::Gcc);
+    }
+
+    #[test]
+    fn a_compiler_says_what_it_is() {
+        let Ok(cc) = detect(None) else { return };
+        if cc.kind == CcKind::Msvc {
+            return;
+        }
+        assert!(!cc.target().is_empty(), "{}", cc.about());
+        assert!(cc.identity().contains("version"), "{}", cc.identity());
+        // Another version at the same place is another compiler.
+        let other = CCompiler {
+            about: OnceLock::from(cc.about().replace("version", "version 99")),
+            ..cc.clone()
+        };
+        assert_ne!(cc.identity(), other.identity());
+        // Asked again, it says the same: otherwise nothing would ever be found in the cache.
+        let again = detect(None).unwrap();
+        assert_eq!(cc.identity(), again.identity());
+        assert_eq!(
+            cc.target(),
+            said(cc.command().arg("-dumpmachine")).trim().to_lowercase()
+        );
+        assert_eq!(cc.target(), other.target());
     }
 
     #[test]

@@ -401,6 +401,347 @@ fn migrate_leaves_links_alone() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
+// ---- the build cache ----
+
+/// A folder for one test, with a cache in it, and `scepter` with both.
+struct Place {
+    dir: PathBuf,
+}
+
+impl Place {
+    fn new(name: &str) -> Place {
+        let dir = std::env::temp_dir().join(format!("scepter {name} {}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("work")).unwrap();
+        Place { dir }
+    }
+
+    fn write(&self, name: &str, text: &str) {
+        let path = self.dir.join("work").join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+
+    fn command(&self, args: &[&str]) -> Command {
+        let mut c = Command::new(SCEPTER);
+        c.args(args).current_dir(self.dir.join("work"));
+        c.env("SCEPTER_CACHE", self.dir.join("cache"));
+        c.env_remove("SCEPTER_CACHE_MB");
+        c
+    }
+
+    fn run(&self, args: &[&str]) -> (Option<i32>, String, String) {
+        let out = self.command(args).output().unwrap();
+        let text = |b: &[u8]| String::from_utf8_lossy(b).replace("\r\n", "\n");
+        (out.status.code(), text(&out.stdout), text(&out.stderr))
+    }
+
+    /// The names in a folder.
+    fn list(&self, folder: &str) -> Vec<String> {
+        let all = fs::read_dir(self.dir.join(folder)).into_iter().flatten();
+        let mut names: Vec<_> = all
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// The entries of programs in the cache.
+    fn programs(&self) -> Vec<String> {
+        let hash = |n: &String| n.len() == 16 && n.bytes().all(|b| b.is_ascii_hexdigit());
+        self.list("cache").into_iter().filter(hash).collect()
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn prints(text: &str) -> String {
+    format!("def main():\n    print(\"{text}\")\n")
+}
+
+#[test]
+fn running_a_program_leaves_nothing_next_to_it() {
+    if !have_c_compiler() {
+        return;
+    }
+    let p = Place::new("clean folder");
+    p.write("a.scep", &prints("hello"));
+    // Without the variable, as for everybody: in the user's own folder.
+    let mut c = p.command(&["run", "a.scep"]);
+    c.env_remove("SCEPTER_CACHE").env_remove("XDG_CACHE_HOME");
+    let home = p.dir.join("home");
+    c.env(
+        if cfg!(windows) {
+            "LOCALAPPDATA"
+        } else {
+            "HOME"
+        },
+        &home,
+    );
+    let out = c.output().unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "hello",
+        "{out:?}"
+    );
+    let want = match std::env::consts::OS {
+        "windows" => "Scepter/cache",
+        "macos" => "Library/Caches/Scepter",
+        _ => ".cache/scepter",
+    };
+    assert!(home.join(want).join("tidied").exists(), "{out:?}");
+    assert_eq!(p.list("work"), ["a.scep"]);
+    // `build` writes what it was asked for, and nothing else.
+    assert_eq!(p.run(&["build", "a.scep"]).0, Some(0));
+    assert_eq!(
+        p.list("work"),
+        [
+            format!("a{}", std::env::consts::EXE_SUFFIX),
+            "a.scep".to_string()
+        ]
+    );
+}
+
+/// Four compilers with the same program and an empty cache, first alone, then while somebody empties it: each of them
+/// starts again.
+#[test]
+fn compilers_at_the_same_time_do_not_disturb_each_other() {
+    if !have_c_compiler() {
+        return;
+    }
+    let p = Place::new("at once");
+    p.write("a.scep", &prints("hello"));
+    for cleaning in [false, true] {
+        assert_eq!(p.run(&["clean"]).0, Some(0));
+        let start = |_| {
+            let mut c = p.command(&["run", "a.scep"]);
+            c.stdout(std::process::Stdio::piped());
+            c.stderr(std::process::Stdio::piped()).spawn().unwrap()
+        };
+        let all: Vec<_> = (0..4).map(start).collect();
+        // On Windows, what a compiler has open right now cannot be deleted. So: until something was deleted, twice.
+        let mut hits = 0;
+        for _ in 0..if cleaning { 400 } else { 0 } {
+            let (_, out, err) = p.run(&["clean"]);
+            assert!(out.contains("freed"), "{out}{err}");
+            hits += usize::from(!out.starts_with("0 bytes"));
+            if hits == 2 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        for c in all {
+            let out = c.wait_with_output().unwrap();
+            let said = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            assert_eq!(
+                (out.status.code(), said.as_str()),
+                (Some(0), "hello"),
+                "cleaning: {cleaning}, {out:?}"
+            );
+        }
+        assert_eq!(hits > 0, cleaning, "nothing was there to clean");
+        if !cleaning {
+            // One program, whole, and nothing of the others is left.
+            let [entry] = &p.programs()[..] else {
+                panic!("{:?}", p.list("cache"));
+            };
+            let inside = p.list(&format!("cache/{entry}"));
+            assert!(
+                inside.contains(&format!("prog{}", std::env::consts::EXE_SUFFIX)),
+                "{inside:?}"
+            );
+            assert!(
+                inside
+                    .iter()
+                    .all(|n| !n.bytes().all(|b| b.is_ascii_digit())),
+                "{inside:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn clean_deletes_what_it_says() {
+    if !have_c_compiler() {
+        return;
+    }
+    let p = Place::new("clean");
+    p.write("one/a.scep", &prints("one"));
+    p.write("two/a.scep", &prints("two"));
+    for file in ["one/a.scep", "two/a.scep"] {
+        assert_eq!(p.run(&["run", file]).0, Some(0));
+    }
+    let (code, out, _) = p.run(&["cache", "info"]);
+    assert!(
+        code == Some(0) && out.contains("programs: 2, ") && out.contains("of at most 2.00 GB"),
+        "{out}"
+    );
+    let (code, out, err) = p.run(&["clean", "--project", "one"]);
+    assert!(
+        code == Some(0) && out.starts_with("1 build of "),
+        "{out}{err}"
+    );
+    assert_eq!(p.programs().len(), 1);
+    // Built again, and the rest of the cache is still there.
+    assert_eq!(p.run(&["run", "one/a.scep"]).1, "one\n");
+    let (_, out, _) = p.run(&["clean", "--project"]);
+    assert!(out.starts_with("2 builds of "), "{out}");
+    assert!(p.list("cache").iter().any(|n| n.starts_with("rt-")));
+
+    // What is not understood deletes nothing.
+    for wrong in [
+        &["clean", "one"][..],
+        &["clean", "--", "one"],
+        &["clean", "--release"],
+        &["clean", "--project", "--legacy"],
+        &["clean", "--project", "nowhere"],
+        &["run", "one/a.scep", "--project"],
+        &["cache"],
+        &["cache", "clean"],
+    ] {
+        assert_eq!(p.run(wrong).0, Some(2), "{wrong:?}");
+    }
+    assert!(p.list("cache").iter().any(|n| n.starts_with("rt-")));
+    let (code, out, _) = p.run(&["clean"]);
+    assert!(code == Some(0) && out.contains(" freed in "), "{out}");
+    assert_eq!(p.list("cache"), ["CACHEDIR.TAG"]);
+
+    // Not even in a folder with only one thing, which happens to have a name that Scepter uses too.
+    p.write("../only/gpu/pictures.bin", "mine");
+    let mut c = p.command(&["clean"]);
+    let out = c.env("SCEPTER_CACHE", p.dir.join("only")).output().unwrap();
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(p.dir.join("only/gpu/pictures.bin").exists());
+    // A folder with other things in it is used, but nothing is deleted there.
+    p.write("../mixed/thesis.txt", "years of work");
+    p.write("../mixed/gpu/pictures.txt", "mine");
+    for args in [&["run", "one/a.scep"][..], &["clean"]] {
+        let mut c = p.command(args);
+        let out = c
+            .env("SCEPTER_CACHE", p.dir.join("mixed"))
+            .output()
+            .unwrap();
+        assert_eq!(
+            out.status.code(),
+            Some(i32::from(args[0] == "clean")),
+            "{out:?}"
+        );
+    }
+    assert!(p.dir.join("mixed/gpu/pictures.txt").exists() && p.list("mixed").len() > 2);
+    // A cache that cannot be read is not an empty one.
+    p.write("../file", "");
+    for args in [&["clean"][..], &["cache", "info"]] {
+        let mut c = p.command(args);
+        let out = c.env("SCEPTER_CACHE", p.dir.join("file")).output().unwrap();
+        assert_eq!(out.status.code(), Some(1), "{out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("error: cannot "),
+            "{out:?}"
+        );
+    }
+}
+
+/// Windows does not delete a program that is running. Then `clean` says so, and does not blame anybody else.
+#[test]
+fn clean_while_a_program_is_running() {
+    if !have_c_compiler() {
+        return;
+    }
+    let p = Place::new("running");
+    p.write(
+        "wait.scep",
+        "from std import io
+
+
+def main():
+    print(len(io.read_lines()))
+",
+    );
+    assert_eq!(p.run(&["build", "wait.scep"]).0, Some(0));
+    let exe = format!("wait{}", std::env::consts::EXE_SUFFIX);
+    let entry = p.dir.join("work/old/.scepter-build/0123456789abcdef");
+    fs::create_dir_all(&entry).unwrap();
+    fs::rename(p.dir.join("work").join(&exe), entry.join(&exe)).unwrap();
+    let mut running = Command::new(entry.join(&exe));
+    running.stdin(std::process::Stdio::piped());
+    running.stdout(std::process::Stdio::null());
+    let mut running = running.spawn().unwrap();
+    let (code, out, err) = p.run(&["clean", "--legacy", "old"]);
+    if cfg!(windows) {
+        assert_eq!(code, Some(1), "{out}{err}");
+        assert!(
+            out.contains("stays for now") && !out.contains("not a build"),
+            "{out}"
+        );
+        assert!(
+            err.contains("1 entry could not be deleted (") && err.contains("is running"),
+            "{err}"
+        );
+    } else {
+        assert_eq!(code, Some(0), "{out}{err}");
+    }
+    drop(running.stdin.take()); // the end of its input
+    running.wait().unwrap();
+    let (code, out, err) = p.run(&["clean", "--legacy", "old"]);
+    assert_eq!(code, Some(0), "{out}{err}");
+    assert_eq!(p.list("work/old"), Vec::<String>::new());
+}
+
+#[test]
+fn old_build_folders_are_named_once_and_deleted_only_on_request() {
+    if !have_c_compiler() {
+        return;
+    }
+    let p = Place::new("legacy");
+    p.write("a.scep", &prints("hello"));
+    p.write(".scepter-build/0123456789abcdef/prog.c", "old");
+    p.write(".scepter-build/gpu/x.bin", "old");
+    p.write("in/.scepter-build/rt-0123456789abcdef/scepter_rt.o", "old");
+    p.write("in/.scepter-build/mine.txt", "not from Scepter");
+    p.write(".git/.scepter-build/0123456789abcdef/prog.c", "hidden");
+    let (code, out, err) = p.run(&["run", "a.scep"]);
+    assert_eq!((code, out.as_str()), (Some(0), "hello\n"));
+    assert_eq!(err.matches("scepter clean --legacy").count(), 1, "{err}");
+    assert_eq!(p.run(&["run", "a.scep"]).2, "");
+    // For a program somewhere else, the advice says where.
+    p.write("far/b.scep", &prints("far"));
+    p.write("far/.scepter-build/0123456789abcdef/prog.c", "old");
+    let (_, _, err) = p.run(&["run", "far/b.scep"]);
+    assert!(err.contains("scepter clean --legacy \"far\""), "{err}");
+    p.write(
+        "far/.scepter-build/CACHEDIR.TAG",
+        "Signature: 8a477f597d28d172789f06886806bc55\n# Finished builds of Scepter.",
+    );
+    let (_, out, _) = p.run(&["clean", "--legacy", "far/.scepter-build"]);
+    assert!(out.contains("1 old folder, "), "{out}");
+    assert_eq!(p.list("work/far"), ["b.scep"]);
+    fs::remove_dir_all(p.dir.join("work/far")).unwrap();
+    assert_eq!(p.run(&["clean"]).0, Some(0)); // the cache, not these
+    assert!(
+        p.dir
+            .join("work/.scepter-build/0123456789abcdef/prog.c")
+            .exists()
+    );
+
+    let (code, out, err) = p.run(&["clean", "--legacy"]);
+    assert_eq!(code, Some(0), "{out}{err}");
+    assert!(
+        out.contains("2 old folders") && out.contains("stays, because"),
+        "{out}"
+    );
+    assert_eq!(p.list("work"), [".git", "a.scep", "in"]);
+    assert_eq!(p.list("work/in/.scepter-build"), ["mine.txt"]);
+    assert!(
+        p.dir
+            .join("work/.git/.scepter-build/0123456789abcdef")
+            .exists()
+    );
+}
+
 // ---- scepter fmt ----
 
 /// Run `scepter fmt` with this standard input: exit code and standard output.

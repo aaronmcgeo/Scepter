@@ -8,6 +8,8 @@
 //! scepter emit-llvm "<file.scep>"
 //! scepter fmt    <files or folders> [--check]     (`-`: from stdin to stdout)
 //! scepter migrate [folders] [--dry-run]           (renames `.sct` files to `.scep`)
+//! scepter clean  [--project | --legacy] [folder]   (deletes finished builds; cache.rs)
+//! scepter cache info                              (where they are, and how many)
 //! scepter lsp                                    (the language server, for editors)
 //! scepter model-info <model file>                (what is in a GGUF or safetensors file)
 //! scepter --version
@@ -19,6 +21,7 @@
 mod build;
 mod cache;
 mod cc;
+mod clean;
 mod evolve;
 mod format;
 mod migrate;
@@ -65,6 +68,8 @@ const USAGE: &str =
     "usage: scepter <run|build|check|emit-c|emit-llvm> \"<file.scep>\" [options] [-- program arguments]
        scepter fmt <files or folders> [--check]
        scepter migrate [folders] [--dry-run]
+       scepter clean [--project | --legacy] [folder]
+       scepter cache info
        scepter lsp
        scepter model-info <model.gguf or model.safetensors>
        scepter tune [--evolve matmul [--seconds N]]
@@ -126,6 +131,7 @@ struct Options {
     check: bool,
     /// `migrate`: only say what would be renamed.
     dry_run: bool,
+    clean: clean::What,
 }
 
 fn parse_args(args: &[String]) -> Result<Options, String> {
@@ -141,6 +147,8 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
             }
             "--check" => opts.check = true,
             "--dry-run" => opts.dry_run = true,
+            "--project" => opts.clean = clean::What::Project,
+            "--legacy" => opts.clean = clean::What::Legacy,
             "--dump-tokens" => opts.dump_tokens = true,
             "--dump-ast" => opts.dump_ast = true,
             "--dump-types" => opts.dump_types = true,
@@ -188,6 +196,28 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
     }
     if opts.dry_run && positional.first().is_none_or(|c| c != "migrate") {
         return Err("`--dry-run` belongs to `migrate`".to_string());
+    }
+    let first = positional.first().map_or("", String::as_str);
+    if opts.clean != clean::What::Everything && first != "clean" {
+        return Err("`--project` and `--legacy` belong to `clean`".to_string());
+    }
+    if first == "clean" || first == "cache" {
+        // As with `migrate`: what is not understood must not delete anything.
+        let options = usize::from(opts.clean != clean::What::Everything);
+        let folders = positional.len() - 1;
+        let fine = match first {
+            "clean" => folders <= options && args.len() == 1 + folders + options,
+            _ => args == ["cache", "info"],
+        };
+        if !fine {
+            return Err(
+                "use `scepter clean`, `scepter clean --project [folder]`, `scepter clean --legacy [folder]` or `scepter cache info`"
+                    .to_string(),
+            );
+        }
+        opts.command = first.to_string();
+        opts.paths = positional[1..].to_vec();
+        return Ok(opts);
     }
     if let Some((command, paths)) = positional.split_first()
         && command == "fmt"
@@ -307,6 +337,12 @@ fn run(opts: &Options) -> u8 {
     }
     if opts.command == "migrate" {
         return migrate::run(&opts.paths, opts.dry_run);
+    }
+    if opts.command == "clean" {
+        return clean::run(opts.clean, opts.paths.first().map(String::as_str));
+    }
+    if opts.command == "cache" {
+        return clean::info();
     }
     if !matches!(
         opts.command.as_str(),
@@ -527,26 +563,54 @@ fn run(opts: &Options) -> u8 {
         kernels: scepter_codegen_c::kernels(&program),
         gpu: scepter_codegen_c::uses_device(&program),
     });
-    let built = match build(
-        &sources,
-        &compiler,
-        &mode,
-        VERSION,
-        opts.verbose,
-        lto,
-        tensors.as_ref(),
-    ) {
-        Ok(b) => b,
-        Err(msg) => {
-            eprintln!("error: {msg}");
-            return EXIT_INTERNAL;
-        }
-    };
-
-    if opts.command == "build" {
-        return finish_build(opts, &built, &c_source);
+    if opts.built_in.is_none() {
+        clean::notice(std::path::Path::new(&opts.file));
     }
-    // `run`
+    let make = || {
+        let made = build(
+            &sources,
+            &compiler,
+            &mode,
+            VERSION,
+            opts.verbose,
+            lto,
+            tensors.as_ref(),
+        );
+        if let Ok(b) = &made
+            && opts.built_in.is_none()
+        {
+            cache::built_from(&b.dir, std::path::Path::new(&opts.file));
+        }
+        made
+    };
+    // Between the building and the use somebody may empty the cache: then once more.
+    let mut again = true;
+    loop {
+        let built = match make() {
+            Ok(b) => b,
+            Err(msg) => {
+                eprintln!("error: {msg}");
+                return EXIT_INTERNAL;
+            }
+        };
+        let done = if opts.command == "build" {
+            finish_build(opts, &built, &c_source)
+        } else {
+            run_program(opts, &built)
+        };
+        match done {
+            Ok(code) => return code,
+            Err(_) if again && !built.exe.exists() => again = false,
+            Err(msg) => {
+                eprintln!("error: {msg}");
+                return EXIT_INTERNAL;
+            }
+        }
+    }
+}
+
+/// `scepter run`: start the program and wait for it. Err: it did not start.
+fn run_program(opts: &Options, built: &build::Built) -> Result<u8, String> {
     // For tests on processors that are not there: what starts the program, for example Intel's emulator.
     let with = std::env::var("SCEPTER_RUN_WITH").unwrap_or_default();
     let mut words = with.split_whitespace();
@@ -565,13 +629,10 @@ fn run(opts: &Options) -> u8 {
     if opts.verbose {
         program.env("SCEPTER_VERBOSE", "1");
     }
-    match program.status() {
-        Ok(status) => status.code().map_or(EXIT_INTERNAL, |c| c as u8),
-        Err(e) => {
-            eprintln!("error: cannot run {}: {e}", built.exe.display());
-            EXIT_INTERNAL
-        }
-    }
+    let status = program
+        .status()
+        .map_err(|e| format!("cannot run {}: {e}", built.exe.display()))?;
+    Ok(status.code().map_or(EXIT_INTERNAL, |c| c as u8))
 }
 
 /// `scepter build`: put the executable where the user asked, and the C beside it if asked.
@@ -594,7 +655,7 @@ fn llvm_output(
     scepter_codegen_llvm::generate(program, smap, &lo)
 }
 
-fn finish_build(opts: &Options, built: &build::Built, c_source: &str) -> u8 {
+fn finish_build(opts: &Options, built: &build::Built, c_source: &str) -> Result<u8, String> {
     let out: PathBuf = match &opts.output {
         Some(o) => PathBuf::from(o),
         None => {
@@ -604,10 +665,7 @@ fn finish_build(opts: &Options, built: &build::Built, c_source: &str) -> u8 {
             PathBuf::from(format!("{stem}{}", exe_suffix()))
         }
     };
-    if let Err(e) = fs::copy(&built.exe, &out) {
-        eprintln!("error: cannot write {}: {e}", out.display());
-        return EXIT_INTERNAL;
-    }
+    fs::copy(&built.exe, &out).map_err(|e| format!("cannot write {}: {e}", out.display()))?;
     if opts.keep_c {
         let c_path = out.with_extension("c");
         let dir = c_path.parent().map(PathBuf::from).unwrap_or_default();
@@ -622,10 +680,7 @@ fn finish_build(opts: &Options, built: &build::Built, c_source: &str) -> u8 {
                 &*runtime_text("scepter_rt.c", RUNTIME_C),
             ),
         ] {
-            if let Err(e) = fs::write(&path, text) {
-                eprintln!("error: cannot write {}: {e}", path.display());
-                return EXIT_INTERNAL;
-            }
+            fs::write(&path, text).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
         }
     }
     if opts.verbose {
@@ -635,7 +690,7 @@ fn finish_build(opts: &Options, built: &build::Built, c_source: &str) -> u8 {
             if built.cached { " (cached)" } else { "" }
         );
     }
-    EXIT_OK
+    Ok(EXIT_OK)
 }
 
 /// A bug in the compiler itself, not in the user's program.
