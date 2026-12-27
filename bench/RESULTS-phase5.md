@@ -1,7 +1,7 @@
 # Phase 5 benchmarks (v0.5.0): language models
 
 Measured in the night from 2026-12-26 to 2026-12-27 on one laptop: Intel i3-1215U (2 fast and 4 slow cores, 8 threads, AVX2 and AVX-VNNI, no AVX-512), 8 GB of DDR4-3200 in one module,
-Windows 11, mains power. A Xeon of Kaggle has [its own page](phase5/kaggle-4d89dc7.md).
+Windows 11, mains power. A Xeon of Kaggle has [its own page](phase5/kaggle-2bf6ea4.md): Scepter wrote 2 to 14% and read 25 to 67% faster than llama.cpp there, in two runs.
 
 - **Taking turns.** All engines of a table run in random order, each as a program of its own, after a warm-up. Every number is the median of at least 40 timed
   runs (unless it says something else), with the slowest and the fastest one in brackets.
@@ -142,6 +142,13 @@ Milliseconds for a step (42 timed ones), so smaller is better. `bench/phase5/gpt
 
 The GPU is the one in the processor, with Vulkan. It shares the memory with the CPU, which is why it wins only with the larger model. PyTorch was only measured on the CPU.
 
+**On Linux**, a machine of GitHub with 4 threads (CI run 52046734833 at b54e0e2, 30 timings, taking turns), the GPT with 1.8 million weights, milliseconds:
+
+| | Scepter | PyTorch 2.16 | Ratio | `torch.compile` | Ratio |
+| --- | --- | --- | --- | --- | --- |
+| training step | 160.68 (159.83 to 161.65) | 246.55 (242.64 to 253.75) | 0.65 | 249.65 (230.00 to 267.56) | 0.64 |
+| forward pass | 52.77 (52.54 to 67.31) | 69.45 (69.02 to 70.21) | 0.76 | 70.40 (69.76 to 79.25) | 0.75 |
+
 ## With guesses from the text (labelled: not a normal row)
 
 `python tools/llm_guess.py text`, 12 questions of each kind, tokens per second when writing. [How it works](../docs/llm/speculative.md). Temperature 0, 160 tokens after each question:
@@ -252,10 +259,12 @@ Against C (at least 20 timings each, whole programs, in random order):
 
 **Two of 30 rows are more than 5% slower.** Both were looked into:
 
-- **`matmul_512` with 8 threads is 5 to 6% slower than in v0.4.0**, and that is real: 1.05 in 30 more rounds, with v0.4.0 against itself at 1.00.
-  About half of it is the price of a repair: a waiting thread offers its core to others since 2026-12-24. Without that this row is at 1.03
-  and `matmul_256` at 0.92, but with 4 threads on 3 free cores, as on a laptop on battery, a model writes 8 tokens per second instead of 41. So it stays. The
-  block sizes were tried and are not the cause; where the other half comes from is not known. With 4 and 6 threads this row is as fast as before, and so are larger products and the GPT.
+- **`matmul_512` with 8 threads was 5 to 6% slower than v0.4.0 that night.** The very same program, raced again on the next morning in four sessions of 16 to 36 rounds, was between 2% faster and 2% slower. One part
+  of it can be named: since 2026-12-25 every thread starts with a part of a loop of its own and takes work from others when it is done, instead of all taking it from one counter. That costs this product 2 to 3% (0.750
+  against 0.736 ms), and makes training the small GPT 1.5% faster in the same race (5% when it was introduced). Choosing by the amount of work was tried, with the counter below 13 million multiplications: `matmul_512`
+  was 2% faster (0.737 ms), but GPT training 1.3% slower. It had to win both, so everything stays as it is. The rest of the 5% is not explained; it did not come back.
+- **A first explanation was wrong.** On the evening before it said here that half of the loss comes from waiting threads that offer their core to others, a repair for laptops on battery. That was concluded from two
+  programs that differed in more than this. Raced again, the time is the same with and without it.
 - **`fib` was measured 15% slower.** The machine code of the function is the same in both versions, byte for byte. Only its place in the program is another one: with
   the same function moved by 32 bytes, the fastest of 120 runs went from 28.6 to 26.3 ms. In 150 more runs v0.5 was 3 to 7% slower, with half of the
   single ratios between 0.85 and 1.30, because the whole program takes 38 ms, 12 of them for starting it.
@@ -265,9 +274,8 @@ Against C (at least 20 timings each, whole programs, in random order):
 | | Why |
 | --- | --- |
 | Language models on the integrated GPU | Scepter's Vulkan backend has no kernels for packed weights yet |
-| A Linux runner of GitHub | it takes the commit that this page is part of |
+| Language models on the Linux machine of GitHub | CI tests them there, but does not race them |
 | Llama 3.2 3B on Kaggle | the notebook does not include it |
-| The kernels of the speed pass on another processor | the Xeon was measured before them, at 4d89dc7 |
 | Energy for each token | no way to read it was set up on this laptop |
 | Long prompts with Llama 3.2 3B | not enough time |
 

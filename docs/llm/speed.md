@@ -49,8 +49,8 @@ with f32 (8 threads; 350 with 4).
 - **Less memory** than llama.cpp in every row; for the 1B model 864 MB instead of 1,359.
 - The native build of llama.cpp is not faster than the official one, which has kernels for this processor too. It stops with an error
   on the Q4_0 file, so only the official one is shown there.
-- On a Xeon without VNNI reading was 12 to 58% faster too, but writing SmolLM2 Q4_K_M was 6% **slower** ([Kaggle](../../bench/phase5/kaggle-4d89dc7.md), before the
-  last changes).
+- On a Xeon without VNNI Scepter wrote 2 to 14% and read 25 to 67% faster in two runs ([Kaggle](../../bench/phase5/kaggle-2bf6ea4.md), 2026-12-27). The day before, with older code, writing SmolLM2 Q4_K_M was 6% **slower**
+  there ([that run](../../bench/phase5/kaggle-4d89dc7.md)).
 
 Models of which only a part is computed, a mixture of experts among them, have their own page with their speeds: [sparse.md](sparse.md).
 

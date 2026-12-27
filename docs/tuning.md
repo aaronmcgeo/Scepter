@@ -96,7 +96,8 @@ these 8% faster and products of 512 x 512 numbers 20% slower. Now it takes the a
 
 Fast and slow cores work together. A loop is cut into about 8 pieces for each thread, and every thread starts with its own part. Whoever is
 ready first takes half of what is left of the slowest one. Against one counter that hands out the pieces, which is what Scepter had before,
-this made training a small GPT 5% faster, and changed nothing for language models. `SCEPTER_THREADS` sets the number of threads,
+this made training a small GPT 5% faster, and changed nothing for language models. A product of 512 x 512 matrices on 8 threads is 2 to 3% slower with it; choosing by the amount of
+work won that back and lost a part of the training. `SCEPTER_THREADS` sets the number of threads,
 `std.env.set_threads` changes it.
 
 **Which cores they run on is left to the system.** On a laptop where another program kept a core busy, reading a prompt with 4 threads was 18 to 34% faster when they

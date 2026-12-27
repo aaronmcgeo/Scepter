@@ -4,7 +4,8 @@ Newest first. Add rows with `/decision`.
 
 | Date | Decision | Reason |
 | --- | --- | --- |
-| 2026-12-27 | `matmul_512` on 8 threads stays 5% slower than in v0.4.0 | Half of it is the price of waiting threads that offer their core; without that, models write 8 instead of 41 tokens per second with 4 threads on 3 cores. Offering only after a while could give it back, but needs all races again (bench/RESULTS-phase5.md); autonomous default |
+| 2026-12-27 | Threads keep taking work from each other in loops of every size, although `matmul_512` on 8 threads would be 2 to 3% faster with one shared counter | A choice by the amount of work (the counter below 13 million multiplications) won that row by 2% and lost GPT training by 1.3%; the condition was to win both. Asked for by Aaron |
+| 2026-12-27 | A waiting thread offers its core from the beginning, not only after a while | Offering after 200 or 1,000 turns changed nothing for `matmul_512` and language models, and made `matmul_256` on 8 threads up to 26% slower; autonomous default |
 | 2026-12-26 | Products with weights use several threads from 8,192 items on, whatever `scepter tune` found | It measures with numbers in the cache, but weights come from memory. With its setting small models wrote up to 24% slower than without (docs/perf/speed-pass.md); autonomous default |
 | 2026-12-26 | Weights are not rearranged into a layout of our own, in memory or in a file | Writing is at the limit of the memory for every matrix; reading would gain up to a quarter, for a second copy of the model; autonomous default |
 | 2026-12-26 | Benchmarks run without guesses; guesses have a table of their own | A race with llama.cpp has to do the same work on both sides. Asked for by Aaron |

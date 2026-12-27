@@ -11,10 +11,12 @@ models, long prompts and the larger GPT are in [RESULTS-phase5.md](RESULTS-phase
 
 **`bench-compare` failed for two of 30 rows**, which were more than 5% slower than v0.4.0: `matmul_512` with 8 threads (1.06) and `fib` (1.15).
 
-- **`matmul_512` with 8 threads is 5 to 6% slower than in v0.4.0**, and that is real: 1.05 in 30 more rounds, with v0.4.0 against itself at 1.00.
-  About half of it is the price of a repair: a waiting thread offers its core to others since 2026-12-24. Without that this row is at 1.03
-  and `matmul_256` at 0.92, but with 4 threads on 3 free cores, as on a laptop on battery, a model writes 8 tokens per second instead of 41. So it stays. The
-  block sizes were tried and are not the cause; where the other half comes from is not known. With 4 and 6 threads this row is as fast as before, and so are larger products and the GPT.
+- **`matmul_512` with 8 threads was 5 to 6% slower than v0.4.0 that night.** The very same program, raced again on the next morning in four sessions of 16 to 36 rounds, was between 2% faster and 2% slower. One part
+  of it can be named: since 2026-12-25 every thread starts with a part of a loop of its own and takes work from others when it is done, instead of all taking it from one counter. That costs this product 2 to 3% (0.750
+  against 0.736 ms), and makes training the small GPT 1.5% faster in the same race (5% when it was introduced). Choosing by the amount of work was tried, with the counter below 13 million multiplications: `matmul_512`
+  was 2% faster (0.737 ms), but GPT training 1.3% slower. It had to win both, so everything stays as it is. The rest of the 5% is not explained; it did not come back.
+- **A first explanation was wrong.** On the evening before it said here that half of the loss comes from waiting threads that offer their core to others, a repair for laptops on battery. That was concluded from two
+  programs that differed in more than this. Raced again, the time is the same with and without it.
 - **`fib` was measured 15% slower.** The machine code of the function is the same in both versions, byte for byte. Only its place in the program is another one: with
   the same function moved by 32 bytes, the fastest of 120 runs went from 28.6 to 26.3 ms. In 150 more runs v0.5 was 3 to 7% slower, with half of the
   single ratios between 0.85 and 1.30, because the whole program takes 38 ms, 12 of them for starting it.
