@@ -7,6 +7,8 @@
  * A file can come from anywhere. The readers in stdlib/orb/io check what they read; the functions here check again
  * and stop the program before anything outside of the file is touched. */
 #define _POSIX_C_SOURCE 200809L
+#define _DEFAULT_SOURCE  /* MAP_ANON, on Linux */
+#define _DARWIN_C_SOURCE /* and on macOS */
 #define _FILE_OFFSET_BITS 64
 #include "sct_tensor.h"
 
@@ -73,6 +75,24 @@ void sct_unmap(void *data, size_t size) {
     UnmapViewOfFile(data);
 #else
     munmap(data, size);
+#endif
+}
+
+void *sct_zero_pages(size_t bytes) {
+#ifdef _WIN32
+    return VirtualAlloc(NULL, bytes, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+#else
+    void *p = mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    return p == MAP_FAILED ? NULL : p;
+#endif
+}
+
+void sct_zero_free(void *data, size_t bytes) {
+#ifdef _WIN32
+    (void)bytes;
+    VirtualFree(data, 0, MEM_RELEASE);
+#else
+    munmap(data, bytes);
 #endif
 }
 

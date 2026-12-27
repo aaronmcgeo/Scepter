@@ -97,6 +97,14 @@ static void run_tasks(sct_par_body body, void *const *env, int64_t tasks, int64_
     else sct_par_for(body, env, 0, tasks);
 }
 
+/* The same for a product with weights. These come from memory, which one thread cannot keep busy, so sharing pays off much
+ * earlier than sct_tune.serial says, which was measured with numbers in the cache: small models wrote 12 to 21% faster. */
+#define WEIGHTS_ALONE 8192
+static void run_weights(sct_par_body body, void *const *env, int64_t tasks, int64_t items) {
+    if (items < WEIGHTS_ALONE) body(env, 0, tasks);
+    else sct_par_for(body, env, 0, tasks);
+}
+
 static void pack_body(void *const *env, int64_t lo, int64_t hi) {
     const view *v = (const view *)env[0];
     int64_t n = *(const int64_t *)env[2];
@@ -1578,7 +1586,7 @@ static sct_tensor project_all(sct_tensor x, int how, sct_tensor norm, double eps
         tasks += q->tasks;
     }
     void *all[] = {parts};
-    run_tasks(parts_body, all, tasks, m * n * k / 8);
+    run_weights(parts_body, all, tasks, m * n * k / 8);
 
     if (left != NULL) sct_buffer_free(left);
     sct_buffer_free(buffer);
@@ -1677,6 +1685,60 @@ static void routing_body(void *const *env, int64_t lo, int64_t hi) {
     }
 }
 
+/* What one expert has to do. `down` needs the results of gate and up: whoever ends the last task of these prepares them. */
+typedef struct expert {
+    part in[2], down;
+    prepare between;
+    int64_t n, before, after; /* its tokens; the tasks of gate and up, and of down */
+    int64_t left;             /* twice the tasks of `before` that are not done, and 1 for `between` (atomic) */
+} expert;
+
+#ifndef CREW_SPLIT
+#define CREW_SPLIT 8 /* pieces for each thread, in each half */
+#endif
+static int64_t at_least_1(int64_t n) { return n > 1 ? n : 1; }
+
+/* All experts as one loop: every thread takes tasks of gate and up until there are none, and then those of `down`, in the same
+ * order. So it hardly ever waits for a result, and nobody waits for the slowest thread in the middle. */
+typedef struct crew {
+    expert *work;
+    int64_t before, after, chunk[2]; /* tasks of all experts, and how many are taken at once */
+    _Alignas(64) int64_t next[2];    /* atomic */
+} crew;
+
+static void crew_body(void *const *env, int64_t lo, int64_t hi) {
+    (void)lo, (void)hi;
+    crew *g = (crew *)env[0];
+    for (int half = 0; half < 2; half++) {
+        const int64_t all = half == 0 ? g->before : g->after, chunk = g->chunk[half];
+        expert *q = g->work;
+        int64_t first = 0; /* the number of the first task of `q` */
+        for (;;) {
+            const int64_t from = __atomic_fetch_add(&g->next[half], chunk, __ATOMIC_RELAXED);
+            if (from >= all) break;
+            const int64_t to = all - from < chunk ? all : from + chunk;
+            for (int64_t at = from; at < to;) {
+                int64_t count = half == 0 ? q->before : q->after;
+                while (at >= first + count) first += count, q++, count = half == 0 ? q->before : q->after;
+                const int64_t end = to < first + count ? to : first + count;
+                if (half == 0) {
+                    void *parts[] = {q->in};
+                    parts_body(parts, at - first, end - first);
+                    if (__atomic_sub_fetch(&q->left, 2 * (end - at), __ATOMIC_ACQ_REL) == 1) {
+                        void *between[] = {&q->between};
+                        prepare_body(between, 0, q->n);
+                        __atomic_store_n(&q->left, 0, __ATOMIC_RELEASE);
+                    }
+                } else {
+                    for (int turn = 1; __atomic_load_n(&q->left, __ATOMIC_ACQUIRE) != 0; turn++) sct_par_pause(turn);
+                    q->down.body(q->down.env, at - first, end - first);
+                }
+                at = end;
+            }
+        }
+    }
+}
+
 typedef struct mixing {
     const float *y, *share;
     const int64_t *place; /* [m, used]: the row of y */
@@ -1726,8 +1788,8 @@ sct_tensor sct_t_experts(sct_tensor x, sct_tensor norm, double eps, sct_tensor r
     const int64_t sizes[] = {m * k * f, m * each_in, m * (int64_t)sizeof(sct_row8), pairs * 4, pairs * f, pairs * 8,
                              pairs * (int64_t)sizeof(sct_row8), float_in ? pairs * k * f : 0, pairs * 2 * h * f,
                              pairs * h * f, pairs * each_out, pairs * (int64_t)sizeof(sct_row8), pairs * k * f,
-                             experts * 2 * (int64_t)sizeof(part), (experts + 1) * 8};
-    enum { NORMED_X, ROOM_IN, ROWS_IN, CHOSEN, SHARE, PLACE, ROWS_OF, GATHERED, WIDE, GATED_X, ROOM_OUT, ROWS_OUT, ANSWERS, PARTS_, FIRST_, PIECES };
+                             experts * (int64_t)sizeof(expert), (experts + 1) * 8};
+    enum { NORMED_X, ROOM_IN, ROWS_IN, CHOSEN, SHARE, PLACE, ROWS_OF, GATHERED, WIDE, GATED_X, ROOM_OUT, ROWS_OUT, ANSWERS, WORK, FIRST_, PIECES };
     char *at[PIECES], *buffer;
     int64_t bytes = 0;
     for (int i = 0; i < PIECES; i++) bytes += whole_lines(sizes[i]);
@@ -1739,7 +1801,7 @@ sct_tensor sct_t_experts(sct_tensor x, sct_tensor norm, double eps, sct_tensor r
     sct_row8 *rows_in = (sct_row8 *)(void *)at[ROWS_IN], *rows = (sct_row8 *)(void *)at[ROWS_OF];
     int32_t *chosen = (int32_t *)(void *)at[CHOSEN];
     int64_t *place = (int64_t *)(void *)at[PLACE], *first = (int64_t *)(void *)at[FIRST_];
-    part *parts = (part *)(void *)at[PARTS_];
+    expert *work = (expert *)(void *)at[WORK];
 
     /* 1. Norm the tokens and choose their experts. */
     sct_tensor flat_x = flat(x), flat_norm = flat(norm), flat_router = flat(router);
@@ -1761,39 +1823,34 @@ sct_tensor sct_t_experts(sct_tensor x, sct_tensor norm, double eps, sct_tensor r
         if (float_in) memcpy(gathered + place[p] * k, normed + p / used * k, (size_t)(k * f));
     }
 
-    /* 3. gate and up. */
+    /* 3. Every expert that was chosen: gate and up, silu(gate) * up, down. */
     const int64_t gate_bytes = h * sct_packed_bytes(gate->dtype, k), up_bytes = h * sct_packed_bytes(up->dtype, k);
     const int64_t down_bytes = k * sct_packed_bytes(down->dtype, h);
-    int64_t count = 0, tasks = 0;
+    float *gated = (float *)(void *)at[GATED_X];
+    sct_row8 *rows_out = (sct_row8 *)(void *)at[ROWS_OUT];
+    crew c = {.work = work};
+    expert *q = work;
     for (int64_t e = 0; e < experts; e++) {
         const int64_t n = first[e + 1] - first[e];
         if (n == 0) continue;
         const rows_of in = {float_in ? gathered + first[e] * k : NULL, rows + first[e], n, k};
+        const rows_of out = {gated + first[e] * h, rows_out + first[e], n, h};
         float *y = wide + first[e] * 2 * h;
-        tasks += part_of(&parts[count++], in, tg, gate->dtype, packed_at(gate) + e * gate_bytes, h, y, 2 * h);
-        tasks += part_of(&parts[count++], in, tu, up->dtype, packed_at(up) + e * up_bytes, h, y + h, 2 * h);
+        q->n = n;
+        q->between = (prepare){y, NULL, 0, gated + first[e] * h, whole_out ? at[ROOM_OUT] + first[e] * each_out : NULL,
+                               rows_out + first[e], 2 * h, h, each_out, GATED, -1};
+        q->before = part_of(&q->in[0], in, tg, gate->dtype, packed_at(gate) + e * gate_bytes, h, y, 2 * h);
+        q->before += part_of(&q->in[1], in, tu, up->dtype, packed_at(up) + e * up_bytes, h, y + h, 2 * h);
+        q->after = part_of(&q->down, out, td, down->dtype, packed_at(down) + e * down_bytes, k, answers + first[e] * k, k);
+        q->left = 2 * q->before + 1;
+        c.before += q->before, c.after += q->after, q++;
     }
-    void *all[] = {parts};
-    run_tasks(parts_body, all, tasks, pairs * 2 * h * k / 8);
+    const int64_t threads = sct_par_threads();
+    c.chunk[0] = at_least_1(c.before / (threads * CREW_SPLIT)), c.chunk[1] = at_least_1(c.after / (threads * CREW_SPLIT));
+    void *all[] = {&c};
+    run_weights(crew_body, all, threads, pairs * 3 * h * k / 8);
 
-    /* 4. silu(gate) * up. */
-    float *gated = (float *)(void *)at[GATED_X];
-    sct_row8 *rows_out = (sct_row8 *)(void *)at[ROWS_OUT];
-    prepare between = {wide, NULL, 0, gated, whole_out ? at[ROOM_OUT] : NULL, rows_out, 2 * h, h, each_out, GATED, -1};
-    void *between_env[] = {&between};
-    run_tasks(prepare_body, between_env, pairs, pairs * h);
-
-    /* 5. down. */
-    count = tasks = 0;
-    for (int64_t e = 0; e < experts; e++) {
-        const int64_t n = first[e + 1] - first[e];
-        if (n == 0) continue;
-        const rows_of in = {gated + first[e] * h, rows_out + first[e], n, h};
-        tasks += part_of(&parts[count++], in, td, down->dtype, packed_at(down) + e * down_bytes, k, answers + first[e] * k, k);
-    }
-    run_tasks(parts_body, all, tasks, pairs * h * k / 8);
-
-    /* 6. Every token puts the answers together, the best expert first. */
+    /* 4. Every token puts the answers together, the best expert first. */
     mixing mix = {answers, share, place, (float *)r->st->ptr, used, k};
     void *mix_env[] = {&mix};
     run_tasks(mixing_body, mix_env, m, pairs * k);

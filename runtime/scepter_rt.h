@@ -124,9 +124,13 @@ extern uint64_t sct_stat_rc_ops;
  * SCEPTER_THREADS overrides; started on first use) and return when every chunk is done. A `par for`
  * inside a running one runs on the calling thread. */
 typedef void (*sct_par_body)(void *const *env, int64_t lo, int64_t hi);
+/* For a loop that waits for another thread: the core can do something else meanwhile. `turn` counts from 1. */
+void sct_par_pause(int turn);
 void sct_par_for(sct_par_body body, void *const *env, int64_t lo, int64_t hi);
 /* What sct_i_set_threads was last called with. */
 int64_t sct_threads_wanted(void);
+/* How many threads a loop that starts now gets. */
+int64_t sct_par_threads(void);
 
 /* ---- the processor ----
  *
@@ -377,6 +381,7 @@ extern int64_t sct_depth;
 #endif
 
 /* Memory for list buffers (not objects themselves): malloc that stops the program when it fails. */
+SCT_NORETURN void sct_out_of_memory(void);
 void *sct_xrealloc(void *p, size_t n);
 
 /* Start-up: binary stdout, a big buffer. Called by the generated `main`. */
@@ -598,8 +603,8 @@ static inline uint64_t sct_hash_str(sct_str s) { /* eight bytes at a time, then 
     typedef struct NAME##_entry {                                                         \
         K key;                                                                            \
         V val;                                                                            \
-        uint64_t hash;                                                                    \
-        bool live;                                                                        \
+        uint64_t hash : 63; /* its lower bits */                                          \
+        uint64_t live : 1;                                                                \
     } NAME##_entry;                                                                       \
     struct NAME {                                                                         \
         sct_obj hdr;                                                                      \
@@ -607,7 +612,7 @@ static inline uint64_t sct_hash_str(sct_str s) { /* eight bytes at a time, then 
         int64_t n;       /* entries used */                                               \
         int64_t cap;     /* entries allocated */                                          \
         int64_t len;     /* live entries */                                               \
-        int64_t *idx;    /* the index: entry number, -1 empty, -2 deleted */              \
+        int32_t *idx;    /* the index: entry number, -1 empty, -2 deleted */              \
         int64_t mask;    /* index size - 1 (a power of two), -1 without an index */       \
         int64_t last;    /* the entry found last: a hint, checked at every use */         \
     };                                                                                    \
@@ -626,7 +631,7 @@ static inline uint64_t sct_hash_str(sct_str s) { /* eight bytes at a time, then 
         for (int64_t i = (int64_t)(h & (uint64_t)m->mask);; i = (i + 1) & m->mask) {      \
             int64_t j = m->idx[i];                                                        \
             if (j == -1) return -1;                                                       \
-            if (j >= 0 && m->e[j].hash == h && EQ(m->e[j].key, k)) return i;              \
+            if (j >= 0 && m->e[j].hash == (h << 1 >> 1) && EQ(m->e[j].key, k)) return i;  \
         }                                                                                 \
     }                                                                                     \
     /* Drop dead entries and build an index for `cap` entries (at most half full). */     \
@@ -635,6 +640,7 @@ static inline uint64_t sct_hash_str(sct_str s) { /* eight bytes at a time, then 
         for (int64_t r = 0; r < m->n; r++)                                                \
             if (m->e[r].live) m->e[w++] = m->e[r];                                        \
         m->n = w;                                                                         \
+        if (cap > INT32_MAX) sct_out_of_memory(); /* more than the index can count */     \
         if (cap > m->cap) {                                                               \
             m->e = (NAME##_entry *)sct_xrealloc(m->e, (size_t)cap * sizeof(NAME##_entry)); \
             m->cap = cap;                                                                 \
@@ -642,13 +648,13 @@ static inline uint64_t sct_hash_str(sct_str s) { /* eight bytes at a time, then 
         int64_t size = 8;                                                                 \
         while (size < 2 * m->cap) size *= 2;                                              \
         free(m->idx);                                                                     \
-        m->idx = (int64_t *)sct_xrealloc(NULL, (size_t)size * sizeof(int64_t));           \
+        m->idx = (int32_t *)sct_xrealloc(NULL, (size_t)size * sizeof(int32_t));           \
         for (int64_t i = 0; i < size; i++) m->idx[i] = -1;                                \
         m->mask = size - 1;                                                               \
         for (int64_t j = 0; j < m->n; j++) {                                              \
             int64_t i = (int64_t)(m->e[j].hash & (uint64_t)m->mask);                      \
             while (m->idx[i] != -1) i = (i + 1) & m->mask;                                \
-            m->idx[i] = j;                                                                \
+            m->idx[i] = (int32_t)j;                                                       \
         }                                                                                 \
     }                                                                                     \
     /* The entry of key `k`, or -1. `m[k] = f(m[k])` looks a key up twice, and a loop over */ \
@@ -688,19 +694,19 @@ static inline uint64_t sct_hash_str(sct_str s) { /* eight bytes at a time, then 
         int64_t j = m->n++;                                                               \
         m->e[j].key = k;                                                                  \
         m->e[j].val = v;                                                                  \
-        m->e[j].hash = h;                                                                 \
-        m->e[j].live = true;                                                              \
+        m->e[j].hash = h << 1 >> 1;                                                       \
+        m->e[j].live = 1;                                                                 \
         m->len++;                                                                         \
         int64_t i = (int64_t)(h & (uint64_t)m->mask);                                     \
         while (m->idx[i] >= 0) i = (i + 1) & m->mask; /* reuse a deleted slot */          \
-        m->idx[i] = j;                                                                    \
+        m->idx[i] = (int32_t)j;                                                           \
     }                                                                                     \
     static SCT_UNUSED bool NAME##_remove(NAME *m, K k) {                                  \
         int64_t s = NAME##_slot(m, k, HASH(k));                                           \
         if (s < 0) return false;                                                          \
         NAME##_entry *en = &m->e[m->idx[s]];                                              \
         m->idx[s] = -2;                                                                   \
-        en->live = false;                                                                 \
+        en->live = 0;                                                                     \
         m->len--;                                                                         \
         DROPK(en->key);                                                                   \
         DROPV(en->val);                                                                   \

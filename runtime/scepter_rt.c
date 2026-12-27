@@ -341,7 +341,7 @@ uint64_t sct_stat_rc_ops = 0;
 static sct_obj *live_objects = NULL; /* debug builds: every object that is alive, for leaks */
 #endif
 
-static SCT_NORETURN void out_of_memory(void) {
+SCT_NORETURN void sct_out_of_memory(void) {
     fflush(stdout);
     fputs("error: out of memory\n", stderr);
     exit(70);
@@ -350,7 +350,7 @@ static SCT_NORETURN void out_of_memory(void) {
 void *sct_xrealloc(void *p, size_t n) {
     __atomic_fetch_add(&sct_stat_system, 1, __ATOMIC_RELAXED);
     void *q = realloc(p, n == 0 ? 1 : n);
-    if (q == NULL) out_of_memory();
+    if (q == NULL) sct_out_of_memory();
     return q;
 }
 
@@ -374,13 +374,13 @@ void *sct_new(size_t size, const sct_type *type, const char *site) {
         } else {
             __atomic_fetch_add(&sct_stat_system, 1, __ATOMIC_RELAXED);
             o = (sct_obj *)malloc(cls * 16);
-            if (o == NULL) out_of_memory();
+            if (o == NULL) sct_out_of_memory();
         }
     } else {
         cls = 0;
         __atomic_fetch_add(&sct_stat_system, 1, __ATOMIC_RELAXED);
         o = (sct_obj *)malloc(size);
-        if (o == NULL) out_of_memory();
+        if (o == NULL) sct_out_of_memory();
     }
     o->rc = 1;
     o->flags = 0;
@@ -1787,6 +1787,8 @@ static void run_chunk(int64_t lo, int64_t hi) {
 #endif
 }
 
+void sct_par_pause(int turn) { spin_pause(turn); }
+
 /* What is left for each thread: the first chunk << 32 | the end. Only a thread itself puts chunks into its place, and
  * only when there are none; everybody can take some away. No range comes back that a chunk was taken from, so a
  * comparison of the whole number is enough. */
@@ -1934,6 +1936,8 @@ static void grow_pool(int n) {
         pool_size++;
     }
 }
+
+int64_t sct_par_threads(void) { return sct_par_active ? 1 : pool_wanted > 0 ? pool_wanted : threads_by_default(); }
 
 void sct_par_for(sct_par_body body, void *const *env, int64_t lo, int64_t hi) {
     if (hi <= lo) return;

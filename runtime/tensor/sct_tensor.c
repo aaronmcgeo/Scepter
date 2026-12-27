@@ -264,6 +264,7 @@ int64_t sct_t_memory(int64_t what) {
 static void drop_storage(sct_obj *o) {
     sct_storage *s = (sct_storage *)o;
     if (s->mapped != 0) sct_unmap(s->ptr, s->mapped);
+    else if (s->zeros != 0) sct_zero_free(s->ptr, s->zeros), sct_count_bytes(-(int64_t)s->zeros, 0);
     else if (s->gpu != NULL) sct_gpu_free(s);
     else if (s->ptr != NULL) sct_buffer_free(s->ptr);
 }
@@ -306,7 +307,7 @@ sct_storage *sct_t_storage(size_t bytes, int device) {
     st->device = device;
     st->gpu = NULL;
     st->ptr = NULL;
-    st->mapped = 0;
+    st->mapped = st->zeros = 0;
     return st;
 }
 
@@ -531,8 +532,27 @@ static sct_tensor placed(sct_tensor r, int device) {
 
 /* ---- making and reading ---- */
 
+/* So many zeros are not written: the cache of a language model has room for thousands of tokens, and most of it stays empty.
+ * (A buffer that a program asks for again and again comes from the pool, which is faster than new pages.) */
+#if defined(SCT_GUARD) || defined(SCT_NO_POOL)
+#define MANY_ZEROS SIZE_MAX
+#else
+#define MANY_ZEROS ((size_t)1 << 20)
+#endif
+
 sct_tensor sct_t_full(double v, int dtype, const int64_t *dims, int n, const sct_loc *loc) {
     check_dims(dims, n, loc);
+    size_t bytes = sct_dtype_size(dtype);
+    for (int i = 0; i < n; i++) bytes *= (size_t)dims[i];
+    if (v == 0 && bytes >= MANY_ZEROS && !sct_gpu_shares()) {
+        void *p = sct_zero_pages(bytes);
+        if (p != NULL) {
+            sct_storage *st = sct_t_storage(bytes, SCT_CPU);
+            st->ptr = p, st->zeros = bytes;
+            sct_count_bytes((int64_t)bytes, 0);
+            return object(st, dtype, n, dims);
+        }
+    }
     sct_tensor t = sct_t_new(dtype, n, dims, SCT_CPU);
     int64_t count = sct_t_numel(t);
     if (v == 0) memset(t->st->ptr, 0, t->st->bytes);
@@ -1053,8 +1073,15 @@ sct_tensor sct_t_argmax(sct_tensor a, int64_t axis, const sct_loc *loc) {
         if (a->dtype == SCT_F32 && a->stride[k] == 1 && top == top) {
             /* First the largest item, many at a time; then where it is. */
             const float *x = (const float *)p + w.at[0];
-            float most = x[0];
-            for (int64_t j = 1; j < a->shape[k]; j++) most = x[j] > most ? x[j] : most;
+            const int64_t n = a->shape[k];
+            float most = x[0], lane[64];
+            int64_t j = 0;
+            /* 64 at a time: a compiler may not do that by itself, because of what is not a number. Those are never larger. */
+            for (int c = 0; c < 64; c++) lane[c] = most;
+            for (; j + 64 <= n; j += 64)
+                for (int c = 0; c < 64; c++) lane[c] = x[j + c] > lane[c] ? x[j + c] : lane[c];
+            for (int c = 0; c < 64; c++) most = lane[c] > most ? lane[c] : most;
+            for (; j < n; j++) most = x[j] > most ? x[j] : most;
             while (x[best] != most) best++;
             ((int64_t *)r->st->ptr)[i] = best;
             continue;
@@ -1257,7 +1284,11 @@ static void check_gather(sct_tensor a, sct_tensor index, int k, const sct_loc *l
 
 /* Zeros of the shape of `like`, in a buffer of their own. */
 static sct_tensor zeros_on(int device, sct_tensor like, const sct_loc *loc) {
-    if (device == SCT_CPU) return sct_t_full(0, like->dtype, like->shape, like->ndim, loc);
+    if (device == SCT_CPU) { /* for gradients, in every step: from the pool */
+        sct_tensor r = sct_t_new(like->dtype, like->ndim, like->shape, SCT_CPU);
+        memset(r->st->ptr, 0, r->st->bytes);
+        return r;
+    }
     sct_tensor one = sct_t_full(0, like->dtype, NULL, 0, loc), moved = sct_t_to(one, device, loc);
     sct_tensor wide = sct_t_expand(moved, like->shape, like->ndim, loc), r = sct_t_copy(wide);
     sct_drop(&one->hdr);

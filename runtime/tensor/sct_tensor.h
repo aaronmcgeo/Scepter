@@ -34,6 +34,7 @@ typedef struct sct_storage {
     int device;
     void *gpu;    /* the GPU back end's buffer (runtime/gpu/), or NULL */
     size_t mapped; /* not 0: a file in memory (sct_map.c), so many bytes; nobody may write to it */
+    size_t zeros;  /* not 0: pages from the system, so many bytes (sct_zero_pages) */
 } sct_storage;
 
 struct sct_tensor_obj {

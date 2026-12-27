@@ -43,7 +43,7 @@ static void from_caches(unsigned built) {
     sct_tune.depth = between(l1 * 3 / 4 / (strip * 4) / 32 * 32, 128, 1024);
     sct_tune.rows = between(l2 / 14 / (sct_tune.depth * high * 4), 2, 32);
     sct_tune.columns = between(l2 * 2 / 7 / (sct_tune.depth * 4) / 32 * 32, 32, 512);
-    sct_tune.block = between(l2 / 8, 16384, 1048576);
+    sct_tune.block = 16384; /* one strip in most cases: larger blocks made reading with bf16 weights 5 to 11% slower */
 }
 
 /* ---- the file ---- */

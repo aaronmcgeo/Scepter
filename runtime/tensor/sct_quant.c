@@ -121,20 +121,31 @@ void sct_unpack_row(int type, const void *from, int64_t n, float *out) {
 /* ---- activations ---- */
 
 size_t sct_row8_bytes(int64_t k) {
-    /* the numbers three times, and for each block a scale and a sum; room for 8 blocks more */
+    /* the numbers five times, and for each block a scale and a sum; room for 8 blocks more */
     const int64_t blocks = (k / 32 + 15) / 8 * 8;
-    return (size_t)(blocks * (3 * 32 + 4 + 4));
+    return (size_t)(blocks * (5 * 32 + 4 + 4));
 }
 
 static sct_row8 row8_in(void *room, int64_t k) {
     const int64_t blocks = (k / 32 + 15) / 8 * 8;
     char *p = (char *)room;
     return (sct_row8){(int8_t *)p, (uint8_t *)(p + 32 * blocks), (uint8_t *)(p + 64 * blocks),
-                      (float *)(void *)(p + 96 * blocks), (float *)(void *)(p + 100 * blocks)};
+                      (float *)(void *)(p + 160 * blocks), (float *)(void *)(p + 164 * blocks), (int8_t *)(p + 96 * blocks),
+                      (uint8_t *)(p + 128 * blocks)};
 }
 
 #if defined(__AVX2__)
 #include <immintrin.h>
+
+/* Four blocks of 32 numbers, turned: four numbers of the first block, four of the second ... Then the products of vector 0 to 3
+ * add up in the same place for each block (sct_dots8). */
+static inline void turn4(const __m256i *w, __m256i *t) {
+    const __m256i a = _mm256_unpacklo_epi32(w[0], w[1]), b = _mm256_unpackhi_epi32(w[0], w[1]);
+    const __m256i c = _mm256_unpacklo_epi32(w[2], w[3]), d = _mm256_unpackhi_epi32(w[2], w[3]);
+    t[0] = _mm256_unpacklo_epi64(a, c), t[1] = _mm256_unpackhi_epi64(a, c);
+    t[2] = _mm256_unpacklo_epi64(b, d), t[3] = _mm256_unpackhi_epi64(b, d);
+}
+
 sct_row8 sct_row8_make(const float *restrict x, int64_t k, void *room) {
     sct_row8 r = row8_in(room, k);
     const int64_t n = k / 32, all = (n + 15) / 8 * 8;
@@ -168,6 +179,16 @@ sct_row8 sct_row8_make(const float *restrict x, int64_t k, void *room) {
         r.sum[b] = r.s[b] * (float)sum;
     }
     for (int64_t b = n; b < all; b++) r.s[b] = r.sum[b] = 0;
+    memset(r.q + 32 * n, 0, (size_t)(32 * (all - n)));
+    for (int64_t b = 0; b < all; b += 4) {
+        __m256i w[4], t[4];
+        for (int i = 0; i < 4; i++) w[i] = _mm256_loadu_si256((const __m256i *)(r.q + 32 * (b + i)));
+        turn4(w, t);
+        for (int i = 0; i < 4; i++) {
+            _mm256_storeu_si256((__m256i *)(r.t + 32 * (b + i)), t[i]);
+            _mm256_storeu_si256((__m256i *)(r.tu + 32 * (b + i)), _mm256_add_epi8(t[i], _mm256_set1_epi8((char)128)));
+        }
+    }
     return r;
 }
 #else
@@ -292,8 +313,21 @@ INLINE __m256i fold(const __m256i *s) {
     return _mm256_add_epi32(_mm256_permute2x128_si256(a, b, 0x20), _mm256_permute2x128_si256(a, b, 0x31));
 }
 
+typedef int16_t short_ __attribute__((aligned(1), may_alias));
+
 /* `count` numbers in f16 that are `apart` bytes apart; zeros behind them. */
 INLINE __m256 scales(const unsigned char *p, int64_t apart, int count) {
+    if (count == 8) { /* in registers: reading at once what was written in pieces makes the processor wait */
+        __m128i h = _mm_loadu_si16(p);
+        h = _mm_insert_epi16(h, *(const short_ *)(p + apart), 1);
+        h = _mm_insert_epi16(h, *(const short_ *)(p + 2 * apart), 2);
+        h = _mm_insert_epi16(h, *(const short_ *)(p + 3 * apart), 3);
+        h = _mm_insert_epi16(h, *(const short_ *)(p + 4 * apart), 4);
+        h = _mm_insert_epi16(h, *(const short_ *)(p + 5 * apart), 5);
+        h = _mm_insert_epi16(h, *(const short_ *)(p + 6 * apart), 6);
+        h = _mm_insert_epi16(h, *(const short_ *)(p + 7 * apart), 7);
+        return _mm256_cvtph_ps(h);
+    }
     uint16_t h[8] = {0};
     for (int i = 0; i < count; i++) memcpy(&h[i], p + i * apart, 2);
     return _mm256_cvtph_ps(_mm_loadu_si128((const __m128i *)h));
@@ -338,16 +372,57 @@ INLINE float row32(int type, int64_t size, const unsigned char *p, int64_t k, co
 
 /* ---- a row times several rows of x ----
  *
- * The weights are unpacked once. Everything else happens in the same order as for one row of x, so the results are the
- * same bits. */
+ * The weights are unpacked once, and turned like x (turn4): then the products of a block add up in one place, and nothing has to be
+ * folded for each row of x. Whole numbers have the same sum in every order, and what is done with these sums happens in the same
+ * order as for one row of x, so the results are the same bits. */
 
-/* The sums of 8 blocks `w` for one row of x. */
-INLINE __m256i block_sums(const __m256i *w, const sct_row8 *x, int64_t b, bool positive) {
-    __m256i s[8];
-#pragma GCC unroll 8
-    for (int i = 0; i < 8; i++)
-        s[i] = positive ? products(w[i], bytes32(x->q + 32 * (b + i))) : signed_products(x, b + i, w[i]);
-    return fold(s);
+/* to + u * s, four neighbouring products in each place. */
+INLINE __m256i add_products(__m256i to, __m256i u, __m256i s) {
+#if defined(__AVXVNNI__)
+    return _mm256_dpbusd_avx_epi32(to, u, s);
+#elif defined(__AVX512VNNI__) && defined(__AVX512VL__)
+    return _mm256_dpbusd_epi32(to, u, s);
+#else
+    return _mm256_add_epi32(to, products(u, s));
+#endif
+}
+
+/* Four turned vectors of weights times row x from block b on. `positive`: they have no sign. Weights with a sign are multiplied with
+ * x + 128, and 128 times their sum is taken off afterwards; without VNNI that does not fit 16 bits, and the sign changes sides. */
+INLINE __m256i turned_sums(const __m256i *w, const sct_row8 *x, int64_t b, bool positive) {
+    __m256i s = _mm256_setzero_si256();
+#pragma GCC unroll 4
+    for (int j = 0; j < 4; j++) {
+        if (positive) {
+            s = add_products(s, w[j], bytes32(x->t + 32 * (b + j)));
+        } else {
+#ifdef WITH_VNNI
+            s = add_products(s, bytes32(x->tu + 32 * (b + j)), w[j]);
+#else
+            const __m256i t = bytes32(x->t + 32 * (b + j));
+            s = add_products(s, _mm256_abs_epi8(t), _mm256_sign_epi8(w[j], t));
+#endif
+        }
+    }
+    return s;
+}
+
+/* What has to be taken off: 128 times the sums of the weights. */
+INLINE __m256i too_much(const __m256i *w) {
+#ifdef WITH_VNNI
+    __m256i s = _mm256_setzero_si256();
+#pragma GCC unroll 4
+    for (int j = 0; j < 4; j++) s = add_products(s, _mm256_set1_epi8(1), w[j]);
+    return _mm256_slli_epi32(s, 7);
+#else
+    (void)w;
+    return _mm256_setzero_si256();
+#endif
+}
+
+/* The two halves of each block added up: blocks 0 to 3 are in a, 4 to 7 in b. */
+INLINE __m256i halves_added(__m256i a, __m256i b) {
+    return _mm256_add_epi32(_mm256_permute2x128_si256(a, b, 0x20), _mm256_permute2x128_si256(a, b, 0x31));
 }
 
 INLINE __m256i unpack32(int type, const unsigned char *q) {
@@ -368,12 +443,17 @@ INLINE void rows32(int type, int64_t size, const unsigned char *p, int64_t k, co
         const unsigned char *q = p + b * size;
         const int count = n - b < 8 ? (int)(n - b) : 8;
         for (int64_t i = 0; i < 8 * size; i += 64) _mm_prefetch((const char *)(q + ahead + i), _MM_HINT_T0);
-        __m256i w[8];
-        for (int i = 0; i < 8; i++) w[i] = i < count ? unpack32(type, q + i * size) : _mm256_setzero_si256();
+        __m256i v[8], w[8];
+        for (int i = 0; i < 8; i++) v[i] = i < count ? unpack32(type, q + i * size) : _mm256_setzero_si256();
+        turn4(v, w);
+        turn4(v + 4, w + 4);
+        const __m256i less = min ? _mm256_setzero_si256() : halves_added(too_much(w), too_much(w + 4));
         const __m256 d = scales(q, size, count), low = min ? scales(q + 2, size, count) : _mm256_setzero_ps();
         for (int r = 0; r < m; r++) {
             const __m256 ds = _mm256_mul_ps(d, _mm256_loadu_ps(x[r].s + b));
-            sum[r] = _mm256_fmadd_ps(_mm256_cvtepi32_ps(block_sums(w, &x[r], b, min)), ds, sum[r]);
+            const __m256i both = halves_added(turned_sums(w, &x[r], b, min), turned_sums(w + 4, &x[r], b + 4, min));
+            const __m256i all = min ? both : _mm256_sub_epi32(both, less);
+            sum[r] = _mm256_fmadd_ps(_mm256_cvtepi32_ps(all), ds, sum[r]);
             if (min) sum[r] = _mm256_fmadd_ps(low, _mm256_loadu_ps(x[r].sum + b), sum[r]);
         }
     }
@@ -448,17 +528,53 @@ INLINE void rows_q4_k(const unsigned char *p, int64_t k, const sct_row8 *x, int 
     for (int r = 0; r < m; r++) sum[r] = _mm256_setzero_ps();
     for (int64_t b = 0; b < k / 32; b += 8, p += 144) {
         for (int i = 0; i < 144; i += 64) _mm_prefetch((const char *)(p + ahead + i), _MM_HINT_T0);
-        __m256i w[8];
+        __m256i v[8], w[8];
         for (int i = 0; i < 4; i++) {
-            const __m256i v = bytes32(p + 16 + 32 * i);
-            w[2 * i] = _mm256_and_si256(v, low), w[2 * i + 1] = _mm256_and_si256(_mm256_srli_epi16(v, 4), low);
+            const __m256i both = bytes32(p + 16 + 32 * i);
+            v[2 * i] = _mm256_and_si256(both, low), v[2 * i + 1] = _mm256_and_si256(_mm256_srli_epi16(both, 4), low);
         }
+        turn4(v, w);
+        turn4(v + 4, w + 4);
         __m256 ds, ms;
         scales_q4_k(p, &ds, &ms);
         for (int r = 0; r < m; r++) {
+            const __m256i all = halves_added(turned_sums(w, &x[r], b, true), turned_sums(w + 4, &x[r], b + 4, true));
             const __m256 t = _mm256_mul_ps(ds, _mm256_loadu_ps(x[r].s + b));
-            sum[r] = _mm256_fmadd_ps(_mm256_cvtepi32_ps(block_sums(w, &x[r], b, true)), t, sum[r]);
+            sum[r] = _mm256_fmadd_ps(_mm256_cvtepi32_ps(all), t, sum[r]);
             sum[r] = _mm256_fnmadd_ps(ms, _mm256_loadu_ps(x[r].sum + b), sum[r]);
+        }
+    }
+    for (int r = 0; r < m; r++) out[r] = total(sum[r]);
+}
+
+INLINE void rows_q6_k(const unsigned char *p, int64_t k, const sct_row8 *x, int m, float *out) {
+    const int64_t ahead = sct_tune.ahead;
+    const __m256i low = _mm256_set1_epi8(15), two = _mm256_set1_epi8(0x30), middle = _mm256_set1_epi8(32);
+    const __m128i order = _mm_setr_epi8(0, 2, 4, 6, 1, 3, 5, 7, 8, 10, 12, 14, 9, 11, 13, 15);
+    __m256 sum[8];
+    for (int r = 0; r < m; r++) sum[r] = _mm256_setzero_ps();
+    for (int64_t b = 0; b < k / 32; b += 8, p += 210) {
+        for (int i = 0; i < 210; i += 64) _mm_prefetch((const char *)(p + ahead + i), _MM_HINT_T0);
+        const __m128i scale = _mm_shuffle_epi8(_mm_loadu_si128((const __m128i *)(p + 192)), order);
+        const __m256 d = _mm256_broadcastss_ps(_mm_cvtph_ps(_mm_loadu_si16(p + 208)));
+        for (int g = 0; g < 2; g++) {
+            const __m256i a = bytes32(p + 64 * g), c = bytes32(p + 64 * g + 32), h = bytes32(p + 128 + 32 * g);
+            __m256i v[4] = {
+                _mm256_or_si256(_mm256_and_si256(a, low), _mm256_and_si256(_mm256_slli_epi16(h, 4), two)),
+                _mm256_or_si256(_mm256_and_si256(c, low), _mm256_and_si256(_mm256_slli_epi16(h, 2), two)),
+                _mm256_or_si256(_mm256_and_si256(_mm256_srli_epi16(a, 4), low), _mm256_and_si256(h, two)),
+                _mm256_or_si256(_mm256_and_si256(_mm256_srli_epi16(c, 4), low), _mm256_and_si256(_mm256_srli_epi16(h, 2), two)),
+            }, w[4];
+            for (int i = 0; i < 4; i++) v[i] = _mm256_sub_epi8(v[i], middle);
+            turn4(v, w);
+            const __m256i less = too_much(w);
+            const __m256 of = _mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(g == 0 ? scale : _mm_srli_si128(scale, 8)));
+            const __m256 ds = _mm256_mul_ps(d, of);
+            for (int r = 0; r < m; r++) {
+                const __m256i all = _mm256_sub_epi32(turned_sums(w, &x[r], b + 4 * g, false), less);
+                const __m256 xs = _mm256_broadcast_ps((const __m128 *)(const void *)(x[r].s + b + 4 * g));
+                sum[r] = _mm256_fmadd_ps(_mm256_cvtepi32_ps(all), _mm256_mul_ps(ds, xs), sum[r]);
+            }
         }
     }
     for (int r = 0; r < m; r++) out[r] = total(sum[r]);
@@ -488,6 +604,7 @@ float sct_dot8(int type, const void *row, int64_t k, const sct_row8 *x) {
         case SCT_Q4_1: rows32(SCT_Q4_1, 20, p, k, x, M, out); return; \
         case SCT_Q5_1: rows32(SCT_Q5_1, 24, p, k, x, M, out); return; \
         case SCT_Q4_K: rows_q4_k(p, k, x, M, out); return; \
+        case SCT_Q6_K: rows_q6_k(p, k, x, M, out); return; \
         default: break; \
         } \
         break;
@@ -521,40 +638,23 @@ typedef struct tile {
 static bool halves_scaled(int type) { return type == SCT_Q6_K; }
 static bool has_min(int type) { return type == SCT_Q4_K || type == SCT_Q4_1 || type == SCT_Q5_1; }
 
-INLINE float f16(const unsigned char *p) { return _mm_cvtss_f32(_mm_cvtph_ps(_mm_loadu_si16(p))); }
-
-/* Block b of a row as whole numbers with a sign; its scales and its minimum go into place r of the tile. */
-INLINE __m256i block_of(int type, const unsigned char *row, int64_t b, tile *t, int r) {
+/* Block b of a row as whole numbers with a sign. `size`: the bytes of 256 numbers. */
+INLINE __m256i block_of(int type, const unsigned char *row, int64_t size, int64_t b) {
     const __m256i low = _mm256_set1_epi8(15);
-    if (type == SCT_Q4_K) {
-        const unsigned char *p = row + b / 8 * 144, *s = p + 4;
-        const int j = (int)(b % 8), i = j & 3;
-        const int scale = j < 4 ? s[i] & 63 : (s[i + 8] & 15) | ((s[i] >> 2) & 48);
-        const int min = j < 4 ? s[i + 4] & 63 : (s[i + 8] >> 4) | ((s[i + 4] >> 2) & 48);
-        t->scale[0][r] = f16(p) * (float)scale;
-        t->min[r] = -f16(p + 2) * (float)min;
-        const __m256i v = bytes32(p + 16 + 32 * (j / 2));
-        return _mm256_and_si256(j & 1 ? _mm256_srli_epi16(v, 4) : v, low);
-    }
+    const int j = (int)(b % 8);
     if (type == SCT_Q6_K) {
-        const unsigned char *p = row + b / 8 * 210;
-        const int j = (int)(b % 8), g = j / 4, i = j % 4;
-        const float d = f16(p + 208);
-        t->scale[0][r] = d * (float)(int8_t)p[192 + 2 * j];
-        t->scale[1][r] = d * (float)(int8_t)p[193 + 2 * j];
+        const unsigned char *p = row + b / 8 * size;
+        const int g = j / 4, i = j % 4;
         __m256i v = bytes32(p + 64 * g + 32 * (i & 1)), h = bytes32(p + 128 + 32 * g);
         if (i >= 2) v = _mm256_srli_epi16(v, 4);
         h = i == 0 ? _mm256_slli_epi16(h, 4) : i == 1 ? _mm256_slli_epi16(h, 2) : i == 2 ? h : _mm256_srli_epi16(h, 2);
         v = _mm256_or_si256(_mm256_and_si256(v, low), _mm256_and_si256(h, _mm256_set1_epi8(0x30)));
         return _mm256_sub_epi8(v, _mm256_set1_epi8(32));
     }
-    const int64_t size = sct_packed_bytes(type, 32);
-    const unsigned char *p = row + b * size;
-    t->scale[0][r] = f16(p);
+    const unsigned char *p = row + b * (size / 8);
     if (type == SCT_Q8_0) return bytes32(p + 2);
     if (type == SCT_Q4_0) return _mm256_sub_epi8(halves(p + 2), _mm256_set1_epi8(8));
     if (type == SCT_Q5_0) return _mm256_or_si256(halves(p + 6), _mm256_andnot_si256(spread(p + 2), _mm256_set1_epi8((char)0xf0)));
-    t->min[r] = f16(p + 2);
     if (type == SCT_Q4_1) return halves(p + 4);
     return _mm256_or_si256(halves(p + 8), _mm256_and_si256(spread(p + 4), _mm256_set1_epi8(16)));
 }
@@ -578,32 +678,90 @@ INLINE void turn(__m256i *r) {
     }
 }
 
+/* The scales and minima of 8 rows (`count` of them are there), for blocks b .. b + 8 if a scale is computed from numbers for 256
+ * (Q4_K and Q6_K), else for block b. They go to places at .. at + 8 of the tiles. */
+INLINE void scales_of(int type, const unsigned char *w, int64_t bytes, int count, tile *t, int at) {
+    if (type != SCT_Q4_K && type != SCT_Q6_K) {
+        _mm256_storeu_ps(&t->scale[0][at], scales(w, bytes, count));
+        if (has_min(type)) _mm256_storeu_ps(&t->min[at], scales(w + 2, bytes, count));
+        return;
+    }
+    __m256i a[8], c[8];
+    for (int r = 0; r < 8; r++) {
+        __m256 one = _mm256_setzero_ps(), two = one;
+        const unsigned char *p = w + r * bytes;
+        if (r < count && type == SCT_Q4_K) {
+            scales_q4_k(p, &one, &two);
+            two = _mm256_xor_ps(two, _mm256_set1_ps(-0.0f));
+        } else if (r < count) {
+            const __m256 d = _mm256_broadcastss_ps(_mm_cvtph_ps(_mm_loadu_si16(p + 208)));
+            const __m128i v = _mm_shuffle_epi8(_mm_loadu_si128((const __m128i *)(p + 192)),
+                                               _mm_setr_epi8(0, 2, 4, 6, 8, 10, 12, 14, 1, 3, 5, 7, 9, 11, 13, 15));
+            one = _mm256_mul_ps(d, _mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(v)));
+            two = _mm256_mul_ps(d, _mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(_mm_srli_si128(v, 8))));
+        }
+        a[r] = _mm256_castps_si256(one), c[r] = _mm256_castps_si256(two);
+    }
+    turn(a), turn(c);
+    for (int b = 0; b < 8; b++) {
+        _mm256_storeu_si256((__m256i *)&t[b].scale[0][at], a[b]);
+        _mm256_storeu_si256((__m256i *)(type == SCT_Q4_K ? &t[b].min[at] : &t[b].scale[1][at]), c[b]);
+    }
+}
+
 INLINE void strip_of(int type, const unsigned char *w, int64_t bytes, int rows, int64_t k, tile *t) {
-    const int64_t step = sct_packed_bytes(type, 256) / 8;
+    const int64_t size = sct_packed_bytes(type, 256); /* 210 for Q6_K: a block of 32 has no whole number of bytes there */
+    const bool by_256 = type == SCT_Q4_K || type == SCT_Q6_K;
+    if (type == SCT_Q4_K) { /* two blocks at a time: they are the halves of the same bytes */
+        const __m256i low = _mm256_set1_epi8(15);
+        for (int64_t b = 0; b < k / 32; b += 2, t += 2) {
+            for (int half = 0; half < 2; half++) {
+                const unsigned char *first = w + 8 * half * bytes;
+                const int count = rows - 8 * half < 0 ? 0 : rows - 8 * half < 8 ? rows - 8 * half : 8;
+                if (b % 8 == 0) scales_of(type, first + b / 8 * size, bytes, count, t, 8 * half);
+                __m256i r[8];
+                for (int i = 0; i < 8; i++) {
+                    const unsigned char *p = first + i * bytes + b / 8 * size + 16 + 16 * (b % 8);
+                    if (i < count) _mm_prefetch((const char *)(p + 320), _MM_HINT_T0);
+                    r[i] = i < count ? bytes32(p) : _mm256_setzero_si256();
+                }
+                turn(r);
+                for (int i = 0; i < 8; i++) {
+                    _mm256_storeu_si256((__m256i *)t[0].w[i][8 * half], _mm256_and_si256(r[i], low));
+                    _mm256_storeu_si256((__m256i *)t[1].w[i][8 * half], _mm256_and_si256(_mm256_srli_epi16(r[i], 4), low));
+                }
+            }
+            memset(t[0].start, 0, sizeof t->start), memset(t[1].start, 0, sizeof t->start);
+        }
+        return;
+    }
     for (int64_t b = 0; b < k / 32; b++, t++) {
-        memset(t, 0, offsetof(tile, w));
         for (int half = 0; half < 2; half++) {
+            const unsigned char *first = w + 8 * half * bytes;
+            const int count = rows - 8 * half < 0 ? 0 : rows - 8 * half < 8 ? rows - 8 * half : 8;
+            if (!by_256 || b % 8 == 0) scales_of(type, first + b * size / 8, bytes, count, t, 8 * half);
             __m256i r[8];
             for (int i = 0; i < 8; i++) {
-                const int at = 8 * half + i;
-                const unsigned char *row = w + at * bytes;
-                if (at < rows) {
-                    _mm_prefetch((const char *)(row + b * step + 320), _MM_HINT_T0);
-                    r[i] = block_of(type, row, b, t, at);
+                if (i < count) {
+                    if (type == SCT_Q8_0 || b % 2 == 0) _mm_prefetch((const char *)(first + i * bytes + b * size / 8 + 320), _MM_HINT_T0);
+                    r[i] = block_of(type, first + i * bytes, size, b);
                 } else {
                     r[i] = _mm256_setzero_si256();
                 }
             }
             turn(r);
             for (int i = 0; i < 8; i++) _mm256_storeu_si256((__m256i *)t->w[i][8 * half], r[i]);
-#ifdef WITH_VNNI
+            /* What x + 128 adds, for weights with a sign (add_four). */
             __m256i sum[2] = {_mm256_setzero_si256(), _mm256_setzero_si256()};
-            for (int i = 0; i < 8; i++) {
-                __m256i *s = &sum[halves_scaled(type) ? i / 4 : 0];
-                *s = _mm256_sub_epi32(*s, products(_mm256_set1_epi8((char)128), r[i]));
+#ifdef WITH_VNNI
+            if (!has_min(type)) {
+                for (int i = 0; i < 8; i++) {
+                    __m256i *s = &sum[halves_scaled(type) ? i / 4 : 0];
+                    *s = _mm256_sub_epi32(*s, products(_mm256_set1_epi8((char)128), r[i]));
+                }
             }
-            for (int g = 0; g < 2; g++) _mm256_storeu_si256((__m256i *)&t->start[g][8 * half], sum[g]);
 #endif
+            for (int g = 0; g < 2; g++) _mm256_storeu_si256((__m256i *)&t->start[g][8 * half], sum[g]);
         }
     }
 }
@@ -902,14 +1060,18 @@ typedef float wide_f __attribute__((vector_size(WIDE), aligned(4)));
 INLINE wide_i add_four(wide_i to, const sct_row8 *x, int64_t at, wide_i w, bool positive) {
     int32_t four;
 #if defined(WITH_VNNI)
-    (void)positive;
-    memcpy(&four, x->u + at, 4);
+    /* One side has to be without a sign: the weights, or x + 128 (then `start` takes away what that adds). */
+    memcpy(&four, positive ? (const char *)x->q + at : (const char *)x->u + at, 4);
 #if WIDE == 64
-    return (wide_i)_mm512_dpbusd_epi32((__m512i)to, _mm512_set1_epi32(four), (__m512i)w);
-#elif defined(__AVXVNNI__)
-    return (wide_i)_mm256_dpbusd_avx_epi32((__m256i)to, _mm256_set1_epi32(four), (__m256i)w);
+    const __m512i v = _mm512_set1_epi32(four);
+    return (wide_i)_mm512_dpbusd_epi32((__m512i)to, positive ? (__m512i)w : v, positive ? v : (__m512i)w);
 #else
-    return (wide_i)_mm256_dpbusd_epi32((__m256i)to, _mm256_set1_epi32(four), (__m256i)w);
+    const __m256i v = _mm256_set1_epi32(four);
+#if defined(__AVXVNNI__)
+    return (wide_i)_mm256_dpbusd_avx_epi32((__m256i)to, positive ? (__m256i)w : v, positive ? v : (__m256i)w);
+#else
+    return (wide_i)_mm256_dpbusd_epi32((__m256i)to, positive ? (__m256i)w : v, positive ? v : (__m256i)w);
+#endif
 #endif
 #elif defined(__AVX2__)
     memcpy(&four, x->q + at, 4);

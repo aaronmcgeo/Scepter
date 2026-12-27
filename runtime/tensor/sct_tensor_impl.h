@@ -45,17 +45,22 @@ sct_storage *sct_t_storage(size_t bytes, int device);
 sct_tensor sct_t_over(sct_storage *st, sct_tensor t);
 void sct_buffer_free(void *p);
 void sct_unmap(void *data, size_t size);
+/* Memory full of zeros. The system gives a page of it when somebody writes there: until then it costs nothing. NULL: none left. */
+void *sct_zero_pages(size_t bytes);
+void sct_zero_free(void *data, size_t bytes);
 /* n numbers of a packed format (whole blocks) as f32, and how many bytes they have. */
 void sct_unpack_row(int type, const void *from, int64_t n, float *out);
 int64_t sct_packed_bytes(int type, int64_t n);
 
 /* ---- products with quantized weights (sct_quant.c) ----
  * A row as whole numbers: x = s * q for every 32 numbers. `a` is |q|, `u` is q + 128, `sum` the sum of the 32
- * values. */
+ * values. `t` is q in the order of sct_dots8, and `tu` is t + 128 (only with AVX2). */
 typedef struct sct_row8 {
     int8_t *q;
     uint8_t *a, *u;
     float *s, *sum;
+    int8_t *t;
+    uint8_t *tu;
 } sct_row8;
 size_t sct_row8_bytes(int64_t k);
 sct_row8 sct_row8_make(const float *x, int64_t k, void *room);
