@@ -74,10 +74,15 @@ def greedy(exe: Path, model: Path, name: str, reference: dict, prompts: Path) ->
     print(f"{name}: the same {len(want[0])} tokens after {same} of {len(want)} prompts")
 
 
+def worst(values: list[float]) -> float:
+    """The largest; not a number if one of them is that. `max` would lose it."""
+    return float(np.max(values))
+
+
 def logits(exe: Path, model: Path, name: str, reference: dict, prompts: Path, folder: Path) -> None:
     if (folder / f"p{len(reference['prompts'][:20]) - 1:02}.safetensors").is_file():
         rows = run(exe, model, "logits", prompts, folder, timeout=3600).splitlines()
-        most = [max(float(r.split()[k]) for r in rows) for k in (0, 1)]
+        most = [worst([float(r.split()[k]) for r in rows]) for k in (0, 1)]
         what = "all logits"
     else:
         rows = run(exe, model, "some", prompts, timeout=3600).splitlines()
@@ -89,16 +94,16 @@ def logits(exe: Path, model: Path, name: str, reference: dict, prompts: Path, fo
                 out.append(float(np.abs(got[at : at + n] - np.array(p[key])).max()))
                 at += n
         check(at == len(got), f"{name}: {len(got)} positions, not {at}")
-        most = [max(read), max(new)]
+        most = [worst(read), worst(new)]
         what = "8 logits of each position"
     limit = BORDER.get(name, LIMIT)
-    check(max(most) <= limit, f"{name}: logits differ by up to {max(most):.6f}")
+    check(worst(most) <= limit, f"{name}: logits differ by up to {worst(most):.6f}")
     print(f"{name}: {what}: at most {most[0]:.6f} apart when reading, {most[1]:.6f} when writing")
 
 
 def cuts(exe: Path, model: Path, name: str, prompts: Path) -> None:
     rows = run(exe, model, "cuts", prompts, timeout=3600).splitlines()
-    most = max(float(r.split()[-1]) for r in rows)
+    most = worst([float(r.split()[-1]) for r in rows])
     ok = len(rows) == 6 and rows[-2].startswith("session 300 ")
     check(ok and rows[-1].startswith("again 6 "), f"{name}: cuts: {rows}")
     check(most <= BORDER.get(name, LIMIT), f"{name}: a text in parts differs by {most:.6f}")

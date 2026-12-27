@@ -179,7 +179,7 @@ def products(exe: Path, tmp: Path) -> None:
     del os.environ["SCEPTER_TENSOR"]
     a, b = load_file(fast), load_file(slow)
     apart = {k: float(np.abs(a[k] - b[k]).max() / (np.abs(b[k]).max() + 1e-30)) for k in b}
-    worst = max(apart, key=lambda k: apart[k])
+    worst = max(apart, key=lambda k: (apart[k] != apart[k], apart[k]))  # not a number is the worst
     check(apart[worst] < 1e-5, f"products: {worst}: {apart[worst]} from the plain way")
     check(len(lines) == 84, f"products: {len(lines)} matrices")
     for kind, rows, row, same, most in lines:

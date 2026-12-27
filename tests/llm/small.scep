@@ -70,6 +70,11 @@ def sampling(lines: list[str]):
     print(same, sample.sampler(sample.greedy(1)).pick(x, []))
 
 
+## The larger one; what is not a number is the largest of all, so that it cannot hide.
+def worse(a: f64, b: f64) -> f64:
+    return a if a != a or a >= b else b
+
+
 def project(g: gguf.Gguf, path: str):
     names: list[str] = []
     out: list[Tensor[f32, *S]] = []
@@ -89,8 +94,8 @@ def project(g: gguf.Gguf, path: str):
             y = orb._project(x, w, orb.zeros(0))
             names.append(t.name + " " + str(m))
             out.append(y)
-            most = max(most, f64((y - want).abs().max().item()) / size)
-            most = max(
+            most = worse(most, f64((y - want).abs().max().item()) / size)
+            most = worse(
                 most,
                 f64((orb._project(x, w, bias) - want - bias).abs().max().item()) / (size + 4.0),
             )
@@ -129,7 +134,7 @@ def parts(g: gguf.Gguf, format: str, names: list[str], out: list[Tensor[f32, *S]
                 other = likes[best[0].item() + best[1].item() - e] - likes[e]
                 sum = sum + w / (1.0 + orb.exp(other))
             want.append(sum)
-        most = max(most, apart(y, orb.stack(want, 0)))
+        most = worse(most, apart(y, orb.stack(want, 0)))
         names.append("experts " + format + " " + str(m))
         out.append(y)
     print("experts", format, 256, True, most)
@@ -159,7 +164,7 @@ def parts(g: gguf.Gguf, format: str, names: list[str], out: list[Tensor[f32, *S]
         active = orb._neurons(0) - before
         if active == 0 or active > m * 256:
             print("not a test:", active, "of", m * 512, "neurons are active")
-        most = max(most, apart(y, w @ back))
+        most = worse(most, apart(y, w @ back))
         names.append("neurons " + format + " " + str(m))
         out.append(y)
     print("neurons", format, 256, same, most)

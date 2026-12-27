@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import platform
 import random
@@ -165,6 +166,13 @@ def file(tmp: Path) -> None:
     print("file: measured once, read afterwards, 8 kinds of nonsense and 40 damaged files: fine")
 
 
+def apart(x: float, y: float) -> float:
+    """Not a number, on one side only, is infinitely far away: it must not get lost in `max`."""
+    if x == y or (x != x and y != y):
+        return 0.0
+    return abs(x - y) if x == x and y == y else math.inf
+
+
 def levels(weights: Path) -> None:
     """Different kernels round differently, so the numbers only have to be close. The plain ones
     multiply quantized weights with exact activations, all others with activations of 8 bits."""
@@ -202,7 +210,7 @@ def levels(weights: Path) -> None:
             if level == "plain" and name.startswith("neurons q"):
                 continue
             most = max((abs(v) for v in b), default=1.0) or 1.0
-            worst = max([worst, *(abs(x - y) / most for x, y in zip(a, b, strict=False))])
+            worst = max([worst, *(apart(x, y) / most for x, y in zip(a, b, strict=False))])
         limit = 0.03 if level == "plain" else 1e-5
         check(worst < limit, f"levels: {level} and {other} are {worst} apart")
         print(f"levels: {level} and {other}: at most {worst:.0e} apart")
