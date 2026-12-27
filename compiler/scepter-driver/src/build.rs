@@ -56,8 +56,8 @@ impl Mode {
         let mut f: Vec<String> = Vec::new();
         if self.release {
             f.extend(["-O3", "-fwrapv", "-DSCT_RELEASE"].map(String::from));
-            if cc.kind != CcKind::ZigCc && !self.portable {
-                f.push("-march=native".to_string());
+            if !self.portable {
+                f.push(native(cc).to_string());
             }
             // GCC on Windows cannot align the stack to 32 bytes (GCC bug 54412): with AVX it
             // stores vectors to misaligned stack slots and crashes. Make the assembler use the
@@ -71,12 +71,55 @@ impl Mode {
         if self.unchecked {
             f.push("-DSCT_UNCHECKED".to_string());
         }
+        if cc.kind == CcKind::ZigCc {
+            // zig turns this on for debug builds, and it needs a library of its own.
+            f.push("-fno-sanitize=undefined".to_string());
+            // And notes for a debugger, also with -O3. With them, its clang needs minutes for a large function, not seconds.
+            if self.release {
+                f.push("-g0".to_string());
+            }
+        }
+        if cc.link_set().is_some() {
+            f.push("--target=x86_64-windows-gnu".to_string());
+            if !self.release {
+                // zig writes the notes of Microsoft otherwise, and its linker leaves those out.
+                f.push("-gdwarf-4".to_string());
+            }
+        }
         f
     }
 }
 
+/// The flag for all instructions that this processor has.
+fn native(cc: &CCompiler) -> &'static str {
+    match cc.kind {
+        CcKind::ZigCc => "-mcpu=native",
+        _ => "-march=native",
+    }
+}
+
+/// The flags of a level, as the compiler wants them: zig has names of its own for processors.
+fn level_flags(cc: &CCompiler, flags: &[&str]) -> Vec<String> {
+    if cc.kind != CcKind::ZigCc {
+        return flags.iter().map(ToString::to_string).collect();
+    }
+    let mut cpu = String::new();
+    for f in flags {
+        cpu += &match *f {
+            "-march=x86-64" => "x86_64".to_string(),
+            "-march=x86-64-v2" => "x86_64_v2".to_string(),
+            "-march=x86-64-v3" => "x86_64_v3".to_string(),
+            "-march=x86-64-v4" => "x86_64_v4".to_string(),
+            "-march=armv8-a" => "generic".to_string(),
+            "-march=armv8.2-a+dotprod" => "generic+v8_2a+dotprod".to_string(),
+            more => format!("+{}", more.trim_start_matches("-m")),
+        };
+    }
+    vec![format!("-mcpu={cpu}")]
+}
+
 /// FNV-1a, 64 bits: a stable hash, so the cache survives rebuilding the compiler.
-fn fnv1a(parts: &[&[u8]]) -> u64 {
+pub fn fnv1a(parts: &[&[u8]]) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for part in parts {
         for b in *part {
@@ -173,15 +216,28 @@ pub fn build(
     lto: bool,
     tensors: Option<&Tensors>,
 ) -> Result<Built, String> {
-    // Somebody may empty the cache at any time, also in the middle of this: then everything is made again. Twenty times is only a
-    // limit, so that this ends.
+    // Before anything else is in the folder: `prepare` marks only a new one.
+    let _ = cache::prepare(&cache::root());
+    until_nobody_disturbs(
+        || cc.life(),
+        || build_once(sources, cc, mode, version, verbose, lto, tensors),
+    )
+}
+
+/// Somebody may empty the cache at any time, also in the middle of a build: then everything is made again. Twenty times is only a
+/// limit, so that this ends. `life` changes when the C compiler lost its own files, and then its complaint can be anything.
+fn until_nobody_disturbs<T>(
+    life: impl Fn() -> String,
+    build: impl Fn() -> Result<T, String>,
+) -> Result<T, String> {
     for _ in 0..20 {
-        match build_once(sources, cc, mode, version, verbose, lto, tensors) {
-            Err(e) if e == GONE => {}
+        let before = life();
+        match build() {
+            Err(e) if e == GONE || life() != before => {}
             done => return done,
         }
     }
-    build_once(sources, cc, mode, version, verbose, lto, tensors)
+    build()
 }
 
 /// The error for files that were there a moment ago.
@@ -210,8 +266,7 @@ fn build_once(
     }
     let levels = match (mode.portable, levels(&cc.target())) {
         (false, _) => None,
-        (true, Some(l)) if cc.kind != CcKind::ZigCc => Some(l),
-        (true, Some(_)) => return Err("`--portable` needs clang or gcc, not `zig cc`".to_string()),
+        (true, Some(l)) => Some(l),
         (true, None) => {
             return Err(format!(
                 "`--portable` knows x86-64 and 64-bit ARM, not `{}`",
@@ -221,7 +276,7 @@ fn build_once(
     };
     let mut flags = mode.flags(cc);
     if let Some(l) = levels {
-        flags.extend(l[0].1.iter().map(ToString::to_string));
+        flags.extend(level_flags(cc, l[0].1));
     }
     // Extra C flags from the environment, e.g. sanitizers in CI: SCEPTER_CFLAGS="-fsanitize=address".
     if let Ok(extra) = std::env::var("SCEPTER_CFLAGS") {
@@ -347,8 +402,8 @@ fn build_once(
         }
         if mode.portable {
             add("-DSCT_PORTABLE");
-        } else if cc.kind != CcKind::ZigCc {
-            add("-march=native");
+        } else {
+            add(native(cc));
         }
         if cfg!(windows) && cc.kind == CcKind::Gcc {
             add("-Wa,-muse-unaligned-vector-move");
@@ -359,23 +414,23 @@ fn build_once(
         let code = tensor_files.iter().filter(|f| f.0.ends_with(".c")).copied();
         for file in code.chain(t.kernels.as_deref().map(|k| ("kernels.c", k))) {
             let has_levels = LEVEL_FILES.contains(&file.0);
-            let mut job = |flags: &[&str], define: Option<String>| {
+            let mut job = |flags: Vec<String>, define: Option<String>| {
                 let mut args = fast.clone();
-                args.extend(flags.iter().map(ToString::to_string).chain(define));
+                args.extend(flags.into_iter().chain(define));
                 jobs.push(Job { file, args });
             };
             for (name, flags) in levels.filter(|_| has_levels).unwrap_or(&[]) {
-                job(flags, Some(format!("-DSCT_LEVEL={name}")));
+                job(level_flags(cc, flags), Some(format!("-DSCT_LEVEL={name}")));
             }
             // Of the kernels of the program there is a file without a level too: what describes them.
             if levels.is_none() || !has_levels || file.0 == "kernels.c" {
                 let release = || format!("-DSCT_VERSION=\"{version}\"");
-                let own: Vec<&str> = if ["sct_tune.c", "sct_kernels.c"].contains(&file.0) {
-                    kernel_flags.iter().map(String::as_str).collect()
+                let own: Vec<String> = if ["sct_tune.c", "sct_kernels.c"].contains(&file.0) {
+                    kernel_flags.clone()
                 } else {
                     Vec::new()
                 };
-                job(&own, (file.0 == "sct_tune.c").then(release));
+                job(own, (file.0 == "sct_tune.c").then(release));
             }
         }
     }
@@ -388,12 +443,7 @@ fn build_once(
     let mut cmd = cc.command();
     cmd.args(&args);
     if !mode.release {
-        // The program says where its sources are for good.
-        cmd.arg(format!(
-            "-fdebug-prefix-map={}={}",
-            own.display(),
-            dir.display()
-        ));
+        cmd.arg(for_good(&own));
     }
     if cc.kind == CcKind::Gcc {
         // Once gcc has inlined a text of a known length into the copying of any text (`sct_copy`), it warns about
@@ -434,9 +484,18 @@ fn build_once(
     }
     if verbose {
         eprintln!("scepter: C compiler: {}", cc.describe());
-        eprintln!("scepter: {cmd:?}");
     }
-    let output = run_quiet(&mut cmd)?;
+    let output = match cc.link_set() {
+        Some(set) => link_windows(
+            sources, cc, mode, &args, &own, &own_exe, &objects, &set, verbose,
+        )?,
+        None => {
+            if verbose {
+                eprintln!("scepter: {cmd:?}");
+            }
+            run_quiet(&mut cmd)?
+        }
+    };
     if !output.status.success() {
         if !own.is_dir() || objects.iter().any(|o| !o.is_file()) {
             return Err(GONE.to_string());
@@ -466,6 +525,72 @@ fn build_once(
         dir,
         cached: false,
     })
+}
+
+/// The flag that lets a program say where its sources are for good: not in the folder of this compiler alone, but in the one around it.
+fn for_good(own: &std::path::Path) -> String {
+    let dir = own.parent().unwrap_or(own);
+    format!("-fdebug-prefix-map={}={}", own.display(), dir.display())
+}
+
+/// Compile and link with zig on Windows, with the libraries that Scepter brings along (toolchain.rs): `zig cc` would build them
+/// first, for a minute. These are the arguments that it gives its linker itself.
+#[allow(clippy::too_many_arguments)]
+fn link_windows(
+    sources: &[(&str, &str)],
+    cc: &CCompiler,
+    mode: &Mode,
+    args: &[&str],
+    own: &std::path::Path,
+    exe: &std::path::Path,
+    objects: &[PathBuf],
+    set: &std::path::Path,
+    verbose: bool,
+) -> Result<std::process::Output, String> {
+    let mut link = cc.zig("lld-link");
+    link.args([
+        "-lldmingw",
+        "-ERRORLIMIT:0",
+        "-NOLOGO",
+        "-MACHINE:X64",
+        "-BREPRO",
+    ]);
+    link.args(["-STACK:67108864", "-BASE:5368709120"]);
+    link.arg("-ALTERNATENAME:__image_base__=__ImageBase");
+    if !mode.release {
+        link.arg("-DEBUG:DWARF");
+    }
+    link.arg(format!("-OUT:{}", exe.display()));
+    for (name, _) in sources {
+        let object = own.join(format!("{name}.o"));
+        let mut compile = cc.command();
+        compile.args(args).arg("-I").arg(own).arg("-c");
+        if !mode.release {
+            compile.arg(for_good(own));
+        }
+        compile.arg(own.join(name)).arg("-o").arg(&object);
+        if verbose {
+            eprintln!("scepter: {compile:?}");
+        }
+        let output = run_quiet(&mut compile)?;
+        if !output.status.success() {
+            return Ok(output);
+        }
+        link.arg(object);
+    }
+    link.args(objects).arg(set.join("crt2.obj"));
+    let mut libraries: Vec<PathBuf> = fs::read_dir(set)
+        .map_err(|e| format!("cannot read {}: {e}", set.display()))?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|e| e == "lib"))
+        .collect();
+    libraries.sort();
+    link.args(libraries);
+    if verbose {
+        eprintln!("scepter: {link:?}");
+    }
+    run_quiet(&mut link)
 }
 
 /// A C file, and the flags it is compiled with.
@@ -571,6 +696,29 @@ fn run_quiet(cmd: &mut Command) -> Result<std::process::Output, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_the_c_compiler_keeps_may_disappear() {
+        let zig = std::env::temp_dir().join(format!("scepter life {}", std::process::id()));
+        let times = std::cell::Cell::new(0);
+        let build = |delete: usize| {
+            times.set(times.get() + 1);
+            if times.get() <= delete {
+                fs::remove_dir_all(&zig).unwrap();
+            }
+            match times.get() {
+                3 => Ok("built"),
+                _ => Err("error: FileNotFound".to_string()),
+            }
+        };
+        let life = || cache::life(&zig);
+        assert_eq!(until_nobody_disturbs(life, || build(2)), Ok("built"));
+        // Nobody has deleted anything: the complaint is a real one, and once is enough.
+        times.set(0);
+        assert!(until_nobody_disturbs(life, || build(0)).is_err());
+        assert_eq!(times.get(), 1);
+        fs::remove_dir_all(&zig).unwrap();
+    }
 
     #[test]
     fn a_processor_is_always_the_same_one() {

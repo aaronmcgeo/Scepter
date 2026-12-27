@@ -17,6 +17,12 @@ scepter-ir = { path = "../scepter-ir" }
 scepter-vizier = { path = "../scepter-vizier" }
 scepter-codegen-c = { path = "../scepter-codegen-c" }
 scepter-codegen-llvm = { path = "../scepter-codegen-llvm" }
+serde_json = "1"
+# Only to fetch a C compiler when there is none (src/toolchain.rs), and only in Rust: nothing here needs a C compiler itself.
+sha2 = "0.11.3"
+tar = { version = "0.4.47", default-features = false }
+zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+lzma-rust2 = { version = "0.27.0", default-features = false, features = ["std", "xz"] }
 
 [[bin]]
 name = "scepter"

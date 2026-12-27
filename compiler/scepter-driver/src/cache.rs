@@ -28,9 +28,11 @@ const TRASH: &str = "gone-";
 /// In the entry of a program: the files it was built from, one in each line.
 const FROM: &str = "from";
 /// What else is in the folder and can be made again.
-const OTHERS: [&str; 3] = ["gpu", "evolve", "tidied"];
-/// And what stays when it is cleaned: the kernels that `scepter tune --evolve` found, which took minutes, and what was said already.
-const KEPT: [&str; 2] = ["evolved-kernels.txt", "old-folders-said"];
+/// `zig` is what zig keeps, `try` is where Scepter finds out whether a C compiler works.
+const OTHERS: [&str; 5] = ["gpu", "evolve", "tidied", "zig", "try"];
+/// And what stays when it is cleaned: the kernels that `scepter tune --evolve` found, which took minutes, what was said already, and
+/// which C compilers work.
+const KEPT: [&str; 3] = ["evolved-kernels.txt", "old-folders-said", "compilers"];
 /// The mark of a cache (https://bford.info/cachedir/): programs for backups know it too.
 const MARK: (&str, &str) = (
     "CACHEDIR.TAG",
@@ -65,6 +67,11 @@ fn folder(var: impl Fn(&str) -> Option<String>) -> PathBuf {
 /// The folder of the cache; it does not have to exist.
 pub fn root() -> PathBuf {
     folder(|name| env::var(name).ok())
+}
+
+/// A short name for a text, always the same one.
+pub fn name_of(text: &str) -> String {
+    format!("{:016x}", crate::build::fnv1a(&[text.as_bytes()]))
 }
 
 /// Is this the folder that Scepter chose, and not one that somebody named?
@@ -116,6 +123,20 @@ pub fn is_marked(root: &Path) -> bool {
     let text = fs::read_to_string(root.join(MARK.0)).unwrap_or_default();
     text.starts_with("Signature: 8a477f597d28d172789f06886806bc55")
         && text.contains("builds of Scepter")
+}
+
+/// Something that stays the same as long as a folder is not deleted. The folder is made if it is not there.
+pub fn life(folder: &Path) -> String {
+    let file = folder.join("alive");
+    if let Ok(text) = fs::read_to_string(&file) {
+        return text;
+    }
+    let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+    let new = format!("{} {:?}", std::process::id(), now.unwrap_or_default());
+    let made = fs::create_dir_all(folder).and_then(|()| fs::File::create_new(&file));
+    let _ = made.and_then(|mut f| f.write_all(new.as_bytes()));
+    // Another one may have been faster.
+    fs::read_to_string(&file).unwrap_or_default()
 }
 
 /// Remember that an entry was needed now.
@@ -314,6 +335,11 @@ fn leftovers(entry: &Path) -> Vec<PathBuf> {
 }
 
 fn tidy_now(root: &Path) {
+    // zig keeps what it compiled a second time, and never deletes anything. Whoever uses it right now notices that (`life`).
+    let zig = root.join("zig");
+    if size_of(&zig) > most() / 4 {
+        Cleaned::default().take(&zig, "zig");
+    }
     let mut entries = Vec::new();
     for (path, name) in inside(root).unwrap_or_default() {
         if is_trash(&name) {
@@ -341,9 +367,29 @@ pub struct Cleaned {
     /// What could not be deleted, and why, for one of them.
     pub left: usize,
     pub why: String,
+    waited: Duration,
 }
 
 impl Cleaned {
+    /// On Windows, a virus scanner may hold a file for a moment, above all a program that has just run. So again, but for all files
+    /// together not longer than two seconds: a program that is running stays.
+    fn patiently(&mut self, act: impl Fn() -> std::io::Result<()>) -> std::io::Result<()> {
+        let step = Duration::from_millis(50);
+        loop {
+            match act() {
+                Err(e)
+                    if cfg!(windows)
+                        && e.kind() != std::io::ErrorKind::NotFound
+                        && self.waited < 40 * step =>
+                {
+                    std::thread::sleep(step);
+                    self.waited += step;
+                }
+                done => return done,
+            }
+        }
+    }
+
     /// Delete one thing. Under another name first, as in `remove`.
     fn take(&mut self, path: &Path, name: &str) {
         let info = fs::symlink_metadata(path);
@@ -356,15 +402,17 @@ impl Cleaned {
         let mut gone = path.to_path_buf();
         if !is_trash(name) {
             gone = path.with_file_name(format!("{TRASH}{name}-{}", std::process::id()));
-            if let Err(e) = fs::rename(path, &gone) {
+            if let Err(e) = self.patiently(|| fs::rename(path, &gone)) {
                 return self.failed(path, &e);
             }
         }
-        let removed = if is_dir {
-            fs::remove_dir_all(&gone)
-        } else {
-            fs::remove_file(&gone)
-        };
+        let removed = self.patiently(|| {
+            if is_dir {
+                fs::remove_dir_all(&gone)
+            } else {
+                fs::remove_file(&gone)
+            }
+        });
         if let Err(e) = removed {
             return self.failed(&gone, &e); // the next `tidy` tries again
         }
@@ -641,7 +689,7 @@ mod tests {
         assert_eq!(names(&root), [both, theirs, runtime]);
         // The program that both have stays, and belongs to the other one alone from now on.
         assert_eq!(from(both), from(theirs));
-        assert_eq!(clean_project(&root, &mine).unwrap(), Cleaned::default());
+        assert_eq!(clean_project(&root, &mine).unwrap().entries, 0);
         assert!(clean_project(&root, &base.join("nowhere")).is_err());
         fs::remove_dir_all(&root).unwrap();
         fs::remove_dir_all(&base).unwrap();
@@ -702,6 +750,25 @@ mod tests {
     }
 
     /// A virus scanner opens a new program before anybody else can.
+    #[cfg(windows)]
+    #[test]
+    fn a_file_that_somebody_holds_for_a_moment_is_cleaned() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let root = cache("held clean", &[("0123456789abcdef", &[])]);
+        let file = root.join("0123456789abcdef").join("prog.exe");
+        fs::write(&file, "x").unwrap();
+        let mut how = fs::OpenOptions::new();
+        let held = how.read(true).share_mode(0).open(&file).unwrap();
+        let scanner = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            drop(held);
+        });
+        let done = clean(&root).unwrap();
+        scanner.join().unwrap();
+        assert_eq!((done.entries, done.left), (1, 0), "{}", done.why);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
     #[cfg(windows)]
     #[test]
     fn a_file_that_somebody_holds_for_a_moment_is_published() {

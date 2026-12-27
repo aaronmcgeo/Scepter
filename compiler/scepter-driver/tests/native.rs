@@ -608,7 +608,10 @@ fn clean_deletes_what_it_says() {
     assert!(p.list("cache").iter().any(|n| n.starts_with("rt-")));
     let (code, out, _) = p.run(&["clean"]);
     assert!(code == Some(0) && out.contains(" freed in "), "{out}");
-    assert_eq!(p.list("cache"), ["CACHEDIR.TAG"]);
+    // Which C compilers work is still known, if somebody had to find out.
+    let mut left = p.list("cache");
+    left.retain(|n| n != "compilers");
+    assert_eq!(left, ["CACHEDIR.TAG"]);
 
     // Not even in a folder with only one thing, which happens to have a name that Scepter uses too.
     p.write("../only/gpu/pictures.bin", "mine");
@@ -643,6 +646,123 @@ fn clean_deletes_what_it_says() {
             "{out:?}"
         );
     }
+}
+
+/// What `scepter doctor` says to people and to programs. Without internet: nothing is asked.
+#[test]
+fn the_doctor_looks_and_changes_nothing() {
+    let p = Place::new("doctor");
+    let mut c = p.command(&["doctor", "--json"]);
+    let out = c.env("SCEPTER_FETCH", "0").output().unwrap();
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(
+        text.starts_with('{') && text.contains(r#""id":"compiler""#),
+        "{text}"
+    );
+    // It has built a program, and nothing of that is left.
+    if have_c_compiler() {
+        assert!(text.contains("was built and run in"), "{text}");
+        assert_eq!(p.programs(), Vec::<String>::new());
+    }
+    // A compiler that is there and cannot do it, although it is known as one that works
+    p.write(&format!("bad/gcc{}", std::env::consts::EXE_SUFFIX), "");
+    fs::copy(
+        SCEPTER,
+        p.dir
+            .join("work/bad")
+            .join(format!("gcc{}", std::env::consts::EXE_SUFFIX)),
+    )
+    .unwrap();
+    let mut c = p.command(&["doctor"]);
+    c.env("SCEPTER_FETCH", "0").env("SCEPTER_CC", "bad/gcc");
+    if cfg!(windows) {
+        c.env("SCEPTER_CC", "bad/gcc.exe");
+    }
+    let out = c.output().unwrap();
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert!(text.contains("could not be built and run"), "{text}");
+    fs::remove_dir_all(p.dir.join("work/bad")).unwrap();
+    let mut c = p.command(&["doctor"]);
+    c.env("SCEPTER_FETCH", "0")
+        .env("SCEPTER_CC", "no-such-compiler");
+    let out = c.output().unwrap();
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert!(text.contains("SCEPTER_CC is `no-such-compiler`"), "{text}");
+    assert!(text.contains("-> remove SCEPTER_CC"), "{text}");
+    assert_eq!(p.list("work"), Vec::<String>::new());
+    for wrong in [
+        &["doctor", "--jason"][..],
+        &["toolchain"],
+        &["toolchain", "remove"],
+        &["toolchain", "install", "--archive"],
+        &["toolchain", "install", "--again", "--if-needed"],
+        &["run", "a.scep", "--again"],
+        &["run", "a.scep", "--if-needed"],
+        &["run", "a.scep", "--archive", "b"],
+    ] {
+        assert_eq!(p.run(wrong).0, Some(2), "{wrong:?}");
+    }
+}
+
+/// Without a compiler: it says so if it may not fetch one, and does not take any file for zig.
+#[test]
+fn a_computer_without_a_compiler() {
+    let p = Place::new("no compiler");
+    p.write("a.scep", &prints("hello"));
+    p.write("zig.zip", "PK, but nothing else");
+    let bare = |args: &[&str]| {
+        let mut c = p.command(args);
+        c.env_remove("SCEPTER_CC").env("PATH", p.dir.join("empty"));
+        c.env("SCEPTER_TOOLCHAIN", p.dir.join("toolchain"));
+        c.env("SCEPTER_ZIG_URL", "http://127.0.0.1:9");
+        let out = c.env("SCEPTER_FETCH", "0").output().unwrap();
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+    let (code, err) = bare(&["run", "a.scep"]);
+    assert!(
+        code == Some(101) && err.contains("SCEPTER_FETCH=0"),
+        "{err}"
+    );
+    // Somebody has chosen one, so none is fetched, whatever that one can do.
+    let mut c = p.command(&["toolchain", "install", "--if-needed"]);
+    c.env("SCEPTER_CC", SCEPTER)
+        .env("PATH", p.dir.join("empty"));
+    c.env("SCEPTER_TOOLCHAIN", p.dir.join("toolchain"));
+    let out = c
+        .env("SCEPTER_ZIG_URL", "http://127.0.0.1:9")
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success() && text.contains("(SCEPTER_CC)"),
+        "{out:?}"
+    );
+    // The installer asks like this; nothing is fetched, and that is no error.
+    let (code, err) = bare(&["toolchain", "install", "--if-needed"]);
+    assert!(code == Some(0) && err.is_empty(), "{err}");
+    assert_eq!(bare(&["toolchain", "install"]).0, Some(1));
+    let (code, err) = bare(&["toolchain", "install", "--archive", "zig.zip"]);
+    assert!(code == Some(1) && err.contains("its SHA-256 is"), "{err}");
+    assert_eq!(p.list("toolchain"), Vec::<String>::new());
+}
+
+/// The first build with zig fails, and its folder is the first thing in a new cache: that is a cache nevertheless.
+#[test]
+fn a_new_cache_is_marked_before_anything_is_in_it() {
+    let p = Place::new("mark");
+    p.write("a.scep", &prints("hello"));
+    let zig = p.dir.join(format!("zig{}", std::env::consts::EXE_SUFFIX));
+    fs::copy(SCEPTER, &zig).unwrap(); // knows nothing of what zig is asked
+    let mut c = p.command(&["run", "a.scep"]);
+    assert!(!c.env("SCEPTER_CC", &zig).output().unwrap().status.success());
+    assert!(p.list("cache").contains(&"CACHEDIR.TAG".to_string()));
+    let (code, out, err) = p.run(&["clean"]);
+    assert_eq!(code, Some(0), "{out}{err}");
 }
 
 /// Windows does not delete a program that is running. Then `clean` says so, and does not blame anybody else.
@@ -720,7 +840,8 @@ fn old_build_folders_are_named_once_and_deleted_only_on_request() {
     assert!(out.contains("1 old folder, "), "{out}");
     assert_eq!(p.list("work/far"), ["b.scep"]);
     fs::remove_dir_all(p.dir.join("work/far")).unwrap();
-    assert_eq!(p.run(&["clean"]).0, Some(0)); // the cache, not these
+    let (code, out, err) = p.run(&["clean"]); // the cache, not these
+    assert_eq!(code, Some(0), "{out}{err}");
     assert!(
         p.dir
             .join("work/.scepter-build/0123456789abcdef/prog.c")

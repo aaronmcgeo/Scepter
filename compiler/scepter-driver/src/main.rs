@@ -10,6 +10,8 @@
 //! scepter migrate [folders] [--dry-run]           (renames `.sct` files to `.scep`)
 //! scepter clean  [--project | --legacy] [folder]   (deletes finished builds; cache.rs)
 //! scepter cache info                              (where they are, and how many)
+//! scepter doctor [--json]                         (is everything there that Scepter needs?)
+//! scepter toolchain install [--archive <file> | --again]    (the C compiler that Scepter fetches when there is none)
 //! scepter lsp                                    (the language server, for editors)
 //! scepter model-info <model file>                (what is in a GGUF or safetensors file)
 //! scepter --version
@@ -22,9 +24,11 @@ mod build;
 mod cache;
 mod cc;
 mod clean;
+mod doctor;
 mod evolve;
 mod format;
 mod migrate;
+mod toolchain;
 
 use std::fs;
 use std::path::PathBuf;
@@ -70,6 +74,8 @@ const USAGE: &str =
        scepter migrate [folders] [--dry-run]
        scepter clean [--project | --legacy] [folder]
        scepter cache info
+       scepter toolchain install [--archive <file> | --if-needed | --again]
+       scepter doctor [--json]
        scepter lsp
        scepter model-info <model.gguf or model.safetensors>
        scepter tune [--evolve matmul [--seconds N]]
@@ -132,6 +138,10 @@ struct Options {
     /// `migrate`: only say what would be renamed.
     dry_run: bool,
     clean: clean::What,
+    /// `toolchain install`: a file that was downloaded already.
+    archive: Option<String>,
+    if_needed: bool,
+    again: bool,
 }
 
 fn parse_args(args: &[String]) -> Result<Options, String> {
@@ -147,6 +157,8 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
             }
             "--check" => opts.check = true,
             "--dry-run" => opts.dry_run = true,
+            "--if-needed" => opts.if_needed = true,
+            "--again" => opts.again = true,
             "--project" => opts.clean = clean::What::Project,
             "--legacy" => opts.clean = clean::What::Legacy,
             "--dump-tokens" => opts.dump_tokens = true,
@@ -175,7 +187,7 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
                 }
                 opts.backend = Some(value.clone());
             }
-            "--cc" | "-o" | "--profile-file" | "--evolve" | "--seconds" => {
+            "--cc" | "-o" | "--profile-file" | "--evolve" | "--seconds" | "--archive" => {
                 i += 1;
                 let value = args
                     .get(i)
@@ -185,6 +197,7 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
                     "--cc" => opts.cc = Some(value.clone()),
                     "--evolve" => opts.evolve = Some(value.clone()),
                     "--seconds" => opts.seconds = Some(value.clone()),
+                    "--archive" => opts.archive = Some(value.clone()),
                     _ => opts.profile_file = Some(value.clone()),
                 }
             }
@@ -198,6 +211,27 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
         return Err("`--dry-run` belongs to `migrate`".to_string());
     }
     let first = positional.first().map_or("", String::as_str);
+    if first == "toolchain" {
+        // At most one of the three.
+        let fine = match args.get(2).map(String::as_str) {
+            None => true,
+            Some("--archive") => args.len() == 4 && opts.archive.is_some(),
+            Some(_) => args.len() == 3 && (opts.if_needed || opts.again),
+        };
+        if positional != ["toolchain", "install"] || !fine {
+            return Err(
+                "use `scepter toolchain install [--archive <file> | --if-needed | --again]`"
+                    .to_string(),
+            );
+        }
+        opts.command = first.to_string();
+        return Ok(opts);
+    }
+    if opts.archive.is_some() || opts.if_needed || opts.again {
+        return Err(
+            "`--archive`, `--if-needed` and `--again` belong to `toolchain install`".to_string(),
+        );
+    }
     if opts.clean != clean::What::Everything && first != "clean" {
         return Err("`--project` and `--legacy` belong to `clean`".to_string());
     }
@@ -283,6 +317,16 @@ fn main() -> ExitCode {
         println!("{USAGE}");
         return ExitCode::from(EXIT_OK);
     }
+    if args.first().is_some_and(|a| a == "doctor") {
+        return match &args[1..] {
+            [] => ExitCode::from(doctor::run(false)),
+            [a] if a == "--json" => ExitCode::from(doctor::run(true)),
+            _ => {
+                eprintln!("error: use `scepter doctor [--json]`");
+                ExitCode::from(EXIT_USAGE)
+            }
+        };
+    }
     if args.first().is_some_and(|a| a == "lsp") {
         return ExitCode::from(scepter_lsp::run_stdio());
     }
@@ -343,6 +387,9 @@ fn run(opts: &Options) -> u8 {
     }
     if opts.command == "cache" {
         return clean::info();
+    }
+    if opts.command == "toolchain" {
+        return toolchain::install(opts.archive.as_deref(), opts.if_needed, opts.again);
     }
     if !matches!(
         opts.command.as_str(),
