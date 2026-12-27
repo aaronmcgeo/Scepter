@@ -1176,6 +1176,18 @@ int64_t sct_i_peak_memory(void) {
     PROCESS_MEMORY_COUNTERS m = {.cb = sizeof m};
     return K32GetProcessMemoryInfo(GetCurrentProcess(), &m, sizeof m) ? (int64_t)m.PeakWorkingSetSize : 0;
 #else
+#ifdef __linux__
+    /* getrusage counts what the program that started this one had in memory, too. */
+    FILE *f = fopen("/proc/self/status", "r");
+    if (f != NULL) {
+        char line[256];
+        long long kb = 0;
+        while (kb == 0 && fgets(line, sizeof line, f) != NULL)
+            if (strncmp(line, "VmHWM:", 6) == 0) kb = strtoll(line + 6, NULL, 10);
+        fclose(f);
+        if (kb > 0) return (int64_t)kb * 1024;
+    }
+#endif
     struct rusage u;
     if (getrusage(RUSAGE_SELF, &u) != 0) return 0;
 #ifdef __APPLE__

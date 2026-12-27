@@ -220,6 +220,39 @@ fn usage_errors_exit_with_2() {
     assert_eq!(out.status.code(), Some(2));
 }
 
+/// On Linux, `getrusage` gives a new program the peak of the one that started it.
+#[test]
+fn the_peak_of_memory_is_that_of_the_program_and_not_of_who_started_it() {
+    if !have_c_compiler() {
+        return;
+    }
+    let folder = std::env::temp_dir().join(format!("scepter-peak-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let source = folder.join("peak.scep");
+    let exe = folder.join(format!("peak{}", std::env::consts::EXE_SUFFIX));
+    let text = "from std import env
+
+
+def main():
+    print(env.peak_memory() // 1000000)
+";
+    fs::write(&source, text).unwrap();
+    let mut build = Command::new(SCEPTER);
+    build.arg("build").arg(&source).arg("-o").arg(&exe);
+    let built = build.output().unwrap();
+    assert!(built.status.success(), "{built:?}");
+    let large = vec![1u8; 300_000_000]; // every page is written
+    let out = Command::new(&exe).output().unwrap();
+    assert_eq!(std::hint::black_box(&large)[299_999_999], 1);
+    let peak: i64 = String::from_utf8(out.stdout)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    fs::remove_dir_all(&folder).unwrap();
+    assert!(peak < 200, "{peak} MB for a program that prints one number");
+}
+
 #[test]
 fn the_version_flag_works() {
     let out = Command::new(SCEPTER).arg("--version").output().unwrap();
