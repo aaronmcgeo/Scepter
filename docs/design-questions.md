@@ -86,7 +86,7 @@ New questions found during coding get the next ID and go into the right batch.
 | DQ-61 | Style of `scepter fmt` | decided | decisions.md, 2026-12-22 | Close to Black: 4 spaces, two blank lines around top-level items, 100 columns, trailing commas in multi-line brackets. |
 | DQ-62 | Language server architecture | decided | decisions.md, 2026-12-22 | The compiler's own crates, `lsp-server` without async, results cached per file. |
 | DQ-63 | Doc comments | decided | decisions.md, 2026-12-22 | `##` lines directly above an item are its documentation; `#` stays an ordinary comment. |
-| DQ-64 | Where compiled GPU kernels are kept | decided | decisions.md, 2026-12-22 | `.scepter-build/gpu/`, by operation, kind of shape and driver version. |
+| DQ-64 | Where compiled GPU kernels are kept | decided | decisions.md, 2026-12-22 | `gpu/` in the cache, by operation, kind of shape and driver version. |
 | DQ-65 | Benchmark policy | decided | decisions.md, 2026-12-22 | bench/history.md per release; a row more than 5% slower blocks a release until fixed or explained. |
 | DQ-66 | What a comparison of vectors gives | decided | decisions.md, 2026-12-22 | A mask: whole-number lanes of the same width, all ones or zero. |
 | DQ-67 | Source file extension | decided | decisions.md, 2026-12-24 | `.scep`; `.sct` with a warning until v0.6. |

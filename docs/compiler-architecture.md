@@ -84,9 +84,21 @@ They are always optimized, take no part in link-time optimization, and each is c
 `sct_quant.c`, `kernels.c`) are compiled once for each level of processors, with `-DSCT_LEVEL=<name>` as an ending on every
 name (`sct_level.h`); `sct_dispatch.c` chooses when the program starts. docs/tuning.md.
 
-The cache (`cache.rs`) is one folder for the user: `%LOCALAPPDATA%\scepter\cache` on Windows, `~/.cache/scepter` elsewhere (or below `XDG_CACHE_HOME`).
-`SCEPTER_CACHE` chooses another one. It can be deleted at any time. What was not used for 30 days goes by itself, and the oldest too when it is
-larger than 500 MB (`SCEPTER_CACHE_MB`).
+The cache (`cache.rs`) is one folder for the user: `%LOCALAPPDATA%\Scepter\cache` on Windows, `~/Library/Caches/Scepter` on a Mac, `~/.cache/scepter` elsewhere (or below
+`XDG_CACHE_HOME`). `SCEPTER_CACHE` chooses another one. Nothing is written next to the source, except what `scepter build` is asked for. It can be deleted at any time. What was not used for
+30 days goes by itself, and the oldest too when it is larger than 2 GB (`SCEPTER_CACHE_MB`).
+
+| | |
+| --- | --- |
+| `scepter cache info` | where it is, how large, how many programs |
+| `scepter clean` | deletes all builds, and says how much that was; what `scepter tune --evolve` found stays |
+| `scepter clean --project [folder]` | only programs built from files in this folder; one that a file elsewhere has too stays |
+| `scepter clean --legacy [folder]` | deletes `.scepter-build` folders, which v0.4 left next to programs |
+
+An entry is found by a hash of the generated code, the runtime, the versions of Scepter and of the C compiler, all flags, and what the processor can do. Things are only deleted in a folder that has the mark of a cache (`CACHEDIR.TAG`), which Scepter puts into folders of its own, and there only what has the
+name of something that Scepter makes. If `SCEPTER_CACHE` is a folder with other files, it is used, but never tidied up. There are no locks: every compiler
+builds in a folder of its own inside the entry and gives the program its final name in one step at the end. If two build the same at once, both work. What an interrupted compiler leaves there is
+deleted a day later.
 
 ## Memory
 
