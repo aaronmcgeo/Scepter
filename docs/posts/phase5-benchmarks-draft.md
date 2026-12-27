@@ -43,8 +43,9 @@ the same, at temperature 0 token by token. Code comes back up to 2.1 times as fa
 
 ## Where it does not win
 
-- On a Xeon at Kaggle, without the newest instructions, llama.cpp wrote 6% faster with the smallest model. Reading was 12 to 58% faster with Scepter there too. (That was before the last improvements.)
-- One product of matrices, 512 x 512 on all 8 threads, is 5% slower than in my last release. I know where half of that comes from: a repair that keeps models from crawling on battery. I kept it.
+- On a Xeon at Kaggle, without the newest instructions, the lead in writing is only 2% with the smallest model, and one day earlier, with older code, llama.cpp was 6% ahead there.
+- On that Xeon, PyTorch also multiplies single matrices 5 to 20% faster than Scepter. Training is still faster with Scepter.
+- One product of matrices, 512 x 512 on all 8 threads, was 5% slower than in my last release on one night, and between 2% faster and 2% slower the next morning. 2 to 3% are real: the price of sharing work between threads in a way that makes training faster.
 - Language models do not run on the graphics chip yet.
 - I measured on one laptop and one cloud machine. Your numbers will be different.
 

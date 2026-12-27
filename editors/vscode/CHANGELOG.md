@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.5.0 (not released yet)
+## 0.5.0
 
 - Scepter files are now called `.scep`. `.sct` is still understood until Scepter 0.6.
 - New icons, for the extension and for `.scep` files.

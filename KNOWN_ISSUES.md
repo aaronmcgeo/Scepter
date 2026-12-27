@@ -1,6 +1,6 @@
 # Known issues
 
-Known in v0.4.0 (2026-12-24) and in the code on the way to v0.5.0 (2026-12-27).
+Known in v0.5.0 (2026-12-27).
 
 ## LayerNorm: the gradient for `x` with gcc, for rows of one number
 
@@ -18,15 +18,23 @@ Known in v0.4.0 (2026-12-24) and in the code on the way to v0.5.0 (2026-12-27).
 
 `python tasks.py bench-compare` of 2026-12-27 failed for 2 of 30 rows, because they were more than 5% slower than v0.4.0 (`bench/history.md`):
 
-- **The product of 512 x 512 matrices on 8 threads: 5 to 6% slower.** Measured again in 30 rounds: 5%, with v0.4.0 against itself at 0%. About half comes from the guard for laptops on
-  battery: a waiting thread offers its core to others. Without it, 4 threads on 3 free cores write 8 tokens per second instead of 41, so it stays. Where the
-  other half comes from is not known yet. With 4 and 6 threads the product is as fast as before.
+- **The product of 512 x 512 matrices on 8 threads: 5 to 6% slower that night**, and between 2% faster and 2% slower in four more sessions the next morning, with the same program. 2 to 3% are the price of the way in
+  which threads share the work of a loop since v0.4.0; in return training a small GPT is faster (1.5% in the same race). A choice by the amount of work was tried: it won this product and lost GPT training, so it was
+  not kept. What the rest was is not known.
 - **`fib`: 15% slower in that race, 3 to 7% in 150 more runs.** The machine code of the function is identical, byte for byte; only its address in the program is another one, and moving
   the same code changes its time. Nothing is wrong in the code that Scepter makes, and nothing was changed.
+
+## Language models
+
+- They run on the CPU only: the back end for GPUs has no kernels for packed weights.
+- Guesses from the text itself, which are on in the chat, can make a single answer slower: at worst 0.77 times the speed in 288 questions. `--no-lookup` turns them off.
+- With a temperature, the same seed can give another text on another computer, because the number of guesses depends on the processor. At temperature 0 the text is the same.
+- The speed of the AVX-512 kernels has not been measured.
 
 ## Benchmarks
 
 - With 8 threads, products of 256 x 256 and 512 x 512 are not reliably faster than PyTorch's.
+- On a Xeon at Kaggle, single products of matrices are 5 to 20% slower than PyTorch's (`bench/phase5/kaggle-2bf6ea4.md`). Training is faster there too.
 - `torch.compile` is measured only in Linux CI, in two runs (`bench/RESULTS-phase4_5.md`): the laptop lacks the compiler it
   needs.
 

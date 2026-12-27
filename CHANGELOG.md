@@ -4,6 +4,10 @@ All notable changes to Scepter. Versions follow [Semantic Versioning](https://se
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-27
+
+Real language models: Llama 3.2 1B with 4 bits chats on an i3 laptop with 8 GB of RAM, at 25 tokens per second and with 864 MB.
+
 ### Added
 
 - **Model files** (docs/llm/files.md): `orb.io.gguf`, `orb.io.safetensors` and `orb.io.config` open GGUF and safetensors files
@@ -68,6 +72,13 @@ All notable changes to Scepter. Versions follow [Semantic Versioning](https://se
 - Fast and slow cores share the work of a loop better (training a small GPT is 5% faster), and tasks of products are smaller (4% more).
 - Prompts with quantized weights are read 2 to 3 times as fast with AVX2 but without VNNI. There are kernels for SSE4.2 and for ARM without `sdot`.
 - New logo files (docs/brand.md) and an icon for `.scep` files.
+
+### Known limits
+
+- Language models run on the CPU only.
+- On a Xeon at Kaggle, single products of matrices are 5 to 20% slower than PyTorch's; training a GPT is 1.2 times as fast.
+- Products of 512 x 512 matrices on 8 threads are 2 to 3% slower than in v0.4.0, because threads share work in another way, which makes training faster.
+- More in KNOWN_ISSUES.md.
 
 ## [0.4.0] - 2026-12-24
 
