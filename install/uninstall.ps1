@@ -45,11 +45,14 @@ if (-not $KeepData) {
     if ((Test-Path -LiteralPath $data) -and -not (Get-ChildItem -LiteralPath $data -Force)) { Remove-Item -LiteralPath $data }
 }
 
-$bin = Join-Path $dir 'bin'
+# The folder under every name that the installer has used for it
+$note = Join-Path $dir 'path.txt'
+$dirs = @($dir) + @(if (Test-Path -LiteralPath $note) { Get-Content -LiteralPath $note -Encoding UTF8 })
+$bins = @($dirs | ForEach-Object { $_.TrimEnd('\') + '\bin' })
 $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
 $path = [string]$key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
 $all = @($path -split ';')
-$rest = @($all | Where-Object { $_.TrimEnd('\') -ine $bin })
+$rest = @($all | Where-Object { $_.TrimEnd('\') -notin $bins })
 if ($rest.Count -lt $all.Count) {
     $key.SetValue('Path', ($rest -join ';'), [Microsoft.Win32.RegistryValueKind]::ExpandString)
     [Environment]::SetEnvironmentVariable('SCEPTER_INSTALLING', $null, 'User')
@@ -61,11 +64,11 @@ if ($key) {
     # There may be another installation.
     $where = [string]$key.GetValue('InstallLocation')
     $key.Close()
-    if ($where -ieq $dir) { [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree("$apps\Scepter", $false) }
+    if ($where -in $dirs) { [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree("$apps\Scepter", $false) }
 }
 
 # This script and the list are the last ones, so that everything can be done again until then.
-foreach ($one in @($files | Where-Object { $_ -notin 'files.txt', 'uninstall.ps1' }) + 'uninstall.ps1' + 'files.txt') {
+foreach ($one in @($files | Where-Object { $_ -notin 'files.txt', 'uninstall.ps1' }) + 'path.txt' + 'uninstall.ps1' + 'files.txt') {
     Find-File $one | Remove-Item -Force
 }
 # Nobody can delete the folder in which they stand.

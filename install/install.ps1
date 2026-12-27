@@ -170,6 +170,10 @@
     $said = & $exe --version
     if ($LASTEXITCODE -ne 0) { throw "$exe does not start." }
     if (-not $NoPath) {
+        # The uninstaller looks for exactly these names: Windows can also write C:\Users\RUNNER~1 for C:\Users\runneradmin.
+        $note = Join-Path $Dir 'path.txt'
+        $known = @(if (Test-Path -LiteralPath $note) { Get-Content -LiteralPath $note -Encoding UTF8 })
+        Set-Content -LiteralPath $note -Value @($known + $Dir | Where-Object { $_ } | Select-Object -Unique) -Encoding UTF8
         Add-ToPath $bin
         Add-ToApps $Dir ($said -replace '^scepter ', '')
     }

@@ -118,6 +118,16 @@ def user_path() -> str:
         return str(winreg.QueryValueEx(key, "Path")[0])
 
 
+def short_name(folder: Path) -> str:
+    """`C:\\Users\\RUNNER~1` for `C:\\Users\\runneradmin`, if the drive has such names."""
+    import ctypes
+
+    folder.mkdir(parents=True, exist_ok=True)
+    text = ctypes.create_unicode_buffer(1000)
+    done = ctypes.windll.kernel32.GetShortPathNameW(str(folder), text, len(text))
+    return text.value if done else str(folder)
+
+
 def in_apps() -> bool:
     import winreg
 
@@ -258,7 +268,9 @@ def test(c: Computer, version: str, archive: Path, zig: Path, settings: bool) ->
     starts = [] if WINDOWS else [c.home / ".bashrc", c.home / ".bash_profile"]
     for file in starts:
         file.write_text("export MINE=1\n", encoding="ascii")
-    timed("installing, with the C compiler", lambda: c.install(*options, word, version))
+    # Windows has a short name for many folders, and may give one of them to programs.
+    short = {"LOCALAPPDATA": short_name(c.home / "AppData" / "Local")} if WINDOWS else {}
+    timed("installing, with the C compiler", lambda: c.install(*options, word, version, **short))
     r = c.scepter("--version")
     check("the program starts", r.stdout.startswith("scepter "), r.stdout)
     timed("the first program", lambda: c.scepter("run", work / "hello.scep"))
