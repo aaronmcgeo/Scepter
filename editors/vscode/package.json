@@ -2,7 +2,7 @@
   "name": "scepter-lang",
   "displayName": "Scepter",
   "description": "Scepter language support: syntax highlighting, snippets, and a language server for live errors, tensor shapes on hover, go to definition and formatting.",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "publisher": "aaronmcgeo",
   "license": "Apache-2.0",
   "private": true,
@@ -150,6 +150,16 @@
         "category": "Scepter"
       },
       {
+        "command": "scepter.install",
+        "title": "Install or Update the Compiler",
+        "category": "Scepter"
+      },
+      {
+        "command": "scepter.locate",
+        "title": "Locate the Compiler",
+        "category": "Scepter"
+      },
+      {
         "command": "scepter.showVersion",
         "title": "Show Version",
         "category": "Scepter"
@@ -226,13 +236,19 @@
           "type": "string",
           "default": "",
           "scope": "machine-overridable",
-          "markdownDescription": "The language server, `scepter-lsp`. When this is empty: a build in the open folder (`target/release`, then `target/debug`), then the one that comes with the extension, then the `PATH`."
+          "markdownDescription": "The language server, `scepter-lsp`. When this is empty: a build in the open folder (`target/release`, then `target/debug`), then the one that comes with the extension, then the one that *Scepter: Install or Update the Compiler* has installed, then the `PATH`."
         },
         "scepter.compilerPath": {
           "type": "string",
           "default": "",
           "scope": "machine-overridable",
-          "markdownDescription": "The compiler, `scepter`. When this is empty it is looked for like the server."
+          "markdownDescription": "The compiler, `scepter`. When this is empty: a build in the open folder, then the one that *Scepter: Install or Update the Compiler* has installed, then the `PATH`."
+        },
+        "scepter.checkForUpdates": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "markdownDescription": "Ask GitHub once a day whether there is a newer Scepter, and say so. Nothing is installed without your click."
         },
         "scepter.backend": {
           "type": "string",

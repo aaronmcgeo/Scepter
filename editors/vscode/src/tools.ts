@@ -10,8 +10,11 @@ export type Tool = 'scepter' | 'scepter-lsp';
 
 export interface Found {
     path: string;
-    /** `folder`: built from the source in the open folder. `extension`: came with the extension. */
-    from: 'setting' | 'folder' | 'extension' | 'path';
+    /**
+     * `folder`: built from the source in the open folder. `extension`: came with the extension. `installed`: where the installer
+     * puts it; an editor that was open meanwhile does not have the new PATH.
+     */
+    from: 'setting' | 'folder' | 'extension' | 'installed' | 'path';
 }
 
 const SETTING: Record<Tool, string> = { scepter: 'compilerPath', 'scepter-lsp': 'serverPath' };
@@ -47,6 +50,20 @@ function included(tool: Tool): string | undefined {
     return isFile(file) ? file : undefined;
 }
 
+/** Where install/install.ps1 and install/install.sh put the programs. */
+export function installFolder(): string {
+    const local = process.env['LOCALAPPDATA'] ?? path.join(os.homedir(), 'AppData', 'Local');
+    return process.platform === 'win32'
+        ? path.join(local, 'Programs', 'Scepter', 'bin')
+        : path.join(os.homedir(), '.scepter', 'bin');
+}
+
+/** The program that the installer has put there, if there is one. */
+export function installed(tool: Tool): string | undefined {
+    const file = path.join(installFolder(), executable(tool));
+    return isFile(file) ? file : undefined;
+}
+
 /** The setting for a tool as a full path, or undefined when it is empty. */
 export function configured(tool: Tool): string | undefined {
     const value = vscode.workspace.getConfiguration('scepter').get<string>(SETTING[tool], '').trim();
@@ -59,8 +76,9 @@ export function configured(tool: Tool): string | undefined {
 }
 
 /**
- * Look for a tool: the setting, a build in an open folder, the extension itself, the PATH. A program from
- * the folder is only used when the user trusts the folder. A setting that points to nothing is not papered over.
+ * Look for a tool: the setting, a build in an open folder, the extension itself, the folder of the installer, the PATH. A program from
+ * the folder is only used when the user trusts the folder. A setting that points to nothing is not papered over. The installer comes
+ * before the PATH: otherwise an old compiler there would still be the one after an update, and the offer would never end.
  */
 export function find(tool: Tool): Found | undefined {
     const wanted = configured(tool);
@@ -81,6 +99,10 @@ export function find(tool: Tool): Found | undefined {
     if (own !== undefined) {
         return { path: own, from: 'extension' };
     }
+    const ours = installed(tool);
+    if (ours !== undefined) {
+        return { path: ours, from: 'installed' };
+    }
     for (const dir of (process.env['PATH'] ?? '').split(path.delimiter)) {
         // An empty or relative entry would mean the current folder.
         const file = path.join(dir, executable(tool));
@@ -98,19 +120,37 @@ export function whyMissing(tool: Tool): string {
         return `The setting scepter.${SETTING[tool]} points to ${wanted}, and there is no such file.`;
     }
     return tool === 'scepter'
-        ? 'The Scepter compiler was not found.'
+        ? 'The Scepter compiler is not installed. It takes about a minute, and needs no administrator.'
         : `Scepter: highlighting and snippets work, but this package has no language server for ${PLATFORM}. ` +
               'Install it to get errors, hover and completion.';
 }
 
 export const INSTALL = vscode.Uri.parse(
-    'https://github.com/aaronmcgeo/Scepter/blob/main/docs/editors.md#install-the-compiler-and-the-server',
+    'https://github.com/aaronmcgeo/Scepter/blob/main/docs/install.md',
 );
 
-/** Say that a tool is missing, with the ways out. */
-export async function reportMissing(tool: Tool): Promise<void> {
+export const NEVER = "Don't ask again";
+
+/** Say that a tool is missing, with the ways out. With `never`, one more button, for a message that nobody has asked for. */
+export async function reportMissing(tool: Tool, never?: () => Thenable<void>): Promise<void> {
     const how = 'How to install';
     const settings = 'Open settings';
+    if (configured(tool) === undefined) {
+        // Both programs come with the same installation.
+        const [download, locate] = ['Download Scepter', 'Locate existing'];
+        const buttons = [download, locate, how, ...(never === undefined ? [] : [NEVER])];
+        const chosen = await vscode.window.showInformationMessage(whyMissing(tool), ...buttons);
+        if (chosen === download) {
+            await vscode.commands.executeCommand('scepter.install');
+        } else if (chosen === locate) {
+            await vscode.commands.executeCommand('scepter.locate');
+        } else if (chosen === how) {
+            await vscode.env.openExternal(INSTALL);
+        } else if (chosen === NEVER) {
+            await never?.();
+        }
+        return;
+    }
     const answer = await vscode.window.showErrorMessage(whyMissing(tool), how, settings);
     if (answer === how) {
         await vscode.env.openExternal(INSTALL);
@@ -129,10 +169,15 @@ export interface Output {
 export function output(file: string, args: string[], cwd?: string): Promise<Output> {
     return new Promise((resolve) => {
         const options = { cwd, maxBuffer: 256 * 1024 * 1024, windowsHide: true };
-        execFile(file, args, options, (error, stdout, stderr) => {
-            const code = error === null ? 0 : typeof error.code === 'number' ? error.code : 1;
-            resolve({ code, stdout, stderr: stderr !== '' ? stderr : (error?.message ?? '') });
-        });
+        try {
+            execFile(file, args, options, (error, stdout, stderr) => {
+                const code = error === null ? 0 : typeof error.code === 'number' ? error.code : 1;
+                resolve({ code, stdout, stderr: stderr !== '' ? stderr : (error?.message ?? '') });
+            });
+        } catch (error) {
+            // Windows says at once that a file is no program.
+            resolve({ code: 1, stdout: '', stderr: String(error) });
+        }
     });
 }
 

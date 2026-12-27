@@ -52,6 +52,11 @@ function notices(inputs) {
 if (production) {
     fs.writeFileSync('THIRD_PARTY_NOTICES.md', notices(Object.keys(metafile.inputs)));
     fs.copyFileSync('../../LICENSE', 'LICENSE');
+    // The same scripts that a user runs in a terminal.
+    fs.mkdirSync('install', { recursive: true });
+    for (const script of ['install.ps1', 'install.sh']) {
+        fs.copyFileSync(`../../install/${script}`, `install/${script}`);
+    }
 } else {
     await build({
         ...common,

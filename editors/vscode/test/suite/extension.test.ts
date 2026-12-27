@@ -300,7 +300,7 @@ describe('Scepter', () => {
 
     it('shows the version and the back end in the status bar', async () => {
         await open('main.scep');
-        await until('the status', () => /^Scepter \d+\.\d+\.\d+ \(auto\)$/.test(api.status.text));
+        await until('the status', () => /^Scepter \d+\.\d+\.\d+(-[\w.]+)? \(auto\)$/.test(api.status.text));
         const settings = vscode.workspace.getConfiguration('scepter');
         await settings.update('backend', 'c', vscode.ConfigurationTarget.Workspace);
         await until('the new back end', () => api.status.text.endsWith('(c)'));

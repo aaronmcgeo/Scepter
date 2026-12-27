@@ -9,10 +9,10 @@ built to run AI fast on small machines. This extension makes VS Code understand 
 | --- | --- |
 | Colours, snippets, folding | nothing else |
 | Errors while you type, hover, completion, go to definition, rename, formatting | nothing else on Windows (x64), Linux (x64, arm64) and macOS (Intel, Apple silicon): the language server is included. On other systems, install it yourself |
-| Running, checking and building programs, and looking at the generated code | the Scepter compiler, `scepter`, and to run or build also a C compiler: clang, gcc or `zig cc` |
+| Running, checking and building programs, and looking at the generated code | the Scepter compiler, `scepter`. It brings everything else that it needs |
 
 None of the editor features need the compiler. It is not part of this package:
-[how to install it, and the server on other systems](https://github.com/aaronmcgeo/Scepter/blob/main/docs/editors.md#install-the-compiler-and-the-server).
+the extension offers to download it when there is none ([what it does](https://github.com/aaronmcgeo/Scepter/blob/main/docs/install.md)).
 
 ## What you get
 
@@ -44,8 +44,8 @@ None of the editor features need the compiler. It is not part of this package:
 
 | Setting | Default | |
 | --- | --- | --- |
-| `scepter.serverPath` | empty | the language server. Empty: a build in the open folder, then the included one, then the `PATH` |
-| `scepter.compilerPath` | empty | the compiler. Empty: a build in the open folder, then the `PATH` |
+| `scepter.serverPath` | empty | the language server. Empty: a build in the open folder, then the included one, then the installed one, then the `PATH` |
+| `scepter.compilerPath` | empty | the compiler. Empty: a build in the open folder, then the installed one, then the `PATH` |
 | `scepter.backend` | `auto` | `auto`, `llvm` or `c` |
 | `scepter.device` | `auto` | `cpu`: programs that ask for the GPU run on the CPU |
 | `scepter.inlayHints.types` | on | types of new variables |

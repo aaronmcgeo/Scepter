@@ -8,8 +8,10 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { after, beforeEach, test } from 'node:test';
 import { register, system } from '../../src/explorer';
+import type { ExtensionContext, LogOutputChannel } from 'vscode';
+import { Installer, compare, installer, matches, numbers, start, stop } from '../../src/install';
 import { commandLine, deviceEnv } from '../../src/tasks';
-import { PLATFORM, copyForRunning, find, installedIn, whyMissing } from '../../src/tools';
+import { NEVER, PLATFORM, copyForRunning, find, installFolder, installedIn, whyMissing } from '../../src/tools';
 import { state } from './vscode';
 
 const extension = path.resolve(__dirname, '../../..');
@@ -32,6 +34,8 @@ beforeEach(() => {
     state.settings = {};
     state.folders = [path.join(base, 'folder')];
     state.trusted = true;
+    state.shown = [];
+    state.answer = undefined;
     process.env['PATH'] = path.join(base, 'bin');
 });
 after(() => fs.rmSync(base, { recursive: true, force: true }));
@@ -182,4 +186,166 @@ test('the Windows Explorer gets the icon', { skip: process.platform !== 'win32' 
         execFileSync(system('reg.exe'), ['delete', classes, '/f']);
         fs.rmSync(folder, { recursive: true });
     }
+});
+
+// ---- getting the compiler ----
+
+test('versions are compared as numbers', () => {
+    assert.deepEqual(numbers('v0.6.0-rc.1'), [0, 6, 0]);
+    assert.equal(numbers('main'), undefined);
+    assert.ok(compare('0.9.0', 'v0.10.0') < 0 && compare('1.0.0', '0.9.9') > 0);
+    assert.equal(compare('v0.6.0', '0.6.0'), 0);
+    assert.equal(compare('undefined', '0.6.0'), 0, 'no version is no reason for a message');
+    assert.ok(compare('0.6.0-rc.1', 'v0.6.0') < 0 && compare('0.6.0', '0.6.0-rc.1') > 0 && compare('0.6.0-rc.1', '0.5.9') > 0);
+    assert.ok(matches('0.6.3', '0.6.0') && !matches('0.5.0', '0.6.0') && !matches('1.6.0', '0.6.0'));
+});
+
+test('an installed compiler is found without a new PATH', () => {
+    const before = { local: process.env['LOCALAPPDATA'], home: process.env['HOME'] };
+    process.env['LOCALAPPDATA'] = path.join(base, 'local');
+    process.env['HOME'] = path.join(base, 'home');
+    try {
+        process.env['PATH'] = '';
+        state.folders = [];
+        assert.equal(find('scepter'), undefined);
+        const file = path.join(installFolder(), 'scepter') + exe;
+        assert.ok(file.startsWith(base), file);
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, '');
+        assert.deepEqual(find('scepter'), { path: file, from: 'installed' });
+        // An old one on the PATH: after an update, the new one is used.
+        make('old', 'scepter');
+        process.env['PATH'] = path.join(base, 'old');
+        assert.deepEqual(find('scepter'), { path: file, from: 'installed' });
+    } finally {
+        process.env['LOCALAPPDATA'] = before.local;
+        process.env['HOME'] = before.home;
+        if (before.home === undefined) delete process.env['HOME'];
+        if (before.local === undefined) delete process.env['LOCALAPPDATA'];
+    }
+});
+
+test('the installer is the one from the repository', () => {
+    const { args } = installer(path.join(repo, 'install'));
+    const script = args.at(-1);
+    assert.ok(script !== undefined && fs.existsSync(script), args.join(' '));
+});
+
+function installerFor(kept: Map<string, unknown>, own: string): Installer {
+    const context = {
+        subscriptions: [],
+        extensionPath: path.join(base, 'extension'),
+        extension: { id: 'x', packageJSON: { version: own } },
+        globalState: {
+            get: (name: string, otherwise: unknown) => kept.get(name) ?? otherwise,
+            update: async (name: string, value: unknown) => void kept.set(name, value),
+        },
+    } as unknown as ExtensionContext;
+    const log = { info: () => undefined } as unknown as LogOutputChannel;
+    return new Installer(context, log, async () => undefined);
+}
+
+/** What the extension says after the start of an editor, with this state of the editor. */
+async function look(kept: Map<string, unknown>, own: string): Promise<typeof state.shown> {
+    state.shown = [];
+    await installerFor(kept, own).look();
+    return state.shown;
+}
+
+/** With a home folder in which nothing is installed. */
+async function withHome(name: string, work: () => Promise<void>): Promise<void> {
+    const before = { local: process.env['LOCALAPPDATA'], home: process.env['HOME'] };
+    process.env['LOCALAPPDATA'] = process.env['HOME'] = path.join(base, name);
+    try {
+        await work();
+    } finally {
+        delete process.env['LOCALAPPDATA'];
+        delete process.env['HOME'];
+        if (before.local !== undefined) process.env['LOCALAPPDATA'] = before.local;
+        if (before.home !== undefined) process.env['HOME'] = before.home;
+    }
+}
+
+test('after an installation the new compiler is used, also when another one was located', async () => {
+    const scripts = path.join(base, 'extension', 'install');
+    fs.mkdirSync(scripts, { recursive: true });
+    fs.writeFileSync(path.join(scripts, 'install.ps1'), 'exit 0');
+    fs.writeFileSync(path.join(scripts, 'install.sh'), 'exit 0');
+    await withHome('updated', async () => {
+        state.folders = [];
+        state.settings = { compilerPath: make('chosen', 'old') };
+        assert.equal(await installerFor(new Map(), '0.6.0').install(), false, 'nothing was installed');
+        const file = path.join(installFolder(), 'scepter') + exe;
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, '');
+        for (const located of [make('chosen', 'old'), path.join(base, 'gone')]) {
+            state.settings = { compilerPath: located };
+            assert.equal(await installerFor(new Map(), '0.6.0').install(), true);
+            assert.deepEqual(find('scepter'), { path: file, from: 'installed' });
+        }
+    });
+});
+
+test('an offer that somebody does not want is not made again', async () => {
+    const kept = new Map<string, unknown>();
+    // node says its version like the compiler does.
+    state.settings = { compilerPath: process.execPath };
+    for (const own of ['0.6.0', '999.0.0']) {
+        state.answer = undefined;
+        assert.equal((await look(kept, own)).length, 1, own);
+        const again = await look(kept, own);
+        assert.ok(again[0]?.buttons.includes(NEVER), 'closed is not never');
+        state.answer = NEVER;
+        await look(kept, own);
+        assert.deepEqual(await look(kept, own), [], own);
+    }
+    assert.equal((await look(kept, '998.0.0')).length, 1, 'other versions are another question');
+    // No compiler at all
+    state.settings = {};
+    state.folders = [];
+    process.env['PATH'] = '';
+    await withHome('nobody', async () => {
+        assert.equal((await look(kept, '0.6.0')).length, 1);
+        assert.deepEqual(await look(kept, '0.6.0'), []);
+    });
+});
+
+test('the installer does not get the modules of another PowerShell', async () => {
+    process.env['PSModulePath'] = 'C:\\Program Files\\PowerShell\\7\\Modules';
+    try {
+        const child = start(process.execPath, ['-p', 'Object.keys(process.env).join()']);
+        let said = '';
+        child.stdout.on('data', (d) => (said += d));
+        await new Promise((done) => child.on('close', done));
+        assert.ok(/PATH/i.test(said) && !/psmodulepath/i.test(said), said);
+    } finally {
+        delete process.env['PSModulePath'];
+    }
+});
+
+test('cancelling stops what the installer has started too', async () => {
+    // A shell that waits for another program, as the installer waits for curl.
+    const wait = path.join(base, 'wait.js');
+    fs.writeFileSync(wait, 'console.log(process.pid); setInterval(() => undefined, 1000);');
+    process.env['PATH'] = path.dirname(process.execPath);
+    const child =
+        process.platform === 'win32'
+            ? start(path.join(process.env['SystemRoot'] ?? '', 'System32', 'cmd.exe'), ['/d', '/c', 'node', wait])
+            : start('/bin/sh', ['-c', 'node "$0"; true', wait]);
+    const pid = await new Promise<number>((done) => child.stdout.once('data', (d) => done(Number(d))));
+    const lives = (): boolean => {
+        try {
+            return process.kill(pid, 0);
+        } catch {
+            return false;
+        }
+    };
+    assert.ok(pid > 0 && lives());
+    stop(child);
+    for (let i = 0; i < 100 && lives(); i++) {
+        await new Promise((done) => setTimeout(done, 100));
+    }
+    const left = lives();
+    if (left) process.kill(pid);
+    assert.ok(!left, 'the download would go on');
 });

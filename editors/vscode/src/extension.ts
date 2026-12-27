@@ -4,6 +4,7 @@
 import * as vscode from 'vscode';
 import { LanguageClient, State } from 'vscode-languageclient/node';
 import { register } from './commands';
+import { Installer } from './install';
 import { Status } from './status';
 import { provider } from './tasks';
 import { copyForRunning, find, installedIn, reportMissing } from './tools';
@@ -90,6 +91,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api> {
         last = last.then(stop).then(() => start(context, log, asked));
         return last;
     };
+    const installer = new Installer(context, log, async () => {
+        status.forget();
+        await restart();
+    });
     context.subscriptions.push(
         vscode.tasks.registerTaskProvider('scepter', provider),
         vscode.commands.registerCommand('scepter.restartServer', () => restart(true)),
@@ -101,6 +106,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api> {
         }),
     );
     await restart();
+    // Not awaited: the editor is ready, whatever the user answers. Tests look at their own windows.
+    if (context.extensionMode === vscode.ExtensionMode.Production && missing === 0) {
+        void installer.look();
+    }
     return {
         isRunning: () => client?.state === State.Running,
         serverPath: () => running,

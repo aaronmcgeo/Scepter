@@ -27,6 +27,12 @@ export class Status {
         void this.update();
     }
 
+    /** The compiler may be another one now. */
+    forget(): void {
+        this.known = undefined;
+        void this.update();
+    }
+
     async update(): Promise<void> {
         const document = vscode.window.activeTextEditor?.document;
         if (document?.languageId !== 'scepter') {
@@ -36,7 +42,7 @@ export class Status {
         const compiler = find('scepter');
         if (compiler === undefined) {
             this.item.text = '$(warning) Scepter';
-            this.item.tooltip = 'The Scepter compiler was not found. Click to see why.';
+            this.item.tooltip = 'The Scepter compiler is not installed. Click to change that.';
             this.item.command = 'scepter.showVersion';
             this.item.show();
             return;

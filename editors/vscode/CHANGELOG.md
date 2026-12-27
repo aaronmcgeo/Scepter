@@ -2,6 +2,10 @@
 
 ## 0.6.0 (not released yet)
 
+- **The compiler with one click:** when there is none, the extension offers to download it. It takes about a minute and needs neither
+  Rust nor an administrator. *Scepter: Install or Update the Compiler* does the same at any time.
+- A message when the compiler and the extension do not have the same version, with a button that corrects it, and once a day when there is a new release
+  (`scepter.checkForUpdates`).
 - `.sct` files are not Scepter files any more. `scepter migrate` renames them.
 
 ## 0.5.0

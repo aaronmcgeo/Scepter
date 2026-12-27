@@ -10,6 +10,7 @@
 !images/file-*.svg
 !images/icon.png
 !images/scep-file.ico
+!install/install.*
 !snippets/*.json
 !syntaxes/*.json
 !walkthrough/*.md
