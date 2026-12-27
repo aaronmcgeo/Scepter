@@ -66,7 +66,8 @@ class Computer:
                 known = any(c in program.name.split("-") for c in COMPILERS)
                 if plain in COMPILERS or known or program.name in ("xcrun", "xcodebuild"):
                     continue
-                if not (folder / program.name).exists():
+                # Some systems have links that lead nowhere; `exists` does not see those.
+                if not os.path.lexists(folder / program.name):
                     (folder / program.name).symlink_to(program)
         return folder
 
@@ -175,10 +176,10 @@ def test_start_files(c: Computer, archive: Path) -> None:
         r = c.install("--archive", str(archive), "--dir", str(folder), **env)
         if os.geteuid() != 0:
             check("a file that cannot be changed is no end", "yourself" in r.stdout, r)
-    profile = (home / ".profile").read_text(encoding="ascii")
+    profile = (home / ".profile").read_text(encoding="utf-8")
     check("each has a line", str(one) in profile and str(two) in profile, profile)
     c.uninstall(folder=one, **env)
-    profile = (home / ".profile").read_text(encoding="ascii")
+    profile = (home / ".profile").read_text(encoding="utf-8")
     check("only its own line goes", str(one) not in profile and str(two) in profile, profile)
     check("a line of the user stays", mine in profile, profile)
     shutil.rmtree(two)
@@ -287,7 +288,7 @@ def test(c: Computer, version: str, archive: Path, zig: Path, settings: bool) ->
         r = c.run("sh", "-c", '. "$HOME/.profile"; command -v scepter')
         check("a new shell finds it", r.stdout.strip() == str(c.dir / "bin" / "scepter"), r.stdout)
         for file in starts:
-            text = file.read_text(encoding="ascii")
+            text = file.read_text(encoding="utf-8")
             check(f"{file.name} has it once", text.count("# scepter\n") == 1, text)
 
     # An update, while the language server of an editor runs
@@ -337,7 +338,7 @@ def test(c: Computer, version: str, archive: Path, zig: Path, settings: bool) ->
         check("PATH is as before", user_path().strip(";") == before.strip(";"), user_path())
         check("it is not in Settings > Apps", not in_apps())
     for file in starts:
-        text = file.read_text(encoding="ascii")
+        text = file.read_text(encoding="utf-8")
         check(f"{file.name} is as before", text.strip() == "export MINE=1", text)
     ours = ("programs", "temp")
     left = [
