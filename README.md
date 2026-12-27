@@ -42,7 +42,7 @@ orb.update(net, r.grad, opt)
 ## Quick start
 
 ```sh
-# needs Rust (stable) and a C compiler: clang, gcc or `zig cc`
+# needs Rust (stable). If there is no C compiler, Scepter fetches one (docs/install.md)
 cargo install --path compiler/scepter-driver
 scepter run "examples/01_hello.scep"
 scepter run "examples/19_particles.scep" --release

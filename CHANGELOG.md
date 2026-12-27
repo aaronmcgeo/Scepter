@@ -6,6 +6,11 @@ All notable changes to Scepter. Versions follow [Semantic Versioning](https://se
 
 ### Added
 
+- **Installing with one line** (docs/install.md), on Windows, Linux and macOS, without Rust, without an administrator and without a C compiler: if there is none that works, Scepter
+  fetches one once (zig, 50 to 100 MB) and checks it. The extension for VS Code does the same with a button.
+- **`scepter doctor`** looks at everything that Scepter needs and says how to correct what is wrong; `--json` for editors.
+- `scepter toolchain install` fetches that compiler now, `--archive <file>` takes it from a file, for computers without internet, and `--again` replaces it.
+- `--portable` with `zig cc`.
 - `scepter migrate` renames `.sct` files to `.scep`, for a whole folder; `--dry-run` only says which.
 - `scepter clean` deletes finished builds and says how much that was; `--project` only those of a folder, `--legacy` the `.scepter-build` folders that v0.4 left next to
   programs. `scepter cache info` says where they are and how many (docs/compiler-architecture.md).
@@ -19,6 +24,8 @@ All notable changes to Scepter. Versions follow [Semantic Versioning](https://se
 
 ### Fixed
 
+- `scepter clean` right after a program has run no longer fails on Windows because a virus scanner still looks at it.
+- A clang or gcc that is there but cannot build a program, for example clang without the libraries of Visual Studio, is no longer used.
 - Two `scepter run` of the same program at the same time, before it was built, could start a program that was only half written.
 
 ### Removed

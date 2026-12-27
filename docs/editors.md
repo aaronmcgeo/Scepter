@@ -6,17 +6,8 @@ snippets and commands.
 
 ## Install the compiler and the server
 
-You need Rust (stable) and a C compiler: clang, gcc or `zig cc`.
-
-```sh
-git clone https://github.com/aaronmcgeo/Scepter
-cd Scepter
-cargo install --path compiler/scepter-driver   # scepter
-cargo install --path compiler/scepter-lsp      # scepter-lsp
-```
-
-Both go to cargo's `bin` folder, which is on the `PATH` after a normal Rust installation. Try
-`scepter --version` and `scepter-lsp --version`. `scepter lsp` starts the same server.
+[install.md](install.md): one line, without Rust and without an administrator. Both programs, `scepter` and `scepter-lsp`, come with it.
+Try `scepter --version` and `scepter-lsp --version`. `scepter lsp` starts the same server.
 
 ## VS Code
 
@@ -27,13 +18,14 @@ code --install-extension aaronmcgeo.scepter-lang
 ```
 
 It is there for Windows x64, with the language server in it: errors, hover and completion work without anything else.
-Running programs needs the compiler (above). Other systems have no package on the Marketplace yet.
+Running programs needs the compiler. When there is none, the extension offers to install it; *Scepter: Install or Update the Compiler* does it at any time. It says so when the compiler and
+the extension do not have the same version, and once a day when there is a new release (`scepter.checkForUpdates`). Other systems have no package on the Marketplace yet.
 
 To build it yourself, on any system (source: [editors/vscode](../editors/vscode)):
 
 ```sh
 python tasks.py vsix
-code --install-extension editors/vscode/scepter-lang-win32-x64-0.5.0.vsix   # the name contains your system
+code --install-extension editors/vscode/scepter-lang-win32-x64-0.6.0.vsix   # the name contains your system
 ```
 
 This needs Rust and Node.js 22 or newer. The package contains the language server for the system it was made
