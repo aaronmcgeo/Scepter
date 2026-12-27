@@ -22,7 +22,7 @@ Known in v0.5.0 (2026-12-27).
   which threads share the work of a loop since v0.4.0; in return training a small GPT is faster (1.5% in the same race). A choice by the amount of work was tried: it won this product and lost GPT training, so it was
   not kept. What the rest was is not known.
 - **`fib`: 15% slower in that race, 3 to 7% in 150 more runs.** The machine code of the function is identical, byte for byte; only its address in the program is another one, and moving
-  the same code changes its time. Nothing is wrong in the code that Scepter makes, and nothing was changed.
+  the same code changes its time by up to 15% on a fast core. Aligning loops in all programs was tried: it helps `fib` and makes `fannkuch` 7 to 40% slower, so nothing was changed.
 
 ## Language models
 

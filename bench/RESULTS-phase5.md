@@ -267,7 +267,9 @@ Against C (at least 20 timings each, whole programs, in random order):
   programs that differed in more than this. Raced again, the time is the same with and without it.
 - **`fib` was measured 15% slower.** The machine code of the function is the same in both versions, byte for byte. Only its place in the program is another one: with
   the same function moved by 32 bytes, the fastest of 120 runs went from 28.6 to 26.3 ms. In 150 more runs v0.5 was 3 to 7% slower, with half of the
-  single ratios between 0.85 and 1.30, because the whole program takes 38 ms, 12 of them for starting it.
+  single ratios between 0.85 and 1.30, because the whole program takes 38 ms, 12 of them for starting it. Measured again with `fib(39)`, 40 runs at each address: on a fast core the same bytes take 145 ms when the function
+  starts at a multiple of 64 and 124 ms when it starts 32 bytes later, because then its loop is not cut by the border of a line. On a slow core all addresses take 252 ms. Loops that always start at a multiple of 64 make
+  `fib` 12% faster, but `fannkuch` 7% slower, and 40% on a slow core, which has to execute the padding. With at most 47 bytes of it `fannkuch` still loses 3% there. So nothing was changed.
 
 ## Not measured
 

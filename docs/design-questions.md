@@ -62,7 +62,7 @@ New questions found during coding get the next ID and go into the right batch.
 | DQ-27 | `grad(f)` and `model` blocks: syntax only, so it's reserved and parseable. | decided | decisions.md, 2026-12-21 | Syntax and type rule only. |
 | DQ-28 | `par for` and `comptime` blocks: syntax only. | decided | decisions.md, 2026-12-21 | Parsed; sequential semantics for now. |
 | DQ-29 | Modules and imports: `import x`, `from x import y`; file = module? | decided | decisions.md, 2026-12-22 | Decided in Phase 3 as DQ-36. |
-| DQ-30 | Entry point: `def main()` required, or top-level statements allowed? | decided | decisions.md, 2026-12-21 | Definitions only at top level; `main` required. |
+| DQ-30 | Entry point: `def main()` required, or top-level statements allowed? | decided | decisions.md, 2026-12-21 | Definitions only at top level; `main` required. Replaced by DQ-75 in v0.6. |
 | DQ-31 | Value types vs heap types | decided | decisions.md, 2026-12-22 | Structs stay heap objects (reference semantics). |
 | DQ-32 | Mutation semantics: shared references or copy-on-write | decided | decisions.md, 2026-12-22 | Shared references, as in Python. |
 | DQ-33 | Aliasing rule | decided | decisions.md, 2026-12-22 | No assumptions about parameters; `noalias` only when proven. |
@@ -97,3 +97,9 @@ New questions found during coding get the next ID and go into the right batch.
 | DQ-72 | Early exit | decided | decisions.md, 2026-12-24 | Opt-in, never in headline numbers. |
 | DQ-74 | Item type of quantized tensors | decided | decisions.md, 2026-12-24 | One type, `packed`; the format is known at run time. |
 | DQ-73 | What speculative decoding guarantees | decided | decisions.md, 2026-12-24 | Greedy: the same text. Sampling: the same distribution. |
+| DQ-75 | Is `main` needed | decided | decisions.md, 2026-12-27 | No: top-level statements of the main file are the program; not both. Replaces DQ-30. |
+| DQ-76 | How Python is used from Scepter | decided | decisions.md, 2026-12-27 | `from python import numpy as np`; the type `py`, explicit conversions out of it. |
+| DQ-77 | What Python sees of a Scepter module | decided | decisions.md, 2026-12-27 | What has `@export`. |
+| DQ-78 | `with` blocks | decided | decisions.md, 2026-12-27 | As in Python: `__enter__`, `__exit__` on every way out. |
+| DQ-79 | Property tests | decided | decisions.md, 2026-12-27 | `@property_test`; values from the types, shrinking, `--replay`. |
+| DQ-80 | Icons of Run and Debug in the extension | decided | decisions.md, 2026-12-27 | The usual triangle; the small scepter in the status bar and on files. |

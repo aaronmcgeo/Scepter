@@ -4,6 +4,15 @@ Newest first. Add rows with `/decision`.
 
 | Date | Decision | Reason |
 | --- | --- | --- |
+| 2026-12-27 | Phase 6 is "Python interop, easy install and a smooth experience" (v0.6.0). Its questions are DQ-75 to DQ-80 | The last one of Phase 5 was DQ-74. Aaron |
+| 2026-12-27 | `def main()` is optional: statements at the top level of the main file are the program and run in order. Both at once is an error, and so are such statements in an imported module (DQ-75, replaces DQ-30) | A program of one line should be one line. Aaron |
+| 2026-12-27 | `from python import numpy as np` and `import python.json as pyjson`; what comes from Python has the static type `py`, and leaves it only by a conversion that is written down: `int(x)`, `list[int](x)`, `orb.from_numpy(x)` (DQ-76) | The rest of the program stays checked before it runs. Aaron |
+| 2026-12-27 | `@export` on functions, structs and classes in a module built with `scepter build --python-module NAME` (DQ-77) | Nothing gets into Python by accident. Aaron |
+| 2026-12-27 | `with` has the meaning it has in Python: `__enter__` and `__exit__`, on every way out of the block (DQ-78) | Nothing new to learn. Aaron |
+| 2026-12-27 | `@property_test(cases=100)`: the values of the parameters come from their types, a failure is made as small as possible and can be repeated with `--replay` (DQ-79) | Aaron |
+| 2026-12-27 | The buttons for Run and Debug in VS Code are the usual triangle; the small scepter is only in the status bar and on files (DQ-80) | Everybody knows the triangle; autonomous default |
+| 2026-12-27 | `.sct` files are the error E0309 since v0.6, `import` does not look for them, and `scepter migrate` renames all of a folder. It never replaces a file, and `--dry-run` only says what it would do | Announced with v0.5 (DQ-67) |
+| 2026-12-27 | Hot loops are not aligned to 64 bytes in release builds | `fib` becomes 12% faster and no longer depends on its address, but `fannkuch` 7% slower on a fast core and 40% on a slow one; with at most 47 bytes of padding still 3% slower there. 40 runs each (bench/history.md); autonomous default |
 | 2026-12-27 | Threads keep taking work from each other in loops of every size, although `matmul_512` on 8 threads would be 2 to 3% faster with one shared counter | A choice by the amount of work (the counter below 13 million multiplications) won that row by 2% and lost GPT training by 1.3%; the condition was to win both. Asked for by Aaron |
 | 2026-12-27 | A waiting thread offers its core from the beginning, not only after a while | Offering after 200 or 1,000 turns changed nothing for `matmul_512` and language models, and made `matmul_256` on 8 threads up to 26% slower; autonomous default |
 | 2026-12-26 | Products with weights use several threads from 8,192 items on, whatever `scepter tune` found | It measures with numbers in the cache, but weights come from memory. With its setting small models wrote up to 24% slower than without (docs/perf/speed-pass.md); autonomous default |
