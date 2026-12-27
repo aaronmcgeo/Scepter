@@ -4,6 +4,14 @@ All notable changes to Scepter. Versions follow [Semantic Versioning](https://se
 
 ## [Unreleased]
 
+### Added
+
+- `scepter migrate` renames `.sct` files to `.scep`, for a whole folder; `--dry-run` only says which.
+
+### Removed
+
+- `.sct` files, which v0.5 still took with a warning, are the error E0309 now.
+
 ## [0.5.0] - 2026-12-27
 
 Real language models: Llama 3.2 1B with 4 bits chats on an i3 laptop with 8 GB of RAM, at 25 tokens per second and with 864 MB.

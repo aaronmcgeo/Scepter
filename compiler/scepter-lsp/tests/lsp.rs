@@ -132,13 +132,20 @@ fn an_error_in_a_module_is_shown_there_and_goes_away() {
 }
 
 #[test]
-fn files_with_the_old_extension_are_understood() {
-    let mut e = Editor::new("old", &[("geo.sct", GEO), ("main.sct", MAIN)]);
-    e.open("main.sct", MAIN);
-    assert_eq!(e.diagnostics("main.sct"), Vec::<Value>::new());
-    // Not a program without `main`, but the module that main.sct imports.
-    e.open("geo.sct", GEO);
-    assert_eq!(e.diagnostics("geo.sct"), Vec::<Value>::new());
+fn a_module_with_the_old_extension_is_not_found_but_named() {
+    let mut e = Editor::new("old", &[("geo.sct", GEO), ("main.scep", MAIN)]);
+    e.open("main.scep", MAIN);
+    let found = e.diagnostics("main.scep");
+    assert_eq!(found[0]["code"], "E0306");
+    let text = found[0].to_string();
+    assert!(
+        text.contains("geo.sct") && text.contains("scepter migrate"),
+        "{text}"
+    );
+    // Somebody opens the old file itself: the same error as from `scepter check`.
+    e.open("geo.sct", MAIN);
+    let found = format!("{:?}", e.diagnostics("geo.sct"));
+    assert!(found.contains("E0309"), "{found}");
 }
 
 #[test]

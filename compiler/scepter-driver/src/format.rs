@@ -5,6 +5,7 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 use scepter_syntax::fmt::{FmtError, format};
+use scepter_syntax::modules::old_extension_error;
 use scepter_syntax::source::Source;
 
 use crate::{EXIT_COMPILE_ERROR, EXIT_INTERNAL, EXIT_OK, EXIT_USAGE, compile_error};
@@ -40,7 +41,8 @@ pub fn run(paths: &[String], check: bool) -> u8 {
     }
 }
 
-/// The `.scep` files at or below `path`. Hidden folders and `target` are skipped.
+/// The Scepter files at or below `path`, also those with the old extension, which are an error then. Hidden folders and `target`
+/// are skipped.
 fn find(path: &Path, given: bool, out: &mut Vec<PathBuf>) -> io::Result<()> {
     if !fs::metadata(path)?.is_dir() {
         if given || path.extension().is_some_and(|e| e == "scep" || e == "sct") {
@@ -63,6 +65,10 @@ fn find(path: &Path, given: bool, out: &mut Vec<PathBuf>) -> io::Result<()> {
 fn one(path: &Path, check: bool) -> Result<bool, u8> {
     let stdin = path == Path::new("-");
     let name = path.display().to_string().replace('\\', "/");
+    if let Some(error) = old_extension_error(&name) {
+        eprintln!("{error}");
+        return Err(EXIT_COMPILE_ERROR);
+    }
     let mut bytes = Vec::new();
     let read = if stdin {
         io::stdin().read_to_end(&mut bytes).map(|_| ())

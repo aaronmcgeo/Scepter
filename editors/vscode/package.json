@@ -60,8 +60,7 @@
           "scepter"
         ],
         "extensions": [
-          ".scep",
-          ".sct"
+          ".scep"
         ],
         "configuration": "./language-configuration.json",
         "icon": {

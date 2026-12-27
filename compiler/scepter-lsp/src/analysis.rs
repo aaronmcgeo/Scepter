@@ -17,7 +17,7 @@ use scepter_syntax::ast::{Item, Module};
 use scepter_syntax::diagnostics::Diagnostic;
 use scepter_syntax::lexer::lex_tolerant;
 use scepter_syntax::modules::{
-    SourceMap, is_library, load_program, load_tolerant, old_name, shown_name,
+    SourceMap, is_library, load_program, load_tolerant, missing, old_extension, shown_name,
 };
 use scepter_syntax::parser::parse_tolerant;
 use scepter_syntax::source::{Source, Span};
@@ -203,13 +203,11 @@ fn imports(text: &str, name: &str) -> bool {
 }
 
 pub fn module_name(file: &str) -> String {
-    let stem = file.strip_suffix(".scep").or(file.strip_suffix(".sct"));
-    stem.unwrap_or(file).replace('/', ".")
+    file.strip_suffix(".scep").unwrap_or(file).replace('/', ".")
 }
 
-/// `.sct` is the extension of v0.4 and works until v0.6 (DQ-67).
 fn is_source(name: &str) -> bool {
-    name.ends_with(".scep") || name.ends_with(".sct")
+    name.ends_with(".scep")
 }
 
 fn collect(dir: &str, depth: usize, out: &mut Vec<String>) {
@@ -330,8 +328,10 @@ impl Analysis {
             if let Some(text) = look(file.clone()) {
                 return Ok((shown, text));
             }
-            let old = old_name(&shown).zip(old_name(&file).and_then(look));
-            old.ok_or(shown)
+            Err(missing(shown, |_| {
+                let old = file.strip_suffix(".scep").map(|stem| format!("{stem}.sct"));
+                old.and_then(look).is_some()
+            }))
         };
         let library = own_library.clone().unwrap_or_else(library_dir);
 
@@ -373,8 +373,11 @@ impl Analysis {
         library: String,
         module: &Module,
         checked: Checked,
-        problems: Vec<Problem>,
+        mut problems: Vec<Problem>,
     ) -> Analysis {
+        if let Some(d) = old_extension(&smap.main().name) {
+            problems.extend(located(&smap, &library, &[d]));
+        }
         let main_dir = smap.main().name.rsplit_once('/').map_or("", |(d, _)| d);
         let is_module = |name: &str| match &role {
             Role::Module { name: wanted, .. } => module_name(name) == *wanted,

@@ -260,50 +260,144 @@ fn the_version_flag_works() {
     assert!(String::from_utf8_lossy(&out.stdout).starts_with(&want));
 }
 
-/// DQ-67 of the decision log: `.sct` works until v0.6, with a warning.
+/// DQ-67 of the decision log: files of v0.4 have to be renamed, and there is a command for that.
 #[test]
-fn the_old_file_extension_still_works_and_warns() {
+fn migrate_renames_files_with_the_old_extension() {
     let dir = std::env::temp_dir().join(format!("scepter old {}", std::process::id()));
-    fs::create_dir_all(&dir).unwrap();
+    fs::create_dir_all(dir.join("in/.hidden")).unwrap();
     let write = |name: &str, text: &str| fs::write(dir.join(name), text).unwrap();
-    let check = |name: &str| {
-        let out = Command::new(SCEPTER)
-            .args(["check", name])
-            .current_dir(&dir)
-            .output()
-            .unwrap();
-        (
-            out.status.code(),
-            String::from_utf8_lossy(&out.stderr).into_owned(),
-        )
+    let scepter = |args: &[&str]| {
+        let mut command = Command::new(SCEPTER);
+        let out = command.args(args).current_dir(&dir).output().unwrap();
+        let text = |b: &[u8]| String::from_utf8_lossy(b).replace("\r\n", "\n");
+        (out.status.code(), text(&out.stdout), text(&out.stderr))
     };
-    write(
-        "a.sct",
-        "import geo\n\n\ndef main():\n    print(geo.two())\n",
-    );
+    let main = "import geo\n\n\ndef main():\n    print(geo.two())\n";
+    write("a.sct", main);
     write("geo.sct", "def two() -> i64:\n    return 2\n");
-    let (code, err) = check("a.sct");
-    assert_eq!(code, Some(0), "{err}");
-    assert_eq!(err.matches("warning[E0309]").count(), 2, "{err}");
+    write("in/c.sct", "");
+    write("in/c.scep", "new");
+    write("in/.hidden/d.sct", "");
+
+    // As the main file, and as a module.
+    let (code, _, err) = scepter(&["check", "a.sct"]);
+    assert_eq!(code, Some(65));
     assert!(
-        err.contains(" --> geo.sct") && err.contains("rename the file to `a.scep`"),
+        err.contains("error[E0309]") && err.contains("scepter migrate"),
+        "{err}"
+    );
+    write("b.scep", main);
+    let (code, _, err) = scepter(&["check", "b.scep"]);
+    assert_eq!(code, Some(65));
+    assert!(
+        err.contains("error[E0306]") && err.contains("only the old geo.sct"),
         "{err}"
     );
 
-    // With both, the new one counts, and nobody is warned.
-    write(
-        "a.scep",
-        "import geo\n\n\ndef main():\n    print(geo.three())\n",
-    );
-    write("geo.scep", "def three() -> i64:\n    return 3\n");
-    assert_eq!(check("a.scep"), (Some(0), String::new()));
-    // A module that is not there is looked for under its new name.
-    write("b.scep", "import nope\n\n\ndef main():\n    pass\n");
-    let (code, err) = check("b.scep");
-    assert!(
-        code == Some(65) && err.contains("nope.scep") && !err.contains("E0309"),
-        "{err}"
-    );
+    // Capital letters do not hide the old extension.
+    write("BIG.SCT", main);
+    let (code, _, err) = scepter(&["check", "BIG.SCT"]);
+    assert!(code == Some(65) && err.contains("error[E0309]"), "{err}");
+    fs::remove_file(dir.join("BIG.SCT")).unwrap();
+    // The new file is there and cannot be read: then the old one is not the reason.
+    fs::write(dir.join("geo.scep"), [0xff, 0xfe, 0x00]).unwrap();
+    let (code, _, err) = scepter(&["check", "b.scep"]);
+    assert!(code == Some(65) && err.contains("error[E0306]"), "{err}");
+    assert!(!err.contains("only the old"), "{err}");
+    fs::remove_file(dir.join("geo.scep")).unwrap();
+
+    let said = |what: &str, code, (got, out, err): (Option<i32>, String, String)| {
+        assert_eq!(got, Some(code), "{out}{err}");
+        assert!(
+            out.contains(&format!(
+                "a.sct -> a.scep\ngeo.sct -> geo.scep\n2 of 3 files {what}\n"
+            )),
+            "{out}"
+        );
+        assert!(
+            err.contains("in/c.sct was not renamed: there is a file"),
+            "{err}"
+        );
+    };
+    said("would be renamed", 1, scepter(&["migrate", "--dry-run"]));
+    assert!(dir.join("a.sct").exists() && !dir.join("a.scep").exists());
+    said("renamed", 1, scepter(&["migrate"]));
+    assert_eq!(scepter(&["check", "a.scep"]).0, Some(0));
+    assert_eq!(fs::read_to_string(dir.join("in/c.scep")).unwrap(), "new");
+    assert!(dir.join("in/c.sct").exists() && dir.join("in/.hidden/d.sct").exists());
+    assert_eq!(scepter(&["migrate", "in/.hidden"]).0, Some(0));
+    assert!(dir.join("in/.hidden/d.scep").exists());
+    // Folders that contain each other are looked through once, and capital letters do not matter.
+    write("in/E.SCT", "");
+    let (code, out, _) = scepter(&["migrate", ".", "in", "--dry-run"]);
+    assert_eq!(code, Some(1));
+    assert!(out.contains("in/E.SCT -> in/E.scep\n1 of 2 files"), "{out}");
+    // What is not understood renames nothing, and `--dry-run` never changes a file.
+    let ugly = "def  main( ):\n    print( 1 )\n";
+    write("ugly.scep", ugly);
+    for wrong in [
+        &["check", "a.scep", "--dry-run"][..],
+        &["fmt", "ugly.scep", "--dry-run"],
+        &["fmt", "--dry-run", "."],
+        &["migrate", "--", "in"],
+        &["migrate", "--release"],
+        &["migrate", "nowhere"],
+    ] {
+        assert_eq!(scepter(wrong).0, Some(2), "{wrong:?}");
+    }
+    assert!(dir.join("in/E.SCT").exists());
+    assert_eq!(fs::read_to_string(dir.join("ugly.scep")).unwrap(), ugly);
+    // The formatter does not pass over them in silence.
+    let (code, _, err) = scepter(&["fmt", ".", "--check"]);
+    assert!(code == Some(65) && err.contains("in/c.sct"), "{err}");
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+/// `migrate` stays in the folder that it is given, and a link with the new name counts as a file.
+#[test]
+fn migrate_leaves_links_alone() {
+    let dir = std::env::temp_dir().join(format!("scepter links {}", std::process::id()));
+    let (inside, outside) = (dir.join("inside"), dir.join("outside"));
+    fs::create_dir_all(&inside).unwrap();
+    fs::create_dir_all(&outside).unwrap();
+    fs::write(outside.join("far.sct"), "").unwrap();
+    fs::write(inside.join("near.sct"), "").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        symlink(&outside, inside.join("link")).unwrap();
+        fs::write(inside.join("taken.sct"), "").unwrap();
+        symlink(inside.join("nowhere"), inside.join("taken.scep")).unwrap();
+        symlink(inside.join("nowhere"), inside.join("broken.sct")).unwrap();
+    }
+    // On Windows, only junctions need no special rights.
+    #[cfg(windows)]
+    {
+        let mut link = Command::new("cmd");
+        link.args(["/C", "mklink", "/J"]);
+        link.arg(inside.join("link")).arg(&outside);
+        assert!(link.output().unwrap().status.success());
+    }
+    let mut command = Command::new(SCEPTER);
+    let out = command.arg("migrate").arg(&inside).output().unwrap();
+    assert!(inside.join("near.scep").exists(), "{out:?}");
+    assert!(outside.join("far.sct").exists(), "{out:?}");
+    #[cfg(unix)]
+    {
+        assert_eq!(out.status.code(), Some(1), "{out:?}");
+        assert!(inside.join("taken.sct").exists(), "{out:?}");
+        assert!(
+            fs::symlink_metadata(inside.join("taken.scep"))
+                .unwrap()
+                .is_symlink()
+        );
+        assert!(fs::symlink_metadata(inside.join("broken.sct")).is_ok());
+    }
+    #[cfg(windows)]
+    {
+        assert_eq!(out.status.code(), Some(0), "{out:?}");
+        fs::remove_dir(inside.join("link")).unwrap(); // the link, not what it leads to
+    }
     fs::remove_dir_all(&dir).unwrap();
 }
 

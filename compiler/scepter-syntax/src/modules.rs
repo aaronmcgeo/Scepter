@@ -171,20 +171,48 @@ pub fn shown_name(path: &[String], main_name: &str) -> String {
     }
 }
 
-/// The name a file would have with the extension of v0.4 (`.sct`), which works until v0.6 (DQ-67).
-pub fn old_name(shown: &str) -> Option<String> {
-    shown
-        .strip_suffix(".scep")
-        .map(|stem| format!("{stem}.sct"))
+/// Does the name end in `.sct`, the extension of v0.4, which v0.6 does not know any more (DQ-67)?
+pub fn is_old_name(name: &str) -> bool {
+    let extension = std::path::Path::new(name).extension();
+    extension.is_some_and(|e| e.eq_ignore_ascii_case("sct"))
 }
 
-/// The warning for a file that still has the old extension.
-pub fn old_extension_warning(name: &str) -> Option<String> {
-    let stem = name.strip_suffix(".sct")?;
+/// The error for a file with such a name.
+pub fn old_extension(name: &str) -> Option<Diagnostic> {
+    is_old_name(name).then(|| Diagnostic {
+        code: "E0309",
+        title: "Scepter files end in `.scep`, not in `.sct`".to_string(),
+        span: Span {
+            line: 1,
+            col: 1,
+            ..Span::default()
+        },
+        label: String::new(),
+        help: "`scepter migrate` renames all `.sct` files of a folder; `scepter migrate --dry-run` only says which"
+            .to_string(),
+    })
+}
+
+/// The same as text. It is about the name, so no line of the file is shown.
+pub fn old_extension_error(name: &str) -> Option<String> {
+    let d = old_extension(name)?;
     Some(format!(
-        "warning[E0309]: the file extension `.sct` is out of date\n --> {name}\n  = help: rename the file to \
-         `{stem}.scep`; Scepter 0.6 will no longer accept `.sct`\n"
+        "error[{}]: {}\n --> {name}\n  = help: {}\n",
+        d.code, d.title, d.help
     ))
+}
+
+/// What the message about a module without a file says instead of its name: maybe there is one with the old extension.
+pub fn missing(shown: String, there: impl Fn(&str) -> bool) -> String {
+    match shown
+        .strip_suffix(".scep")
+        .map(|stem| format!("{stem}.sct"))
+    {
+        Some(old) if there(&old) => {
+            format!("{shown}, only the old {old}: `scepter migrate` renames it")
+        }
+        _ => shown,
+    }
 }
 
 fn defined_names(module: &Module) -> HashSet<String> {

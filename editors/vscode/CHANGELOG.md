@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0 (not released yet)
+
+- `.sct` files are not Scepter files any more. `scepter migrate` renames them.
+
 ## 0.5.0
 
 - Scepter files are now called `.scep`. `.sct` is still understood until Scepter 0.6.

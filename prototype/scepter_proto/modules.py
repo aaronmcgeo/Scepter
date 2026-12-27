@@ -12,7 +12,6 @@ covers every file; a SourceMap turns an offset back into its file for error mess
 from __future__ import annotations
 
 import os
-import sys
 from dataclasses import fields, is_dataclass
 from pathlib import Path
 
@@ -76,18 +75,6 @@ def module_file(path: list[str], main_dir: Path) -> tuple[Path, str]:
     return full, full.as_posix()
 
 
-def warn_old_extension(name: str) -> None:
-    """`.sct` is the extension of v0.4; it works until v0.6 (DQ-67)."""
-    if name.endswith(".sct"):
-        print(
-            "warning[E0309]: the file extension `.sct` is out of date\n"
-            f" --> {name}\n"
-            f"  = help: rename the file to `{name.removesuffix('.sct')}.scep`; "
-            "Scepter 0.6 will no longer accept `.sct`\n",
-            file=sys.stderr,
-        )
-
-
 def defined_names(module: ast.Module) -> set[str]:
     return {
         item.name
@@ -131,13 +118,12 @@ def load_program(main: Source, smap: SourceMap | None = None) -> tuple[ast.Modul
             if name in loaded:
                 continue
             path, shown = module_file(imp.path, main_dir)
-            old = path.with_suffix(".sct")
-            if imp.path[0] != "std" and not path.is_file() and old.is_file():
-                path, shown = old, old.as_posix()
-                warn_old_extension(shown)
             try:
                 text = path.read_text(encoding="utf-8")
             except OSError:
+                old = path.with_suffix(".sct")
+                if imp.path[0] != "std" and old.is_file():
+                    shown += f", only the old {old.as_posix()}: `scepter migrate` renames it"
                 raise CompileError(
                     [
                         Diagnostic(

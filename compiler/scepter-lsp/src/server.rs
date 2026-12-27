@@ -272,7 +272,7 @@ impl Server<'_> {
         let params = json!({ "registrations": [{
             "id": "scepter-files",
             "method": "workspace/didChangeWatchedFiles",
-            "registerOptions": { "watchers": [{ "globPattern": "**/*.{scep,sct}" }] },
+            "registerOptions": { "watchers": [{ "globPattern": "**/*.scep" }] },
         }] });
         let id = RequestId::from("scepter-files".to_string());
         let method = "client/registerCapability".to_string();

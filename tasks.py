@@ -342,7 +342,6 @@ TASKS: dict[str, tuple[Callable[[list[str]], None], str]] = {
     "lox": (lox, "run the Lox suite, e.g. lox --upto 8 (also --only NN, -v)"),
     "examples": (examples, "run examples/*.scep against their # expect lines (--only NN, -v)"),
     "scep": (scep, 'run one Scepter file, e.g. scep "examples/01_hello.scep"'),
-    "sct": (scep, "the old name of scep, until v0.6"),
     "help": (help_, "list the tasks"),
 }
 

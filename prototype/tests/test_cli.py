@@ -43,16 +43,16 @@ def test_several_syntax_errors_are_all_shown(
     assert err.count("error[") == 2
 
 
-def test_the_old_file_extension_still_works_and_warns(
+def test_the_old_file_extension_is_an_error(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    (tmp_path / "a.sct").write_text("import geo\n\n\ndef main():\n    print(geo.two())\n")
+    text = "import geo\n\n\ndef main():\n    print(geo.two())\n"
+    (tmp_path / "a.sct").write_text(text)
+    (tmp_path / "b.scep").write_text(text)
     (tmp_path / "geo.sct").write_text("def two() -> i64:\n    return 2\n")
-    assert main(["check", str(tmp_path / "a.sct")]) == 0
-    err = capsys.readouterr().err
-    assert err.count("warning[E0309]") == 2 and "geo.scep`" in err
-    # With both, the new one counts: it has no `two`.
-    (tmp_path / "geo.scep").write_text("def three() -> i64:\n    return 3\n")
     assert main(["check", str(tmp_path / "a.sct")]) == 65
     err = capsys.readouterr().err
-    assert "error[E0308]" in err and err.count("warning[E0309]") == 1
+    assert "error[E0309]" in err and "scepter migrate" in err
+    assert main(["check", str(tmp_path / "b.scep")]) == 65
+    err = capsys.readouterr().err
+    assert "error[E0306]" in err and "geo.sct: `scepter migrate` renames it" in err

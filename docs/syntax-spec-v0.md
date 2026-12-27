@@ -742,9 +742,8 @@ Decisions DQ-67 to DQ-73. Each part gets its rules here when it is built.
 
 ### Source files (DQ-67)
 
-A Scepter source file ends in `.scep`. Up to v0.4 it was `.sct`: such files still compile, as the main file and as
-modules, with the warning E0309. If `import geo` finds both `geo.scep` and `geo.sct`, it takes `geo.scep`. Scepter 0.6
-will no longer look for `.sct`.
+A Scepter source file ends in `.scep`. Up to v0.4 it was `.sct`; v0.5 still took such files, with a warning. Since v0.6 they are
+the error E0309, and `import geo` does not look for `geo.sct`. `scepter migrate` renames all files of a folder.
 
 ### Packed tensors (DQ-69, DQ-74)
 
@@ -827,7 +826,7 @@ file (after the 20th it stops).
 | E0306 | module not found | An `import` names a module that has no file. |
 | E0307 | import cycle | Modules import each other in a circle. |
 | E0308 | name not found in module | `from m import x` or `m.x` where `m` has no `x`. |
-| E0309 | old file extension | A warning, not an error: the file is called `.sct`, which works until v0.6. |
+| E0309 | old file extension | The file is called `.sct`. `scepter migrate` renames it to `.scep`. |
 | E0401 | mismatched types | A value has a different type from the one required. |
 | E0402 | wrong number of arguments | A call has too many or too few arguments. |
 | E0403 | wrong return type | A `return` value does not match the declared return type. |

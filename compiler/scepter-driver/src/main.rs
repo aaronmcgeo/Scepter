@@ -7,6 +7,7 @@
 //! scepter emit-c "<file.scep>"
 //! scepter emit-llvm "<file.scep>"
 //! scepter fmt    <files or folders> [--check]     (`-`: from stdin to stdout)
+//! scepter migrate [folders] [--dry-run]           (renames `.sct` files to `.scep`)
 //! scepter lsp                                    (the language server, for editors)
 //! scepter model-info <model file>                (what is in a GGUF or safetensors file)
 //! scepter --version
@@ -20,6 +21,7 @@ mod cache;
 mod cc;
 mod evolve;
 mod format;
+mod migrate;
 
 use std::fs;
 use std::path::PathBuf;
@@ -31,7 +33,7 @@ use scepter_syntax::diagnostics::{Diagnostic, render_all};
 use scepter_syntax::dump::{dump_ast, dump_tokens};
 use scepter_syntax::lexer::lex;
 use scepter_syntax::modules::{
-    SourceMap, is_library, load_program, old_extension_warning, old_name, shown_name,
+    SourceMap, is_library, load_program, missing, old_extension_error, shown_name,
 };
 use scepter_syntax::parser::parse;
 use scepter_syntax::source::Source;
@@ -62,6 +64,7 @@ const STACK_BYTES: usize = 256 * 1024 * 1024;
 const USAGE: &str =
     "usage: scepter <run|build|check|emit-c|emit-llvm> \"<file.scep>\" [options] [-- program arguments]
        scepter fmt <files or folders> [--check]
+       scepter migrate [folders] [--dry-run]
        scepter lsp
        scepter model-info <model.gguf or model.safetensors>
        scepter tune [--evolve matmul [--seconds N]]
@@ -121,6 +124,8 @@ struct Options {
     /// `fmt`: what to format, and whether to only say what would change.
     paths: Vec<String>,
     check: bool,
+    /// `migrate`: only say what would be renamed.
+    dry_run: bool,
 }
 
 fn parse_args(args: &[String]) -> Result<Options, String> {
@@ -135,6 +140,7 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
                 break;
             }
             "--check" => opts.check = true,
+            "--dry-run" => opts.dry_run = true,
             "--dump-tokens" => opts.dump_tokens = true,
             "--dump-ast" => opts.dump_ast = true,
             "--dump-types" => opts.dump_types = true,
@@ -180,6 +186,9 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
         }
         i += 1;
     }
+    if opts.dry_run && positional.first().is_none_or(|c| c != "migrate") {
+        return Err("`--dry-run` belongs to `migrate`".to_string());
+    }
     if let Some((command, paths)) = positional.split_first()
         && command == "fmt"
     {
@@ -192,6 +201,17 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
     }
     if opts.check {
         return Err("`--check` belongs to `fmt`".to_string());
+    }
+    if let Some((command, paths)) = positional.split_first()
+        && command == "migrate"
+    {
+        // Nothing else may be there: what is not understood must not become "rename everything here".
+        if args.len() != 1 + paths.len() + usize::from(opts.dry_run) {
+            return Err("`migrate` takes folders and `--dry-run`".to_string());
+        }
+        opts.command = command.clone();
+        opts.paths = paths.to_vec();
+        return Ok(opts);
     }
     if opts.profile && opts.use_profile {
         return Err("use either `--profile` or `--use-profile`".to_string());
@@ -285,6 +305,9 @@ fn run(opts: &Options) -> u8 {
     if opts.command == "fmt" {
         return format::run(&opts.paths, opts.check);
     }
+    if opts.command == "migrate" {
+        return migrate::run(&opts.paths, opts.dry_run);
+    }
     if !matches!(
         opts.command.as_str(),
         "run" | "build" | "check" | "emit-c" | "emit-llvm"
@@ -304,7 +327,10 @@ fn run(opts: &Options) -> u8 {
         }
     };
 
-    warn_old_extension(&source.name);
+    if let Some(error) = old_extension_error(&source.name) {
+        eprintln!("{error}");
+        return EXIT_COMPILE_ERROR;
+    }
 
     let tokens = match lex(&source) {
         Ok(t) => t,
@@ -635,22 +661,16 @@ fn read_module(path: &[String], main_name: &str) -> Result<(String, String), Str
             .map(|text| (shown.clone(), text.to_string()))
             .ok_or(shown);
     }
-    let text = |name: &str| String::from_utf8(fs::read(name).ok()?).ok();
-    if let Some(text) = text(&shown) {
-        return Ok((shown, text));
-    }
-    match old_name(&shown).and_then(|old| text(&old).map(|t| (old, t))) {
-        Some((old, text)) => {
-            warn_old_extension(&old);
-            Ok((old, text))
+    match fs::read(&shown)
+        .ok()
+        .and_then(|b| String::from_utf8(b).ok())
+    {
+        Some(text) => Ok((shown, text)),
+        None => {
+            let there = |name: &str| std::path::Path::new(name).is_file();
+            let gone = !there(&shown);
+            Err(missing(shown, |old| gone && there(old)))
         }
-        None => Err(shown),
-    }
-}
-
-fn warn_old_extension(name: &str) {
-    if let Some(warning) = old_extension_warning(name) {
-        eprintln!("{warning}");
     }
 }
 

@@ -16,7 +16,7 @@ from .debug import dump_ast, dump_tokens
 from .diagnostics import CompileError, RuntimeFailure, render
 from .interpreter import interpret
 from .lexer import lex
-from .modules import SourceMap, load_program, warn_old_extension
+from .modules import SourceMap, load_program
 from .parser import parse
 from .source import Source
 
@@ -56,7 +56,15 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_USAGE
     # Forward slashes so messages look the same on Windows and Linux (the golden tests rely on it).
     source = Source(path.as_posix(), text)
-    warn_old_extension(source.name)
+    if source.name.lower().endswith(".sct"):
+        print(
+            "error[E0309]: Scepter files end in `.scep`, not in `.sct`\n"
+            f" --> {source.name}\n"
+            "  = help: `scepter migrate` renames all `.sct` files of a folder; "
+            "`scepter migrate --dry-run` only says which\n",
+            file=sys.stderr,
+        )
+        return 65
     smap = SourceMap()
     smap.add(source)  # the loader adds the imported files
 
