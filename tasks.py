@@ -270,6 +270,28 @@ def vsix(args: list[str]) -> None:
         npm("run", "test:package")
 
 
+def install_test(args: list[str]) -> None:
+    """Make a package of the working tree and install it (tools/install_test.py). It downloads zig,
+    up to 100 MB, and on Windows zig builds the libraries for linking first: one minute."""
+    work = ROOT / "target" / "scepter"
+    run("cargo", "build", "--release", "-p", "scepter-driver", "-p", "scepter-lsp")
+    arm = platform.machine().lower() in ("arm64", "aarch64")
+    system = {"win32": "windows", "darwin": "macos"}.get(sys.platform, "linux")
+    options = ["--system", f"{system}-{'arm64' if arm else 'x64'}", "--bin", "target/release"]
+    if sys.platform == "win32":
+        link = work / "link" / "x86_64-windows-gnu"
+        if not link.is_dir():
+            import ziglang
+
+            zig = Path(ziglang.__file__).parent / "zig.exe"
+            run(py(), str(ROOT / "tools" / "link_set.py"), str(link), "--zig", str(zig))
+        options += ["--link", str(link)]
+    dist = work / "dist"
+    shutil.rmtree(dist, ignore_errors=True)
+    run(py(), str(ROOT / "tools" / "package.py"), *options, "--out", str(dist))
+    run(py(), str(ROOT / "tools" / "install_test.py"), "--dist", str(dist), *args)
+
+
 def bench(args: list[str]) -> None:
     run(py(), str(ROOT / "bench" / "run_bench.py"), *args)
 
@@ -332,6 +354,10 @@ TASKS: dict[str, tuple[Callable[[list[str]], None], str]] = {
     "gpu-test": (gpu_test, "the Vulkan back end (--quick, --device NAME)"),
     "lsp-test": (lsp_test, "the language server (--long: optimized, more fuzzing, latency)"),
     "ext-test": (ext_test, "the VS Code extension, in a real VS Code (needs Node.js)"),
+    "install-test": (
+        install_test,
+        "package the compiler, install it in an empty home folder, remove it",
+    ),
     "vsix": (vsix, "package the VS Code extension (--test: install it and test the package)"),
     "bench": (bench, "build and time the benchmarks (bench/run_bench.py); writes bench/RESULTS.md"),
     "bench-phase4": (bench_phase4, "Orb against PyTorch; writes bench/RESULTS-phase4.md"),

@@ -4,6 +4,7 @@ name: Extension packages
 
 on:
   workflow_dispatch:
+  workflow_call: # from release.yml
   push:
     paths:
       - editors/vscode/**
@@ -36,8 +37,17 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: editors/vscode/package-lock.json
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      # These packages go into releases: nothing but the tools of the runner and of GitHub, and no cache of builds.
+      - name: Rust
+        shell: bash
+        run: |
+          if ! command -v rustup; then
+            curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+            . "$HOME/.cargo/env"
+          fi
+          rustup toolchain install stable --profile minimal
+          rustup default stable
       - run: npm ci
       - name: Build the language server
         run: npm run server

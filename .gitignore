@@ -44,3 +44,4 @@ editors/vscode/out/
 editors/vscode/.vscode-test/
 *.vsix
 editors/vscode/server/
+editors/vscode/install/

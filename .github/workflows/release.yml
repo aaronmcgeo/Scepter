@@ -1,0 +1,170 @@
+# The archives that install/install.ps1 and install/install.sh download, for five systems. Each is installed on a machine of
+# its own kind, in a home folder of its own, without any compiler on PATH (tools/install_test.py).
+#
+# On a tag `v...` they are published as a release, together with the packages of the VS Code extension. Otherwise they are only
+# artifacts of the run.
+name: Release packages
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+    branches: [main]
+    paths:
+      - install/**
+      - tools/package.py
+      - tools/link_set.py
+      - tools/install_test.py
+      - compiler/scepter-driver/**
+      - .github/workflows/release.yml
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # zig needs a minute to build these; so it is done here and not on the computer of every user.
+  link-set:
+    name: libraries for linking on Windows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      # The same file that users get, with the version and the checksum that the compiler has.
+      - name: Fetch zig
+        run: |
+          source=compiler/scepter-driver/src/toolchain.rs
+          version=$(sed -n 's/^pub const VERSION: &str = "\(.*\)";$/\1/p' $source)
+          sum=$(grep -A 1 'system: "x86_64-linux"' $source | grep -o '[0-9a-f]\{64\}')
+          curl -fsSL --retry 5 -o zig.tar.xz "https://ziglang.org/download/$version/zig-x86_64-linux-$version.tar.xz"
+          echo "$sum  zig.tar.xz" | sha256sum -c -
+          mkdir zig && tar -xf zig.tar.xz -C zig --strip-components 1
+      - run: python tools/link_set.py link/x86_64-windows-gnu --zig "$PWD/zig/zig"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: link-set
+          path: link
+          if-no-files-found: error
+
+  package:
+    name: ${{ matrix.system }}
+    needs: link-set
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Nothing else has to be installed for any of them: static, or only with what the system has.
+          - { system: windows-x64, os: windows-latest, target: x86_64-pc-windows-msvc }
+          - { system: linux-x64, os: ubuntu-latest, target: x86_64-unknown-linux-musl }
+          - { system: linux-arm64, os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
+          - { system: macos-arm64, os: macos-latest, target: aarch64-apple-darwin }
+          - { system: macos-x64, os: macos-15-intel, target: x86_64-apple-darwin }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      # What users run is built with nothing but the tools of the runner and of GitHub, and not from a cache.
+      - name: Rust
+        run: |
+          if ! command -v rustup; then
+            curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+            . "$HOME/.cargo/env"
+          fi
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add ${{ matrix.target }}
+      - uses: actions/download-artifact@v6
+        with:
+          name: link-set
+          path: link
+      - name: Build
+        run: cargo build --release --target ${{ matrix.target }} -p scepter-driver -p scepter-lsp
+        env:
+          RUSTFLAGS: ${{ matrix.system == 'windows-x64' && '-C target-feature=+crt-static' || '' }}
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
+      - name: Package
+        run: python tools/package.py --system ${{ matrix.system }} --bin target/${{ matrix.target }}/release --link link/x86_64-windows-gnu --out dist
+      - name: Install it, use it, update it, remove it
+        run: python tools/install_test.py --dist dist --settings
+      - uses: actions/upload-artifact@v6
+        with:
+          name: scepter-${{ matrix.system }}
+          path: dist/*
+          if-no-files-found: error
+
+  extension:
+    if: startsWith(github.ref, 'refs/tags/v')
+    uses: ./.github/workflows/extension.yml
+
+  publish:
+    name: publish
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [package, extension]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v6
+        with:
+          pattern: scepter-*
+          path: dist
+          merge-multiple: true
+      - name: The tag is the version, and everything is there
+        run: |
+          version=$(grep -m1 '^version = ' Cargo.toml | cut -d '"' -f 2)
+          [ "v$version" = "$GITHUB_REF_NAME" ]
+          (cd dist && ls -l && sha256sum -c ./*.sha256)
+          [ "$(find dist -name '*.sha256' | wc -l)" = 5 ] && [ "$(find dist -name '*.vsix' | wc -l)" = 5 ]
+      - name: Notes from the changelog
+        run: python3 tools/release_notes.py "${GITHUB_REF_NAME#v}" > notes.md && cat notes.md
+      - name: Release
+        run: |
+          case "$GITHUB_REF_NAME" in *-*) kind=--prerelease ;; *) kind=--latest ;; esac
+          gh release create "$GITHUB_REF_NAME" --verify-tag $kind --title "Scepter $GITHUB_REF_NAME" --notes-file notes.md dist/*
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  # What a user does, with what a user gets.
+  one-line:
+    name: one line on ${{ matrix.os }}
+    needs: publish
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Windows
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          # The newest release has no name; a version for trying needs one.
+          if ($env:GITHUB_REF_NAME -like '*-*') { $env:SCEPTER_VERSION = $env:GITHUB_REF_NAME }
+          $ErrorActionPreference = 'Stop'
+          irm "https://raw.githubusercontent.com/$env:GITHUB_REPOSITORY/$env:GITHUB_REF_NAME/install/install.ps1" | iex
+          $ErrorActionPreference = 'Continue'
+          Set-Content hello.scep "def main():`n    print(`"Hello, world!`")"
+          $said = scepter run hello.scep
+          if ($LASTEXITCODE -or $said -ne 'Hello, world!') { "it said: $said"; exit 1 }
+          scepter doctor
+          exit $LASTEXITCODE
+      - name: Linux and macOS
+        if: runner.os != 'Windows'
+        run: |
+          case "$GITHUB_REF_NAME" in *-*) export SCEPTER_VERSION="$GITHUB_REF_NAME" ;; esac
+          curl -fsSL "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_REF_NAME/install/install.sh" | sh
+          . "$HOME/.scepter/env"
+          printf 'def main():\n    print("Hello, world!")\n' > hello.scep
+          [ "$(scepter run hello.scep)" = "Hello, world!" ]
+          scepter doctor
