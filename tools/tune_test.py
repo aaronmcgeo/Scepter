@@ -58,7 +58,7 @@ def start(cmd: list[object], **env: str) -> subprocess.CompletedProcess[str]:
 
 def portable(name: str) -> Path:
     os.environ["SCEPTER_PORTABLE"] = "1"
-    exe = build(name, True).replace(ROOT / ".scepter-build" / "llm" / f"{name}-portable{EXE}")
+    exe = build(name, True).replace(ROOT / "target" / "scepter" / "llm" / f"{name}-portable{EXE}")
     del os.environ["SCEPTER_PORTABLE"]
     return exe
 
@@ -227,8 +227,8 @@ def levels(weights: Path) -> None:
     if sde == "":
         print("levels: other processors: skipped, SCEPTER_SDE is not set (docs/tuning.md)")
         return
-    small = ROOT / ".scepter-build" / "llm" / f"level{EXE}"
-    native = ROOT / ".scepter-build" / "llm" / f"level-native{EXE}"
+    small = ROOT / "target" / "scepter" / "llm" / f"level{EXE}"
+    native = ROOT / "target" / "scepter" / "llm" / f"level-native{EXE}"
     for out, more in ((small, ["--portable"]), (native, [])):
         subprocess.run(
             [COMPILER, "build", "--release", *more, "tests/llm/level.scep", "-o", out],

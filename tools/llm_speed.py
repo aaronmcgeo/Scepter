@@ -197,7 +197,7 @@ def one_turn(
             both.append([float(v) for v in json.loads(out)[0]["samples_ts"]])
         return both[0], both[1]
     if who == "scepter":
-        exe = ROOT / ".scepter-build" / "llm" / f"speed{EXE}"
+        exe = ROOT / "target" / "scepter" / "llm" / f"speed{EXE}"
         cmd = [exe, path_of(model, engine), threads[0], length, write, runs + 1, threads[1]]
     else:
         cmd = [sys.executable, __file__, "race", model, "--torch", kind]
@@ -243,7 +243,7 @@ clocks: dict[tuple[str, str], list[float]] = {}  # model, engine: GHz right afte
 
 def clock(who: tuple[str, str]) -> None:
     """Notes how fast the processor runs now (bench/llm/clock.c): hot or on battery it is slower."""
-    exe = ROOT / ".scepter-build" / "llm" / f"clock{EXE}"
+    exe = ROOT / "target" / "scepter" / "llm" / f"clock{EXE}"
     if who not in clocks and not clocks:
         source = str(ROOT / "bench" / "llm" / "clock.c")
         subprocess.run(["clang", "-O2", source, "-o", str(exe)], check=True)
@@ -258,7 +258,7 @@ def ghz(who: tuple[str, str]) -> str:
 
 def limits() -> tuple[float, float]:
     """The most that this machine reads (GB/s) and computes (GFLOP/s), with any threads."""
-    exe = ROOT / ".scepter-build" / "llm" / f"limits{EXE}"
+    exe = ROOT / "target" / "scepter" / "llm" / f"limits{EXE}"
     source = ROOT / "bench" / "llm" / "limits.c"
     flags = ["-O3", "-march=native", "-pthread"]
     subprocess.run(["clang", *flags, str(source), "-o", str(exe)], check=True)

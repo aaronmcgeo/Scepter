@@ -43,7 +43,7 @@ from run import compile_works, compiled, pytorch, show  # noqa: E402
 from run_bench import BENCHMARKS, find_cc  # noqa: E402
 
 SUFFIX = ".exe" if os.name == "nt" else ""
-WORK = ROOT / ".scepter-build" / "compare"
+WORK = ROOT / "target" / "scepter" / "compare"
 ORB = ("matmul", "mlp", "gpt")
 LIMIT = 1.05
 MORE = 3  # times as many rounds, at most, while the base differs from itself

@@ -49,7 +49,7 @@ FILES = [
 
 
 def write_prompts(reference: dict, name: str) -> Path:
-    path = ROOT / ".scepter-build" / "llm" / f"{name}.txt"
+    path = ROOT / "target" / "scepter" / "llm" / f"{name}.txt"
     rows = (f"{numbers(p['ids'])}|{numbers(p['greedy'])}\n" for p in reference["prompts"])
     path.write_text("".join(rows), encoding="utf-8", newline="\n")
     return path
@@ -147,7 +147,7 @@ def small() -> None:
     """Sampling and positions, against small.json."""
     exe = build("small", False)
     reference = json.loads((HERE / "small.json").read_text(encoding="utf-8"))
-    folder = ROOT / ".scepter-build" / "llm"
+    folder = ROOT / "target" / "scepter" / "llm"
     keys = ("temperature", "top_k", "top_p", "min_p", "penalty")
     cases = reference["cases"]
     lines = []

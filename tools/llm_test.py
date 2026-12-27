@@ -444,7 +444,7 @@ def fuzz(exe: Path, tmp: Path, count: int, seed: int) -> None:
         if re.match(r"(E06\d\d: .|ok )", out):
             path.unlink()
             return out[:5], ""
-        keep = ROOT / ".scepter-build" / "llm" / path.name
+        keep = ROOT / "target" / "scepter" / "llm" / path.name
         keep.write_bytes(data)
         return "bad", f"damaged file {i} (seed {seed}), kept as {keep}: {out[:300]}"
 

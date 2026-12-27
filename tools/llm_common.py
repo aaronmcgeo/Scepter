@@ -22,7 +22,7 @@ def check(ok: bool, what: str) -> None:
 
 
 def build(name: str, release: bool, folder: str = "tests/llm") -> Path:
-    out = ROOT / ".scepter-build" / "llm" / f"{name}{EXE}"
+    out = ROOT / "target" / "scepter" / "llm" / f"{name}{EXE}"
     out.parent.mkdir(parents=True, exist_ok=True)
     compiler = ROOT / "target" / "debug" / f"scepter{EXE}"
     cmd = [str(compiler), "build", f"{folder}/{name}.scep", "-o", str(out)]

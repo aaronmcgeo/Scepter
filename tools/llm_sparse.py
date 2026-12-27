@@ -189,7 +189,7 @@ def prompts(model: str, count: int) -> Path:
     path = ROOT / "tests" / "llm" / "reference" / f"{model}.json"
     rows = json.loads(path.read_text(encoding="utf-8"))["prompts"]
     chosen = [rows[i * len(rows) // count] for i in range(count)]
-    out = ROOT / ".scepter-build" / "llm" / f"{model}-{count}.txt"
+    out = ROOT / "target" / "scepter" / "llm" / f"{model}-{count}.txt"
     lines = (" ".join(map(str, r["ids"])) + "\n" for r in chosen)
     out.write_text("".join(lines), encoding="utf-8", newline="\n")
     return out
@@ -209,7 +209,7 @@ def active() -> None:
 
     exe = build("sparse", True)
     file = FOLDER / f"{NAME}-Q8_0.gguf"
-    code = ROOT / ".scepter-build" / "llm" / "code.txt"
+    code = ROOT / "target" / "scepter" / "llm" / "code.txt"
     code.write_text(
         "".join(p.read_text(encoding="utf-8") for p in sorted((ROOT / "tools").glob("*.py"))),
         encoding="utf-8",
@@ -234,7 +234,7 @@ def quality(chunks: int) -> None:
     exe = build("run", True)
     reference = ROOT / "tests" / "llm" / "reference" / f"{SPARSE}.json"
     rows = json.loads(reference.read_text(encoding="utf-8"))["prompts"]
-    listed = ROOT / ".scepter-build" / "llm" / f"{SPARSE}-greedy.txt"
+    listed = ROOT / "target" / "scepter" / "llm" / f"{SPARSE}-greedy.txt"
     lines = (" ".join(map(str, r["ids"])) + "|" + " ".join(map(str, r["greedy"])) for r in rows)
     listed.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
     print("| Format | perplexity, all neurons | only active ones | difference | same 48 tokens |")

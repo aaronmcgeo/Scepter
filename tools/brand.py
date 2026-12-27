@@ -321,7 +321,7 @@ def main() -> int:
         old.unlink()
     for folder in (OUT / "png", OUT / "social", SOURCE / "compare"):
         folder.mkdir(parents=True)
-    work = ROOT / ".scepter-build" / "brand"
+    work = ROOT / "target" / "scepter" / "brand"
     work.mkdir(parents=True, exist_ok=True)
 
     logos = cut_out()

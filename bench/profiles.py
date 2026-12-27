@@ -24,7 +24,7 @@ import psutil
 
 ROOT = Path(__file__).resolve().parent.parent
 MODELS = Path(os.environ.get("SCEPTER_MODELS", ROOT.parent / "scepter-models"))
-OUT = ROOT / ".scepter-build" / "profiles"
+OUT = ROOT / "target" / "scepter" / "profiles"
 EXE = ".exe" if os.name == "nt" else ""
 COMPILER = ROOT / "target" / "debug" / f"scepter{EXE}"
 TOKENIZER = MODELS / "qwen2.5-0.5b" / "tokenizer.json"

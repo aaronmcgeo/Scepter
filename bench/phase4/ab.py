@@ -43,7 +43,7 @@ def alone() -> IO[str]:
     disturbing the first; the system unlocks the file when the process ends, however it ends."""
     if on_battery():
         sys.exit("the laptop runs on battery, where it is up to three times slower: plug it in")
-    path = ROOT / ".scepter-build" / "bench.lock"
+    path = ROOT / "target" / "scepter" / "bench.lock"
     path.parent.mkdir(exist_ok=True)
     lock = path.open("w")
     try:
@@ -80,7 +80,7 @@ def main() -> None:
     ap.add_argument("--rest", type=float, default=3)
     args = ap.parse_args()
     lock = alone()
-    out = ROOT / ".scepter-build" / "ab"
+    out = ROOT / "target" / "scepter" / "ab"
     out.mkdir(parents=True, exist_ok=True)
     built: list[tuple[str, str, Path]] = []
     for i, variant in enumerate(args.variants):

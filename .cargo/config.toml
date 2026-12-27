@@ -1,4 +1,4 @@
 # Programs that the tests build stay in the repository, not in the cache of the user.
 [env]
-SCEPTER_CACHE = { value = ".scepter-build", relative = true }
+SCEPTER_CACHE = { value = "target/scepter/cache", relative = true }
 SCEPTER_CACHE_MB = "4000"

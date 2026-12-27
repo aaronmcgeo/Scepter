@@ -18,7 +18,7 @@ PROG = "bench/par/mandel_par.scep"
 
 
 def build(backend: str) -> Path:
-    out = ROOT / ".scepter-build" / f"mandel_par_{backend}{'.exe' if os.name == 'nt' else ''}"
+    out = ROOT / "target" / "scepter" / f"mandel_par_{backend}{'.exe' if os.name == 'nt' else ''}"
     cmd = [str(EXE), "build", PROG, "--release", "--backend", backend, "-o", str(out)]
     subprocess.run(cmd, cwd=ROOT, check=True)
     return out

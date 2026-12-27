@@ -12,7 +12,7 @@ def first_weight(path: str) -> Tensor[f32, ?]:
 
 
 def main():
-    path = ".scepter-build/packed_test.bin"
+    path = "target/scepter/packed_test.bin"
     fs.write_text(path, "HEADAAAABBBBCCCCDDDDEEEEFFFFGGGG")
     file = orb._map(path)
     print(__io_error() == "", file.numel(), file.format())  # expect: True 32 bytes

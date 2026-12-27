@@ -35,9 +35,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 # What is built here stays here, not in the cache of the user. Some programs also write files
 # into it.
-BUILT = ROOT / ".scepter-build"
-BUILT.mkdir(exist_ok=True)
-os.environ.setdefault("SCEPTER_CACHE", str(BUILT))
+BUILT = ROOT / "target" / "scepter"
+BUILT.mkdir(parents=True, exist_ok=True)
+os.environ.setdefault("SCEPTER_CACHE", str(BUILT / "cache"))
 DEFAULT_DIRS = [
     ROOT / "examples",
     ROOT / "tests" / "conformance",

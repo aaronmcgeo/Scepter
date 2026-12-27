@@ -25,7 +25,7 @@ sys.path.insert(0, str(ROOT / "bench" / "phase4"))
 from ab import alone  # noqa: E402
 
 EXE = ".exe" if os.name == "nt" else ""
-OUT = ROOT / ".scepter-build" / f"bench-gpt{EXE}"
+OUT = ROOT / "target" / "scepter" / f"bench-gpt{EXE}"
 NAMES = {"cpu": "Scepter, CPU", "gpu": "Scepter, GPU (Vulkan)", "torch": "PyTorch, CPU"}
 Times = dict[tuple[str, str], list[float]]
 

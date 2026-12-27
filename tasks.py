@@ -15,7 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 # Programs that are built here stay here, not in the cache of the user.
-os.environ.setdefault("SCEPTER_CACHE", str(ROOT / ".scepter-build"))
+os.environ.setdefault("SCEPTER_CACHE", str(ROOT / "target" / "scepter" / "cache"))
 os.environ.setdefault("SCEPTER_CACHE_MB", "4000")
 VENV = ROOT / ".venv"
 VENV_PY = VENV / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
