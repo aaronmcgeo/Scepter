@@ -295,6 +295,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Build the compiler
         run: cargo build -p scepter-driver
+      # Every step looks for finished builds in the same folder. (tools/scep_test.py would choose another one.)
+      - run: echo "SCEPTER_CACHE=$RUNNER_TEMP/scepter-cache" >> "$GITHUB_ENV"
       # On a machine with AVX-512, clang needs more than a minute for the kernels with UBSan, and a test may take one.
       - name: Build the tensor runtime once, so that no test has to wait for it
         run: |
