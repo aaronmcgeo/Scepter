@@ -3,6 +3,88 @@
 One set of rows per release. New sets go on top; old rows are never changed. A ratio above 1 means Scepter is
 slower. Times are medians, with the fastest and slowest tenth in brackets.
 
+## v0.5.0 (measured 2026-12-27, before the release)
+
+i3-1215U (2 fast and 4 slow cores, 8 GB), Windows 11, on mains power. `python tasks.py bench-compare`: v0.4.0 built from its tag, the working tree, v0.4.0 once more and PyTorch
+2.16.0+cpu (or hand-written C) in random order. Medians, with the fastest and slowest tenth. Below 1 in "Ratio": Scepter is faster. "Against v0.4.0": below 1 is faster than before. Language
+models, long prompts and the larger GPT are in [RESULTS-phase5.md](RESULTS-phase5.md).
+
+**`bench-compare` failed for two of 30 rows**, which were more than 5% slower than v0.4.0: `matmul_512` with 8 threads (1.06) and `fib` (1.15).
+
+- **`matmul_512` with 8 threads is 5 to 6% slower than in v0.4.0**, and that is real: 1.05 in 30 more rounds, with v0.4.0 against itself at 1.00.
+  About half of it is the price of a repair: a waiting thread offers its core to others since 2026-12-24. Without that this row is at 1.03
+  and `matmul_256` at 0.92, but with 4 threads on 3 free cores, as on a laptop on battery, a model writes 8 tokens per second instead of 41. So it stays. The
+  block sizes were tried and are not the cause; where the other half comes from is not known. With 4 and 6 threads this row is as fast as before, and so are larger products and the GPT.
+- **`fib` was measured 15% slower.** The machine code of the function is the same in both versions, byte for byte. Only its place in the program is another one: with
+  the same function moved by 32 bytes, the fastest of 120 runs went from 28.6 to 26.3 ms. In 150 more runs v0.5 was 3 to 7% slower, with half of the
+  single ratios between 0.85 and 1.30, because the whole program takes 38 ms, 12 of them for starting it.
+
+4 threads:
+
+| | Scepter, ms | PyTorch, ms | Ratio | Against v0.4.0 | v0.4.0 against itself | Timings |
+| --- | --- | --- | --- | --- | --- | --- |
+| matmul_256 | 0.14 (0.12 to 0.18) | 0.20 (0.19 to 0.21) | 0.71 | 1.07 | 1.19 | 180 |
+| matmul_512 | 1.02 (0.97 to 1.36) | 1.58 (1.56 to 1.62) | 0.65 | 0.99 | 1.01 | 180 |
+| matmul_1024 | 9.85 (9.34 to 12.24) | 13.32 (12.98 to 13.78) | 0.74 | 1.00 | 1.00 | 180 |
+| mlp_train | 3.53 (3.28 to 4.32) | 6.76 (5.81 to 7.48) | 0.52 | 0.94 | 0.98 | 60 |
+| mlp_infer | 1.03 (0.84 to 1.31) | 1.28 (1.19 to 1.33) | 0.80 | 1.05 | 0.99 | 60 |
+| gpt_train | 167.43 (155.79 to 183.38) | 235.08 (226.52 to 256.64) | 0.71 | 1.00 | 0.98 | 120 |
+| gpt_infer | 52.32 (49.38 to 60.52) | 74.43 (71.57 to 77.38) | 0.70 | 0.98 | 0.98 | 120 |
+
+6 threads:
+
+| | Scepter, ms | PyTorch, ms | Ratio | Against v0.4.0 | v0.4.0 against itself | Timings |
+| --- | --- | --- | --- | --- | --- | --- |
+| matmul_256 | 0.11 (0.11 to 0.13) | 0.15 (0.15 to 0.16) | 0.77 | 0.93 | 1.00 | 60 |
+| matmul_512 | 0.81 (0.75 to 0.85) | 1.09 (1.07 to 1.12) | 0.74 | 0.98 | 1.00 | 60 |
+| matmul_1024 | 7.36 (6.59 to 8.34) | 9.02 (8.91 to 9.14) | 0.82 | 0.94 | 1.02 | 60 |
+| mlp_train | 3.38 (3.32 to 3.74) | 5.89 (5.24 to 6.24) | 0.57 | 0.92 | 0.99 | 60 |
+| mlp_infer | 0.68 (0.67 to 0.70) | 0.98 (0.90 to 1.00) | 0.70 | 0.93 | 0.97 | 60 |
+| gpt_train | 129.82 (124.91 to 141.23) | 187.28 (180.51 to 206.47) | 0.69 | 0.96 | 0.98 | 60 |
+| gpt_infer | 40.83 (37.63 to 43.55) | 57.98 (57.00 to 73.95) | 0.70 | 1.02 | 1.00 | 60 |
+
+8 threads:
+
+| | Scepter, ms | PyTorch, ms | Ratio | Against v0.4.0 | v0.4.0 against itself | Timings |
+| --- | --- | --- | --- | --- | --- | --- |
+| matmul_256 | 0.12 (0.12 to 0.15) | 0.13 (0.12 to 0.15) | 0.92 | 1.07 | 1.05 | 180 |
+| matmul_512 | 0.77 (0.76 to 0.86) | 0.85 (0.84 to 0.91) | 0.91 | 1.06 **slower** | 1.00 | 180 |
+| matmul_1024 | 6.44 (6.27 to 7.19) | 6.77 (6.71 to 6.89) | 0.95 | 0.98 | 0.99 | 180 |
+| mlp_train | 3.43 (3.35 to 3.60) | 6.02 (5.80 to 6.45) | 0.57 | 1.01 | 0.99 | 60 |
+| mlp_infer | 0.66 (0.65 to 0.70) | 0.83 (0.81 to 0.90) | 0.80 | 1.02 | 1.00 | 60 |
+| gpt_train | 123.89 (120.19 to 126.93) | 204.80 (185.05 to 211.92) | 0.60 | 0.97 | 1.00 | 60 |
+| gpt_infer | 36.32 (35.72 to 37.28) | 50.55 (49.48 to 57.34) | 0.72 | 0.99 | 0.99 | 60 |
+
+Against C (at least 20 timings each, whole programs, in random order):
+
+| | Scepter, ms | C, ms | Ratio | Against v0.4.0 | v0.4.0 against itself | Timings |
+| --- | --- | --- | --- | --- | --- | --- |
+| nbody | 70.23 (54.16 to 90.85) | 53.71 (44.76 to 78.04) | 1.31 | 1.03 | 1.01 | 20 |
+| spectral_norm | 64.81 (47.44 to 105.26) | 46.95 (43.60 to 93.41) | 1.38 | 1.06 | 1.02 | 40 |
+| binary_trees | 250.29 (200.92 to 272.17) | 608.96 (505.05 to 743.44) | 0.41 | 1.03 | 1.05 | 20 |
+| fannkuch | 229.67 (207.65 to 265.63) | 193.03 (177.95 to 210.07) | 1.19 | 0.98 | 1.02 | 40 |
+| mandelbrot | 97.96 (87.49 to 125.28) | 94.03 (81.70 to 122.31) | 1.04 | 1.03 | 1.04 | 60 |
+| word_freq | 58.55 (46.87 to 69.12) | 35.65 (26.92 to 38.74) | 1.64 | 1.02 | 1.07 | 60 |
+| fib | 39.10 (31.07 to 48.73) | 37.88 (28.99 to 43.20) | 1.03 | 1.15 **slower** | 0.98 | 20 |
+| matmul | 113.79 (96.93 to 154.94) | 120.46 (91.78 to 149.33) | 0.94 | 0.98 | 1.00 | 40 |
+| matmul2d | 141.76 (122.53 to 230.96) | 128.14 (92.44 to 149.34) | 1.11 | 0.97 | 1.02 | 20 |
+| **geometric mean** | | | **1.06** | | | |
+
+Language models, 4 threads, a prompt of 38 tokens, tokens per second, against the better build of llama.cpp b13683. At least 40 timed runs each:
+
+| Model | Format | Writing: Scepter | llama.cpp | | Reading: Scepter | llama.cpp | | Memory, MB: Scepter | llama.cpp |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| SmolLM2-135M | Q4_K_M | 175 | 162 | +8% | 1705 | 460 | 3.7x | 132 | 152 |
+| SmolLM2-135M | Q8_0 | 134 | 131 | +2% | 1730 | 535 | 3.2x | 171 | 182 |
+| SmolLM2-135M | Q4_0 | 200 | 195 | +3% | 1815 | 1154 | +57% | 118 | 192 |
+| SmolLM2-135M | bf16 | 75 | 72.7 | +3% | 850 | 689 | +23% | 295 | 308 |
+| Qwen2.5-0.5B | Q4_K_M | 48.3 | 46.4 | +4% | 465 | 149 | 3.1x | 444 | 493 |
+| Qwen2.5-0.5B | Q8_0 | 38.4 | 37.9 | +1% | 512 | 171 | 3.0x | 578 | 595 |
+| Qwen2.5-0.5B | bf16 | 21.2 | 20.5 | +3% | 233 | 226 | +3% | 1032 | 1057 |
+| Llama-3.2-1B | Q4_K_M | 25.2 | 24.3 | +4% | 208 | 198 | +5% | 864 | 1359 |
+| Granite-3.1-1B-A400M | Q4_K_M | 70.6 | 64.2 | +10% | 386 | 189 | 2.0x | 861 | 1470 |
+| Llama-3.2-3B | Q4_K_M | 10 | 9.5 | +5% | 74.5 | 54.3 | +37% | 2102 | 3492 |
+
 ## v0.4.0 (2026-12-23)
 
 i3-1215U (2 fast and 4 slow cores, 8 GB), Windows 11, on mains power. `python tasks.py bench-compare`: v0.3.0 built

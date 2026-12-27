@@ -51,12 +51,19 @@ not the same as without guesses, because more random numbers are drawn.
 
 At most 7. The next guess is made if it is expected to bring more than it costs:
 
-- what a guess costs is the size of the small model compared with the large one, and 0.2 steps for checking it (0.48 for the experts of Granite, because every
-  token chooses its own);
+- what a guess costs is the size of the small model compared with the large one, and the time for checking it;
 - what it brings depends on how sure the small model was of all guesses so far, and on how often it was right lately.
 
-When the small model is wrong most of the time, nothing is guessed any more, and it is tried again now and then. No clock is involved, so the
-same seed always gives the same text.
+When the small model is wrong most of the time, nothing is guessed any more, and it is tried again now and then.
+
+**What checking costs depends on the processor.** A step for one token takes as long as the memory needs to deliver the weights. A second token
+only needs what the processor takes to compute it. So the cost comes from the two limits that were measured once for this computer
+([tuning.md](../tuning.md)): 0.12 to 0.13 of a step on the i3-1215U, whose VNNI instructions multiply 8-bit numbers fast, and 0.6 on a 2.2 GHz Xeon
+without them. With experts it is more, because every token chooses its own. Until 2026-12-26 it was 0.2 everywhere, and on that Xeon guesses from the text
+made a chat 4% slower.
+
+No clock is involved while a text is written, so on the same computer the same seed gives the same text. On another computer, or after `scepter tune`, a text at
+temperature 0 is still the same; one with chance in it can be another one, because more or fewer guesses use up more or fewer random numbers.
 
 ## Which models fit together
 
@@ -68,8 +75,10 @@ Qwen2.5 0.5B with 1.5B.
 Summaries, code and answers about a text repeat what is there already. So what followed the last words the last time is a good guess for what follows now:
 
 ```sh
-scepter run --release examples/llm/chat.scep -- --model Llama-3.2-1B-Instruct-Q4_K_M.gguf --lookup
+scepter run --release examples/llm/chat.scep -- --model Llama-3.2-1B-Instruct-Q4_K_M.gguf
 ```
+
+The chat does this by itself (`--no-lookup` turns it off). In a program of your own:
 
 ```python
 problem = session.guess_from_text()
@@ -79,27 +88,44 @@ It works with every model, needs a few megabytes at most, and guessing costs nex
 well, the small model guesses where the text has nothing to say.
 
 i3-1215U, 160 tokens after each of 12 questions of each kind (`tests/llm/reference/tasks.json`: a chat, questions about code that want the changed code back, and
-summaries of pages of this documentation), with and without guesses taking turns (`python tools/llm_guess.py text --count 160`, 2026-12-26). Tokens per second:
+summaries of pages of this documentation), with and without guesses taking turns (`python tools/llm_guess.py text --count 160`, 2026-12-27). Tokens per second:
 
 | Model | | without | with | faster | for one question | right | tokens in a step |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Llama 3.2 1B, Q4_K_M | chat | 22.6 | 25.9 | **1.15x** | 0.99 to 1.68, median 1.10 | 71% | 1.22 |
-| Llama 3.2 1B, Q4_K_M | code | 22.2 | 25.1 | **1.13x** | 0.88 to 1.71, median 1.09 | 67% | 1.30 |
-| Llama 3.2 1B, Q4_K_M | summary | 22.3 | 29.0 | **1.30x** | 1.01 to 1.79, median 1.34 | 75% | 1.62 |
-| SmolLM2 1.7B, Q4_K_M | chat | 16.9 | 17.3 | **1.02x** | 0.89 to 1.27, median 1.01 | 51% | 1.09 |
-| SmolLM2 1.7B, Q4_K_M | code | 14.9 | 27.9 | **1.87x** | 1.31 to 2.81, median 1.85 | 92% | 2.77 |
-| SmolLM2 1.7B, Q4_K_M | summary | 14.9 | 22.4 | **1.51x** | 1.13 to 2.67, median 1.47 | 81% | 2.06 |
-| Qwen2.5 1.5B, Q4_K_M | chat | 18.0 | 20.0 | **1.11x** | 0.79 to 1.73, median 1.12 | 69% | 1.22 |
-| Qwen2.5 1.5B, Q4_K_M | code | 17.9 | 32.0 | **1.79x** | 1.23 to 2.63, median 1.86 | 93% | 2.76 |
-| Qwen2.5 1.5B, Q4_K_M | summary | 17.9 | 23.1 | **1.29x** | 1.02 to 2.19, median 1.30 | 76% | 1.64 |
-| Granite 3.1 1B, 8 of 32 experts, Q4_K_M | chat | 56.1 | 62.7 | **1.12x** | 0.92 to 2.09, median 1.04 | 76% | 1.16 |
-| Granite 3.1 1B, 8 of 32 experts, Q4_K_M | code | 51.2 | 57.3 | **1.12x** | 1.01 to 1.64, median 1.08 | 76% | 1.29 |
-| Granite 3.1 1B, 8 of 32 experts, Q4_K_M | summary | 50.3 | 57.8 | **1.15x** | 0.91 to 1.51, median 1.13 | 73% | 1.38 |
+| Llama 3.2 1B, Q4_K_M | chat | 25.0 | 29.7 | **1.19x** | 1.01 to 1.90, median 1.11 | 72% | 1.23 |
+| Llama 3.2 1B, Q4_K_M | code | 24.3 | 30.9 | **1.27x** | 1.08 to 1.66, median 1.22 | 72% | 1.38 |
+| Llama 3.2 1B, Q4_K_M | summary | 24.0 | 35.3 | **1.47x** | 1.11 to 1.93, median 1.55 | 75% | 1.61 |
+| SmolLM2 1.7B, Q4_K_M | chat | 17.7 | 19.1 | **1.08x** | 0.96 to 1.38, median 1.06 | 48% | 1.09 |
+| SmolLM2 1.7B, Q4_K_M | code | 16.3 | 34.2 | **2.09x** | 1.33 to 3.53, median 2.07 | 93% | 2.88 |
+| SmolLM2 1.7B, Q4_K_M | summary | 16.0 | 27.6 | **1.72x** | 1.26 to 3.27, median 1.67 | 81% | 2.12 |
+| Qwen2.5 1.5B, Q4_K_M | chat | 20.4 | 23.7 | **1.16x** | 1.00 to 1.91, median 1.11 | 69% | 1.23 |
+| Qwen2.5 1.5B, Q4_K_M | code | 19.8 | 42.4 | **2.14x** | 1.30 to 3.66, median 2.44 | 93% | 2.76 |
+| Qwen2.5 1.5B, Q4_K_M | summary | 19.7 | 28.9 | **1.47x** | 1.10 to 2.91, median 1.40 | 77% | 1.68 |
+| Granite 3.1 1B, 8 of 32 experts, Q4_K_M | chat | 67.1 | 77.4 | **1.15x** | 0.96 to 2.63, median 1.00 | 78% | 1.26 |
+| Granite 3.1 1B, 8 of 32 experts, Q4_K_M | code | 60.0 | 67.3 | **1.12x** | 0.96 to 1.40, median 1.09 | 77% | 1.42 |
+| Granite 3.1 1B, 8 of 32 experts, Q4_K_M | summary | 58.5 | 67.1 | **1.15x** | 0.95 to 1.50, median 1.13 | 72% | 1.47 |
+
+With a temperature of 0.7, 64 tokens after each question:
+
+| Model | | without | with | faster | for one question | right | tokens in a step |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Llama 3.2 1B, Q4_K_M | chat | 25.5 | 27.3 | **1.07x** | 0.98 to 1.36, median 1.05 | 65% | 1.10 |
+| Llama 3.2 1B, Q4_K_M | code | 24.5 | 31.7 | **1.29x** | 1.05 to 1.78, median 1.30 | 78% | 1.39 |
+| Llama 3.2 1B, Q4_K_M | summary | 24.5 | 32.7 | **1.34x** | 1.06 to 2.23, median 1.22 | 72% | 1.45 |
+| SmolLM2 1.7B, Q4_K_M | chat | 18.2 | 19.6 | **1.08x** | 1.00 to 1.16, median 1.06 | 45% | 1.08 |
+| SmolLM2 1.7B, Q4_K_M | code | 16.9 | 25.5 | **1.51x** | 1.07 to 3.36, median 1.41 | 82% | 1.75 |
+| SmolLM2 1.7B, Q4_K_M | summary | 16.6 | 25.7 | **1.55x** | 0.98 to 2.95, median 1.57 | 76% | 1.86 |
+| Qwen2.5 1.5B, Q4_K_M | chat | 20.1 | 22.2 | **1.11x** | 1.00 to 1.40, median 1.08 | 57% | 1.15 |
+| Qwen2.5 1.5B, Q4_K_M | code | 20.0 | 44.8 | **2.24x** | 1.42 to 3.87, median 3.31 | 95% | 2.78 |
+| Qwen2.5 1.5B, Q4_K_M | summary | 20.0 | 28.4 | **1.42x** | 1.09 to 2.61, median 1.35 | 76% | 1.54 |
+| Granite 3.1 1B, 8 of 32 experts, Q4_K_M | chat | 70.4 | 78.2 | **1.11x** | 0.95 to 2.00, median 1.00 | 79% | 1.19 |
+| Granite 3.1 1B, 8 of 32 experts, Q4_K_M | code | 63.0 | 78.8 | **1.25x** | 0.97 to 1.62, median 1.26 | 84% | 1.52 |
+| Granite 3.1 1B, 8 of 32 experts, Q4_K_M | summary | 58.1 | 61.1 | **1.05x** | 0.77 to 1.32, median 1.10 | 61% | 1.24 |
 
 - **Where a text repeats what is there, it pays off**: code that comes back with small changes, and summaries.
-- In a chat it brings 2 to 15%, because little is repeated.
+- In a chat it brings 7 to 19%, because little is repeated.
 - After all 36 questions, each model wrote the same 64 tokens as without guesses.
-- For single questions it was between 0.79 and 2.81 times as fast.
+- For single questions it was between 0.77 and 3.87 times as fast.
 
 How it works (`Lookup` in `stdlib/orb/llm.scep`): the places of all two, three and four tokens in a row are kept in a dictionary. The longest pattern that was there
 before wins, the last time counts, and up to 7 tokens are copied from there. How many depends on how often guesses after such a pattern were right lately. The

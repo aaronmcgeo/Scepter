@@ -16,7 +16,8 @@ All notable changes to Scepter. Versions follow [Semantic Versioning](https://se
   program to talk to them: streaming, a cache, temperature, top-k, top-p, min-p, repeat penalty, seeds. The same text as Hugging
   Face `transformers` on 50 prompts for SmolLM2-135M and Qwen2.5-0.5B, with logits at most 0.0002 apart.
 - `python tools/llm_speed.py` races Scepter, PyTorch and llama.cpp (docs/llm/speed.md). On an i3-1215U Scepter
-  writes as fast as llama.cpp, and reads prompts 2 to 3 times as fast with Q8_0 and Q5_0 weights; with real 4-bit weights neither is always faster.
+  writes 1 to 10% faster than llama.cpp with the same files, reads prompts 1.9 to 3.7 times as fast with Q8_0 and Q5_0 weights and 5 to 57% faster with real 4-bit ones, and needs less memory.
+  All numbers: bench/RESULTS-phase5.md.
 - `x.top(count)`, `orb.memory(3)`, `std.io.write`, `std.time.today`, `std.env.set_threads`, `std.env.cores`, `std.env.peak_memory`.
 - `orb.io.json`, `std.env.exit`, `std.fs.folder`.
 - `python tasks.py llm-test`: the readers against the reference ones, and with 1,000 damaged files.
@@ -35,10 +36,10 @@ All notable changes to Scepter. Versions follow [Semantic Versioning](https://se
   the next tokens and the large one checks several at once: 1.6 times as fast for SmolLM2 1.7B, 1.5 for 360M and 1.2 for Qwen2.5 1.5B on an i3-1215U, with exactly the same text at
   temperature 0 and the same probabilities at any other.
 - **Models of which only a part is computed** (docs/llm/sparse.md): mixtures of experts (Granite 3.1 1B-A400M), and models whose neurons are mostly
-  silent (ProSparse-MiniCPM-1B). Writing is 2.9 times as fast as with all experts, and 1.3 to 1.4 times as fast as with all
-  neurons. With the experts, Scepter reads a prompt 2.1 to 2.6 times as fast as llama.cpp and writes 6% slower.
-- **Guesses from the text itself** (docs/llm/speculative.md): `Session.guess_from_text`, and `--lookup` in the chat. Without a second model, with exactly the same
-  text at temperature 0. Llama 3.2 1B writes summaries 1.3 times as fast; SmolLM2 1.7B and Qwen2.5 1.5B return changed code 1.8 to 1.9 times as fast.
+  silent (ProSparse-MiniCPM-1B). Writing is 2.9 times as fast as with all experts, and 1.4 times as fast as with all
+  neurons. With the experts, Scepter reads a prompt 1.7 to 2.1 times as fast as llama.cpp and writes 10% faster.
+- **Guesses from the text itself** (docs/llm/speculative.md): `Session.guess_from_text`; the chat does it by itself (`--no-lookup` turns it off). Without a second model, with exactly the same
+  text at temperature 0. Llama 3.2 1B writes summaries 1.5 times as fast; SmolLM2 1.7B and Qwen2.5 1.5B return changed code 2.1 times as fast.
 - **Profiles** (docs/profiles.md): `--profile` and `--use-profile`. The tokenizer became 9% faster, tight loops stay as they are.
 - **`scepter tune --evolve matmul`** (docs/tuning.md) breeds a matrix kernel for this computer. Every variant has to give the right numbers, and the same bits as
   the normal kernel. On an i3-1215U it found one that is 9% faster.
@@ -60,6 +61,10 @@ All notable changes to Scepter. Versions follow [Semantic Versioning](https://se
 - **Source files end in `.scep`.** Rename your `.sct` files. They still compile, as the main file and as modules, with the
   warning E0309; Scepter 0.6 will no longer accept them (DQ-67).
 - Programs with tensors build about twice as fast.
+- **Less memory.** The cache of a language model grows with the text instead of being filled with zeros for the whole context: Llama 3.2 1B with room for
+  8,192 tokens needs 857 MB instead of 1,391. Tokenizers, and every `dict` and `set`, are smaller.
+- Checking several guesses in one step costs less, and how much is guessed depends on what the processor can do (docs/llm/speculative.md).
+- Prompts are read 10 to 20% faster, and with the settings of `scepter tune` small models write up to 24% faster (docs/perf/speed-pass.md).
 - Fast and slow cores share the work of a loop better (training a small GPT is 5% faster), and tasks of products are smaller (4% more).
 - Prompts with quantized weights are read 2 to 3 times as fast with AVX2 but without VNNI. There are kernels for SSE4.2 and for ARM without `sdot`.
 - New logo files (docs/brand.md) and an icon for `.scep` files.

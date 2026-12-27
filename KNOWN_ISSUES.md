@@ -1,6 +1,6 @@
 # Known issues
 
-Known in v0.4.0 (2026-12-24).
+Known in v0.4.0 (2026-12-24) and in the code on the way to v0.5.0 (2026-12-27).
 
 ## LayerNorm: the gradient for `x` with gcc, for rows of one number
 
@@ -13,6 +13,16 @@ Known in v0.4.0 (2026-12-24).
   0.00003 in the same place.
 - **State:** the code is unchanged. The test allows 0.00004 for this one gradient: two roundings of f32 numbers around 1,
   times 316.
+
+## Two benchmarks that are slower than in v0.4.0
+
+`python tasks.py bench-compare` of 2026-12-27 failed for 2 of 30 rows, because they were more than 5% slower than v0.4.0 (`bench/history.md`):
+
+- **The product of 512 x 512 matrices on 8 threads: 5 to 6% slower.** Measured again in 30 rounds: 5%, with v0.4.0 against itself at 0%. About half comes from the guard for laptops on
+  battery: a waiting thread offers its core to others. Without it, 4 threads on 3 free cores write 8 tokens per second instead of 41, so it stays. Where the
+  other half comes from is not known yet. With 4 and 6 threads the product is as fast as before.
+- **`fib`: 15% slower in that race, 3 to 7% in 150 more runs.** The machine code of the function is identical, byte for byte; only its address in the program is another one, and moving
+  the same code changes its time. Nothing is wrong in the code that Scepter makes, and nothing was changed.
 
 ## Benchmarks
 

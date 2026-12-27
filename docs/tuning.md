@@ -66,7 +66,7 @@ ignored. You can edit it; impossible values are corrected. Delete it to go back.
 | --- | --- |
 | `depth` | rows of the right matrix in a block: a strip of them stays in the first-level cache |
 | `rows`, `columns` | the part of the result that one task computes |
-| `block` | numbers of packed weights that are unpacked at once (not measured: from the second-level cache) |
+| `block` | numbers of packed weights that are unpacked at once: one strip in most cases (not measured) |
 | `ahead` | how many bytes early memory is asked for |
 | `serial` | for fewer items than this one thread works alone |
 | `read_threads`, `write_threads` | of a language model |
@@ -98,6 +98,9 @@ Fast and slow cores work together. A loop is cut into about 8 pieces for each th
 ready first takes half of what is left of the slowest one. Against one counter that hands out the pieces, which is what Scepter had before,
 this made training a small GPT 5% faster, and changed nothing for language models. `SCEPTER_THREADS` sets the number of threads,
 `std.env.set_threads` changes it.
+
+**Which cores they run on is left to the system.** On a laptop where another program kept a core busy, reading a prompt with 4 threads was 18 to 34% faster when they
+were held on the fast cores. On a quiet one it was 2 to 8% slower, because two threads on one fast core get in each other's way.
 
 ## Tests
 

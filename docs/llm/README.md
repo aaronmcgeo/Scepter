@@ -26,7 +26,7 @@ The network, the tokenizer, the sampling and the reading of the files are writte
 | `--ctx N` | how many tokens the model remembers (2048) |
 | `--threads N` | how many threads it uses, for everything (otherwise what was [measured](../tuning.md) when a model was opened for the first time) |
 | `--draft FILE` | a much smaller model with the same vocabulary [guesses ahead](speculative.md): the same text, faster |
-| `--lookup` | guesses what follows from where the same words [were before](speculative.md#without-a-second-model-the-text-itself): the same text, faster when it repeats itself |
+| `--no-lookup` | without guesses from [the text itself](speculative.md#without-a-second-model-the-text-itself), which are on: they make text that repeats itself faster, and no difference otherwise |
 | `--exit-layer N --exit-sure X` | [early exit](early-exit.md): another text, rarely faster |
 | `--temperature --top-k --top-p --min-p --repeat-penalty --seed` | [sampling.md](sampling.md) |
 
@@ -115,22 +115,24 @@ python tools/llm_logits.py smollm2-135m --dump-activations 3
 
 ## Speed
 
-Tokens per second on an i3-1215U with 8 GB of RAM (one module), 4 threads, the median of 15 runs; llama.cpp is the better of two builds.
+Tokens per second on an i3-1215U with 8 GB of RAM (one module), 4 threads, the median of at least 40 runs; llama.cpp is the better of two builds.
 Reading is a prompt of 38 tokens. The ranges, long prompts and the method are in [speed.md](speed.md).
 
 | | Writing: Scepter | llama.cpp | Reading: Scepter | llama.cpp |
 | --- | --- | --- | --- | --- |
-| SmolLM2-135M, Q8_0 | 121 | 116 | 1620 | 528 |
-| SmolLM2-135M, Q4_K_M | 156 | 148 | 1566 | 456 |
-| SmolLM2-135M, bf16 | 66.0 | 64.8 | 720 | 673 |
-| Qwen2.5-0.5B, Q8_0 | 35.3 | 35.4 | 505 | 168 |
-| Qwen2.5-0.5B, Q4_K_M | 45.1 | 44.5 | 452 | 146 |
-| Qwen2.5-0.5B, bf16 | 19.2 | 18.7 | 232 | 216 |
-| Llama-3.2-1B, Q4_K_M | 24.6 | 22.3 | 166 | 189 |
+| SmolLM2-135M, Q4_K_M | 175 | 162 | 1705 | 460 |
+| SmolLM2-135M, Q8_0 | 134 | 131 | 1730 | 535 |
+| SmolLM2-135M, Q4_0 | 200 | 195 | 1815 | 1154 |
+| SmolLM2-135M, bf16 | 75 | 72.7 | 850 | 689 |
+| Qwen2.5-0.5B, Q4_K_M | 48.3 | 46.4 | 465 | 149 |
+| Qwen2.5-0.5B, Q8_0 | 38.4 | 37.9 | 512 | 171 |
+| Qwen2.5-0.5B, bf16 | 21.2 | 20.5 | 233 | 226 |
+| Llama-3.2-1B, Q4_K_M | 25.2 | 24.3 | 208 | 198 |
+| Granite-3.1-1B-A400M, Q4_K_M | 70.6 | 64.2 | 386 | 189 |
+| Llama-3.2-3B, Q4_K_M | 10 | 9.5 | 74.5 | 54.3 |
 
-Writing is limited by the memory, and there both are nearly equal. Reading is 3 times as fast with Q8_0 and the files of the small models. With
-real 4-bit files like the one of the 1B model, for which llama.cpp has special kernels, llama.cpp was faster here with 4 threads, and Scepter
-is 10 to 19% faster with 8.
+Writing is limited by the memory, so there both are close. Reading is about 3 times as fast with Q8_0 and the files of the small models, which llama.cpp does not rearrange, and
+5 to 57% faster with real 4-bit files, for which it has special kernels.
 
 ## Errors
 
