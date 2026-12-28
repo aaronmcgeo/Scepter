@@ -89,7 +89,7 @@ describe(`The package, language server ${included ? 'included' : 'missing'}`, ()
             const all = new vscode.Range(0, 0, editor.document.lineCount, 0);
             await editor.edit((e) => e.replace(all, 'def main():\n    total = 1\n    print(totl)\n'));
             // Not just any error: the one of `mo` above may still be there, the server waits before it checks.
-            const codes = (): string => vscode.languages.getDiagnostics(main).map((d) => d.code).join();
+            const codes = (): string => vscode.languages.getDiagnostics(main).map((d) => (typeof d.code === 'object' ? d.code.value : d.code)).join();
             await until('E0301 and nothing else', () => codes() === 'E0301');
             await command('workbench.action.files.revert');
         });

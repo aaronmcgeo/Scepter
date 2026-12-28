@@ -94,7 +94,10 @@ describe('Scepter', () => {
             const all = problems('main.scep');
             return all.length > 0 ? all : undefined;
         });
-        assert.equal(found[0]!.code, 'E0301');
+        // The code is a link to its explanation.
+        const code = found[0]!.code as { value: string; target: vscode.Uri };
+        assert.equal(code.value, 'E0301');
+        assert.match(code.target.toString(), /errors\.md#e0301-undefined-name$/);
         assert.match(found[0]!.message, /did you mean `total`/);
         await command('workbench.action.files.revert');
         await until('no errors', () => problems('main.scep').length === 0);

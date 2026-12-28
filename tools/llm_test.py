@@ -427,6 +427,11 @@ def fuzz(exe: Path, tmp: Path, count: int, seed: int) -> None:
     small_gguf(tmp / "good.gguf")
     small_safetensors(tmp / "good.safetensors")
     good = {s: (tmp / f"good.{s}").read_bytes() for s in ("gguf", "safetensors")}
+    for s, data in good.items():
+        cut = tmp / f"cut.{s}"
+        cut.write_bytes(data[:-100])
+        out = run(exe, cut, "touch")
+        check("Was the download interrupted?" in out, f"half a download of {s}: {out}")
     said: Counter[str] = Counter()
 
     def one(i: int) -> tuple[str, str]:

@@ -74,6 +74,8 @@ def native(path: Path, mode: str, name: str) -> tuple[int, str, str]:
     proc = subprocess.run(
         [str(EXE), "check", name, *flags],
         cwd=path.parent,
+        # The guesses about what was meant are not in the prototype (docs/mistakes.md tests them).
+        env=os.environ | {"SCEPTER_GUESS": "0"},
         capture_output=True,
         text=True,
         encoding="utf-8",
