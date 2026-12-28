@@ -295,6 +295,11 @@ fn build_once(
     // `-flto` changes what the objects contain, so it belongs to both steps; choosing the linker is
     // only about the last one, and clang rejects it as unused when it just compiles (-Werror).
     let mut link_flags: Vec<String> = Vec::new();
+    let target = cc.target();
+    if target.contains("mingw") || target.contains("windows-gnu") {
+        // Otherwise a program can need the DLLs of the C compiler, which nobody else has.
+        link_flags.push("-static".to_string());
+    }
     if lto {
         flags.push("-flto".to_string());
         link_flags.push("-fuse-ld=lld".to_string());
@@ -386,8 +391,11 @@ fn build_once(
         // of a program is compiled here, with these same flags, so they always agree.
         "-Wno-psabi",
     ];
+    // clang on a Mac names the system in another way than `clang -v` does (macosx26.0.0 and darwin25), and warns about that.
+    let names = (cc.kind != CcKind::Gcc).then_some("-Wno-override-module");
     let args: Vec<&str> = common
         .into_iter()
+        .chain(names)
         .chain(flags.iter().map(String::as_str))
         .collect();
     let rt = ("scepter_rt.h", &*header);
