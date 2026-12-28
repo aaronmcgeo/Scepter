@@ -1,0 +1,15 @@
+# Shows: a struct goes into Python only as a dict that is asked for.
+
+from python import json
+
+
+struct Point:
+    x: f64
+
+
+def main():
+    print(json.dumps(Point(1.0)))
+
+
+# expect error[E0401]
+# expect stderr: `std.python.fields(x)` makes a dict of it

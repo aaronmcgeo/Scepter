@@ -1,0 +1,23 @@
+# Shows: an exception that nobody catches says where it was in Python and in the program.
+
+from python import json, atexit, builtins
+
+
+def load(text: str) -> py:
+    return json.loads(text)
+
+
+def main():
+    atexit.register(builtins.print, "Python ended in order")
+    print(load("[1]"))
+    print(load("[1,"))
+
+
+# expect: [1]
+# expect: Python ended in order
+# expect runtime error[E0514]
+# expect stderr: Traceback (most recent call last):
+# expect stderr: json.decoder.JSONDecodeError: Expecting value
+# expect stderr: error[E0514]: an exception of Python: JSONDecodeError
+# expect stderr: 07_uncaught.scep:7:12
+# expect stderr: 7 |     return json.loads(text)

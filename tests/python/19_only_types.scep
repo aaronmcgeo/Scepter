@@ -1,0 +1,14 @@
+# Shows: a program with the type and without any object.
+
+
+struct Box:
+    x: Option[py]
+
+
+def main():
+    a: Option[py] = Nothing
+    b: list[py] = []
+    print(a, b, Box(Nothing))
+
+
+# expect: Nothing [] Box(x=Nothing)

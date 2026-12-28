@@ -1,0 +1,12 @@
+# Shows: a module that this Python does not have.
+
+from python import no_such_module as m
+
+
+def main():
+    print(m.x)
+
+
+# expect runtime error[E0514]
+# expect stderr: ModuleNotFoundError
+# expect stderr: 24_missing_module.scep:3

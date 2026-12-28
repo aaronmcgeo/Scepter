@@ -1,0 +1,58 @@
+# Shows: where an object is needed, a value of the program becomes one; and `+=` changes lists and arrays themselves.
+# needs: numpy
+
+from python import builtins, numpy as np
+from python.operator import add as plus, not_
+from python.re import match as find
+
+
+struct Box:
+    x: py
+
+
+def show(x: py) -> py:
+    return x
+
+
+def pick(yes: bool, x: py) -> py:
+    if yes:
+        return [1, "a", None]
+    return 2.5
+
+
+def main():
+    x: py = 3
+    x = "text"
+    n = builtins.int(7)
+    print(x, show(4), show([1, "b"]), pick(True, 1), pick(False, 1), Box(5).x)
+    print([n, 4], n if n > 8 else 2, 1 if n > 6 else n, show(Some(3)))
+    e: py = []
+    e.append(1)
+    xs: list[py] = [1, "a"]
+    xs.append(2.0)
+    print(e, xs)
+
+    a = np.array([1, 2, 3])
+    b = a
+    a += 1
+    a *= 2
+    print(b)
+    l = builtins.list([1])
+    m = l
+    l += [2]
+    print(m)
+    k = builtins.int(1)
+    j = k
+    k += 1
+    k **= 3
+    print(j, k)
+    print(plus(1, 2), not_(True), find("a+", "aab").group())
+
+
+# expect: text 4 [1, 'b'] [1, 'a', None] 2.5 5
+# expect: [7, 4] 2 1 3
+# expect: [1] [1, 'a', 2.0]
+# expect: [4 6 8]
+# expect: [1, 2]
+# expect: 1 8
+# expect: 3 False aa

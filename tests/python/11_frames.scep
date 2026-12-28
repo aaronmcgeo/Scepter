@@ -1,0 +1,33 @@
+# Shows: what a library sees when it looks at who called it, and that a traceback does not show it.
+
+from python import builtins, collections, warnings
+from std.python import attempt
+
+
+def main():
+    names = builtins.dict()
+    code = "import sys\nclass Box:\n    def __setitem__(self, k, v):\n        f = sys._getframe(1)\n        self.seen = any(x is self for x in f.f_locals.values())\n"
+    code += "def who():\n    return sys._getframe(1).f_globals[\"__name__\"]\n"
+    code += "def bad():\n    raise ValueError(\"no\")\n"
+    builtins.exec(code, names)
+    box = names["Box"]()
+    box["a"] = 1
+    print(box.seen, names["who"](), collections.namedtuple("P", "x y")(1, y=2))
+    match attempt(names["bad"]):
+        case Ok(_):
+            print("wrong")
+        case Err(e):
+            print(e.traceback)
+    f = names["bad"]
+    warnings.simplefilter("ignore")
+    warnings.warn("not shown")
+    f()
+
+
+# expect: True __main__ P(x=1, y=2)
+# expect: Traceback (most recent call last):
+# expect:   File "<string>", line 9, in bad
+# expect: ValueError: no
+# expect:
+# expect runtime error[E0514]
+# expect stderr:   File "<string>", line 9, in bad

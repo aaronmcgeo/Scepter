@@ -1,0 +1,15 @@
+# Shows: an argument from Python that cannot be converted: the place is the function.
+
+from python import builtins
+
+
+def half(x: i64) -> i64:
+    return x // 2
+
+
+def main():
+    print(builtins.list(builtins.map(half, [4, "a"])))
+
+
+# expect runtime error[E0514]
+# expect stderr: 28_place_function.scep:6:5

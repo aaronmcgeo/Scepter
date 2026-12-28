@@ -1,0 +1,14 @@
+# Shows: sys.exit ends the program, and what waited in buffers is written.
+
+from python import sys, atexit, builtins
+
+
+def main():
+    atexit.register(builtins.print, "Python ended in order")
+    print("before")
+    sys.exit(0)
+    print("after")
+
+
+# expect: before
+# expect: Python ended in order

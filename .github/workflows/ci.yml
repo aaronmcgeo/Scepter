@@ -133,6 +133,38 @@ jobs:
       - run: python bench/phase4/run.py --threads 4 --rounds 3 --steps 10 --rest 2 --compile --out RESULTS-ci-torch.md
       - run: cat RESULTS-ci-torch.md
 
+  # Libraries of Python in Scepter programs, with every version that is supported (docs/python.md).
+  python:
+    name: Python ${{ matrix.python }} (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        python: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+        include:
+          - { os: windows-latest, python: "3.10" }
+          - { os: windows-latest, python: "3.13" }
+          - { os: macos-latest, python: "3.10" }
+          - { os: macos-latest, python: "3.11" }
+          - { os: macos-latest, python: "3.13" }
+    runs-on: ${{ matrix.os }}
+    env:
+      SCEPTER_CC: ${{ matrix.os == 'windows-latest' && 'gcc' || 'clang' }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install lld (Linux)
+        if: matrix.os == 'ubuntu-latest'
+        run: sudo apt-get update && sudo apt-get install -y lld
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: |
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install numpy pandas matplotlib requests tokenizers
+      - run: python tasks.py python-test --all
+
   # The Vulkan back end on lavapipe, Mesa's software driver: the runners have no GPU. Every shader that the
   # compiler can write goes through spirv-val.
   gpu:
@@ -332,10 +364,22 @@ jobs:
           python tools/llm_test.py --only guess --quick
         env:
           SCEPTER_BACKEND: c
+      # Python itself keeps some memory until the end; what the programs keep is counted by themselves (debug builds).
+      - name: Objects of Python under the sanitizers
+        run: |
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python tools/python_test.py --only _
+        env:
+          ASAN_OPTIONS: detect_leaks=0
       # setarch -R: ThreadSanitizer needs the address layout without randomization on new kernels.
       - name: par for programs under ThreadSanitizer
         run: setarch -R python tools/scep_test.py --backend native --dir tests/par
         env:
           SCEPTER_BACKEND: c
+          SCEPTER_THREADS: 4
+          SCEPTER_CFLAGS: -fsanitize=thread -g
+      - name: Threads of Python under ThreadSanitizer
+        run: setarch -R python tools/python_test.py --only 06_
+        env:
           SCEPTER_THREADS: 4
           SCEPTER_CFLAGS: -fsanitize=thread -g

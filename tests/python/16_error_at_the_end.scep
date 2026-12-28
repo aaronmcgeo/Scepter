@@ -1,0 +1,17 @@
+# Shows: an error in a function that Python calls while it ends.
+
+from python import atexit
+
+
+def wrong(i: i64):
+    xs = [1]
+    print(xs[i])
+
+
+def main():
+    atexit.register(wrong, 3)
+    print("end of main")
+
+
+# expect: end of main
+# expect runtime error[E0502]

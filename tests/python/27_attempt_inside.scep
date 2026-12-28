@@ -1,0 +1,24 @@
+# Shows: an `attempt` while another one is being answered.
+
+from python import builtins, helper
+from std.python import attempt
+
+
+def sneaky(x: i64):
+    match attempt(builtins.int, "inner"):
+        case Ok(_):
+            pass
+        case Err(e):
+            print("inside:", e.kind)
+
+
+def main():
+    match attempt(builtins.float, helper.Last(sneaky)):
+        case Ok(_):
+            print("wrong")
+        case Err(e):
+            print("outside:", e.kind, len(e.message) > 10)
+
+
+# expect: inside: ValueError
+# expect: outside: TypeError True

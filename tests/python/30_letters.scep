@@ -1,0 +1,20 @@
+# Shows: texts of Python that are no UTF-8, as file names on Linux can be.
+
+from python import builtins
+from std.python import attempt
+
+
+def main():
+    half = builtins.eval("'a\\ud800b'")
+    print(half, len(half))
+    match attempt(builtins.int, half):
+        case Ok(_):
+            print("wrong")
+        case Err(e):
+            print(e.kind, e.message)
+    print("nul", len(str(builtins.chr(0))), str(builtins.chr(128512)))
+
+
+# expect: a\ud800b 3
+# expect: ValueError invalid literal for int() with base 10: 'a\ud800b'
+# expect: nul 1 😀

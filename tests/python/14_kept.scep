@@ -1,0 +1,14 @@
+# Shows: Python may still hold tensors of the program when it ends: that is no leak.
+# needs: numpy
+
+import orb
+from python import helper
+
+
+def main():
+    helper.saved["a"] = orb.ones(3)
+    helper.saved["me"] = helper.saved
+    print("end")
+
+
+# expect: end

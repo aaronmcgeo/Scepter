@@ -1,0 +1,57 @@
+# Shows: operators, indexes, slices, loops and conditions with objects of Python.
+
+from python import builtins, fractions, types
+
+
+def main():
+    half = fractions.Fraction(1, 2)
+    print(half + 1, 1 - half, half * half, 3 / half, half ** 2, -half, half // 1, 7 % half)
+    print(half == 0.5, half < 1, half != half, 1 >= half)
+    x = builtins.int(12)
+    print(x & 10, x | 3, x ^ 5, x << 2, x >> 1, ~x)
+    xs = builtins.list([0, 1, 2, 3, 4, 5])
+    print(xs[1:3], xs[::2], xs[-2:], xs[:-4], xs[4:1:-1], xs[1])
+    xs[1:3] = [9]
+    print(xs, len(xs))
+    total = 0
+    for v in xs:
+        if v == 9:
+            continue
+        if v > 4:
+            break
+        total += int(v)
+    print(total)
+    empty = builtins.list()
+    if empty or not xs:
+        print("wrong")
+    elif xs and not empty:
+        print("truth works", 1 if xs else 0)
+    n = builtins.int(3)
+    while n:
+        n -= 1
+    print(n, None == n, bool(n))
+    box = types.SimpleNamespace(a=1, name="b")
+    box.a += 41
+    box.other = [box.a, "x"]
+    print(box.a, box)
+    grid = builtins.dict()
+    grid[1, 2] = "tuple"
+    print(grid[1, 2], grid)
+    keep: list[py] = []
+    for i in range(3):
+        keep.append(builtins.str(i) * 2)
+    keep[0] = keep[2]
+    print(keep, " and ", str(keep[1]))
+
+
+# expect: 3/2 1/2 1/4 6 1/4 -1/2 0 0
+# expect: True True False True
+# expect: 8 15 9 48 6 -13
+# expect: [1, 2] [0, 2, 4] [4, 5] [0, 1] [4, 3, 2] 1
+# expect: [0, 9, 3, 4, 5] 5
+# expect: 7
+# expect: truth works 1
+# expect: 0 False False
+# expect: 42 namespace(a=42, name='b', other=[42, 'x'])
+# expect: tuple {(1, 2): 'tuple'}
+# expect: ['22', '11', '22']  and  11

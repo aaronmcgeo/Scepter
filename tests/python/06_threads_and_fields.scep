@@ -1,0 +1,54 @@
+# Shows: structs as dicts, and that threads of Python cannot run code of the program.
+
+from python import builtins, gc, threading, weakref
+from python.concurrent.futures import ThreadPoolExecutor
+from std.python import attempt, fields
+import orb
+
+
+struct Point:
+    x: f64
+    tags: list[str]
+    note: Option[str]
+
+
+def double(x: i64) -> i64:
+    return x * 2
+
+
+def answer() -> i64:
+    return 42
+
+
+def twice(f: py) -> py:
+    # Python calls Scepter, that calls Python, that calls Scepter.
+    return builtins.list(builtins.map(double, [int(f()), 1]))
+
+
+def main():
+    print(fields(Point(1.5, ["a", "b"], Nothing)))
+    print(builtins.map(twice, [answer]).__next__())
+
+    pool = ThreadPoolExecutor(1)
+    match attempt(pool.submit(double, 4).result):
+        case Ok(x):
+            print("wrong", x)
+        case Err(e):
+            print(e.kind, "|", e.message)
+    # A thread can own the last reference to a tensor and to a function of the program.
+    for i in range(20):
+        pool.submit(builtins.len, orb.ones(3).numpy()).result()
+        pool.submit(builtins.callable, double).result()
+    pool.shutdown()
+
+    match attempt(builtins.sorted, [2, 1], key=answer):
+        case Ok(_):
+            print("wrong")
+        case Err(e):
+            print(e.message)
+
+
+# expect: {'x': 1.5, 'tags': ['a', 'b'], 'note': None}
+# expect: [84, 2]
+# expect: RuntimeError | double() is a function of Scepter, and only the main thread can call it
+# expect: answer() takes 0 argument(s), and 1 were given

@@ -1,0 +1,21 @@
+# Shows: numbers of an array that do not fit are an error, and all others are converted.
+# needs: numpy
+
+import orb
+from python import numpy as np
+from std.python import attempt
+
+
+def main():
+    a: Tensor[i32, ?] = orb.from_numpy(np.array([1, -2147483648], dtype="int64"))
+    b: Tensor[i64, ?] = orb.from_numpy(np.array([1.5, -2.5]))
+    c: Tensor[f32, ?] = orb.from_numpy(np.array([True, False]))
+    d: Tensor[i64, ?] = orb.from_numpy(np.array([], dtype="uint64"))
+    print(a, b, c, d)
+    e: Tensor[i32, ?] = orb.from_numpy(np.array([1099511627776, 3]))
+    print(e)
+
+
+# expect: Tensor([1, -2147483648], i32) Tensor([1, -2], i64) Tensor([1.0, 0.0], f32) Tensor([], i64)
+# expect runtime error[E0514]
+# expect stderr: OverflowError: 1099511627776 does not fit into int32

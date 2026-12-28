@@ -1,0 +1,19 @@
+# Shows: an object that cannot be turned into text, and one that prints while it is.
+
+from python import helper
+
+
+def talk(x: i64):
+    print("talking")
+
+
+def main():
+    print("a", helper.Loud(talk), "b")
+    print("c", helper.Silent(), "d")
+
+
+# expect: talking
+# expect: a loud b
+# expect runtime error[E0514]
+# expect stderr: 29_place_print.scep:12:5
+# expect stderr: ValueError: no text

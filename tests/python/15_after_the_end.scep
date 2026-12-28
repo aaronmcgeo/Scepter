@@ -1,0 +1,18 @@
+# Shows: Python may call functions of the program while it ends.
+
+from python import atexit, helper
+
+
+def last(x: i64):
+    print("last", x)
+
+
+def main():
+    atexit.register(last, 3)
+    helper.saved["x"] = helper.Last(last, cycle=True)
+    print("end of main")
+
+
+# expect: end of main
+# expect: last 3
+# expect: last 1

@@ -1,0 +1,36 @@
+# Shows: tensors of Scepter and of PyTorch in the same memory.
+# needs: numpy torch
+
+import orb
+from python import torch, gc
+
+
+def ours() -> py:
+    x = orb.full(1.5, 2, 2)
+    return x.torch()
+
+
+def main():
+    a = torch.arange(6, dtype=torch.float32).reshape(2, 3)
+    t: Tensor[f32, 2, 3] = orb.from_torch(a)
+    a[0, 0] = 10
+    print(t, t.torch().data_ptr() == a.data_ptr())
+    b = ours()
+    gc.collect()
+    b.mul_(2)
+    print(b.tolist(), b.dtype)
+    # PyTorch has no tensors that can only be read: what it writes is seen here too.
+    c = orb.ones(2)
+    d = c.torch()
+    d.add_(1)
+    print(c, d.tolist())
+    print(orb.from_torch(torch.ones(2, requires_grad=True) * 2).sum().item())
+    i: Tensor[i64, ?] = orb.from_torch(torch.tensor([3, 4]))
+    print(i.sum().item(), torch.matmul(t.torch(), a.T).shape)
+
+
+# expect: Tensor([[10.0, 1.0, 2.0], [3.0, 4.0, 5.0]], f32) True
+# expect: [[3.0, 3.0], [3.0, 3.0]] torch.float32
+# expect: Tensor([2.0, 2.0], f32) [2.0, 2.0]
+# expect: 4.0
+# expect: 7 torch.Size([2, 2])

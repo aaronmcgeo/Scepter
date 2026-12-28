@@ -1,0 +1,26 @@
+# Shows: also the text of something with an object in it is work for Python.
+
+from python import builtins
+
+
+struct Box:
+    x: py
+
+
+def text(b: Box) -> str:
+    return str(b)
+
+
+def main():
+    b = Box(builtins.object())
+    keep: list[py] = [b.x]
+    out = ["", ""]
+    par for i in range(2):
+        out[i] = str(keep)
+    par for i in range(2):
+        out[i] = text(b)
+
+
+# expect error[E0415]
+# expect stderr: 18_par_for_text.scep:19
+# expect stderr: 18_par_for_text.scep:21

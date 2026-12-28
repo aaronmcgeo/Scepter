@@ -1,0 +1,43 @@
+# Shows: Python calls functions of the program.
+
+from python import builtins, functools
+
+
+def last_digit(n: i64) -> i64:
+    return n % 10
+
+
+def longer(a: str, b: str) -> str:
+    return a if len(a) > len(b) else b
+
+
+def tell(x: py):
+    print("told", x)
+
+
+def nested(xs: list[f64]) -> dict[str, f64]:
+    d: dict[str, f64] = dict()
+    d["max"] = float(builtins.max(xs))
+    d["sum"] = float(builtins.sum(xs))
+    return d
+
+
+def main():
+    print(builtins.sorted([31, 12, 23], key=last_digit))
+    print(functools.reduce(longer, ["a", "abc", "ab"]))
+    for x in builtins.map(last_digit, builtins.range(8, 13)):
+        print(x)
+    builtins.list(builtins.map(tell, ["a", 1]))
+    print(builtins.list(builtins.map(nested, [[1.0, 2.0], [5.0]])))
+
+
+# expect: [31, 12, 23]
+# expect: abc
+# expect: 8
+# expect: 9
+# expect: 0
+# expect: 1
+# expect: 2
+# expect: told a
+# expect: told 1
+# expect: [{'max': 2.0, 'sum': 3.0}, {'max': 5.0, 'sum': 5.0}]

@@ -1,0 +1,85 @@
+# Shows: whatever is done with an object, Python has as many references to it afterwards as before.
+# needs: numpy
+
+import orb
+from python import builtins, gc, numpy as np, sys, types
+from std.python import attempt, fields
+
+
+struct Holder:
+    x: py
+    more: list[py]
+
+
+def same(x: py) -> py:
+    return x
+
+
+def everything(x: py, box: py):
+    h = Holder(x, [x, x])
+    d: dict[str, py] = dict()
+    d["a"] = x
+    box.a = x
+    box.d = d
+    box.all = [h.more, [x, None], fields(h)]
+    box.a = None
+    box.d["a"] = None
+    box.all[1][0] = 1
+    box.all = None
+    for y in [x, x]:
+        h.x = y
+    kept = builtins.list(builtins.map(same, [x, x]))
+    kept.append(x)
+    print_nothing = str(x) + builtins.repr(x)
+    back = list[py](kept)
+    maybe: Option[py] = Some(back[0])
+    match attempt(builtins.int, x):
+        case Ok(_):
+            print("wrong")
+        case Err(_):
+            pass
+    match attempt(builtins.sorted, [x, x], key=same):
+        case Ok(_):
+            print("wrong")
+        case Err(_):
+            pass
+    if x == x and not (x != x):
+        kept[0:2] = [x]
+        kept += [x]
+    big = 0
+    while big < 3:
+        big += 1
+        if big == 2:
+            continue
+        y = kept[big - 1]
+
+
+def tensors(a: py):
+    t: Tensor[f32, ?] = orb.from_numpy(a)
+    b = t.numpy()
+    u: Tensor[f32, ?] = orb.from_numpy(b)
+    t[0] = 5.0
+    print_nothing = str(u.sum().item() + t.sum().item())
+
+
+def main():
+    box = types.SimpleNamespace()
+    x = builtins.object()
+    a = np.ones(1000, dtype="float32")
+    everything(x, box)
+    tensors(a)
+    gc.collect()
+    refs = int(sys.getrefcount(x))
+    refs_a = int(sys.getrefcount(a))
+    objects = len(gc.get_objects())
+    for i in range(300):
+        everything(x, box)
+        tensors(a)
+    gc.collect()
+    print(int(sys.getrefcount(x)) - refs, int(sys.getrefcount(a)) - refs_a)
+    more = len(gc.get_objects()) - objects
+    print("no more objects" if more < 50 else "more objects: " + str(more))
+
+
+# expect: 0 0
+# expect: no more objects

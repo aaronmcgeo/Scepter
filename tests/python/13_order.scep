@@ -1,0 +1,21 @@
+# Shows: what Python prints and what the program prints comes out in order, also when the program ends in an error.
+
+from python import builtins, sys
+
+
+def main():
+    print("1 Scepter")
+    builtins.print("2 Python")
+    print("3 Scepter")
+    sys.stdout.write("4 Python")
+    print(" and Scepter")
+    builtins.print("5 Python")
+    print(int(builtins.pow(10, 30)))
+
+
+# expect: 1 Scepter
+# expect: 2 Python
+# expect: 3 Scepter
+# expect: 4 Python and Scepter
+# expect: 5 Python
+# expect runtime error[E0503]

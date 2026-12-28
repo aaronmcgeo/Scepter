@@ -1,0 +1,69 @@
+# Shows: numbers, texts, lists, dicts, sets and options go into Python by themselves, and come out by a conversion.
+
+from python import builtins, json, operator as op
+from python.collections import OrderedDict, Counter as Count
+
+
+def show(x: py):
+    print(x, builtins.type(x).__name__)
+
+
+def main():
+    show(builtins.abs(-3))
+    a: u8 = 200
+    b: f32 = 0.5
+    c: u64 = 18446744073709551615
+    show(builtins.list([a, a]))
+    show(builtins.tuple([b]))
+    show(builtins.str(c))
+    names: dict[str, list[i64]] = dict()
+    names["ä"] = [1, 2]
+    names["b"] = []
+    show(builtins.dict(names))
+    print(json.dumps(names, ensure_ascii=False, indent=None))
+    marks: set[i64] = set()
+    marks.add(7)
+    show(builtins.set(marks))
+    some: Option[str] = Some("x")
+    no: Option[str] = Nothing
+    show(builtins.list([some, no]))
+    print(builtins.repr("quo\"te"), builtins.isinstance(True, builtins.bool), builtins.len([None]))
+
+    data = json.loads(
+        "{\"n\": 3, \"xs\": [1, 2.5, 4], \"t\": \"grün\", \"none\": null, \"yes\": true}"
+    )
+    n = int(data["n"])
+    print(n + 1, float(data["n"]) / 2.0, str(data["t"]) + "!", bool(data["yes"]), len(data))
+    small = i8(data["n"])
+    print(small, u64(data["n"]), f32(data["xs"][1]))
+    print(list[f64](data["xs"]), list[int](data["xs"]), list[str](data["xs"]))
+    print(dict[str, str](data)["n"], list[bool](data["xs"]))
+    print(
+        list[Option[i64]](json.loads("[1, null]")), list[list[i64]](json.loads("[[1], [], [2, 3]]"))
+    )
+    deep = dict[str, dict[str, f64]](json.loads("{\"a\": {\"b\": 1}}"))
+    print(deep["a"]["b"], list[py](data["xs"])[1])
+
+    o = OrderedDict()
+    o["k"] = [1, 2, 3]
+    o["k"][0] = 10
+    o["k"][1] += 5
+    print(o["k"], Count("hello").most_common(1), op.mul(6, 7))
+
+
+# expect: 3 int
+# expect: [200, 200] list
+# expect: (0.5,) tuple
+# expect: 18446744073709551615 str
+# expect: {'ä': [1, 2], 'b': []} dict
+# expect: {"ä": [1, 2], "b": []}
+# expect: {7} set
+# expect: ['x', None] list
+# expect: 'quo"te' True 1
+# expect: 4 1.5 grün! True 5
+# expect: 3 3 2.5
+# expect: [1.0, 2.5, 4.0] [1, 2, 4] ["1", "2.5", "4"]
+# expect: 3 [True, True, True]
+# expect: [Some(1), Nothing] [[1], [], [2, 3]]
+# expect: 1.0 2.5
+# expect: [10, 7, 3] [('l', 2)] 42

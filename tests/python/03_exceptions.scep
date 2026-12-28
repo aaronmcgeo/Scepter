@@ -1,0 +1,48 @@
+# Shows: std.python.attempt gives an exception of Python as an Err.
+
+from python import json, builtins, re
+from std.python import PyError, attempt
+from std.string import contains
+
+
+def parse(text: str) -> Result[i64, PyError]:
+    match attempt(json.loads, text):
+        case Ok(v):
+            return Ok(int(v))
+        case Err(e):
+            return Err(e)
+
+
+def main():
+    for text in ["41", "{", "7"]:
+        match parse(text):
+            case Ok(n):
+                print("number", n + 1)
+            case Err(e):
+                print(e.kind, "|", e.message)
+                print(contains(e.traceback, "Traceback"), contains(e.traceback, "decoder.py"))
+    for i in range(1000):
+        match attempt(builtins.int, "x" + str(i)):
+            case Ok(_):
+                print("wrong")
+            case Err(e):
+                if i == 999:
+                    print(e.message)
+    match attempt(builtins.sorted, [3, 1, 2], reverse=True):
+        case Ok(xs):
+            print(xs)
+        case Err(e):
+            print(e.kind)
+    # Words of Scepter after a point, and as names of arguments, belong to Python.
+    print(re.match("a+", "aab").group(), builtins.type(1).__name__)
+    print(builtins.dict(type="x", match=1))
+
+
+# expect: number 42
+# expect: JSONDecodeError | Expecting property name enclosed in double quotes: line 1 column 2 (char 1)
+# expect: True True
+# expect: number 8
+# expect: invalid literal for int() with base 10: 'x999'
+# expect: [3, 2, 1]
+# expect: aa int
+# expect: {'type': 'x', 'match': 1}

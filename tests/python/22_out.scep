@@ -1,0 +1,15 @@
+# Shows: what comes out of Python is converted by hand.
+
+from python import math
+
+
+def half(x: f64) -> f64:
+    return x / 2.0
+
+
+def main():
+    print(half(math.pi))
+
+
+# expect error[E0401]
+# expect stderr: convert it: `float(x)`

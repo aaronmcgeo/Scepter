@@ -1,0 +1,18 @@
+# Shows: the program is ended in a function that Python calls, and once more while Python ends.
+
+from python import atexit, builtins
+from std.env import exit
+
+
+def leave(x: i64):
+    builtins.print("leaving", x)
+    exit(0)
+
+
+def main():
+    atexit.register(leave, 2)
+    builtins.list(builtins.map(leave, [1]))
+    print("not here")
+
+
+# expect: leaving 1

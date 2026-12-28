@@ -32,13 +32,20 @@ from scepter_proto.lexer import lex  # noqa: E402
 from scepter_proto.modules import SourceMap, load_program  # noqa: E402
 from scepter_proto.parser import parse  # noqa: E402
 from scepter_proto.source import Source  # noqa: E402
+from scepter_proto.tokens import KEYWORDS, RESERVED  # noqa: E402
 
 EXE = ROOT / "target" / "debug" / ("scepter.exe" if os.name == "nt" else "scepter")
 
 
 # The prototype is frozen at v0.2: programs with tensors, `grad`, `with` or `?` follow spec v0.3,
 # which only the compiler implements.
-NEWER = re.compile(r"\bTensor\[|\bgrad\(|\bwith\b|\?")
+# And with Python in Scepter (v0.6): `as` is a keyword, and all keywords are names after a
+# point and in front of the `=` of an argument.
+WORD = "(?:" + "|".join([*KEYWORDS, *RESERVED]) + ")"
+NEWER = re.compile(
+    r"\bTensor\[|\bgrad\(|\bwith\b|\?|\bas\b|\bpython\b"
+    rf"|\.[ ]*{WORD}\b|[(,][ ]*{WORD}[ ]*=(?!=)"
+)
 TEXT = re.compile(r'#.*|"[^"\n]*"')
 
 

@@ -73,7 +73,7 @@ SCT_DIRS = [
     "bench",
     *(
         f"tests/{d}"
-        for d in "conformance gpu llm memory modules native orb_vs_torch par stdlib".split()
+        for d in "conformance gpu llm memory modules native orb_vs_torch par python stdlib".split()
     ),
 ]
 
@@ -143,6 +143,7 @@ def check(args: list[str]) -> None:
         run(py(), str(ROOT / "tools" / "scep_test.py"), "--backend", "native")
         orb_test(args)
         llm_test(["--fuzz", "200", "--quick"])
+        python_test(["--quick"])
         print("check --quick: all passed")
         return
     orb_test(args)
@@ -155,6 +156,7 @@ def check(args: list[str]) -> None:
     scep = [py(), str(ROOT / "tools" / "scep_test.py"), "--backend", "native", "--profile"]
     run(*scep, "--dir", "examples", "--dir", "tests/native")
     ux_test([])
+    python_test([])
     if os.name == "nt":  # the laptop has a GPU; CI has a job of its own, with a software driver
         gpu_test([])
     if shutil.which("npm"):
@@ -277,6 +279,12 @@ def ux_test(args: list[str]) -> None:
     run(py(), str(ROOT / "tools" / "ux_test.py"), *args)
 
 
+def python_test(args: list[str]) -> None:
+    """Libraries of Python in Scepter programs (tools/python_test.py), with the Python of .venv."""
+    run("cargo", "build", "-p", "scepter-driver")
+    run(py(), str(ROOT / "tools" / "python_test.py"), *args)
+
+
 def install_test(args: list[str]) -> None:
     """Make a package of the working tree and install it (tools/install_test.py). It downloads zig,
     up to 100 MB, and on Windows zig builds the libraries for linking first: one minute."""
@@ -362,6 +370,7 @@ TASKS: dict[str, tuple[Callable[[list[str]], None], str]] = {
     "lsp-test": (lsp_test, "the language server (--long: optimized, more fuzzing, latency)"),
     "ext-test": (ext_test, "the VS Code extension, in a real VS Code (needs Node.js)"),
     "ux-test": (ux_test, "the messages for common mistakes, consoles, crashes, paths"),
+    "python-test": (python_test, "libraries of Python in Scepter programs (docs/python.md)"),
     "install-test": (
         install_test,
         "package the compiler, install it in an empty home folder, remove it",

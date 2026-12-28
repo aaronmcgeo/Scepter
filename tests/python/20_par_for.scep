@@ -1,0 +1,13 @@
+# Shows: no Python in a `par for`: only one thread at a time can be in it.
+
+from python import math
+
+
+def main():
+    out = [0.0, 0.0]
+    par for i in range(2):
+        out[i] = float(math.sqrt(i))
+
+
+# expect error[E0415]
+# expect stderr: 20_par_for.scep:9
