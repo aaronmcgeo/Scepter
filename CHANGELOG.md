@@ -11,12 +11,22 @@ All notable changes to Scepter. Versions follow [Semantic Versioning](https://se
 - **`scepter doctor`** looks at everything that Scepter needs and says how to correct what is wrong; `--json` for editors.
 - `scepter toolchain install` fetches that compiler now, `--archive <file>` takes it from a file, for computers without internet, and `--again` replaces it.
 - `--portable` with `zig cc`.
+- **Help that fits what was meant**, for 72 typical mistakes of people who come from Python, C or JavaScript: `input()`, `import numpy`, `class`, `i++`, `&&` ... All of them are in docs/mistakes.md. In VS Code too.
+- **`scepter explain E0401`**, and docs/errors.md: what every error means and what to do. docs/troubleshooting.md for everything else.
+- Built programs wait for Enter when they were started by a double click (`SCEPTER_PAUSE=0` turns it off), show umlauts and emoji in every console of Windows, and read them from the keyboard.
+- `std.env.free_memory()` and `orb.llm.memory(path, context)`. The chat says at the start when a model does not fit into the free memory.
+- Programs for Windows say what they are (Properties > Details).
 - `scepter migrate` renames `.sct` files to `.scep`, for a whole folder; `--dry-run` only says which.
 - `scepter clean` deletes finished builds and says how much that was; `--project` only those of a folder, `--legacy` the `.scepter-build` folders that v0.4 left next to
   programs. `scepter cache info` says where they are and how many (docs/compiler-architecture.md).
 
 ### Changed
 
+- To a terminal, `print` shows every line at once. It waited for 64 KB or the end of the program before.
+- A crash is E0513 with a message, and exit code 70. Ctrl+C and the end of a pipe (`| head`) lose nothing that was printed, and a program that nobody reads any more ends.
+- Programs use as many threads as a container, `taskset` or a job of Windows gives them.
+- `scepter` alone shows the five most important commands. Mistakes on the command line get one line of help, not the whole list.
+- When a virus scanner or Smart App Control stops a program that was just built, Scepter says so, and what helps.
 - The build cache may have 2 GB before the oldest builds go (it was 500 MB). On a Mac it is in `~/Library/Caches/Scepter`; the old one in
   `~/.cache/scepter` can be deleted.
 - A program that is built already starts faster: `scepter run` of "Hello, world!" takes 130 ms instead of 176 (i3-1215U, 40 runs each).
@@ -24,6 +34,10 @@ All notable changes to Scepter. Versions follow [Semantic Versioning](https://se
 
 ### Fixed
 
+- `orb.save` and `orb.load` on Windows with umlauts in the path, and paths of more than 260 characters in all functions for files.
+- Source files that start with a byte order mark, as Windows PowerShell writes them. For UTF-16 there is a message that says what it is.
+- `scepter run` on Windows gave exit codes above 255 on wrongly: 256 became 0.
+- The runtime did not compile on a Mac with an Intel processor.
 - `scepter clean` right after a program has run no longer fails on Windows because a virus scanner still looks at it.
 - A clang or gcc that is there but cannot build a program, for example clang without the libraries of Visual Studio, is no longer used.
 - Two `scepter run` of the same program at the same time, before it was built, could start a program that was only half written.

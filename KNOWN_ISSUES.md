@@ -31,6 +31,12 @@ Known in v0.5.0 (2026-12-27).
 - With a temperature, the same seed can give another text on another computer, because the number of guesses depends on the processor. At temperature 0 the text is the same.
 - The speed of the AVX-512 kernels has not been measured.
 
+## Windows, macOS and Linux around Scepter
+
+- A crash (E0513) says what has happened, and not in which line of the program. With `--unchecked`, the same program without it says that.
+- While *Smart App Control* of Windows 11 is on, programs that you build do not start: they are not signed. Scepter can only say so.
+- Not tested, because there was no such computer: a virus scanner that really blocks a program (only what Scepter says then), files that OneDrive has to fetch first, network drives.
+
 ## Benchmarks
 
 - With 8 threads, products of 256 x 256 and 512 x 512 are not reliably faster than PyTorch's.
