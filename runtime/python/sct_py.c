@@ -507,8 +507,19 @@ static void load(const sct_loc *loc) {
         wide_path(f.executable, name, 1024);
 #endif
         set_program(name);
+#ifdef _WIN32
+        /* Python 3.10 looks for its files next to the program that runs, whatever its name was set to. This variable is what the
+         * `python.exe` of an environment uses to say where it is. It has to be put into the C library that Python has. */
+        int (*put)(const wchar_t *, const wchar_t *) = NULL;
+        HMODULE c = f.minor == 10 ? LoadLibraryA("ucrtbase.dll") : NULL;
+        if (c != NULL) put = (int (*)(const wchar_t *, const wchar_t *))(uintptr_t)GetProcAddress(c, "_wputenv_s");
+        if (put != NULL) put(L"__PYVENV_LAUNCHER__", name);
+#endif
         /* Ctrl+C stays what it is in every program (scepter_rt.c). */
         py.Py_InitializeEx(0);
+#ifdef _WIN32
+        if (put != NULL) put(L"__PYVENV_LAUNCHER__", L""); /* not for the programs that this one starts */
+#endif
     } else if (!start_new_way(library, f.executable)) {
         no_python("this Python does not start inside of a program", loc);
     }
