@@ -1,0 +1,51 @@
+# JSON from the internet, with requests. No network is no crash: `attempt` gives what Python says as a value.
+#
+#     scepter run examples/python/fetch_json.scep -- [address]
+# needs: requests
+
+from python import requests
+from std import env
+from std.python import PyError, attempt
+
+
+struct Project:
+    name: str
+    stars: i64
+    language: Option[str]
+
+
+def fetch(address: str) -> Result[Project, PyError]:
+    match attempt(requests.get, address, timeout=10):
+        case Err(e):
+            return Err(e)
+        case Ok(answer):
+            match attempt(answer.raise_for_status):
+                case Err(e):
+                    return Err(e)
+                case Ok(_):
+                    pass
+            data = answer.json()
+            # What leaves Python gets a type here, and from then on the compiler knows it.
+            return Ok(
+                Project(
+                    str(data["full_name"]),
+                    int(data["stargazers_count"]),
+                    Option[str](data["language"]),
+                ),
+            )
+
+
+def main():
+    address = "https://api.github.com/repos/python/cpython"
+    if len(env.args()) > 0:
+        address = env.args()[0]
+    match fetch(address):
+        case Ok(p):
+            print(p.name, "has", p.stars, "stars")
+            match p.language:
+                case Some(l):
+                    print("written in", l)
+                case Nothing:
+                    print("written in nothing that GitHub knows")
+        case Err(e):
+            print("could not get it:", e.kind)

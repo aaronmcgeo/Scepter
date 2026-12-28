@@ -1,0 +1,51 @@
+# Orb trains a small network, and matplotlib draws how the loss went down.
+#
+#     scepter run examples/python/plot_loss.scep -- [picture.png]
+# needs: matplotlib
+
+import orb
+from orb import nn, optim
+from python.matplotlib import pyplot as plt
+from std import env
+
+
+model Curve:
+    a: nn.Linear
+    b: nn.Linear
+
+    def forward(self, x: Tensor[f32, B, N]) -> Tensor[f32, B, ?]:
+        return self.b.forward(orb.tanh(self.a.forward(x)))
+
+
+def loss(m: Curve, x: Tensor[f32, B, N], y: Tensor[f32, B, K]) -> Tensor[f32]:
+    miss = m.forward(x) - y
+    return (miss * miss).mean()
+
+
+def main():
+    # Without a window, so that it runs everywhere. Take this line out, and `plt.show()` opens one.
+    plt.switch_backend("agg")
+
+    x = orb.arange(200).to_f32().reshape(200, 1) * 0.03 - 3.0
+    y = (x * 2.0).sin()
+    m = Curve(nn.linear(1, 32, 1), nn.linear(32, 1, 2))
+    opt = optim.AdamW(0.01)
+    losses: list[f32] = []
+    for step in range(2000):
+        r = value_and_grad(loss)(m, x, y)
+        orb.update(m, r.grad, opt)
+        losses.append(r.value.item())
+    print("loss at the start and at the end:", losses[0], losses[1999])
+
+    # A list and a tensor go into Python by themselves; the tensor without a copy of its numbers.
+    figure = plt.figure(figsize=[9, 4])
+    left = figure.add_subplot(1, 2, 1)
+    left.semilogy(losses)
+    left.set_title("loss")
+    right = figure.add_subplot(1, 2, 2)
+    right.plot(x, y, label="sin(2x)")
+    right.plot(x, m.forward(x), "--", label="network")
+    right.legend()
+    file = env.args()[0] if len(env.args()) > 0 else "loss.png"
+    plt.savefig(file, dpi=120)
+    print("saved", file)

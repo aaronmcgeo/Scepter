@@ -1,0 +1,41 @@
+# A table from pandas, a model of Orb that learns from it, and its answers back in the table.
+# (The houses are made up.)
+#
+#     scepter run examples/python/pandas_table.scep
+# needs: pandas
+
+import orb
+from orb import nn, optim
+from python import pandas as pd
+from std import env
+
+
+def loss(m: nn.Linear, x: Tensor[f32, B, N], y: Tensor[f32, B, K]) -> Tensor[f32]:
+    miss = m.forward(x) - y
+    return (miss * miss).mean()
+
+
+def main():
+    file = env.args()[0] if len(env.args()) > 0 else "examples/python/houses.csv"
+    table = pd.read_csv(file)
+    print(table.head(3))
+
+    # Every column gets the mean 0 and the spread 1. The rows and columns are Python; `x` and `y` are tensors.
+    columns = table[["size", "rooms", "age"]]
+    x: Tensor[f32, ?, 3] = orb.from_numpy((columns - columns.mean()) / columns.std())
+    y: Tensor[f32, ?, 1] = orb.from_numpy(table[["price"]])
+
+    m = nn.linear(3, 1, 1)
+    opt = optim.AdamW(1.0, weight_decay=0.0)
+    for step in range(1500):
+        r = value_and_grad(loss)(m, x, y)
+        orb.update(m, r.grad, opt)
+
+    table["predicted"] = m.forward(x).reshape(x.size(0)).numpy()
+    print(table[["price", "predicted"]].round(0).astype("int").tail(5))
+    away = (table["price"] - table["predicted"]).abs().mean()
+    print("on average", round_to(float(away)), "away")
+
+
+def round_to(x: f64) -> f64:
+    return f64(i64(x * 10.0 + 0.5)) / 10.0

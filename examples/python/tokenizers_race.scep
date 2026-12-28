@@ -1,0 +1,51 @@
+# The tokenizer of Scepter against the one of Hugging Face (written in Rust): the same tokens, and how long each takes.
+#
+#     scepter run --release examples/python/tokenizers_race.scep -- path/to/tokenizer.json [text file]
+# needs: tokenizers
+
+from orb.text import bpe
+from python import tokenizers
+from std import env, fs, time
+
+
+def text() -> str:
+    if len(env.args()) > 1:
+        match fs.read_text(env.args()[1]):
+            case Ok(t):
+                return t
+            case Err(e):
+                print(e)
+                env.exit(1)
+    line = "The quick brown fox jumps over 13 lazy dogs. Größe, naïve, 你好! def f(x):  return x\n"
+    all = ""
+    for i in range(2000):
+        all += line
+    return all
+
+
+def main():
+    if len(env.args()) == 0:
+        print("which tokenizer.json?")
+        env.exit(2)
+    file = env.args()[0]
+    json = ""
+    match fs.read_text(file):
+        case Ok(t):
+            json = t
+        case Err(e):
+            print(e)
+            env.exit(1)
+    match bpe.from_json(json):
+        case Err(e):
+            print(e)
+            env.exit(1)
+        case Ok(ours):
+            theirs = tokenizers.Tokenizer.from_file(file)
+            t = text()
+            watch = time.stopwatch()
+            a = ours.encode_plain(t)
+            print("Scepter:     ", len(a), "tokens in", i64(watch.elapsed_ms()), "ms")
+            watch.restart()
+            b = theirs.encode(t, add_special_tokens=False)
+            print("Hugging Face:", len(b.ids), "tokens in", i64(watch.elapsed_ms()), "ms")
+            print("the same:", bool(b.ids == a))
