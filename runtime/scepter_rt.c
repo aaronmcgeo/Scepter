@@ -312,7 +312,7 @@ static void on_crash(int sig, siginfo_t *info, void *context) {
 static void start_thread_guard(size_t stack) {
 #ifndef SCT_SANITIZED
     const char here = 0;
-    if (stack > 0) stack_low = &here - stack;
+    if (stack > 0) stack_low = (const char *)((uintptr_t)&here - stack); /* a number: gcc knows that `here` is not that large */
     stack_t ss;
     memset(&ss, 0, sizeof ss);
     ss.ss_size = 1 << 16;
