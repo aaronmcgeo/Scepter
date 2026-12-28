@@ -175,6 +175,7 @@ IMPLEMENTATIONS: dict[str, Callable[..., Any]] = {
     "__today": lambda: int(time.strftime("%Y%m%d")),
     "__set_threads": lambda n: None,
     "__peak_memory": lambda: 0,
+    "__free_memory": lambda: 0,
     "__cores": lambda: os.cpu_count() or 1,
     "__processor": lambda: platform.processor() or "unknown",
     "__kernels": lambda: "",

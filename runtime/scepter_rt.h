@@ -1023,6 +1023,7 @@ void sct_i_sleep_ms(int64_t ms);
 int64_t sct_i_today(void);
 void sct_i_set_threads(int64_t n);
 int64_t sct_i_peak_memory(void);
+int64_t sct_i_free_memory(void);
 int64_t sct_i_cores(void);
 sct_str sct_i_processor(void);
 sct_str sct_i_kernels(void);
@@ -1038,6 +1039,14 @@ sct_str sct_i_env_get(sct_str name);
 void sct_i_exit(int64_t code);
 sct_str sct_i_read_line(void);
 bool sct_i_stdin_eof(void);
+/* fflush(stdout), in the only right way: a signal may come in the middle. */
+void sct_flush(void);
+/* fopen for a path in UTF-8, on every system. */
+FILE *sct_open(sct_str path, const char *mode);
+#ifdef _WIN32
+/* A path for the functions of Windows, also a long one. Free it. */
+wchar_t *sct_wide_path(sct_str path);
+#endif
 void sct_i_eprint(sct_str text);
 void sct_i_write(sct_str text);
 sct_str sct_i_file_read(sct_str path);

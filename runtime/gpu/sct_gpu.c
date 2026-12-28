@@ -152,7 +152,7 @@ static void unlock(void) {
 static void warn(const char *what) {
     static bool said = false;
     if (!said) {
-        fflush(stdout);
+        sct_flush();
         fprintf(stderr, "scepter: %s\n", what);
     }
     said = true;
@@ -160,7 +160,7 @@ static void warn(const char *what) {
 
 /* Results that were being computed are lost: going on would give wrong numbers. */
 SCT_NORETURN static void lost(const char *what) {
-    fflush(stdout);
+    sct_flush();
     fprintf(stderr, "error: the GPU stopped working (%s); run again with SCEPTER_GPU=off\n", what);
     _Exit(70);
 }
@@ -998,7 +998,7 @@ static void save_cache(void) {
 }
 
 static void print_report(void) {
-    fflush(stdout);
+    sct_flush();
     fprintf(stderr, "\nGPU: %s (%s memory)\n", g.about.deviceName, g.unified ? "shared" : "its own");
     fprintf(stderr, "  %lld operations in %lld dispatches, %lld batches, %lld barriers\n",
             (long long)report.operations, (long long)report.dispatches, (long long)report.batches,

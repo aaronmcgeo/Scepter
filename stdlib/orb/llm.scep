@@ -651,6 +651,39 @@ def load(path: str) -> Result[Llm, str]:
     return _from_safetensors(path)
 
 
+## About how much memory a model needs with a text of up to `context` tokens, in bytes: its weights, and what it keeps of the
+## text. Only the beginning of the file is read. std.env.free_memory says how much there is.
+def memory(path: str, context: i64) -> Result[i64, str]:
+    if ends_with(path, ".gguf"):
+        match gguf.read(path):
+            case Err(e):
+                return Err(e)
+            case Ok(g):
+                match config.from_gguf(g):
+                    case Err(e):
+                        return Err(e)
+                    case Ok(c):
+                        return Ok(_memory(weights.Files.OfGguf(g), c, context))
+    match safetensors.read(path):
+        case Err(e):
+            return Err(e)
+        case Ok(w):
+            match _text(fs.folder(path) + "config.json"):
+                case Err(e):
+                    return Err(e)
+                case Ok(text):
+                    match config.from_json(text):
+                        case Err(e):
+                            return Err(e)
+                        case Ok(c):
+                            return Ok(_memory(weights.Files.OfSafetensors(w), c, context))
+
+
+def _memory(files: weights.Files, c: config.LlmConfig, context: i64) -> i64:
+    room = max(1, min(context, c.context))
+    return weights.loaded(files, c) + 2 * 4 * c.layers * room * c.kv_heads * c.head_size
+
+
 def _from_gguf(path: str) -> Result[Llm, str]:
     match gguf.read(path):
         case Err(e):

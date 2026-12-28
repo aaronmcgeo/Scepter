@@ -169,7 +169,7 @@ void sct_buffer_free(void *p) {
     for (unsigned char *q = (unsigned char *)base + PAGE; q < (unsigned char *)p; q++) ok = ok && *q == 0xff;
     for (size_t i = bytes; i < size; i++) ok = ok && ((unsigned char *)p)[i] == 0xff;
     if (!ok) {
-        fflush(stdout);
+        sct_flush();
         fprintf(stderr, "error: something wrote outside of a buffer of %zu bytes\n", bytes);
         abort();
     }
@@ -196,7 +196,7 @@ void *sct_buffer_new(size_t bytes) {
     if (b == NULL) {
         b = (block *)system_alloc(size + 64);
         if (b == NULL) {
-            fflush(stdout);
+            sct_flush();
             fputs("error: out of memory\n", stderr);
             exit(70);
         }
@@ -252,7 +252,7 @@ void sct_step_begin(void) { step_now++; }
 void sct_step_end(void) {
     trim_pool(step_now);
     sct_gpu_trim();
-    fflush(stdout); /* training takes long: show what was printed */
+    sct_flush(); /* training takes long: show what was printed */
 }
 
 int64_t sct_t_memory(int64_t what) {
@@ -1477,7 +1477,7 @@ int64_t sct_t_device_named(sct_str name, const sct_loc *loc) {
         sct_panic("E0505", "unknown device", loc, "a device is \"cpu\", \"gpu\" or \"auto\"");
     if (sct_gpu_available()) return SCT_GPU;
     if (gpu) {
-        fflush(stdout);
+        sct_flush();
         fputs("scepter: no usable GPU found, using the CPU\n", stderr);
     }
     return SCT_CPU;

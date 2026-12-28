@@ -282,6 +282,21 @@ def size(files: Files, c: config.LlmConfig) -> list[i64]:
     return [bytes, numbers, some_bytes, some_numbers]
 
 
+## The bytes that are in memory while the model is used: what `touch` loads.
+def loaded(files: Files, c: config.LlmConfig) -> i64:
+    bytes = 0
+    match files:
+        case OfGguf(g):
+            for t in g.tensors:
+                if c.tied or t.name != "token_embd.weight":
+                    bytes += t.bytes
+        case OfSafetensors(w):
+            for t in w.tensors:
+                if c.tied or t.name != "model.embed_tokens.weight":
+                    bytes += t.bytes
+    return bytes
+
+
 ## Loads the weights into memory now, on all threads. Otherwise the first question would do it, piece by piece. If the table
 ## of the tokens is not also the last matrix, only a row of it is needed for each token: it stays in the file.
 def touch(files: Files, c: config.LlmConfig):

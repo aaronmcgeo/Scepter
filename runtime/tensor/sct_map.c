@@ -29,10 +29,7 @@
 static const char *map_file(sct_str path, void **data, size_t *size) {
     if (path.len == 0 || path.len > 32000 || memchr(path.ptr, 0, (size_t)path.len) != NULL) return "bad path";
 #ifdef _WIN32
-    int n = MultiByteToWideChar(CP_UTF8, 0, path.ptr, (int)path.len, NULL, 0);
-    wchar_t *name = (wchar_t *)sct_xrealloc(NULL, ((size_t)n + 1) * sizeof *name);
-    MultiByteToWideChar(CP_UTF8, 0, path.ptr, (int)path.len, name, n);
-    name[n] = 0;
+    wchar_t *name = sct_wide_path(path);
     HANDLE f = CreateFileW(name, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
     free(name);
     if (f == INVALID_HANDLE_VALUE) return strerror(GetLastError() == ERROR_ACCESS_DENIED ? EACCES : ENOENT);

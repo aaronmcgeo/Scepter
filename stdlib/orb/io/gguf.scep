@@ -302,7 +302,9 @@ struct _Reader:
         if info.bytes < 0:
             self.fail("the shape of the tensor `" + name + "` is not possible")
         elif at < 0 or at > self.size or info.bytes > self.size - at:
-            self.fail("the tensor `" + name + "` is outside of the file")
+            self.fail(
+                "the tensor `" + name + "` is outside of the file. Was the download interrupted?"
+            )
         return info
 
 
@@ -372,7 +374,7 @@ def read(path: str) -> Result[Gguf, str]:
         if t.at % align != 0:
             r.fail("the tensor `" + t.name + "` is not aligned")
         elif t.bytes > r.size - start or t.at > r.size - start - t.bytes:
-            r.fail("the tensor `" + t.name + "` is outside of the file")
+            r.fail("it ends before the tensor `" + t.name + "`. Was the download interrupted?")
         t.at += start
     if r.error == "":
         name = _overlap(g.tensors)

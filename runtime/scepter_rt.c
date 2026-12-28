@@ -5,7 +5,9 @@
 #if defined(__APPLE__)
 #define _DARWIN_C_SOURCE /* sysctlbyname */
 #endif
-#if !defined(_WIN32)
+#if defined(__linux__) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE /* sched_getaffinity */
+#elif !defined(_WIN32) && !defined(__APPLE__)
 #define _XOPEN_SOURCE 700 /* sigaltstack and sigaction, which -std=c11 would otherwise hide */
 #endif
 
@@ -13,6 +15,7 @@
 
 #include <errno.h>
 #include <inttypes.h>
+#include <signal.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <time.h>
@@ -22,19 +25,24 @@
 #include <io.h>
 #include <windows.h>
 #include <psapi.h>
+#include <tlhelp32.h>
 #else
 #include <pthread.h>
 #include <sched.h>
-#include <signal.h>
 #include <sys/resource.h>
 #include <unistd.h>
 #endif
+#ifdef __linux__
+#include <stdio_ext.h>
+#endif
 #if defined(__x86_64__)
 #include <cpuid.h>
-#elif defined(__APPLE__)
-#include <sys/sysctl.h>
 #elif defined(__linux__)
 #include <sys/auxv.h>
+#endif
+#ifdef __APPLE__
+#include <mach/mach.h>
+#include <sys/sysctl.h>
 #endif
 
 /* ---- start-up ---- */
@@ -54,53 +62,350 @@ static void rt_lock(void) { pthread_mutex_lock(&rt_lock_); }
 static void rt_unlock(void) { pthread_mutex_unlock(&rt_lock_); }
 #endif
 
-#ifdef SCT_RELEASE
-/* A release build does not count calls, so a runaway recursion ends in the operating system's stack
- * limit. Catch that one failure and report it as E0504 (without a source location), like the
- * debug build does with one. Best effort: an optimizer may turn a recursion into a loop. */
-static const char sct_overflow_message[] = "error[E0504]: stack overflow\n  = recursion is too deep\n";
+/* ---- the console, and how a program ends ---- */
+
+/* What is printed waits in here. To a terminal it goes line by line, otherwise 64 KB at a time. */
+static char out_buffer[1 << 16];
+static bool to_terminal = false;
+
+/* AddressSanitizer has handlers of its own, which say more. */
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+#define SCT_SANITIZED
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
+#define SCT_SANITIZED
+#endif
+#endif
+
+#ifndef SCT_SANITIZED
+static const char overflow_message[] = "error[E0504]: stack overflow\n  = recursion is too deep\n";
+#ifdef SCT_UNCHECKED
+#define CRASH_HELP "  = help: it was built with `--unchecked`. Without that it says what is wrong and where\n"
+#else
+#define CRASH_HELP                                                                         \
+    "  = this is a mistake in Scepter, not in your program. Please report it, with the program:\n" \
+    "    https://github.com/aaronmcgeo/Scepter/issues\n"
+#endif
+#define CRASH(what) "error[E0513]: the program has crashed: " what "\n" CRASH_HELP
+#endif
 
 #ifdef _WIN32
-static LONG WINAPI on_stack_overflow(EXCEPTION_POINTERS *info) {
-    if (info->ExceptionRecord->ExceptionCode == EXCEPTION_STACK_OVERFLOW) {
-        DWORD written;
-        WriteFile(GetStdHandle(STD_ERROR_HANDLE), sct_overflow_message,
-                  (DWORD)(sizeof sct_overflow_message - 1), &written, NULL);
-        ExitProcess(70);
+static UINT page_before = 0; /* the code page that the console had */
+static bool wait_at_end = false;
+
+static bool is_console(DWORD which) {
+    DWORD mode;
+    return GetConsoleMode(GetStdHandle(which), &mode) != 0;
+}
+
+static void say(const char *text) {
+    DWORD written;
+    WriteFile(GetStdHandle(STD_ERROR_HANDLE), text, (DWORD)strlen(text), &written, NULL);
+}
+
+/* The terminal of Git for Windows is a pipe with a name like \msys-1234-pty0-to-master. */
+static bool is_git_terminal(HANDLE h) {
+    union {
+        FILE_NAME_INFO name;
+        char room[sizeof(FILE_NAME_INFO) + 260 * sizeof(WCHAR)];
+    } u;
+    memset(&u, 0, sizeof u);
+    if (GetFileType(h) != FILE_TYPE_PIPE || !GetFileInformationByHandleEx(h, FileNameInfo, &u, sizeof u - sizeof(WCHAR))) return false;
+    return (wcsstr(u.name.FileName, L"\\msys-") != NULL || wcsstr(u.name.FileName, L"\\cygwin-") != NULL) &&
+           wcsstr(u.name.FileName, L"-pty") != NULL;
+}
+
+static bool started_by_explorer(void) {
+    HANDLE all = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (all == INVALID_HANDLE_VALUE) return false;
+    PROCESSENTRY32W p = {.dwSize = sizeof p};
+    DWORD parent = 0;
+    for (BOOL ok = Process32FirstW(all, &p); ok; ok = Process32NextW(all, &p))
+        if (p.th32ProcessID == GetCurrentProcessId()) parent = p.th32ParentProcessID;
+    bool found = false;
+    for (BOOL ok = Process32FirstW(all, &p); ok && !found; ok = Process32NextW(all, &p))
+        found = p.th32ProcessID == parent && _wcsicmp(p.szExeFile, L"explorer.exe") == 0;
+    CloseHandle(all);
+    return found;
+}
+
+/* After a double click the window closes with the program, and nobody could read anything. SCEPTER_PAUSE: 0 is never, 1 is whenever
+ * the program is alone in its window. */
+static bool window_is_ours(void) {
+    const char *wish = getenv("SCEPTER_PAUSE");
+    DWORD ids[2];
+    if (wish != NULL && strcmp(wish, "0") == 0) return false;
+    if (GetConsoleProcessList(ids, 2) != 1 || !is_console(STD_INPUT_HANDLE) || !is_console(STD_OUTPUT_HANDLE)) return false;
+    return (wish != NULL && strcmp(wish, "1") == 0) || started_by_explorer();
+}
+
+/* The last thing of a program, however it ends. */
+static void leave_console(void) {
+    if (wait_at_end) {
+        HANDLE in = GetStdHandle(STD_INPUT_HANDLE);
+        INPUT_RECORD r;
+        DWORD n;
+        wait_at_end = false;
+        say("\nPress Enter to close this window.");
+        FlushConsoleInputBuffer(in);
+        while (ReadConsoleInputW(in, &r, 1, &n) && n == 1)
+            if (r.EventType == KEY_EVENT && r.Event.KeyEvent.bKeyDown && r.Event.KeyEvent.wVirtualKeyCode == VK_RETURN) break;
     }
+    if (page_before != 0) SetConsoleOutputCP(page_before);
+    page_before = 0;
+}
+
+static DWORD WINAPI flush_output(LPVOID none) {
+    (void)none;
+    fflush(stdout);
+    return 0;
+}
+
+/* From a thread or a handler that must not wait for ever: another thread may be in the middle of printing. */
+static void flush_for_a_second(void) {
+    HANDLE t = CreateThread(NULL, 0, flush_output, NULL, 0, NULL);
+    if (t != NULL) WaitForSingleObject(t, 1000);
+}
+
+/* Ctrl+C, and the cross of the window. */
+static BOOL WINAPI on_ctrl(DWORD kind) {
+    wait_at_end = false;
+    flush_for_a_second();
+    /* Services hear of every user who logs off, and go on. Windows itself knows whom it has to end. */
+    if (kind == CTRL_LOGOFF_EVENT || kind == CTRL_SHUTDOWN_EVENT) return FALSE;
+    leave_console();
+    TerminateProcess(GetCurrentProcess(), 0xC000013Au); /* what Windows itself says for Ctrl+C */
+    return TRUE;
+}
+
+#ifndef SCT_SANITIZED
+static LONG WINAPI on_crash(EXCEPTION_POINTERS *info) {
+    flush_for_a_second();
+    switch (info->ExceptionRecord->ExceptionCode) {
+        case EXCEPTION_ACCESS_VIOLATION: say(CRASH("it used memory that is not its own")); break;
+        case EXCEPTION_ILLEGAL_INSTRUCTION: say(CRASH("an instruction that this processor does not have")); break;
+        default: say(CRASH("an error of the processor or of Windows")); break;
+    }
+    leave_console();
+    TerminateProcess(GetCurrentProcess(), 70);
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+
+/* Windows looks for whoever handles an error by going up the stack, and programs of the LLVM back end have no notes for that. This is
+ * asked before. Errors in the code of others, for example of a graphics driver, may be handled there. */
+static LONG WINAPI on_first_look(EXCEPTION_POINTERS *info) {
+    const DWORD code = info->ExceptionRecord->ExceptionCode;
+    if (code == EXCEPTION_STACK_OVERFLOW) {
+        flush_for_a_second();
+        say(overflow_message);
+        leave_console();
+        TerminateProcess(GetCurrentProcess(), 70);
+    }
+    const char *me = (const char *)GetModuleHandleW(NULL), *at = (const char *)info->ExceptionRecord->ExceptionAddress;
+    const IMAGE_NT_HEADERS *about = (const IMAGE_NT_HEADERS *)(const void *)(me + ((const IMAGE_DOS_HEADER *)(const void *)me)->e_lfanew);
+    if ((code == EXCEPTION_ACCESS_VIOLATION || code == EXCEPTION_ILLEGAL_INSTRUCTION) && at >= me && at < me + about->OptionalHeader.SizeOfImage)
+        return on_crash(info);
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
-static void install_overflow_handler(void) {
-    ULONG guarantee = 32768; /* stack kept free for the handler itself */
-    SetThreadStackGuarantee(&guarantee);
-    AddVectoredExceptionHandler(1, on_stack_overflow);
-}
-#else
-static void on_stack_overflow(int sig) {
-    (void)sig;
-    ssize_t n = write(2, sct_overflow_message, sizeof sct_overflow_message - 1);
-    (void)n;
-    _exit(70);
-}
-
-static void install_overflow_handler(void) {
-    static char alt_stack[1 << 16];
-    stack_t ss;
-    ss.ss_sp = alt_stack;
-    ss.ss_size = sizeof alt_stack;
-    ss.ss_flags = 0;
-    sigaltstack(&ss, NULL);
-    struct sigaction sa;
-    memset(&sa, 0, sizeof sa);
-    sa.sa_handler = on_stack_overflow;
-    sa.sa_flags = SA_ONSTACK;
-    sigemptyset(&sa.sa_mask);
-    sigaction(SIGSEGV, &sa, NULL);
-    sigaction(SIGBUS, &sa, NULL);
+/* In the first thread, the C library is asked before `on_crash`, and it asks these. */
+static void on_signal(int sig) {
+    flush_for_a_second();
+    say(sig == SIGSEGV  ? CRASH("it used memory that is not its own")
+        : sig == SIGILL ? CRASH("an instruction that this processor does not have")
+                        : CRASH("it has stopped itself"));
+    leave_console();
+    TerminateProcess(GetCurrentProcess(), 70);
 }
 #endif
-#endif /* SCT_RELEASE */
+
+static void start_console(void) {
+    const HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
+    to_terminal = is_console(STD_OUTPUT_HANDLE) || is_git_terminal(out);
+    if (is_console(STD_OUTPUT_HANDLE)) {
+        const UINT now = GetConsoleOutputCP();
+        /* Texts are UTF-8. The console keeps the setting after the program, so it is given back. */
+        if (now != CP_UTF8 && now != 0 && SetConsoleOutputCP(CP_UTF8)) page_before = now;
+    }
+    wait_at_end = window_is_ours();
+    if (page_before != 0 || wait_at_end) atexit(leave_console);
+    SetConsoleCtrlHandler(on_ctrl, TRUE);
+#ifndef SCT_SANITIZED
+    ULONG guarantee = 32768; /* stack kept free for the handler itself */
+    SetThreadStackGuarantee(&guarantee);
+    AddVectoredExceptionHandler(1, on_first_look);
+    SetUnhandledExceptionFilter(on_crash);
+    signal(SIGABRT, on_signal);
+    signal(SIGSEGV, on_signal);
+    signal(SIGILL, on_signal);
+#endif
+}
+
+/* In `a | b`, only `b` writes to the console, and `a` must not change it for longer than an error takes. */
+static UINT errors_begin(void) {
+    const UINT now = is_console(STD_ERROR_HANDLE) ? GetConsoleOutputCP() : CP_UTF8;
+    return now != CP_UTF8 && now != 0 && SetConsoleOutputCP(CP_UTF8) ? now : 0;
+}
+
+static void errors_end(UINT before) {
+    fflush(stderr);
+    if (before != 0) SetConsoleOutputCP(before);
+}
+
+static void start_thread_guard(size_t stack) {
+    (void)stack; /* Windows says itself that a stack is full */
+#ifndef SCT_SANITIZED
+    ULONG guarantee = 32768;
+    SetThreadStackGuarantee(&guarantee);
+#endif
+}
+#else
+/* While stdout is being written to, a signal only leaves its number, because the buffer is not in order then. */
+static volatile sig_atomic_t writing = 0, stopping = 0;
+
+/* What is still in the buffer of stdout. fflush must not be called in a handler. */
+static void write_the_rest(void) {
+    const char *from = out_buffer;
+#if defined(__APPLE__)
+    size_t n = stdout->_bf._base == (unsigned char *)out_buffer ? (size_t)(stdout->_p - stdout->_bf._base) : 0;
+#elif defined(__linux__)
+    size_t n = __fpending(stdout);
+#ifndef __GLIBC__
+    from += 8; /* musl keeps room for ungetc in front */
+#endif
+#else
+    size_t n = 0;
+#endif
+    while (n > 0 && n <= sizeof out_buffer) {
+        ssize_t k = write(1, from, n);
+        if (k <= 0) break;
+        from += k;
+        n -= (size_t)k;
+    }
+}
+
+#ifndef SCT_SANITIZED
+/* The end of the stack of this thread, for telling "too deep" from other mistakes. */
+static _Thread_local const char *stack_low = NULL;
+
+static void say(const char *text) {
+    ssize_t n = write(2, text, strlen(text));
+    (void)n;
+}
+
+static void on_crash(int sig, siginfo_t *info, void *context) {
+    (void)context;
+    const char *at = (const char *)info->si_addr;
+    const bool memory = sig == SIGSEGV || sig == SIGBUS;
+    if (!writing) write_the_rest();
+    /* The variables of the environment are on the first stack too, up to 2 MB, so its end is not known exactly. */
+    if (memory && stack_low != NULL && at < stack_low + (2 << 20) && at > stack_low - (1 << 20)) say(overflow_message);
+    else if (memory) say(CRASH("it used memory that is not its own"));
+    else if (sig == SIGILL) say(CRASH("an instruction that this processor does not have"));
+    else if (sig == SIGFPE) say(CRASH("a division by zero, or a result that is too large"));
+    else say(CRASH("it has stopped itself"));
+    _exit(70);
+}
+#endif
+
+/* For a thread: a stack for the handler, because its own may be full, and where its own ends. */
+static void start_thread_guard(size_t stack) {
+#ifndef SCT_SANITIZED
+    const char here = 0;
+    if (stack > 0) stack_low = &here - stack;
+    stack_t ss;
+    memset(&ss, 0, sizeof ss);
+    ss.ss_size = 1 << 16;
+    ss.ss_sp = malloc(ss.ss_size); /* as long as the thread lives, which is as long as the program */
+    if (ss.ss_sp != NULL) sigaltstack(&ss, NULL);
+#else
+    (void)stack;
+#endif
+}
+
+/* Ctrl+C and the like. The program ends by the signal itself, so that whoever has started it knows. */
+static void on_stop(int sig) {
+    if (writing && !stopping) {
+        stopping = sig;
+        return;
+    }
+    if (!writing) write_the_rest();
+    signal(sig, SIG_DFL);
+    raise(sig);
+}
+
+static void start_console(void) {
+    to_terminal = isatty(1) != 0;
+    struct sigaction sa, old;
+    memset(&sa, 0, sizeof sa);
+    sigemptyset(&sa.sa_mask);
+    sa.sa_handler = on_stop;
+    sa.sa_flags = SA_RESTART; /* the C library throws the buffer away when writing it is interrupted */
+    const int stops[] = {SIGINT, SIGTERM, SIGHUP};
+    for (int i = 0; i < 3; i++) {
+        /* `nohup` and shells tell a program with this to ignore it. */
+        if (sigaction(stops[i], NULL, &old) == 0 && old.sa_handler != SIG_IGN) sigaction(stops[i], &sa, NULL);
+    }
+    struct rlimit most;
+    const bool known = getrlimit(RLIMIT_STACK, &most) == 0 && most.rlim_cur != RLIM_INFINITY;
+    start_thread_guard(known ? (size_t)most.rlim_cur : 0);
+#ifndef SCT_SANITIZED
+    sa.sa_handler = NULL;
+    sa.sa_sigaction = on_crash;
+    sa.sa_flags = SA_ONSTACK | SA_SIGINFO;
+    const int crashes[] = {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT};
+    for (int i = 0; i < 5; i++) sigaction(crashes[i], &sa, NULL);
+#endif
+}
+#endif
+
+/* Nobody takes the output any more (`program | head`), or the disk is full. */
+static SCT_COLD void output_failed(void) {
+    const int why = errno;
+    clearerr(stdout);
+    /* There never was one: a program without a window, a service, `program >&-`. Its work goes on. */
+    if (why == EBADF) return;
+    if (why != EPIPE && why != EINVAL && why != 0) {
+        fprintf(stderr, "error: cannot write the output: %s\n", strerror(why));
+    }
+    fflush(stderr);
+#ifdef _WIN32
+    leave_console();
+#endif
+    _exit(74);
+}
+
+/* Everything that writes to stdout goes through here, or through `put_out`. */
+void sct_flush(void) {
+#ifndef _WIN32
+    writing = 1;
+#endif
+    const int failed = fflush(stdout);
+    const int why = errno;
+#ifndef _WIN32
+    writing = 0;
+    if (stopping) on_stop(stopping);
+#endif
+    errno = why;
+    if (failed != 0) output_failed();
+}
+
+/* What a program prints. */
+static void put_out(const char *text, size_t n, bool now) {
+#ifndef _WIN32
+    writing = 1;
+#endif
+    const int why = fwrite(text, 1, n, stdout) == n ? 0 : errno;
+#ifndef _WIN32
+    writing = 0;
+    if (stopping) on_stop(stopping);
+#endif
+    if (why != 0) {
+        errno = why;
+        output_failed();
+    }
+    if (now || to_terminal) sct_flush();
+}
 
 /* ---- the processor ---- */
 
@@ -314,11 +619,8 @@ void sct_rt_init(int argc, char **argv) {
     _setmode(_fileno(stdout), _O_BINARY);
     _setmode(_fileno(stderr), _O_BINARY);
 #endif
-#ifdef SCT_RELEASE
-    install_overflow_handler();
-#endif
-    static char out_buffer[1 << 16];
     setvbuf(stdout, out_buffer, _IOFBF, sizeof out_buffer);
+    start_console();
 }
 
 /* ---- the allocator: size classes with free lists (Atom Economy reuses memory in place) ---- */
@@ -342,7 +644,7 @@ static sct_obj *live_objects = NULL; /* debug builds: every object that is alive
 #endif
 
 SCT_NORETURN void sct_out_of_memory(void) {
-    fflush(stdout);
+    sct_flush();
     fputs("error: out of memory\n", stderr);
     exit(70);
 }
@@ -582,7 +884,7 @@ void sct_collect_cycles(void) {
 
 void sct_rt_exit(void) {
     if (roots.n > 0) sct_collect_cycles();
-    fflush(stdout);
+    sct_flush();
     if (getenv("SCEPTER_STATS") != NULL) {
         fprintf(stderr,
                 "scepter stats: %llu allocations, %llu frees, %llu reused from a free list, "
@@ -659,7 +961,10 @@ static void digits_of(char *out, size_t cap, sct_i128 v) {
 
 void sct_panic(const char *code, const char *title, const sct_loc *loc, const char *label) {
     if (sct_par_active) rt_lock(); /* one error report; the other threads wait here until exit */
-    fflush(stdout);
+    sct_flush();
+#ifdef _WIN32
+    const UINT page = errors_begin();
+#endif
     char number[16];
     snprintf(number, sizeof number, "%d", (int)loc->line);
     int pad = (int)strlen(number);
@@ -672,6 +977,9 @@ void sct_panic(const char *code, const char *title, const sct_loc *loc, const ch
     if (label != NULL && label[0] != '\0') fprintf(stderr, " %s", label);
     fputc('\n', stderr);
     fflush(stderr);
+#ifdef _WIN32
+    errors_end(page);
+#endif
     exit(70);
 }
 
@@ -743,7 +1051,7 @@ void sct_float_pow_error(const sct_loc *loc, int kind) {
 }
 
 void sct_internal(const char *what) {
-    fflush(stdout);
+    sct_flush();
     fprintf(stderr, "internal error: %s\n", what);
     exit(70);
 }
@@ -881,7 +1189,7 @@ void sct_buf_grow(sct_buf *b, size_t extra) {
 
 void sct_print_end(void) {
     sct_buf_putc(&sct_print_buf, '\n');
-    fwrite(sct_print_buf.data, 1, sct_print_buf.len, stdout);
+    put_out(sct_print_buf.data, sct_print_buf.len, false);
     sct_print_buf.len = 0;
 }
 
@@ -1062,6 +1370,29 @@ static char *wide_to_utf8(const wchar_t *w) {
     return s;
 }
 
+/* With `\\?\` in front, Windows takes paths of more than 260 characters, but only whole ones, without `/` and `..`. */
+static wchar_t *long_path(wchar_t *w) {
+    if (wcsncmp(w, L"\\\\?\\", 4) == 0 || wcsncmp(w, L"\\\\.\\", 4) == 0) return w;
+    const DWORD n = GetFullPathNameW(w, 0, NULL, NULL); /* with the zero at the end */
+    if (n < 248) return w;                              /* folders may only have 248 */
+    wchar_t *full = (wchar_t *)sct_xrealloc(NULL, n * sizeof(wchar_t));
+    const DWORD got = GetFullPathNameW(w, n, full, NULL);
+    if (got == 0 || got >= n) {
+        free(full);
+        return w;
+    }
+    /* \\server\share is \\?\UNC\server\share */
+    const bool share = full[0] == L'\\' && full[1] == L'\\';
+    const wchar_t *front = share ? L"\\\\?\\UNC\\" : L"\\\\?\\";
+    const size_t k = wcslen(front), skip = share ? 2 : 0;
+    wchar_t *r = (wchar_t *)sct_xrealloc(NULL, (k + n) * sizeof(wchar_t));
+    memcpy(r, front, k * sizeof(wchar_t));
+    memcpy(r + k, full + skip, (got + 1 - skip) * sizeof(wchar_t));
+    free(full);
+    free(w);
+    return r;
+}
+
 static wchar_t *utf8_to_wide(sct_str s) {
     int n = s.len > 0 ? MultiByteToWideChar(CP_UTF8, 0, s.ptr, (int)s.len, NULL, 0) : 0;
     wchar_t *w = (wchar_t *)sct_xrealloc(NULL, ((size_t)n + 1) * sizeof(wchar_t));
@@ -1151,7 +1482,7 @@ int64_t sct_i_clock_ns(void) {
 
 void sct_i_sleep_ms(int64_t ms) {
     if (ms <= 0) return;
-    fflush(stdout);
+    sct_flush();
 #ifdef _WIN32
     Sleep((DWORD)ms);
 #else
@@ -1169,6 +1500,83 @@ int64_t sct_i_today(void) {
     localtime_r(&now, &t);
 #endif
     return (t.tm_year + 1900) * (int64_t)10000 + (t.tm_mon + 1) * 100 + t.tm_mday;
+}
+
+#ifdef __linux__
+/* Containers are groups of programs with limits: files below /sys/fs/cgroup. The limits of every group above count too. */
+#define CGROUP_ROOM 4200
+
+static bool cgroup_first(char *path) {
+    char line[4096];
+    path[0] = '\0';
+    FILE *f = fopen("/proc/self/cgroup", "r");
+    if (f == NULL) return false;
+    while (fgets(line, sizeof line, f) != NULL) {
+        if (strncmp(line, "0::", 3) != 0) continue;
+        line[strcspn(line, "\n")] = '\0';
+        if (strcmp(line + 3, "/") != 0) snprintf(path, CGROUP_ROOM, "%s", line + 3);
+    }
+    fclose(f);
+    return true;
+}
+
+static bool cgroup_above(char *path) {
+    char *end = strrchr(path, '/');
+    if (end != NULL) *end = '\0';
+    return end != NULL;
+}
+
+/* The first line of a file of a group. */
+static bool cgroup_read(const char *path, const char *file, char *to, size_t size) {
+    char name[CGROUP_ROOM + 100];
+    snprintf(name, sizeof name, "/sys/fs/cgroup%s/%s", path, file);
+    FILE *f = fopen(name, "r");
+    const bool there = f != NULL && fgets(to, (int)size, f) != NULL;
+    if (f != NULL) fclose(f);
+    return there;
+}
+
+/* What is left of the limit of a group. Its files that nobody has read for a while count as used, and are given back at once. */
+static void cgroup_memory(const char *path, const char *limit, const char *used, const char *idle, int64_t *least) {
+    char most[64], now[64], line[256], name[CGROUP_ROOM + 100];
+    if (!cgroup_read(path, limit, most, sizeof most) || strncmp(most, "max", 3) == 0) return;
+    if (!cgroup_read(path, used, now, sizeof now)) return;
+    int64_t left = strtoll(most, NULL, 10) - strtoll(now, NULL, 10);
+    snprintf(name, sizeof name, "/sys/fs/cgroup%s/memory.stat", path);
+    FILE *f = fopen(name, "r");
+    while (f != NULL && fgets(line, sizeof line, f) != NULL)
+        if (strncmp(line, idle, strlen(idle)) == 0) left += strtoll(line + strlen(idle), NULL, 10);
+    if (f != NULL) fclose(f);
+    if (left > 0 && (*least == 0 || left < *least)) *least = left;
+}
+#endif
+
+/* How much memory a program could still get without others having to give theirs away. 0: not known. */
+int64_t sct_i_free_memory(void) {
+#ifdef _WIN32
+    MEMORYSTATUSEX m = {.dwLength = sizeof m};
+    return GlobalMemoryStatusEx(&m) ? (int64_t)m.ullAvailPhys : 0;
+#elif defined(__APPLE__)
+    vm_statistics64_data_t v;
+    mach_msg_type_number_t n = HOST_VM_INFO64_COUNT;
+    if (host_statistics64(mach_host_self(), HOST_VM_INFO64, (host_info64_t)&v, &n) != KERN_SUCCESS) return 0;
+    return ((int64_t)v.free_count + v.inactive_count + v.purgeable_count) * (int64_t)sysconf(_SC_PAGESIZE);
+#elif defined(__linux__)
+    long long kb = 0;
+    char line[256], path[CGROUP_ROOM];
+    FILE *f = fopen("/proc/meminfo", "r");
+    while (f != NULL && kb == 0 && fgets(line, sizeof line, f) != NULL)
+        if (strncmp(line, "MemAvailable:", 13) == 0) kb = strtoll(line + 13, NULL, 10);
+    if (f != NULL) fclose(f);
+    int64_t least = (int64_t)kb * 1024;
+    for (bool more = cgroup_first(path); more; more = cgroup_above(path))
+        cgroup_memory(path, "memory.max", "memory.current", "inactive_file ", &least);
+    /* The older kind */
+    cgroup_memory("/memory", "memory.limit_in_bytes", "memory.usage_in_bytes", "total_inactive_file ", &least);
+    return least;
+#else
+    return 0;
+#endif
 }
 
 int64_t sct_i_peak_memory(void) {
@@ -1238,12 +1646,46 @@ sct_str sct_i_env_get(sct_str name) {
 
 static bool stdin_at_eof = false;
 
+#ifdef _WIN32
+/* A console gives umlauts only as UTF-16; its bytes are in the code page of the country. */
+static int read_console(void) {
+    static char bytes[1600];
+    static int from = 0, to = 0;
+    static WCHAR half = 0; /* the first half of a pair that was cut */
+    if (from == to) {
+        WCHAR w[513];
+        DWORD n = 0, extra = half != 0;
+        w[0] = half;
+        if (!ReadConsoleW(GetStdHandle(STD_INPUT_HANDLE), w + extra, 512, &n, NULL)) return EOF;
+        /* After Ctrl+C the program is about to end; it must not go on as if this were the end of the input. */
+        if (n == 0 && GetLastError() == ERROR_OPERATION_ABORTED) Sleep(5000);
+        if (n == 0 || w[0] == 26) return EOF; /* Ctrl+Z */
+        n += extra;
+        half = w[n - 1] >= 0xd800 && w[n - 1] < 0xdc00 ? w[n - 1] : 0;
+        if (half != 0 && --n == 0) return read_console();
+        from = 0;
+        to = WideCharToMultiByte(CP_UTF8, 0, w, (int)n, bytes, sizeof bytes, NULL, NULL);
+        if (to <= 0) return EOF;
+    }
+    return (unsigned char)bytes[from++];
+}
+#endif
+
+static int read_byte(void) {
+#ifdef _WIN32
+    static int console = -1;
+    if (console < 0) console = is_console(STD_INPUT_HANDLE);
+    if (console) return read_console();
+#endif
+    return getchar();
+}
+
 sct_str sct_i_read_line(void) {
-    fflush(stdout); /* a prompt printed before reading must be visible */
+    sct_flush(); /* a prompt printed before reading must be visible */
     size_t n = 0, cap = 128;
     char *buf = (char *)sct_xrealloc(NULL, cap);
     int c;
-    while ((c = getchar()) != EOF && c != '\n') {
+    while ((c = read_byte()) != EOF && c != '\n') {
         if (n == cap) buf = (char *)sct_xrealloc(buf, cap *= 2);
         buf[n++] = (char)c;
     }
@@ -1261,15 +1703,20 @@ sct_str sct_i_read_line(void) {
 bool sct_i_stdin_eof(void) { return stdin_at_eof; }
 
 void sct_i_eprint(sct_str text) {
-    fflush(stdout);
+    sct_flush();
+#ifdef _WIN32
+    const UINT page = errors_begin();
+#endif
     fwrite(text.ptr, 1, (size_t)text.len, stderr);
     fputc('\n', stderr);
     fflush(stderr);
+#ifdef _WIN32
+    errors_end(page);
+#endif
 }
 
 void sct_i_write(sct_str text) {
-    fwrite(text.ptr, 1, (size_t)text.len, stdout);
-    fflush(stdout);
+    put_out(text.ptr, (size_t)text.len, true);
 }
 
 static char io_error[256] = "";
@@ -1316,9 +1763,13 @@ sct_str sct_str_repair(const char *text, int64_t n) {
     return r;
 }
 
-static FILE *open_utf8(sct_str path, const char *mode) {
 #ifdef _WIN32
-    wchar_t *w = utf8_to_wide(path);
+wchar_t *sct_wide_path(sct_str path) { return long_path(utf8_to_wide(path)); }
+#endif
+
+FILE *sct_open(sct_str path, const char *mode) {
+#ifdef _WIN32
+    wchar_t *w = sct_wide_path(path);
     wchar_t wmode[4] = {0};
     for (int i = 0; mode[i] != '\0' && i < 3; i++) wmode[i] = (wchar_t)mode[i];
     FILE *f = _wfopen(w, wmode);
@@ -1333,7 +1784,7 @@ static FILE *open_utf8(sct_str path, const char *mode) {
 
 sct_str sct_i_file_read(sct_str path) {
     errno = 0;
-    FILE *f = open_utf8(path, "rb");
+    FILE *f = sct_open(path, "rb");
     if (f == NULL) {
         set_io_error(errno ? errno : ENOENT);
         return EMPTY_STR;
@@ -1368,7 +1819,7 @@ sct_str sct_i_file_read(sct_str path) {
 
 bool sct_i_file_write(sct_str path, sct_str text, bool append) {
     errno = 0;
-    FILE *f = open_utf8(path, append ? "ab" : "wb");
+    FILE *f = sct_open(path, append ? "ab" : "wb");
     if (f == NULL) {
         set_io_error(errno ? errno : EACCES);
         return false;
@@ -1385,7 +1836,7 @@ bool sct_i_file_write(sct_str path, sct_str text, bool append) {
 
 bool sct_i_file_exists(sct_str path) {
 #ifdef _WIN32
-    wchar_t *w = utf8_to_wide(path);
+    wchar_t *w = sct_wide_path(path);
     DWORD a = GetFileAttributesW(w);
     free(w);
     return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
@@ -1401,7 +1852,7 @@ bool sct_i_file_exists(sct_str path) {
 bool sct_i_file_remove(sct_str path) {
     errno = 0;
 #ifdef _WIN32
-    wchar_t *w = utf8_to_wide(path);
+    wchar_t *w = sct_wide_path(path);
     int rc = _wremove(w);
     free(w);
 #else
@@ -1450,7 +1901,7 @@ sct_str sct_i_str_upper(sct_str s) { return ascii_case(s, true); }
 sct_str sct_i_str_lower(sct_str s) { return ascii_case(s, false); }
 
 void sct_i_exit(int64_t code) {
-    fflush(stdout);
+    sct_flush();
     exit((int)code);
 }
 
@@ -1881,13 +2332,37 @@ static void worker_loop(int me) {
 
 #ifdef _WIN32
 static DWORD WINAPI worker_main(LPVOID me) {
+    start_thread_guard(SCT_PAR_STACK);
     worker_loop((int)(intptr_t)me);
     return 0;
 }
 #else
 static void *worker_main(void *me) {
+    start_thread_guard(SCT_PAR_STACK);
     worker_loop((int)(intptr_t)me);
     return NULL;
+}
+#endif
+
+#ifdef __linux__
+/* The share of a container: `docker run --cpus 2`. 0: none. */
+static double cgroup_cores(void) {
+    double most = 0;
+    char path[CGROUP_ROOM], text[64];
+    for (bool more = cgroup_first(path); more; more = cgroup_above(path)) {
+        char quota[32];
+        double period = 0;
+        if (cgroup_read(path, "cpu.max", text, sizeof text) && sscanf(text, "%31s %lf", quota, &period) == 2 &&
+            strcmp(quota, "max") != 0 && period > 0) {
+            const double share = atof(quota) / period;
+            if (share > 0 && (most == 0 || share < most)) most = share;
+        }
+    }
+    if (most > 0) return most;
+    /* The older kind */
+    char quota[64], period[64];
+    if (!cgroup_read("/cpu", "cpu.cfs_quota_us", quota, sizeof quota) || !cgroup_read("/cpu", "cpu.cfs_period_us", period, sizeof period)) return 0;
+    return atof(quota) > 0 && atof(period) > 0 ? atof(quota) / atof(period) : 0;
 }
 #endif
 
@@ -1896,9 +2371,23 @@ static int logical_cores(void) {
     DWORD n = GetActiveProcessorCount(ALL_PROCESSOR_GROUPS);
     DWORD_PTR mine = 0, all = 0; /* the program can be restricted to some of them */
     if (n <= 64 && GetProcessAffinityMask(GetCurrentProcess(), &mine, &all) && mine != 0) n = (DWORD)__builtin_popcountll(mine);
+    /* A job may have only a part of the time of all processors (containers of Windows). */
+    struct {
+        DWORD flags, rate; /* rate: 10000 is all of them */
+    } job_rate = {0, 0};
+    const JOBOBJECTINFOCLASS cpu_rate = (JOBOBJECTINFOCLASS)15;
+    if (QueryInformationJobObject(NULL, cpu_rate, &job_rate, sizeof job_rate, NULL) && (job_rate.flags & 5) == 5 &&
+        job_rate.rate > 0 && job_rate.rate < 10000)
+        n = (n * job_rate.rate + 9999) / 10000;
     return n > 0 ? (int)n : 1;
 #else
     long n = sysconf(_SC_NPROCESSORS_ONLN);
+#ifdef __linux__
+    cpu_set_t mine; /* the program can be restricted to some of them */
+    if (sched_getaffinity(0, sizeof mine, &mine) == 0 && CPU_COUNT(&mine) > 0) n = CPU_COUNT(&mine);
+    const double share = cgroup_cores();
+    if (share > 0 && share < (double)n) n = (long)share + (share > (double)(long)share); /* 1.5 are two threads */
+#endif
     return n > 0 ? (int)n : 1;
 #endif
 }
@@ -2006,7 +2495,8 @@ static struct {
 static void profile_write(void) {
     const char *own = getenv("SCEPTER_PROFILE");
     const char *name = own != NULL && own[0] != 0 ? own : profile.file;
-    FILE *f = fopen(name, "ab");
+    /* A setting is in the letters of the system, the name from the compiler in UTF-8. */
+    FILE *f = name == own ? fopen(name, "ab") : sct_open((sct_str){name, (int64_t)strlen(name), NULL}, "ab");
     if (f == NULL) {
         fprintf(stderr, "scepter: cannot write the profile %s\n", name);
         return;

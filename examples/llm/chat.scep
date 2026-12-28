@@ -61,6 +61,17 @@ struct Arguments:
                 return default
 
 
+## A model that does not fit is read from the disk again and again, and nobody would know why it is so slow.
+def tight(needs: i64, free: i64) -> str:
+    return (
+        "This model needs about "
+        + fixed(f64(needs) / 1e9, 1)
+        + " GB of memory, and "
+        + fixed(f64(free) / 1e9, 1)
+        + " GB are free: it will be slow.\nClose other programs, or take a smaller one (Q4_K_M instead of Q8_0, or fewer parameters), or --ctx 1024."
+    )
+
+
 def arguments() -> Arguments:
     known = [
         "--model",
@@ -219,6 +230,13 @@ def main():
     if a.error != "":
         io.eprint(a.error + "\n`--help` lists the options")
         env.exit(2)
+    match llm.memory(a.text("model", ""), context):
+        case Ok(needs):
+            free = env.free_memory()
+            if free > 0 and needs > free:
+                io.eprint(tight(needs, free))
+        case Err(_):
+            pass  # `load` says what is wrong
     env.set_threads(threads)  # for opening the model
     match llm.load(a.text("model", "")):
         case Err(e):

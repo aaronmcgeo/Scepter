@@ -17,12 +17,8 @@ static SCT_NORETURN void bad_file(const char *what, sct_str path, const sct_loc 
 }
 
 static FILE *open_file(sct_str path, const char *mode, const sct_loc *loc) {
-    char name[4096];
-    if (path.len >= (int64_t)sizeof name || memchr(path.ptr, 0, (size_t)path.len) != NULL)
-        bad_file("bad path", path, loc);
-    memcpy(name, path.ptr, (size_t)path.len);
-    name[path.len] = 0;
-    FILE *f = fopen(name, mode);
+    if (memchr(path.ptr, 0, (size_t)path.len) != NULL) bad_file("bad path", path, loc);
+    FILE *f = sct_open(path, mode);
     if (f == NULL) bad_file("cannot open", path, loc);
     return f;
 }

@@ -38,6 +38,7 @@ __exit(i64) -> None
 # program has used, in bytes
 __set_threads(i64) -> None
 __peak_memory() -> i64
+__free_memory() -> i64
 # how many threads the processor runs at once
 __cores() -> i64
 # the name of the processor; which kernels tensors use on it ("" without tensors)
