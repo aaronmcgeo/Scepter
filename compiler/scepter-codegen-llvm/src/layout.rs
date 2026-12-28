@@ -37,6 +37,7 @@ pub fn kind(ty: &Type) -> Kind {
             Prim::F64 => Kind::F64,
             Prim::Bool | Prim::None | Prim::Packed => Kind::Byte,
             Prim::Str => Kind::Str,
+            Prim::Py => Kind::Ptr,
         },
         Type::Vec(..) | Type::Enum(_) | Type::Option(_) | Type::Result(..) => Kind::Agg,
         _ => Kind::Ptr,

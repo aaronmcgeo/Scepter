@@ -22,13 +22,15 @@ pub enum Prim {
     Bool,
     Str,
     None,
+    /// An object of Python; what it is, is only known when the program runs (checker/python.rs).
+    Py,
     /// Only as the item type of a tensor: numbers as a file stores them. Which format, the tensor knows when
     /// the program runs. Not in `ALL`: it is not a type of its own.
     Packed,
 }
 
 impl Prim {
-    pub const ALL: [Prim; 13] = [
+    pub const ALL: [Prim; 14] = [
         Prim::I8,
         Prim::I16,
         Prim::I32,
@@ -42,6 +44,7 @@ impl Prim {
         Prim::Bool,
         Prim::Str,
         Prim::None,
+        Prim::Py,
     ];
 
     pub fn name(self) -> &'static str {
@@ -59,6 +62,7 @@ impl Prim {
             Prim::Bool => "bool",
             Prim::Str => "str",
             Prim::None => "None",
+            Prim::Py => "py",
             Prim::Packed => "packed",
         }
     }
@@ -214,6 +218,7 @@ pub const F64: Type = Type::Prim(Prim::F64);
 pub const BOOL: Type = Type::Prim(Prim::Bool);
 pub const STR: Type = Type::Prim(Prim::Str);
 pub const NONE: Type = Type::Prim(Prim::None);
+pub const PY: Type = Type::Prim(Prim::Py);
 
 impl Type {
     pub fn prim(&self) -> Option<Prim> {
@@ -237,6 +242,28 @@ impl Type {
 
     pub fn is_numeric(&self) -> bool {
         self.is_int() || self.is_float()
+    }
+
+    /// Is an object of Python in a value of this type? `inside`: the types in a struct or an enum.
+    pub fn holds_object(&self, inside: &dyn Fn(&str) -> Vec<Type>) -> bool {
+        fn look(
+            t: &Type,
+            inside: &dyn Fn(&str) -> Vec<Type>,
+            seen: &mut std::collections::HashSet<String>,
+        ) -> bool {
+            match t {
+                Type::Prim(p) => *p == Prim::Py,
+                Type::List(t) | Type::Option(t) | Type::Set(t) => look(t, inside, seen),
+                Type::Result(a, b) | Type::Dict(a, b) => {
+                    look(a, inside, seen) || look(b, inside, seen)
+                }
+                Type::Struct(name) | Type::Enum(name) => {
+                    seen.insert(name.clone()) && inside(name).iter().any(|t| look(t, inside, seen))
+                }
+                _ => false,
+            }
+        }
+        look(self, inside, &mut std::collections::HashSet::new())
     }
 
     pub fn is_error(&self) -> bool {

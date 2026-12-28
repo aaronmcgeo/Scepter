@@ -22,6 +22,10 @@ impl<'m> Checker<'m> {
     /// `found` where `expected` is needed: does it fit, and is a check at run time needed? Reports
     /// the error when it cannot fit.
     pub(super) fn accept(&mut self, e: &Expr, found: &Type, expected: &Type) -> bool {
+        if *expected == PY && *found != PY && self.goes_into_python(found) {
+            self.objects.insert(e.id);
+            return true;
+        }
         match shapes::compatible(found, expected) {
             Fit::Yes => true,
             Fit::AtRunTime => {
@@ -705,7 +709,8 @@ impl<'m> Checker<'m> {
             return vec![];
         }
         let (funcs, consts) = self.race_inputs();
-        let effects = crate::race::effects(&funcs, &consts, &self.types);
+        let objects = self.with_objects();
+        let effects = crate::race::effects(&funcs, &consts, &self.types, &objects);
         let mut out = Vec::new();
         for g in sites {
             let (io, par) = effects.get(&g.func).copied().unwrap_or_default();

@@ -48,9 +48,26 @@ fn keywords_are_case_sensitive() {
 
 #[test]
 fn reserved_words_cannot_be_used() {
-    for word in ["as", "class", "lambda", "fn", "unsafe", "let"] {
+    for word in ["class", "lambda", "fn", "unsafe", "let"] {
         assert_eq!(error_code(&format!("{word} = 1\n")), "E0108", "{word}");
     }
+}
+
+#[test]
+fn keywords_are_names_where_python_has_other_ones() {
+    use K::{ASSIGN, COMMA, DOT, INT, LPAREN, MATCH, NAME, NEWLINE, RPAREN};
+    let k = |text: &str| kinds(text)[..kinds(text).len() - 1].to_vec();
+    assert_eq!(k("re.match\n"), [NAME, DOT, NAME, NEWLINE]);
+    assert_eq!(
+        k("f(type=1, match = 2)\n"),
+        [
+            NAME, LPAREN, NAME, ASSIGN, INT, COMMA, NAME, ASSIGN, INT, RPAREN, NEWLINE
+        ]
+    );
+    assert_eq!(k("match x\n"), [MATCH, NAME, NEWLINE]);
+    // Not an argument: `==` is a comparison, and there the word is still reserved.
+    assert_eq!(error_code("f(type == 1)\n"), "E0108");
+    assert_eq!(error_code("type = 1\n"), "E0108");
 }
 
 #[test]

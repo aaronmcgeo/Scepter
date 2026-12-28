@@ -67,6 +67,7 @@ pub fn uses(inst: &Inst) -> Vec<LocalId> {
         | Inst::Call { args, .. }
         | Inst::Vec { args, .. }
         | Inst::Tensor { args, .. }
+        | Inst::Py { args, .. }
         | Inst::Intrinsic { args, .. } => args.clone(),
         Inst::NewStruct { fields, .. } => fields.clone(),
         Inst::NewList { elems, .. } => elems.clone(),
@@ -117,6 +118,8 @@ pub fn uses(inst: &Inst) -> Vec<LocalId> {
     }
 }
 
+const PY: Type = Type::Prim(Prim::Py);
+
 /// The local an instruction writes, if any.
 pub fn def(inst: &Inst) -> Option<LocalId> {
     match inst {
@@ -144,6 +147,7 @@ pub fn def(inst: &Inst) -> Option<LocalId> {
         | Inst::TensorUpdate { dst, .. }
         | Inst::Kernel { dst, .. }
         | Inst::Intrinsic { dst, .. }
+        | Inst::Py { dst, .. }
         | Inst::ListMethod { dst, .. }
         | Inst::NewMap { dst }
         | Inst::MapGet { dst, .. }
@@ -603,6 +607,48 @@ impl FuncValidator<'_> {
                         }
                     }
                     None => self.fail(bi, format!("unknown intrinsic {name}")),
+                }
+            }
+            Inst::Py {
+                dst,
+                op,
+                args,
+                func,
+                ..
+            } => {
+                let ok = match *op {
+                    // From a value of the program to an object
+                    "from_int" | "from_uint" | "from_float" | "from_bool" | "from_str"
+                    | "numpy" | "torch" | "import" => args.iter().all(|a| *self.ty(*a) != PY),
+                    "hold" | "let_go" => args.is_empty(),
+                    "func" => func.is_some(),
+                    "attr" | "set_attr" | "call" | "try_call" => {
+                        args.len() > 1
+                            && args.iter().enumerate().all(|(i, a)| {
+                                *self.ty(*a) == if i == 1 { Type::Prim(Prim::Str) } else { PY }
+                            })
+                    }
+                    _ => args.iter().all(|a| *self.ty(*a) == PY),
+                };
+                let gives_object = !matches!(
+                    *op,
+                    "truth"
+                        | "there"
+                        | "failed"
+                        | "is_none"
+                        | "len"
+                        | "set_attr"
+                        | "set_item"
+                        | "list_add"
+                        | "set_add"
+                        | "from_numpy"
+                        | "from_torch"
+                        | "hold"
+                        | "let_go"
+                ) && !op.starts_with("to_")
+                    && !op.starts_with("error_");
+                if !ok || (*self.ty(*dst) == PY) != gives_object {
+                    self.fail(bi, format!("py {op} on the wrong types"));
                 }
             }
             Inst::Kernel {

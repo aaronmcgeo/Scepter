@@ -480,3 +480,86 @@ fn at_most_twenty_errors_are_reported() {
     let src = "x = 1\n".repeat(50);
     assert_eq!(errors(&src).len(), 20);
 }
+
+// ---- Python (DQ-76) ----
+
+fn imports(text: &str) -> Vec<String> {
+    let of = |i: &Item| match i {
+        Item::Const(c) => format!("{} = {}", c.name, c.python_module().unwrap()),
+        _ => panic!("not an import"),
+    };
+    module(text).items.iter().map(of).collect()
+}
+
+#[test]
+fn every_name_from_python_is_a_constant() {
+    assert_eq!(
+        imports("from python import numpy as np, json\n"),
+        ["np = numpy", "json = json"]
+    );
+    assert_eq!(
+        imports("from python.os import path as p\nfrom python.a.b import c\n"),
+        ["p = os.path", "c = a.b.c"]
+    );
+    assert_eq!(
+        imports("import python.json as pyjson\nimport python.os.path as p\n"),
+        ["pyjson = json", "p = os.path"]
+    );
+}
+
+#[test]
+fn imports_from_python_that_are_not_complete() {
+    let first = |text: &str| {
+        let e = errors(text).remove(0);
+        (e.code, e.help)
+    };
+    let (code, help) = first("import python.json\n");
+    assert_eq!(code, "E0201");
+    assert!(help.contains("`import python.json as json`"), "{help}");
+    for text in ["import python\n", "import python as p\n"] {
+        let (code, help) = first(text);
+        assert_eq!(code, "E0306");
+        assert!(help.contains("`from python import json`"), "{help}");
+    }
+    assert_eq!(
+        imports("from python.re import match as m\n"),
+        ["m = re.match"]
+    );
+    let (code, help) = first("from python.re import match\n");
+    assert_eq!(code, "E0201");
+    assert!(help.contains("`import match as match_`"), "{help}");
+    assert_eq!(first("from python import\n").0, "E0201");
+    assert_eq!(first("from python import json as\n").0, "E0201");
+}
+
+#[test]
+fn as_is_a_reserved_word_everywhere_else() {
+    for text in [
+        "as = 1\n",
+        "import a as b\n",
+        "from a import b as c\n",
+        "def f():\n    as = 1\n",
+        "def f(as: i64):\n    pass\n",
+        "def f():\n    x = 1 + as\n",
+        "def f():\n    with x as y:\n        pass\n",
+    ] {
+        let e = errors(text);
+        assert_eq!((e.len(), e[0].code), (1, "E0108"), "{text}{e:?}");
+    }
+}
+
+#[test]
+fn slices_and_several_indexes() {
+    assert_eq!(
+        expr("a[1:2]"),
+        "(Index (Name a) (Slice [(IntLit 1) (IntLit 2) _]))"
+    );
+    assert_eq!(
+        expr("a[::-1]"),
+        "(Index (Name a) (Slice [_ _ (Unary - (IntLit 1))]))"
+    );
+    assert_eq!(
+        expr("a[0, 1:]"),
+        "(Index (Name a) (Tuple [(IntLit 0) (Slice [(IntLit 1) _ _])]))"
+    );
+}

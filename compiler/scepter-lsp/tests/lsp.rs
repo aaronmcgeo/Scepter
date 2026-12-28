@@ -642,3 +642,45 @@ fn a_long_file_is_checked_quickly() {
     let limit = if cfg!(debug_assertions) { 3000 } else { 300 };
     assert!(times[5] < Duration::from_millis(limit), "{times:?}");
 }
+
+const PYTHON: &str = "from python import numpy as np, json
+from python.os import path
+
+
+def main():
+    a = np.zeros([2, 3], dtype=\"float32\")
+    n = int(a.size)
+    print(n, json.dumps([1]), path.sep, a[0, 1:])
+";
+
+#[test]
+fn modules_of_python_are_names_like_all_others() {
+    let mut e = Editor::new("python", &[("a.scep", PYTHON)]);
+    e.open("a.scep", PYTHON);
+    let found = e.diagnostics("a.scep");
+    assert!(found.is_empty(), "{found:?}");
+    let code = |text: &str| format!("```scepter\n{text}\n```");
+    assert_eq!(
+        e.hover("a.scep", find(PYTHON, "|np.zeros")),
+        code("(from Python) np: py = numpy")
+    );
+    assert_eq!(
+        e.hover("a.scep", find(PYTHON, "|path.sep")),
+        code("(from Python) path: py = os.path")
+    );
+    assert_eq!(
+        e.hover("a.scep", find(PYTHON, "|a = np")),
+        code("(variable) a: py")
+    );
+    assert_eq!(
+        e.hover("a.scep", find(PYTHON, "|n = int")),
+        code("(variable) n: i64")
+    );
+    let there = e.at("definition", "a.scep", find(PYTHON, "|np.zeros"));
+    assert_eq!(
+        there["range"]["start"],
+        json!({ "line": 0, "character": 28 })
+    );
+    let offered = e.at("completion", "a.scep", find(PYTHON, "import |numpy"));
+    assert!(offered.to_string().contains("\"pandas\""), "{offered}");
+}

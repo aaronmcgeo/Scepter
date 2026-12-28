@@ -449,12 +449,29 @@ fn python() -> Option<Finding> {
             v.join("bin/python")
         }
     });
+    let conda = env::var_os("CONDA_PREFIX").map(|v| {
+        let below = if cfg!(windows) {
+            "python.exe"
+        } else {
+            "bin/python"
+        };
+        PathBuf::from(v).join(below)
+    });
     let named = |n: &str| cc::find_on_path(n);
+    // In the order of runtime/python/sct_py.c
+    let (first, second) = if cfg!(windows) {
+        ("python", "python3")
+    } else {
+        ("python3", "python")
+    };
     let candidates = [
         env::var_os("SCEPTER_PYTHON").map(PathBuf::from),
         inside,
-        named("python3"),
-        named("python"),
+        conda,
+        named(first),
+        // The launcher of Windows
+        cfg!(windows).then(|| named("py")).flatten(),
+        named(second),
     ];
     let mut old = None;
     for path in candidates.into_iter().flatten().filter(|p| !cc::is_door(p)) {

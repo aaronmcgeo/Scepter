@@ -233,7 +233,10 @@ impl Builder<'_> {
             Item::Const(c) => {
                 let ty = checked.const_type(&c.name).cloned();
                 let shown = shown(ty.as_ref(), &c.ty.name);
-                let text = format!("(constant) {}: {shown}", c.name);
+                let text = match c.python_module() {
+                    Some(module) => format!("(from Python) {}: py = {module}", c.name),
+                    None => format!("(constant) {}: {shown}", c.name),
+                };
                 self.define(
                     Sym::Item(c.name.clone()),
                     c.name_span,
@@ -680,7 +683,10 @@ impl Builder<'_> {
                 };
                 args.iter().for_each(|a| self.arg(a, constructs.as_ref()));
             }
-            ExprKind::List(items) => items.iter().for_each(|i| self.expr(i)),
+            ExprKind::List(items) | ExprKind::Tuple(items) => {
+                items.iter().for_each(|i| self.expr(i));
+            }
+            ExprKind::Slice(parts) => parts.iter().flatten().for_each(|i| self.expr(i)),
             ExprKind::Unary { operand, .. } => self.expr(operand),
             ExprKind::Binary { left, right, .. } => {
                 self.expr(left);

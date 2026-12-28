@@ -187,6 +187,15 @@ pub enum Inst {
         name: String,
         args: Vec<LocalId>,
     },
+    /// Something with objects of Python: `op` is a function of runtime/python/ (lower/python.rs has all of them). The result is a
+    /// new value; the arguments are only looked at. `func`: for `func`, the function that Python can call.
+    Py {
+        dst: LocalId,
+        op: &'static str,
+        args: Vec<LocalId>,
+        func: Option<FuncId>,
+        loc: Span,
+    },
     /// `dst = a struct whose fields are the given locals, in declaration order`. `on_stack`: escape
     /// analysis proved no reference outlives the function, so the object lives in a C local.
     NewStruct {
@@ -770,6 +779,7 @@ impl Program {
             Inst::Intrinsic { dst, name, args } => {
                 format!("{} = intrinsic {name}({})", n(dst), list(f, args))
             }
+            Inst::Py { dst, op, args, .. } => format!("{} = py {op}({})", n(dst), list(f, args)),
             Inst::StrAppend { dst, rhs } => format!("{} = append {}, {}", n(dst), n(dst), n(rhs)),
         }
     }

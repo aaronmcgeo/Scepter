@@ -150,6 +150,10 @@ pub enum ExprKind {
     None,
     Name(String),
     List(Vec<Expr>),
+    /// `1, 2` in `a[1, 2]`, for objects of Python and for `dict[str, i64](x)`.
+    Tuple(Vec<Expr>),
+    /// `1:3` or `::2` in `a[1:3]`: from, to and step, for objects of Python.
+    Slice(Vec<Option<Expr>>),
     Unary {
         op: UnOp,
         operand: Box<Expr>,
@@ -339,6 +343,23 @@ pub struct ConstDef {
     pub name_span: Span,
     pub ty: TypeRef,
     pub value: Expr,
+    /// `from python import numpy as np` is the constant `np: py = __py_import("numpy", "")`.
+    pub from_python: bool,
+}
+
+impl ConstDef {
+    /// `from python.os import path`: `os.path`.
+    pub fn python_module(&self) -> Option<String> {
+        let ExprKind::Call { args, .. } = &self.value.kind else {
+            return None;
+        };
+        let part = |a: &Arg| match &a.value.kind {
+            ExprKind::Str(s) if !s.is_empty() => Some(s.clone()),
+            _ => None,
+        };
+        let parts: Vec<String> = args.iter().filter_map(part).collect();
+        self.from_python.then(|| parts.join("."))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -447,7 +468,10 @@ fn walk_stmts(stmts: &[Stmt], f: &mut impl FnMut(&Expr)) {
 pub fn walk_expr(e: &Expr, f: &mut impl FnMut(&Expr)) {
     f(e);
     match &e.kind {
-        ExprKind::List(items) => items.iter().for_each(|i| walk_expr(i, f)),
+        ExprKind::List(items) | ExprKind::Tuple(items) => {
+            items.iter().for_each(|i| walk_expr(i, f));
+        }
+        ExprKind::Slice(parts) => parts.iter().flatten().for_each(|i| walk_expr(i, f)),
         ExprKind::Unary { operand, .. } => walk_expr(operand, f),
         ExprKind::Binary { left, right, .. } => {
             walk_expr(left, f);

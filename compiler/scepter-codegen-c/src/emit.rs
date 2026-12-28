@@ -56,7 +56,7 @@ pub(crate) struct Gen<'a> {
     tracked: HashSet<String>,
     /// The helper file of the LLVM back end: type descriptors, locations and constants are
     /// visible symbols (not `static`), so the IR can refer to them.
-    ext: bool,
+    pub(crate) ext: bool,
 }
 
 impl<'a> Gen<'a> {
@@ -83,7 +83,7 @@ impl<'a> Gen<'a> {
         if self.ext { "" } else { "static SCT_UNUSED " }
     }
 
-    fn func_name(f: &Func) -> String {
+    pub(crate) fn func_name(f: &Func) -> String {
         match f.name.split_once("::") {
             Some((s, m)) => format!("sct_m_{}_{m}", c_ident(s)),
             None => format!("sct_f_{}", c_ident(&f.name)),
@@ -149,10 +149,11 @@ impl<'a> Gen<'a> {
     }
 
     fn include(&self) -> &'static str {
-        if crate::uses_tensors(self.p) {
-            "#include \"sct_tensor.h\"\n\n"
-        } else {
-            "#include \"scepter_rt.h\"\n\n"
+        match (crate::uses_tensors(self.p), crate::uses_python(self.p)) {
+            (true, true) => "#include \"sct_tensor.h\"\n#include \"sct_py.h\"\n\n",
+            (true, false) => "#include \"sct_tensor.h\"\n\n",
+            (false, true) => "#include \"sct_py.h\"\n\n",
+            (false, false) => "#include \"scepter_rt.h\"\n\n",
         }
     }
 
@@ -744,7 +745,8 @@ impl<'a> Gen<'a> {
     fn dup_code(&self, ty: &Type, e: &str) -> Option<String> {
         match ty {
             Type::Prim(Prim::Str) => Some(format!("sct_str_dup({e});")),
-            Type::List(_)
+            Type::Prim(Prim::Py)
+            | Type::List(_)
             | Type::Struct(_)
             | Type::Dict(..)
             | Type::Set(_)
@@ -766,7 +768,8 @@ impl<'a> Gen<'a> {
             {
                 Some(format!("sct_drop_cyc((sct_obj *)({e}));"))
             }
-            Type::List(_)
+            Type::Prim(Prim::Py)
+            | Type::List(_)
             | Type::Struct(_)
             | Type::Dict(..)
             | Type::Set(_)
@@ -1299,6 +1302,7 @@ impl<'a> Gen<'a> {
                 loc,
             } => self.builtin(f, *dst, *which, args, *loc),
             Inst::Tensor { .. } => self.tensor_op(f, inst),
+            Inst::Py { .. } => self.python_op(f, inst),
             Inst::TensorUpdate { .. } => self.tensor_update(f, inst),
             Inst::Kernel { .. } => self.kernel_call(f, inst),
             Inst::Vec { dst, op, args, loc } => {
@@ -1945,9 +1949,18 @@ impl<'a> Gen<'a> {
         loc: Span,
     ) -> Vec<String> {
         let n = |l: &LocalId| Self::local_name(f, *l);
+        // `__str__` of an object can fail: then this is the place.
+        let mut place = Vec::new();
+        if matches!(which, Builtin::Print | Builtin::Str)
+            && args
+                .iter()
+                .any(|a| crate::python::holds_object(self.p, f.ty(*a)))
+        {
+            place.push(format!("sct_py_at({});", self.loc(loc)));
+        }
         match which {
             Builtin::Print => {
-                let mut v = Vec::new();
+                let mut v = place;
                 for (i, a) in args.iter().enumerate() {
                     if i > 0 {
                         v.push("sct_buf_putc(&sct_print_buf, ' ');".to_string());
@@ -1962,10 +1975,9 @@ impl<'a> Gen<'a> {
             }
             Builtin::Str => {
                 let a = args[0];
-                let mut v = vec![
-                    "{".to_string(),
-                    "    sct_buf sct_b = {NULL, 0, 0};".to_string(),
-                ];
+                let mut v = place;
+                v.push("{".to_string());
+                v.push("    sct_buf sct_b = {NULL, 0, 0};".to_string());
                 v.push(format!(
                     "    {}",
                     self.fmt_stmt(f.ty(a), "&sct_b", &n(&a), "1", "1")
@@ -2054,6 +2066,7 @@ impl<'a> Gen<'a> {
                 },
                 Prim::Bool => format!("sct_buf_bool({buf}, {val});"),
                 Prim::Str => format!("sct_buf_str({buf}, {val}, {top});"),
+                Prim::Py => format!("sct_py_format({buf}, {val}, {top});"),
                 Prim::None | Prim::Packed => {
                     format!("sct_buf_puts({buf}, \"None\"); (void){val};")
                 }

@@ -129,10 +129,22 @@ fn essence(source: &Source, tokens: &[Token]) -> Vec<(K, String)> {
     let mut all: Vec<(K, String)> = Vec::new();
     let mut comments = Vec::new();
     let mut end = 0;
+    // For each open bracket: is it an index, and how many commas are in it? `d[1,]` is not `d[1]`.
+    let mut open: Vec<(bool, usize)> = Vec::new();
     for t in tokens {
-        if matches!(t.kind, K::RPAREN | K::RBRACKET) && all.last().is_some_and(|l| l.0 == K::COMMA)
-        {
-            all.pop();
+        match t.kind {
+            K::LPAREN | K::LBRACKET => {
+                let after_value = all.last().is_some_and(|l| ends_value(l.0));
+                open.push((t.kind == K::LBRACKET && after_value, 0));
+            }
+            K::COMMA => open.iter_mut().last().into_iter().for_each(|o| o.1 += 1),
+            K::RPAREN | K::RBRACKET => {
+                let one_part = open.pop() == Some((true, 1));
+                if !one_part && all.last().is_some_and(|l| l.0 == K::COMMA) {
+                    all.pop();
+                }
+            }
+            _ => {}
         }
         if !is_structure(t.kind) {
             let found = gap(source, end, t.span.start).0;
@@ -298,6 +310,8 @@ fn ends_value(kind: K) -> bool {
 /// Decide which tokens of a logical line are written after a space, and give brackets their comments.
 fn spaces(line: &mut [Tok]) {
     let (mut depth, mut sign_before) = (0, false);
+    // The brackets that are open, and which of them are `a[...]`: there, `:` belongs to a slice.
+    let mut index: Vec<bool> = Vec::new();
     for i in 0..line.len() {
         let kind = line[i].kind();
         let before = (i > 0).then(|| line[i - 1].kind());
@@ -306,10 +320,14 @@ fn spaces(line: &mut [Tok]) {
             None => false,
             _ if sign_before => false,
             Some(K::LPAREN | K::LBRACKET | K::DOT) => false,
+            // `a[1:3]`
+            Some(K::COLON) if index.last() == Some(&true) => false,
             // `f(x=1)`, but `x = 1`
             Some(K::ASSIGN) if depth > 0 => false,
             _ => match kind {
-                K::COMMA | K::COLON | K::DOT | K::RPAREN | K::RBRACKET => false,
+                // `a[:, 1]`
+                K::COLON => before == Some(K::COMMA),
+                K::COMMA | K::DOT | K::RPAREN | K::RBRACKET => false,
                 K::LPAREN | K::LBRACKET => !after_value,
                 K::ASSIGN => depth == 0,
                 _ => true,
@@ -323,8 +341,14 @@ fn spaces(line: &mut [Tok]) {
             }
         }
         match kind {
-            K::LPAREN | K::LBRACKET => depth += 1,
-            K::RPAREN | K::RBRACKET => depth -= 1,
+            K::LPAREN | K::LBRACKET => {
+                depth += 1;
+                index.push(kind == K::LBRACKET && after_value);
+            }
+            K::RPAREN | K::RBRACKET => {
+                depth -= 1;
+                index.pop();
+            }
             _ => {}
         }
     }
@@ -475,6 +499,8 @@ impl Builder<'_, '_> {
             .filter(|i| line[*i].kind() == K::COMMA)
             .collect();
         let ends_with_comma = close > open + 1 && line[close - 1].kind() == K::COMMA;
+        // `d[1,]` is another index than `d[1]`.
+        let one_part = is_square && after_value && ends_with_comma && commas.len() == 1;
         let has_comments = line[open].beside.is_some()
             || line[open + 1..=close]
                 .iter()
@@ -483,7 +509,7 @@ impl Builder<'_, '_> {
         let is_return_type = line[0].kind() == K::DEF && open > closing(line, 2);
         let small = if is_square && after_value { 40 } else { 8 };
         let short = self.width(open + 1, close) <= small || is_return_type;
-        if !has_comments && !ends_with_comma && short {
+        if !has_comments && (one_part || !ends_with_comma && short) {
             let text = |t: &Tok| format!("{}{}", if t.space { " " } else { "" }, t.token.text);
             let inside: String = line[open + 1..close].iter().map(text).collect();
             let (a, b) = (&line[open].token.text, &line[close].token.text);
@@ -508,7 +534,9 @@ impl Builder<'_, '_> {
             items.push(Doc::Soft); // the next token brings its own space
             start = end + 1;
         }
-        if may_end_with_comma && start < last {
+        if one_part {
+            items.push(Doc::Text(",".to_string()));
+        } else if may_end_with_comma && start < last {
             items.push(Doc::IfBroken(","));
         }
         if ends_with_comma {

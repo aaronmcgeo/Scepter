@@ -173,6 +173,7 @@ impl<'a> Types<'a> {
                 Prim::F64 => "double",
                 Prim::Bool => "bool",
                 Prim::Str => "sct_str",
+                Prim::Py => "sct_py",
                 Prim::None => "sct_none",
                 // Only inside of a tensor type.
                 Prim::Packed => "void",
@@ -203,7 +204,8 @@ impl<'a> Types<'a> {
             | Type::Option(_)
             | Type::Result(..) => "{0}",
             Type::Prim(Prim::F32 | Prim::F64) => "0.0",
-            Type::List(_)
+            Type::Prim(Prim::Py)
+            | Type::List(_)
             | Type::Dict(..)
             | Type::Set(_)
             | Type::Struct(_)

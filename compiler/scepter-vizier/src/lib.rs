@@ -23,6 +23,7 @@ pub mod gpu;
 pub mod inline;
 pub mod loops;
 pub mod profile;
+pub mod python;
 pub mod rc;
 pub mod rc_opt;
 pub mod report;
@@ -91,6 +92,8 @@ pub fn run(program: &mut Program, opts: &Options) -> Result<Report, Error> {
     let plain = report::plain_counts(program);
     atom_economy(program, opts.memory);
     check(program, "the memory passes")?;
+    python::hold_together(program);
+    check(program, "the locks of Python")?;
     let mut report = Report::of(program, plain);
     report.profile = profile::report(program);
     report.found = found;

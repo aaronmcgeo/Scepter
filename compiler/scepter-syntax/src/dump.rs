@@ -450,6 +450,10 @@ fn expr_v(e: &Expr) -> V {
             "Call",
             vec![("func", expr_v(func)), ("args", list(args, arg_v))],
         ),
+        ExprKind::Tuple(items) => V::Node("Tuple", vec![("items", list(items, expr_v))]),
+        ExprKind::Slice(parts) => {
+            V::Node("Slice", vec![("parts", list(parts, |p| opt(p, expr_v)))])
+        }
         ExprKind::Index { obj, index } => V::Node(
             "Index",
             vec![("obj", expr_v(obj)), ("index", expr_v(index))],

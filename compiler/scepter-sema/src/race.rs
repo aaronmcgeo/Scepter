@@ -13,7 +13,7 @@ use scepter_syntax::ast::{Expr, ExprKind, PatternKind, Stmt, StmtKind};
 use scepter_syntax::diagnostics::Diagnostic;
 use scepter_syntax::source::Span;
 
-use crate::types::Type;
+use crate::types::{PY, Type};
 
 const LIST_WRITES: [&str; 8] = [
     "append", "pop", "insert", "remove", "sort", "reverse", "clear", "extend",
@@ -62,7 +62,10 @@ pub struct ParLoop<'m> {
 fn names_in<'e>(e: &'e Expr, out: &mut Vec<&'e str>) {
     match &e.kind {
         ExprKind::Name(n) => out.push(n),
-        ExprKind::List(items) => items.iter().for_each(|i| names_in(i, out)),
+        ExprKind::List(items) | ExprKind::Tuple(items) => {
+            items.iter().for_each(|i| names_in(i, out));
+        }
+        ExprKind::Slice(parts) => parts.iter().flatten().for_each(|i| names_in(i, out)),
         ExprKind::Unary { operand, .. } => names_in(operand, out),
         ExprKind::Binary { left, right, .. } => {
             names_in(left, out);
@@ -384,8 +387,35 @@ impl<'c, 'm> Analysis<'c, 'm> {
         }
     }
 
+    /// `str(xs)` and `print(xs)`, where something in `xs` is an object of Python: that calls it.
+    fn shows_objects(&self, e: &Expr) -> bool {
+        let ExprKind::Call { func, args } = &e.kind else {
+            return false;
+        };
+        let inside = |name: &str| match self.c.objects.contains(name) {
+            true => vec![PY],
+            false => vec![],
+        };
+        let holds = |a: &scepter_syntax::ast::Arg| {
+            let t = self.c.ty(&a.value);
+            t.is_some_and(|t| t.holds_object(&inside))
+        };
+        matches!(&func.kind, ExprKind::Name(n) if n == "str" || n == "print")
+            && args.iter().any(holds)
+    }
+
     fn expr(&mut self, e: &Expr) {
         if self.slot(e).is_some() {
+            return;
+        }
+        if self.c.ty(e) == Some(&PY) || self.shows_objects(e) {
+            // One error is enough for `np.linalg.norm(x)`.
+            self.io = true;
+            self.report(
+                "E0415",
+                e.span,
+                "Python does one thing at a time: use it before or after the loop".to_string(),
+            );
             return;
         }
         match &e.kind {
@@ -416,7 +446,10 @@ impl<'c, 'm> Analysis<'c, 'm> {
                     self.expr(&a.value);
                 }
             }
-            ExprKind::List(items) => items.iter().for_each(|i| self.expr(i)),
+            ExprKind::List(items) | ExprKind::Tuple(items) => {
+                items.iter().for_each(|i| self.expr(i));
+            }
+            ExprKind::Slice(parts) => parts.iter().flatten().for_each(|i| self.expr(i)),
             ExprKind::Unary { operand, .. } => self.expr(operand),
             ExprKind::Binary { left, right, .. } => {
                 self.expr(left);
@@ -522,6 +555,8 @@ struct RaceChecker<'m> {
     funcs: &'m HashMap<String, Func<'m>>,
     consts: &'m HashSet<String>,
     types: &'m [Option<Type>],
+    /// The structs and enums that can have an object of Python in them.
+    objects: &'m HashSet<String>,
     summaries: HashMap<String, Summary>,
 }
 
@@ -530,11 +565,13 @@ impl<'m> RaceChecker<'m> {
         funcs: &'m HashMap<String, Func<'m>>,
         consts: &'m HashSet<String>,
         types: &'m [Option<Type>],
+        objects: &'m HashSet<String>,
     ) -> Self {
         RaceChecker {
             funcs,
             consts,
             types,
+            objects,
             summaries: funcs
                 .keys()
                 .map(|k| (k.clone(), Summary::default()))
@@ -612,8 +649,9 @@ pub fn effects(
     funcs: &HashMap<String, Func>,
     consts: &HashSet<String>,
     types: &[Option<Type>],
+    objects: &HashSet<String>,
 ) -> HashMap<String, (bool, bool)> {
-    let mut rc = RaceChecker::new(funcs, consts, types);
+    let mut rc = RaceChecker::new(funcs, consts, types, objects);
     rc.summarize();
     let mut out: HashMap<String, (bool, bool)> = rc
         .summaries
@@ -680,12 +718,13 @@ pub fn check_races(
     funcs: &HashMap<String, Func>,
     consts: &HashSet<String>,
     types: &[Option<Type>],
+    objects: &HashSet<String>,
     loops: &[ParLoop],
 ) -> Vec<Diagnostic> {
     if loops.is_empty() {
         return vec![];
     }
-    let mut rc = RaceChecker::new(funcs, consts, types);
+    let mut rc = RaceChecker::new(funcs, consts, types, objects);
     rc.summarize();
     loops.iter().flat_map(|lp| rc.check_loop(lp)).collect()
 }

@@ -1,0 +1,18 @@
+# std.python: what a program needs around Python besides `from python import ...` (docs/python.md).
+
+
+## What Python says when something goes wrong.
+struct PyError:
+    kind: str  # the name of the exception: "ValueError"
+    message: str
+    traceback: str
+
+
+## Calls a function of Python: `attempt(json.loads, text)`. An exception is an `Err` here and does not end the program.
+def attempt(f: py) -> Result[py, PyError]:
+    return Ok(f)  # the compiler makes the call itself, with any number of arguments
+
+
+## A struct as a dict of Python: `fields(point)` is `{'x': 1, 'y': 2}`.
+def fields(value: py) -> py:
+    return value  # made by the compiler, for a struct of any type

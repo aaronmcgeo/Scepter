@@ -30,6 +30,7 @@ use crate::sir::{
 };
 
 mod models;
+mod python;
 mod tensors;
 
 /// Lower a checked module to SIR.
@@ -48,6 +49,9 @@ struct Shared<'a> {
     extra: std::cell::RefCell<Vec<Func>>,
     /// The functions that walk models (`models.rs`).
     walks: std::cell::RefCell<HashMap<(models::Walk, Type), FuncId>>,
+    /// The functions that Python can call (`python.rs`).
+    callbacks: std::cell::RefCell<HashMap<String, FuncId>>,
+    items: &'a [Item],
 }
 
 struct Lowering<'a> {
@@ -104,6 +108,8 @@ impl<'a> Lowering<'a> {
                 struct_asts,
                 extra: std::cell::RefCell::new(Vec::new()),
                 walks: std::cell::RefCell::default(),
+                callbacks: std::cell::RefCell::default(),
+                items: &module.items,
             },
         }
     }
@@ -554,7 +560,16 @@ impl<'a> FnLower<'a> {
     }
 
     fn assign(&mut self, target: &'a Expr, value: &'a Expr) {
-        let v = self.expr(value); // the value first, like the prototype
+        let into_object = match &target.kind {
+            ExprKind::Index { obj, .. } | ExprKind::Attribute { obj, .. } => {
+                self.ty(obj) == Type::Prim(scepter_sema::Prim::Py)
+            }
+            _ => false,
+        };
+        let v = match into_object {
+            true => self.py_arg(value),
+            false => self.expr(value), // the value first, like the prototype
+        };
         match &target.kind {
             ExprKind::Name(name) => {
                 let ty = self.ty(target);
@@ -569,6 +584,10 @@ impl<'a> FnLower<'a> {
             }
             ExprKind::Index { obj, index } => {
                 let list = self.expr(obj);
+                if self.is_py(list) {
+                    self.py_set_index(list, index, v);
+                    return;
+                }
                 let i = self.expr(index);
                 if self.is_tensor(list) {
                     self.set_item(list, i, v, index.span);
@@ -591,6 +610,10 @@ impl<'a> FnLower<'a> {
             }
             ExprKind::Attribute { obj, name, .. } => {
                 let o = self.expr(obj);
+                if self.is_py(o) {
+                    self.py_set_attribute(o, name, v, target.span);
+                    return;
+                }
                 let field = self.field_index(obj, name);
                 self.emit(Inst::SetField {
                     obj: o,
@@ -687,6 +710,15 @@ impl<'a> FnLower<'a> {
     fn aug_assign(&mut self, span: Span, op: BinOp, target: &'a Expr, value: &'a Expr) {
         let v = self.expr(value); // the value first
         let ty = self.ty(target);
+        // `xs[i] += v` with a list of objects is a list first.
+        let holder = match &target.kind {
+            ExprKind::Index { obj, .. } | ExprKind::Attribute { obj, .. } => self.ty(obj),
+            _ => ty.clone(),
+        };
+        if holder == Type::Prim(scepter_sema::Prim::Py) {
+            self.py_update(span, op, target, v);
+            return;
+        }
         match &target.kind {
             ExprKind::Name(_) => {
                 let cur = self.expr(target);
@@ -766,6 +798,9 @@ impl<'a> FnLower<'a> {
         if matches!(ty, Type::Tensor { .. }) {
             return self.tensor_binary(op, cur, v, ty, loc);
         }
+        if self.is_py(cur) {
+            return self.py_binary(op, cur, v, loc);
+        }
         let dst = self.temp(ty);
         self.emit(Inst::Binary {
             dst,
@@ -778,7 +813,7 @@ impl<'a> FnLower<'a> {
     }
 
     fn if_stmt(&mut self, cond: &'a Expr, body: &'a [Stmt], orelse: &'a [Stmt]) {
-        let c = self.expr(cond);
+        let c = self.cond(cond);
         let then_b = self.new_block();
         let else_b = self.new_block();
         let join = self.new_block();
@@ -795,7 +830,7 @@ impl<'a> FnLower<'a> {
         let body_b = self.new_block();
         let exit = self.new_block();
         self.jump_to(header, header);
-        let c = self.expr(cond);
+        let c = self.cond(cond);
         self.branch(c, body_b, exit);
         self.cur = body_b;
         self.loops.push(LoopTargets {
@@ -1027,6 +1062,10 @@ impl<'a> FnLower<'a> {
 
     fn for_list(&mut self, var: &'a str, iterable: &'a Expr, body: &'a [Stmt]) {
         let list = self.expr(iterable);
+        if self.is_py(list) {
+            self.for_object(var, list, body, iterable.span);
+            return;
+        }
         let list_ty = self.local_ty(list);
         let (elem_ty, snap) = match &list_ty {
             // A dict or set is walked through a fresh list of its keys (also a snapshot).
@@ -1278,6 +1317,14 @@ impl<'a> FnLower<'a> {
     // ---- expressions ----
 
     fn expr(&mut self, e: &'a Expr) -> LocalId {
+        if self.sh.checked.objects.contains(&e.id) {
+            return self.py_arg(e);
+        }
+        self.as_it_is(e)
+    }
+
+    /// The value of an expression, before it becomes an object of Python.
+    fn as_it_is(&mut self, e: &'a Expr) -> LocalId {
         let v = self.value(e);
         if let Some(dims) = self.sh.checked.shape_checks.get(&e.id) {
             self.check_shape(v, dims, e.span);
@@ -1300,6 +1347,7 @@ impl<'a> FnLower<'a> {
             ExprKind::Bool(b) => self.konst(self.ty(e), Const::Bool(*b)),
             ExprKind::None => self.konst(self.ty(e), Const::None),
             ExprKind::Name(name) => self.name(e, name),
+            ExprKind::List(_) if self.ty(e) == Type::Prim(scepter_sema::Prim::Py) => self.py_arg(e),
             ExprKind::List(items) => {
                 let elems: Vec<LocalId> = items.iter().map(|i| self.expr(i)).collect();
                 let dst = self.temp(self.ty(e));
@@ -1326,8 +1374,13 @@ impl<'a> FnLower<'a> {
                 });
                 dst
             }
+            // The checker lets these stand only where Python gets them (`py_arg`).
+            ExprKind::Tuple(_) | ExprKind::Slice(_) => self.temp(self.ty(e)),
             ExprKind::Index { obj, index } => {
                 let list = self.expr(obj);
+                if self.is_py(list) {
+                    return self.py_index(list, index);
+                }
                 let i = self.expr(index);
                 if self.is_tensor(list) {
                     let ty = self.ty(e);
@@ -1389,9 +1442,16 @@ impl<'a> FnLower<'a> {
                 _ => {}
             }
         }
-        let src = self.expr(operand);
+        let mut src = self.expr(operand);
         if self.is_tensor(src) {
             return self.tensor_op("neg", ty, vec![src], vec![], e.span);
+        }
+        if self.is_py(src) {
+            match op {
+                UnOp::Neg => return self.py("neg", ty, vec![src], e.span),
+                UnOp::Not => src = self.py("truth", ty.clone(), vec![src], operand.span),
+                _ => return self.py("invert", ty, vec![src], e.span),
+            }
         }
         let dst = self.temp(ty);
         self.emit(Inst::Unary {
@@ -1408,7 +1468,7 @@ impl<'a> FnLower<'a> {
         if matches!(op, BinOp::And | BinOp::Or) {
             // `a and b`: evaluate b only when a is true. `a or b`: only when a is false.
             let res = self.temp(Self::bool_ty());
-            let l = self.expr(left);
+            let l = self.cond(left);
             self.emit(Inst::Copy { dst: res, src: l });
             let rhs_b = self.new_block();
             let end = self.new_block();
@@ -1418,13 +1478,16 @@ impl<'a> FnLower<'a> {
                 self.branch(l, end, rhs_b);
             }
             self.cur = rhs_b;
-            let r = self.expr(right);
+            let r = self.cond(right);
             self.emit(Inst::Copy { dst: res, src: r });
             self.jump_to(end, end);
             return res;
         }
         let l = self.expr(left);
         let r = self.expr(right);
+        if self.is_py(l) || self.is_py(r) {
+            return self.py_binary(op, l, r, e.span);
+        }
         // A comparison of vectors gives a mask, so what a number fills comes from the operands.
         let mut lanes = ty.clone();
         for x in [l, r] {
@@ -1474,7 +1537,7 @@ impl<'a> FnLower<'a> {
         otherwise: &'a Expr,
     ) -> LocalId {
         let res = self.temp(self.ty(e));
-        let c = self.expr(cond);
+        let c = self.cond(cond);
         let then_b = self.new_block();
         let else_b = self.new_block();
         let join = self.new_block();
@@ -1503,6 +1566,9 @@ impl<'a> FnLower<'a> {
             }
             _ => {
                 let o = self.expr(obj);
+                if self.is_py(o) {
+                    return self.py_attribute(o, name, e.span);
+                }
                 let field = self.field_index(obj, name);
                 let dst = self.temp(self.ty(e));
                 self.emit(Inst::GetField { dst, obj: o, field });
@@ -1627,8 +1693,12 @@ impl<'a> FnLower<'a> {
                 dst
             }
             Some(CallKind::Builtin(name)) => self.builtin(e, &name, args),
+            Some(CallKind::Python(op)) => self.python(e, func, args, op),
             Some(CallKind::Intrinsic(name)) => {
                 let vals: Vec<LocalId> = args.iter().map(|a| self.expr(&a.value)).collect();
+                if name == "__py_import" {
+                    return self.py("import", ty, vals, e.span);
+                }
                 let dst = self.temp(ty);
                 self.emit(Inst::Intrinsic {
                     dst,
@@ -1706,6 +1776,15 @@ impl<'a> FnLower<'a> {
             return dst;
         }
         let vals: Vec<LocalId> = args.iter().map(|a| self.expr(&a.value)).collect();
+        if let [v] = vals[..]
+            && self.is_py(v)
+            && !matches!(name, "print" | "Some" | "Ok" | "Err")
+        {
+            if name == "len" {
+                return self.py("len", ty, vals, e.span);
+            }
+            return self.convert_object(v, &ty, e.span);
+        }
         let simple = |which| (which, vals.clone());
         let (which, vals) = match name {
             "vec_load" => return self.vec_op("load", ty, vals, e.span),

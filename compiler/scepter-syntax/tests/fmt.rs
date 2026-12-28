@@ -67,6 +67,20 @@ fn brackets_commas_colons_and_dots() {
 }
 
 #[test]
+fn slices_have_no_spaces() {
+    check_body(
+        "x = a[ 1 : n + 1 ]\ny = a[ : , ::2 ]\nz = a[ i : -1 ]",
+        "x = a[1:n + 1]\ny = a[:, ::2]\nz = a[i:-1]",
+    );
+    // One part with a comma is another index than one without.
+    check_body("d[ 1 , ] = f( 2 , )", "d[1,] = f(\n    2,\n)");
+    check(
+        "from python import numpy  as  np , json\n",
+        "from python import numpy as np, json\n",
+    );
+}
+
+#[test]
 fn numbers_strings_and_parentheses_stay_as_written() {
     let text = "x = ((0xFF + 1_000)) * 1e-3f32 + len(r\"a\\b  c\")";
     check_body(text, text);

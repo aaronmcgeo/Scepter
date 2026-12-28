@@ -24,7 +24,7 @@ token_kinds! {
     NAME, INT, FLOAT, STRING,
     // keywords (DQ-06)
     DEF, RETURN, IF, ELIF, ELSE, WHILE, FOR, IN, BREAK, CONTINUE, PASS, AND, OR, NOT, MATCH, CASE,
-    STRUCT, ENUM, MODEL, PAR, COMPTIME, TRUE, FALSE, NONE, IMPORT, FROM,
+    STRUCT, ENUM, MODEL, PAR, COMPTIME, TRUE, FALSE, NONE, IMPORT, FROM, AS,
     // brackets and punctuation
     LPAREN, RPAREN, LBRACKET, RBRACKET, LBRACE, RBRACE, COMMA, COLON, DOT, ARROW,
     // operators (DQ-10)
@@ -65,14 +65,15 @@ pub fn keyword(word: &str) -> Option<TokenKind> {
         "None" => K::NONE,
         "import" => K::IMPORT,
         "from" => K::FROM,
+        "as" => K::AS,
         _ => return None,
     })
 }
 
 /// Words that may become keywords later. Using one as a name is an error today (DQ-06).
 pub const RESERVED: &[&str] = &[
-    "as", "impl", "trait", "const", "mut", "var", "let", "class", "try", "except", "raise",
-    "yield", "async", "await", "global", "lambda", "del", "is", "assert", "fn", "type", "unsafe",
+    "impl", "trait", "const", "mut", "var", "let", "class", "try", "except", "raise", "yield",
+    "async", "await", "global", "lambda", "del", "is", "assert", "fn", "type", "unsafe",
 ];
 
 /// Operators and punctuation, longest first so the lexer can match the longest one ("**=" before

@@ -258,3 +258,48 @@ fn rc_dups_parameters_reads_and_stored_values() {
             .all(|i| !matches!(i, Inst::Drop { src } if *src == r))
     );
 }
+
+/// The operations of Python in each function, in order.
+fn python(text: &str) -> Vec<&'static str> {
+    let mut p = lowered(text);
+    let opts = scepter_vizier::Options {
+        memory: true,
+        fuse: true,
+        profile: None,
+    };
+    assert!(scepter_vizier::run(&mut p, &opts).is_ok());
+    let insts = p
+        .funcs
+        .iter()
+        .flat_map(|f| &f.blocks)
+        .flat_map(|b| &b.insts);
+    let op = |i: &Inst| match i {
+        Inst::Py { op, .. } => Some(*op),
+        Inst::Builtin { .. } => Some("print"),
+        _ => None,
+    };
+    insts.filter_map(op).collect()
+}
+
+#[test]
+fn the_lock_of_python_is_taken_once_for_a_row_of_operations() {
+    let ops = python(
+        "from python import math\n\ndef main():\n    x = float(math.sqrt(2.0))\n    print(x)\n    print(int(math.pi))\n",
+    );
+    let main = [
+        "hold",
+        "attr",
+        "from_float",
+        "call",
+        "to_float",
+        "let_go",
+        "print", // sqrt(2.0)
+        "hold",
+        "attr",
+        "to_int",
+        "let_go",
+        "print", // pi
+        "import",
+    ];
+    assert_eq!(ops, main);
+}

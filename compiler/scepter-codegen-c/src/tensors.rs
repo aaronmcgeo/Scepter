@@ -11,7 +11,7 @@ use scepter_vizier::gpu::{self, Shaders};
 use crate::ctypes::{Types, c_double};
 use crate::emit::Gen;
 
-fn dtype(t: &Type) -> &'static str {
+pub(crate) fn dtype(t: &Type) -> &'static str {
     let p = match t {
         Type::Tensor { dtype, .. } => Some(*dtype),
         t => t.prim(),

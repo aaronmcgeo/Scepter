@@ -329,6 +329,19 @@ impl<'a> Lexer<'a> {
         Ok(())
     }
 
+    /// Is the next thing after `at` an `=`? Blanks, comments and ends of lines do not count.
+    fn assigned(&self, mut at: usize) -> bool {
+        let text = self.source.chars();
+        while let Some(c) = text.get(at) {
+            match c {
+                ' ' | '\r' | '\n' => at += 1,
+                '#' => at += text[at..].iter().take_while(|c| **c != '\n').count(),
+                _ => return *c == '=' && text.get(at + 1) != Some(&'='),
+            }
+        }
+        false
+    }
+
     fn name(&mut self, line: &[char], line_no: usize, start: usize, j: usize) -> LexResult<usize> {
         let mut k = j;
         while k < line.len() && is_ident_char(line[k]) {
@@ -336,7 +349,14 @@ impl<'a> Lexer<'a> {
         }
         let word: String = line[j..k].iter().collect();
         let span = self.span(line_no, start, j, k);
-        if let Some(kind) = keyword(&word) {
+        // `re.match(...)` and `parser.add_argument(type=int)`: Python has other words, and there they can only be names.
+        let last = self.tokens.last().map(|t| t.kind);
+        let is_name = last == Some(TokenKind::DOT)
+            || matches!(last, Some(TokenKind::LPAREN | TokenKind::COMMA))
+                && self.assigned(start + k);
+        if is_name {
+            self.emit(Token::new(TokenKind::NAME, word, span));
+        } else if let Some(kind) = keyword(&word) {
             self.emit(Token::new(kind, word, span));
         } else if RESERVED.contains(&word.as_str()) {
             return Err(Diagnostic::new(

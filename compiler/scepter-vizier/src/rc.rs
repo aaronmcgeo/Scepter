@@ -129,6 +129,7 @@ fn set_def(inst: &mut Inst, new: LocalId) {
         | Inst::RangeContinues { dst, .. }
         | Inst::RangeAdvance { dst, .. }
         | Inst::Intrinsic { dst, .. }
+        | Inst::Py { dst, .. }
         | Inst::ListMethod { dst, .. }
         | Inst::NewMap { dst }
         | Inst::MapGet { dst, .. }

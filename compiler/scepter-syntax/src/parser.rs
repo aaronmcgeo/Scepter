@@ -23,7 +23,7 @@ use crate::ast::{
 };
 use crate::diagnostics::{CompileError, Diagnostic};
 use crate::source::Span;
-use crate::tokens::{Token, TokenKind, TokenKind as K, TokenValue};
+use crate::tokens::{Token, TokenKind, TokenKind as K, TokenValue, keyword};
 
 /// The most errors one file reports (the parser stops after this many).
 pub const MAX_ERRORS: usize = 20;
@@ -199,6 +199,15 @@ impl Parser {
 
     fn expected(&self, what: &str, help: &str) -> Diagnostic {
         let token = self.peek();
+        if token.kind == K::AS {
+            return Diagnostic::new(
+                "E0108",
+                "`as` is a reserved word",
+                token.span,
+                "reserved for a future version of Scepter",
+                "choose another name",
+            );
+        }
         Diagnostic::new(
             "E0201",
             format!("expected {what}"),
@@ -282,9 +291,13 @@ impl Parser {
         let mut items = Vec::new();
         while !self.at(K::EOF) {
             let before = self.pos;
-            match self.item() {
-                Ok(item) => items.push(item),
-                Err(error) => self.recover(error, before),
+            let result = if self.at_python_import() {
+                self.python_import().map(|all| items.extend(all))
+            } else {
+                self.item().map(|item| items.push(item))
+            };
+            if let Err(error) = result {
+                self.recover(error, before);
             }
         }
         let span = if items.is_empty() {
@@ -308,6 +321,7 @@ impl Parser {
             K::STRUCT | K::MODEL => Ok(Item::Struct(self.struct_def()?)),
             K::ENUM => Ok(Item::Enum(self.enum_def()?)),
             K::NAME if self.peek_at(1).kind == K::COLON => Ok(Item::Const(self.constant()?)),
+            K::AS => Err(self.expected("a definition", "")),
             K::INDENT => Err(Diagnostic::new(
                 "E0203",
                 "unexpected indent",
@@ -338,6 +352,7 @@ impl Parser {
             name_span: name.span,
             ty,
             value,
+            from_python: false,
         })
     }
 
@@ -550,6 +565,144 @@ impl Parser {
             parts.push(part.text);
         }
         Ok((parts, end))
+    }
+
+    /// `from python import ...`, `from python.x import ...`, `import python.x as y`.
+    fn at_python_import(&self) -> bool {
+        matches!(self.kind(), K::IMPORT | K::FROM) && self.peek_at(1).text == "python"
+    }
+
+    /// Every name becomes a constant of the type `py`, so everything else treats it like one.
+    fn python_import(&mut self) -> PResult<Vec<Item>> {
+        let start = self.advance();
+        let (path, end) = self.dotted_name("a module name")?;
+        let module = path[1..].join(".");
+        let mut out = Vec::new();
+        if start.kind == K::IMPORT {
+            if module.is_empty() {
+                return Err(Diagnostic::new(
+                    "E0306",
+                    "a module of Python is missing",
+                    end,
+                    "this is Python itself",
+                    "for example `from python import json`",
+                ));
+            }
+            if self.accept(K::AS).is_none() {
+                let last = path.last().cloned().unwrap_or_default();
+                return Err(self.expected(
+                    "`as`",
+                    &format!("give it a name: `import {} as {last}`", path.join(".")),
+                ));
+            }
+            let name = self.expect(K::NAME, "a name for the module")?;
+            out.push(self.python_name(&start, &module, "", name));
+        } else {
+            self.expect(K::IMPORT, "`import`")?;
+            loop {
+                // `from python.re import match as find`: a word of Scepter needs another name.
+                let is_word = keyword(&self.peek().text).is_some() && !self.at(K::NAME);
+                if is_word && self.peek_at(1).kind != K::AS {
+                    let word = &self.peek().text;
+                    let help = format!("give it another name: `import {word} as {word}_`");
+                    return Err(self.expected("a name to import", &help));
+                }
+                let what = if is_word {
+                    self.advance()
+                } else {
+                    self.expect(K::NAME, "a name to import")?
+                };
+                let name = match self.accept(K::AS) {
+                    Some(_) => self.expect(K::NAME, "a name for it")?,
+                    None => what.clone(),
+                };
+                out.push(if module.is_empty() {
+                    self.python_name(&start, &what.text, "", name)
+                } else {
+                    self.python_name(&start, &module, &what.text, name)
+                });
+                if self.accept(K::COMMA).is_none() {
+                    break;
+                }
+            }
+        }
+        self.expect_newline()?;
+        Ok(out)
+    }
+
+    /// `name: py = __py_import(module, what)`
+    fn python_name(&mut self, start: &Token, module: &str, what: &str, name: Token) -> Item {
+        let span = start.span.join(name.span);
+        let text = |s: &str| ExprKind::Str(s.to_string());
+        let args = [module, what].map(|s| Arg {
+            span,
+            name: None,
+            value: self.mk(span, text(s)),
+        });
+        let func = self.mk(span, ExprKind::Name("__py_import".to_string()));
+        let value = self.mk(
+            span,
+            ExprKind::Call {
+                func: Box::new(func),
+                args: args.to_vec(),
+            },
+        );
+        Item::Const(ConstDef {
+            span,
+            name_span: name.span,
+            name: name.text,
+            ty: TypeRef {
+                span,
+                name: "py".to_string(),
+                args: vec![],
+            },
+            value,
+            from_python: true,
+        })
+    }
+
+    /// What stands in `a[...]`: an expression, several with commas, or a slice.
+    fn index(&mut self) -> PResult<Expr> {
+        let first = self.index_part()?;
+        if !self.at(K::COMMA) {
+            return Ok(first);
+        }
+        let start = first.span;
+        let mut items = vec![first];
+        while self.accept(K::COMMA).is_some() {
+            if self.at(K::RBRACKET) {
+                break;
+            }
+            items.push(self.index_part()?);
+        }
+        let span = items.last().map_or(start, |e| start.join(e.span));
+        Ok(self.mk(span, ExprKind::Tuple(items)))
+    }
+
+    fn index_part(&mut self) -> PResult<Expr> {
+        let start = self.peek().span;
+        let first = if self.at(K::COLON) {
+            None
+        } else {
+            Some(self.expr()?)
+        };
+        if !self.at(K::COLON) {
+            // Without a `:` it was an expression, or this is the error for something else.
+            return first.map_or_else(|| self.expr(), Ok);
+        }
+        let mut end = start;
+        let mut parts = vec![first];
+        while parts.len() < 3
+            && let Some(colon) = self.accept(K::COLON)
+        {
+            end = colon.span;
+            let empty = matches!(self.kind(), K::COLON | K::COMMA | K::RBRACKET);
+            let part = if empty { None } else { Some(self.expr()?) };
+            end = part.as_ref().map_or(end, |p| p.span);
+            parts.push(part);
+        }
+        parts.resize(3, None);
+        Ok(self.mk(start.join(end), ExprKind::Slice(parts)))
     }
 
     fn import_item(&mut self) -> PResult<Item> {
@@ -1146,7 +1299,7 @@ impl Parser {
                 node = self.call(node)?;
             } else if self.at(K::LBRACKET) {
                 self.advance();
-                let index = self.expr()?;
+                let index = self.index()?;
                 let end = self.expect(K::RBRACKET, "`]`")?;
                 let span = node.span.join(end.span);
                 node = self.mk(
@@ -1279,6 +1432,7 @@ impl Parser {
                 "there is no `{ }` syntax in v0",
                 "",
             )),
+            K::AS => Err(self.expected("an expression", "")),
             _ => Err(Diagnostic::new(
                 "E0201",
                 "expected an expression",

@@ -662,7 +662,10 @@ impl<'a> Qualifier<'a> {
                 }
                 self.expr(obj)
             }
-            ExprKind::List(items) => items.iter_mut().try_for_each(|i| self.expr(i)),
+            ExprKind::List(items) | ExprKind::Tuple(items) => {
+                items.iter_mut().try_for_each(|i| self.expr(i))
+            }
+            ExprKind::Slice(parts) => parts.iter_mut().flatten().try_for_each(|i| self.expr(i)),
             ExprKind::Unary { operand, .. } => self.expr(operand),
             ExprKind::Binary { left, right, .. } => {
                 self.expr(left)?;

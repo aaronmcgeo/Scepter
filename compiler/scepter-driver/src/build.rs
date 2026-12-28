@@ -11,7 +11,8 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use scepter_codegen_c::{
-    DISPATCH_FILE, GPU_FILES, LEVEL_FILES, RUNTIME_C, RUNTIME_H, TENSOR_FILES, runtime_text,
+    DISPATCH_FILE, GPU_FILES, LEVEL_FILES, PYTHON_FILES, RUNTIME_C, RUNTIME_H, TENSOR_FILES,
+    runtime_text,
 };
 
 use crate::cache;
@@ -205,6 +206,13 @@ pub struct Tensors {
     pub gpu: bool,
 }
 
+/// What the program needs besides the runtime.
+#[derive(Clone, Copy, Default)]
+pub struct Needs<'a> {
+    pub tensors: Option<&'a Tensors>,
+    pub python: bool,
+}
+
 /// Compile the generated sources (with the runtime) to an executable and return its path.
 /// `sources` are (file name, text): `prog.c` for the C back end, `prog.ll` and `helpers.c` for
 /// the LLVM back end. `lto`: link-time optimization (clang with lld), so the helpers are inlined.
@@ -215,13 +223,13 @@ pub fn build(
     version: &str,
     verbose: bool,
     lto: bool,
-    tensors: Option<&Tensors>,
+    needs: Needs,
 ) -> Result<Built, String> {
     // Before anything else is in the folder: `prepare` marks only a new one.
     let _ = cache::prepare(&cache::root());
     until_nobody_disturbs(
         || cc.life(),
-        || build_once(sources, cc, mode, version, verbose, lto, tensors),
+        || build_once(sources, cc, mode, version, verbose, lto, needs),
     )
 }
 
@@ -256,8 +264,9 @@ fn build_once(
     version: &str,
     verbose: bool,
     lto: bool,
-    tensors: Option<&Tensors>,
+    needs: Needs,
 ) -> Result<Built, String> {
+    let tensors = needs.tensors;
     if cc.kind == CcKind::Msvc {
         return Err(
             "the Microsoft compiler `cl` is not supported yet; use clang, gcc or `zig cc` \
@@ -309,6 +318,12 @@ fn build_once(
         .map(|&(name, text)| (name, runtime_text(name, text)))
         .collect();
     let tensor_files: Vec<(&str, &str)> = tensor_text.iter().map(|(n, t)| (*n, &**t)).collect();
+    let python_text: Vec<_> = PYTHON_FILES
+        .iter()
+        .filter(|(name, _)| needs.python && (tensors.is_some() || *name != "sct_py_tensor.c"))
+        .map(|&(name, text)| (name, runtime_text(name, text)))
+        .collect();
+    let python_files: Vec<(&str, &str)> = python_text.iter().map(|(n, t)| (*n, &**t)).collect();
     // What `scepter tune --evolve` has found on this computer; not for a program that goes to others.
     let kernel_flags = if mode.portable || tensors.is_none() {
         Vec::new()
@@ -326,6 +341,7 @@ fn build_once(
         parts.extend(tensor_files.iter().map(|(_, text)| text.as_bytes()));
         parts.push(kernel_text.as_bytes());
     }
+    parts.extend(python_files.iter().map(|(_, text)| text.as_bytes()));
     parts.extend([
         header.as_bytes(),
         runtime.as_bytes(),
@@ -435,6 +451,18 @@ fn build_once(
             }
         }
     }
+    headers.extend(python_files.iter().filter(|f| f.0.ends_with(".h")));
+    for file in python_files.iter().filter(|f| f.0.ends_with(".c")) {
+        // Nothing in it is worth being optimized together with the program.
+        let own = args.iter().filter(|a| **a != "-flto");
+        jobs.push(Job {
+            file: *file,
+            args: own
+                .map(ToString::to_string)
+                .chain(["-O2".to_string()])
+                .collect(),
+        });
+    }
     let mut objects = compile_all(cc, &cc_id, &jobs, &headers, verbose)?;
     for (name, text) in sources.iter().chain(&headers) {
         fs::write(own.join(name), text)
@@ -494,8 +522,8 @@ fn build_once(
             cmd.arg("-Wl,--stack,67108864");
         } else {
             cmd.arg("-pthread"); // the `par for` thread pool (Windows uses Win32 threads)
-            if gpu {
-                cmd.arg("-ldl"); // the Vulkan driver is loaded at run time
+            if gpu || needs.python {
+                cmd.arg("-ldl"); // the Vulkan driver and Python are loaded at run time
             }
         }
     }

@@ -35,6 +35,8 @@ def load_table() -> dict[str, tuple[list[Type], Type]]:
             continue
         head, ret = (part.strip() for part in line.split("->"))
         name, params = head.split("(", 1)
+        if name.strip().startswith("__py_"):
+            continue  # Python in Scepter is newer than the prototype
         names = [p.strip() for p in params.rstrip(")").split(",") if p.strip()]
         table[name.strip()] = ([PRIMITIVES[p] for p in names], PRIMITIVES[ret])
     return table

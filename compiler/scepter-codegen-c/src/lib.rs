@@ -8,9 +8,11 @@ use std::borrow::Cow;
 
 mod ctypes;
 mod emit;
+mod python;
 mod tensors;
 
 pub use emit::{Helpers, Options, generate};
+pub use python::uses_python;
 pub use tensors::{kernels, uses_device, uses_tensors};
 
 /// The runtime header, included by every generated program.
@@ -76,6 +78,16 @@ pub const DISPATCH_FILE: (&str, &str) = (
 /// The files with kernels: a portable program has them once for each level (`sct_level.h`).
 pub const LEVEL_FILES: &[&str] = &["sct_kernels.c", "sct_quant.c", "kernels.c"];
 
+/// The bridge to Python (`runtime/python/`); the last file only for programs that use tensors too.
+pub const PYTHON_FILES: &[(&str, &str)] = &[
+    ("sct_py.h", include_str!("../../../runtime/python/sct_py.h")),
+    ("sct_py.c", include_str!("../../../runtime/python/sct_py.c")),
+    (
+        "sct_py_tensor.c",
+        include_str!("../../../runtime/python/sct_py_tensor.c"),
+    ),
+];
+
 /// The Vulkan back end, linked into programs that ask for a device (`runtime/gpu/`).
 pub const GPU_FILES: &[(&str, &str)] = &[
     (
@@ -95,7 +107,7 @@ pub const GPU_FILES: &[(&str, &str)] = &[
 pub fn runtime_text(name: &str, embedded: &'static str) -> Cow<'static, str> {
     if cfg!(debug_assertions) {
         let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../runtime");
-        let folders = ["", "tensor/", "gpu/", "third_party/vulkan/"];
+        let folders = ["", "tensor/", "gpu/", "python/", "third_party/vulkan/"];
         let places = folders.map(|f| format!("{root}/{f}{name}"));
         if let Some(text) = places.iter().find_map(|p| std::fs::read_to_string(p).ok()) {
             return Cow::Owned(text);

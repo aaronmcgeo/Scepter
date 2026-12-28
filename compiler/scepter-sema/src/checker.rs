@@ -37,12 +37,13 @@ use scepter_syntax::ast::{
 use scepter_syntax::diagnostics::{CompileError, Diagnostic};
 use scepter_syntax::source::Span;
 
+mod python;
 mod tensors;
 
 use crate::shapes;
 use crate::suggest::suggest;
 use crate::types::{
-    BOOL, Dim, F64, I64, NONE, Prim, STR, Type, primitive_by_name, primitive_names,
+    BOOL, Dim, F64, I64, NONE, PY, Prim, STR, Type, primitive_by_name, primitive_names,
 };
 
 /// How a call expression was resolved (recorded for the lowering).
@@ -81,6 +82,9 @@ pub enum CallKind {
     /// `orb.parameters(model)`, `orb.update(model, grads, opt)` ...: walks the tensors of a model.
     /// `step`: "Struct::step" of the optimizer, for `update`.
     Model { op: &'static str, step: String },
+    /// Something with objects of Python: `call`, `convert` (to the type of the expression), `attempt`, `from_numpy`,
+    /// `from_torch`, `numpy`, `torch`.
+    Python(&'static str),
     /// `grad(f)(...)`.
     Grad {
         func: String,
@@ -168,6 +172,8 @@ pub struct Checked {
     pub names: HashMap<u32, NameKind>,
     /// Tensor expressions whose shape is checked at run time: the shape they must have.
     pub shape_checks: HashMap<u32, Vec<Dim>>,
+    /// Expressions whose value becomes an object of Python, because one is needed there.
+    pub objects: HashSet<u32>,
     /// The record types that `grad` returns: name and fields.
     pub records: Vec<(String, Vec<(String, Type)>)>,
     /// The types of loop variables and of names bound by patterns, by the start of the span they were
@@ -268,7 +274,8 @@ fn is_ordering(op: BinOp) -> bool {
 
 /// The numeric conversions `i8(x)` ... `f64(x)`, `int(x)`, `float(x)`.
 fn is_conversion(name: &str) -> bool {
-    primitive_by_name(name).is_some_and(|p| !matches!(p, Prim::Bool | Prim::Str | Prim::None))
+    primitive_by_name(name)
+        .is_some_and(|p| !matches!(p, Prim::Bool | Prim::Str | Prim::None | Prim::Py))
 }
 
 /// The signature of a dict or set method, if `t` has one called `name`.
@@ -478,6 +485,7 @@ struct Checker<'m> {
     names: HashMap<u32, NameKind>,
     /// Every `par for`, for the race checker (race.rs).
     par_loops: Vec<crate::race::ParLoop<'m>>,
+    objects: HashSet<u32>,
     shape_checks: HashMap<u32, Vec<Dim>>,
     records: Vec<(String, Vec<(String, Type)>)>,
     bound: HashMap<(usize, String), Type>,
@@ -506,6 +514,7 @@ impl<'m> Checker<'m> {
             names: HashMap::new(),
             par_loops: Vec::new(),
             shape_checks: HashMap::new(),
+            objects: HashSet::new(),
             records: Vec::new(),
             bound: HashMap::new(),
             grads: Vec::new(),
@@ -547,7 +556,26 @@ impl<'m> Checker<'m> {
     fn check_races(&mut self) -> Vec<Diagnostic> {
         let loops = std::mem::take(&mut self.par_loops);
         let (funcs, consts) = self.race_inputs();
-        crate::race::check_races(&funcs, &consts, &self.types, &loops)
+        let objects = self.with_objects();
+        crate::race::check_races(&funcs, &consts, &self.types, &objects, &loops)
+    }
+
+    /// The types in a struct or an enum.
+    fn types_inside(&self, name: &str) -> Vec<Type> {
+        let fields = self.structs.get(name).map(|s| s.fields.entries.clone());
+        let fields = fields.into_iter().flatten().map(|(_, t)| t);
+        let variants = self.enums.get(name).map(|e| e.variants.entries.clone());
+        let payloads = variants.into_iter().flatten().flat_map(|(_, p)| p);
+        fields.chain(payloads).collect()
+    }
+
+    /// The structs and enums that can have an object of Python in them.
+    fn with_objects(&self) -> HashSet<String> {
+        let inside = |name: &str| self.types_inside(name);
+        let names = self.structs.keys().into_iter().chain(self.enums.keys());
+        names
+            .filter(|n| Type::Struct(n.clone()).holds_object(&inside))
+            .collect()
     }
 
     /// Every function and method (`Struct.method`), and the names of the constants.
@@ -614,6 +642,7 @@ impl<'m> Checker<'m> {
             attrs: self.attrs,
             names: self.names,
             shape_checks: self.shape_checks,
+            objects: self.objects,
             records: self.records,
             bound: self.bound,
         }
@@ -1253,7 +1282,8 @@ impl<'m> Checker<'m> {
 
     fn check_condition(&mut self, cond: &'m Expr) {
         let t = self.infer(cond, Some(&BOOL));
-        if t != BOOL && !t.is_error() {
+        // An object counts as true or false as it does in Python.
+        if t != BOOL && t != PY && !t.is_error() {
             self.error(
                 "E0408",
                 "condition must be a bool",
@@ -1271,6 +1301,12 @@ impl<'m> Checker<'m> {
         }
         // `xs[i] = v` and `p.x = v`: the target is read as an expression to find its type.
         let target_type = self.infer(target, None);
+        if let ExprKind::Index { obj, .. } | ExprKind::Attribute { obj, .. } = &target.kind
+            && self.types[obj.id as usize] == Some(PY)
+        {
+            self.python_value(value);
+            return;
+        }
         if let ExprKind::Attribute { obj, .. } = &target.kind
             && let ExprKind::Name(n) = &obj.kind
             && self.enums.contains(n)
@@ -1373,7 +1409,11 @@ impl<'m> Checker<'m> {
         if tt.is_error() || vt.is_error() {
             return;
         }
-        if matches!(tt, Type::Tensor { .. }) {
+        if tt == PY {
+            self.python_binary([(target, &tt), (value, &vt)]);
+            return;
+        }
+        if matches!(tt, Type::Tensor { .. }) && vt != PY {
             let result = self.tensor_binary(value, op, &tt, &vt);
             if !result.is_error() && shapes::compatible(&result, &tt) == shapes::Fit::No {
                 self.mismatch(value.span, &tt, &result);
@@ -1445,6 +1485,7 @@ impl<'m> Checker<'m> {
             match t {
                 Type::List(elem) | Type::Set(elem) | Type::Dict(elem, _) => *elem,
                 Type::Error => Type::Error,
+                PY => PY,
                 other => self.error(
                     "E0407",
                     format!("cannot loop over a value of type {other}"),
@@ -1729,6 +1770,14 @@ impl<'m> Checker<'m> {
 
     /// The type of `e`, also stored in the type table. `expected` is only a hint.
     fn infer(&mut self, e: &'m Expr, expected: Option<&Type>) -> Type {
+        if expected == Some(&PY) && matches!(e.kind, ExprKind::List(_)) {
+            // A list for Python may have anything in it.
+            return if self.python_value(e) {
+                PY
+            } else {
+                Type::Error
+            };
+        }
         let t = match &e.kind {
             ExprKind::Int { value, suffix } => self.infer_int(e, *value, suffix, expected, false),
             ExprKind::Float { suffix, .. } => infer_float(suffix, expected),
@@ -1737,6 +1786,20 @@ impl<'m> Checker<'m> {
             ExprKind::None => NONE,
             ExprKind::Name(_) => self.infer_name(e, expected),
             ExprKind::List(items) => self.infer_list(e, items, expected),
+            ExprKind::Tuple(_) | ExprKind::Slice(_) => {
+                let what = if matches!(e.kind, ExprKind::Slice(_)) {
+                    "a slice"
+                } else {
+                    "more than one index"
+                };
+                self.error(
+                    "E0209",
+                    format!("{what} works only with objects of Python"),
+                    e.span,
+                    "",
+                    "for a list, copy the items in a loop; for a text there is `std.string.slice`",
+                )
+            }
             ExprKind::Unary { op, operand } => self.infer_unary(*op, operand, expected),
             ExprKind::Binary { op, left, right } => {
                 self.infer_binary(e, *op, left, right, expected)
@@ -1909,6 +1972,9 @@ impl<'m> Checker<'m> {
         let hint = expected.filter(|t| t.is_numeric());
         if op == UnOp::Not {
             let t = self.infer(operand, Some(&BOOL));
+            if t == PY {
+                return BOOL;
+            }
             if t != BOOL && !t.is_error() {
                 return self.error(
                     "E0408",
@@ -1931,7 +1997,7 @@ impl<'m> Checker<'m> {
         if t.is_error() {
             return Type::Error;
         }
-        if op == UnOp::Neg && matches!(t, Type::Tensor { .. }) {
+        if t == PY || op == UnOp::Neg && matches!(t, Type::Tensor { .. }) {
             return t;
         }
         if op == UnOp::Neg {
@@ -1988,7 +2054,7 @@ impl<'m> Checker<'m> {
         if matches!(op, BinOp::And | BinOp::Or) {
             for side in [left, right] {
                 let t = self.infer(side, Some(&BOOL));
-                if t != BOOL && !t.is_error() {
+                if t != BOOL && t != PY && !t.is_error() {
                     self.error(
                         "E0408",
                         format!("`{}` needs bool operands", op.symbol()),
@@ -2009,6 +2075,9 @@ impl<'m> Checker<'m> {
         let (lt, rt) = self.operand_types(left, right, hint);
         if lt.is_error() || rt.is_error() {
             return Type::Error;
+        }
+        if lt == PY || rt == PY {
+            return self.python_binary([(left, &lt), (right, &rt)]);
         }
         if matches!(lt, Type::Tensor { .. }) || matches!(rt, Type::Tensor { .. }) {
             return self.tensor_binary(e, op, &lt, &rt);
@@ -2213,6 +2282,11 @@ impl<'m> Checker<'m> {
             return Type::Error;
         }
         if tt != ot {
+            if ot == PY && self.accept(then, &tt, &ot)
+                || tt == PY && self.accept(otherwise, &ot, &tt)
+            {
+                return PY;
+            }
             if let (Type::Tensor { dtype: a, dims: x }, Type::Tensor { dtype: b, dims: y }) =
                 (&tt, &ot)
                 && a == b
@@ -2243,6 +2317,10 @@ impl<'m> Checker<'m> {
                 return Type::Error;
             }
             return val;
+        }
+        if ot == PY {
+            self.python_value(index);
+            return PY;
         }
         let it = self.infer(index, None);
         if ot.is_error() || it.is_error() {
@@ -2339,8 +2417,8 @@ impl<'m> Checker<'m> {
             return Type::Enum(en.name.clone());
         }
         let ot = self.infer(obj, None);
-        if ot.is_error() {
-            return Type::Error;
+        if ot.is_error() || ot == PY {
+            return ot;
         }
         if let Type::Struct(sname) = &ot
             && let Some((_, fields)) = self.records.iter().find(|(n, _)| n == sname)
@@ -2413,6 +2491,9 @@ impl<'m> Checker<'m> {
         let ExprKind::Call { func, args } = &e.kind else {
             return Type::Error;
         };
+        if let Some(t) = self.python_function(e, func, args, expected) {
+            return t;
+        }
         if let ExprKind::Name(name) = &func.kind
             && self.lookup_var(name).is_none()
         {
@@ -2465,6 +2546,9 @@ impl<'m> Checker<'m> {
             if t.is_error() {
                 return Type::Error;
             }
+            if t == PY {
+                return self.python_call(e, func, args);
+            }
             self.infer_args(args);
             return self.error(
                 "E0409",
@@ -2481,6 +2565,9 @@ impl<'m> Checker<'m> {
         if ft.is_error() {
             self.infer_args(args);
             return Type::Error;
+        }
+        if ft == PY {
+            return self.python_call(e, func, args);
         }
         if matches!(ft, Type::Grad { .. }) {
             return self.call_grad(e, args, &ft);
@@ -2720,6 +2807,9 @@ impl<'m> Checker<'m> {
             self.infer_args(args);
             return Type::Error;
         }
+        if ot == PY {
+            return self.python_call(e, func, args);
+        }
         if let Type::Struct(sname) = &ot {
             let Some(info) = self.structs.get(sname).cloned() else {
                 return Type::Error;
@@ -2753,6 +2843,9 @@ impl<'m> Checker<'m> {
             );
         }
         if matches!(ot, Type::Tensor { .. }) {
+            if let Some(t) = self.tensor_to_python(e, name, &ot, args) {
+                return t;
+            }
             if shapes::is_method(name) {
                 return self.tensor_call(e, name, Some((obj, ot)), args);
             }
@@ -2894,7 +2987,10 @@ impl<'m> Checker<'m> {
                 if t.is_error() {
                     return Type::Error;
                 }
-                if !matches!(t, Type::List(_) | Type::Dict(..) | Type::Set(_)) && t != STR {
+                if !matches!(t, Type::List(_) | Type::Dict(..) | Type::Set(_))
+                    && t != STR
+                    && t != PY
+                {
                     return self.error(
                         "E0401",
                         format!("`len` needs a list, dict, set or str, found {t}"),
@@ -2953,7 +3049,7 @@ impl<'m> Checker<'m> {
                 if t.is_error() {
                     return target;
                 }
-                if !t.is_numeric() {
+                if !t.is_numeric() && t != PY {
                     self.error(
                         "E0401",
                         format!("cannot convert a {t} to {name}"),
@@ -3061,6 +3157,9 @@ fn leaves(stmts: &[Stmt]) -> bool {
 }
 
 fn conversion_help(expected: &Type, found: &Type) -> String {
+    if *found == PY {
+        return python::conversion_from_python(expected);
+    }
     if expected.is_numeric() && found.is_numeric() {
         return format!("convert explicitly, for example `{expected}(x)`");
     }

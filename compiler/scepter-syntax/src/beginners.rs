@@ -46,6 +46,90 @@ struct Place {
 
 const NUMPY: &str = "Scepter has tensors of its own: `import orb` (docs/orb)";
 
+/// Modules of Python that programs begin with. What Scepter has itself is not here.
+pub const OF_PYTHON: [&str; 46] = [
+    "PIL",
+    "argparse",
+    "asyncio",
+    "bs4",
+    "collections",
+    "csv",
+    "cv2",
+    "dataclasses",
+    "datetime",
+    "decimal",
+    "flask",
+    "functools",
+    "glob",
+    "hashlib",
+    "http",
+    "itertools",
+    "jax",
+    "json",
+    "logging",
+    "matplotlib",
+    "numpy",
+    "openai",
+    "pandas",
+    "pickle",
+    "plotly",
+    "pygame",
+    "re",
+    "requests",
+    "scipy",
+    "seaborn",
+    "shutil",
+    "sklearn",
+    "socket",
+    "sqlite3",
+    "statistics",
+    "subprocess",
+    "sympy",
+    "tensorflow",
+    "threading",
+    "tkinter",
+    "tokenizers",
+    "torch",
+    "tqdm",
+    "transformers",
+    "urllib",
+    "uuid",
+];
+
+/// The same import, from Python: `import a.b as c` is `from python.a import b as c`.
+fn from_python(line: &str) -> String {
+    let line = line.split('#').next().unwrap_or("").trim();
+    let fixed = match line.strip_prefix("import ") {
+        Some(rest) => {
+            let (path, other) = rest.split_once(" as ").unwrap_or((rest, ""));
+            let (path, other) = (path.trim(), other.trim());
+            let (folder, name) = path
+                .rsplit_once('.')
+                .map_or((String::new(), path), |(f, n)| (format!(".{f}"), n));
+            let other = if other.is_empty() || other == name {
+                String::new()
+            } else {
+                format!(" as {other}")
+            };
+            format!("from python{folder} import {name}{other}")
+        }
+        None => line.replacen("from ", "from python.", 1),
+    };
+    let module = fixed
+        .trim_start_matches("from python")
+        .trim_start_matches('.')
+        .trim_start_matches(" import ");
+    let orb = ["numpy", "torch", "tensorflow", "jax"]
+        .iter()
+        .any(|m| module.starts_with(m));
+    let more = if orb {
+        "; for tensors of Scepter: `import orb`"
+    } else {
+        ""
+    };
+    format!("it is a module of Python: `{fixed}`{more}")
+}
+
 fn help(d: &Diagnostic, p: &Place) -> Option<String> {
     let fixed = match d.code {
         "E0106" => character(p),
@@ -68,7 +152,7 @@ fn help(d: &Diagnostic, p: &Place) -> Option<String> {
             "dict" => "say what is in it, for example `dict[str, i64]`",
             _ => "",
         },
-        "E0306" => return module(d),
+        "E0306" => return module(d, p),
         "E0401" => return types(d, p),
         "E0402" if p.word.starts_with("end") && d.title.contains("`print`") => {
             "`write(\"a\")` prints without a new line: `from std.io import write`"
@@ -157,8 +241,8 @@ fn reserved(p: &Place) -> Option<String> {
             let name = last_name(&p.before);
             if p.line.starts_with("import ") {
                 return Some(match name.split('.').next().unwrap_or("") {
-                    "numpy" | "torch" | "tensorflow" | "jax" => NUMPY.to_string(),
-                    _ => format!("write `import {name}`, and use the whole name"),
+                    "std" | "orb" => format!("write `import {name}`, and use the whole name"),
+                    _ => from_python(&p.line),
                 });
             }
             if p.line.contains("open(") {
@@ -288,11 +372,11 @@ fn name(d: &Diagnostic, p: &Place) -> Option<String> {
 const NOTHING: &str = "a value that can be missing is an `Option`: `x: Option[i64] = Nothing`";
 const RANDOM: &str = "`rng(1).between(1, 6)` is a random number: `from std.random import rng`";
 
-fn module(d: &Diagnostic) -> Option<String> {
+fn module(d: &Diagnostic, p: &Place) -> Option<String> {
     let module = d.title.strip_prefix("module `")?.split(['`', '.']).next()?;
     let fixed = match module {
         "random" => RANDOM,
-        "numpy" | "torch" | "tensorflow" | "jax" => NUMPY,
+        m if OF_PYTHON.contains(&m) => return Some(from_python(&p.line)),
         "sys" => "`args` and `exit` are in `std.env`: `from std.env import args`",
         "os" | "io" | "pathlib" => "files are in `std.fs`: `from std.fs import read_text`",
         "math" | "string" | "time" | "env" | "fs" | "fmt" => {

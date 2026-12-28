@@ -196,6 +196,7 @@ fn quiet_funcs(program: &Program) -> Vec<bool> {
                 Inst::MapSet { .. }
                 | Inst::StrAppend { .. }
                 | Inst::TensorUpdate { .. }
+                | Inst::Py { .. } // may call the program back
                 | Inst::NewMap { .. } => false,
                 Inst::ListCopy { .. } => false,
                 Inst::Builtin {
@@ -565,6 +566,7 @@ fn may_free(inst: &Inst, f: &Func, heap: &[bool], quiet: &[bool]) -> bool {
         Inst::ListMethod { .. }
         | Inst::MapSet { .. }
         | Inst::MapMethod { .. }
+        | Inst::Py { .. }
         | Inst::StoreGlobal { .. } => true,
         _ => false,
     }

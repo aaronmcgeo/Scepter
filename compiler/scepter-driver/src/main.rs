@@ -659,6 +659,7 @@ fn run(opts: &Options) -> u8 {
         kernels: scepter_codegen_c::kernels(&program),
         gpu: scepter_codegen_c::uses_device(&program),
     });
+    let python = scepter_codegen_c::uses_python(&program);
     if opts.built_in.is_none() {
         clean::notice(std::path::Path::new(&opts.file));
     }
@@ -670,7 +671,10 @@ fn run(opts: &Options) -> u8 {
             VERSION,
             opts.verbose,
             lto,
-            tensors.as_ref(),
+            build::Needs {
+                tensors: tensors.as_ref(),
+                python,
+            },
         );
         if let Ok(b) = &made
             && opts.built_in.is_none()
@@ -724,6 +728,18 @@ fn run_program(opts: &Options, built: &build::Built) -> Result<i32, String> {
     program.args(&opts.program_args);
     if opts.gpu_report {
         program.env("SCEPTER_GPU_REPORT", "1");
+    }
+    // Modules of Python next to the program are found, as when Python runs a file.
+    let folder = std::path::Path::new(&opts.file).parent();
+    if let Some(folder) = folder.and_then(|f| {
+        std::path::absolute(if f.as_os_str().is_empty() {
+            std::path::Path::new(".")
+        } else {
+            f
+        })
+        .ok()
+    }) {
+        program.env("SCEPTER_SOURCE_DIR", folder);
     }
     if opts.verbose {
         program.env("SCEPTER_VERBOSE", "1");

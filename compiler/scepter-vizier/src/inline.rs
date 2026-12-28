@@ -94,6 +94,7 @@ pub(crate) fn map_locals(inst: &mut Inst, f: &mut dyn FnMut(&mut LocalId)) {
             f(list);
         }
         Inst::Intrinsic { dst, args, .. }
+        | Inst::Py { dst, args, .. }
         | Inst::TensorUpdate { dst, args, .. }
         | Inst::NewStruct {
             dst, fields: args, ..

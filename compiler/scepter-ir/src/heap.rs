@@ -28,7 +28,7 @@ pub fn needs_rc(ty: &Type, program: &Program) -> bool {
 
 fn needs(ty: &Type, program: &Program, visiting: &mut HashSet<String>) -> bool {
     match ty {
-        Type::Prim(Prim::Str)
+        Type::Prim(Prim::Str | Prim::Py)
         | Type::List(_)
         | Type::Dict(..)
         | Type::Set(_)

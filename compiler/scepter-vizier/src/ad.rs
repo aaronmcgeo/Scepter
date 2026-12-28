@@ -568,6 +568,10 @@ impl<'p> Ad<'p> {
                     let what = format!("the list method `{method}`");
                     return no_derivative(&what, *loc, "`append` and `pop` have one");
                 }
+                Inst::Py { loc, .. } => {
+                    let help = "use Python before, and give the function tensors";
+                    return no_derivative("an object of Python", *loc, help);
+                }
                 Inst::Intrinsic { name, .. } if !rules::INTRINSICS.contains(&name.as_str()) => {
                     return no_derivative(&format!("`{}`", name.trim_start_matches('_')), at, "");
                 }

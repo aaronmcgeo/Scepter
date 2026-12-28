@@ -101,10 +101,21 @@ pub fn complete(ws: &Workspace, a: &Rc<Analysis>, offset: usize) -> Vec<Completi
         ["from"] => {
             // A package has no file of its own, but modules can be imported from it.
             let std = item("std", CompletionItemKind::MODULE, 0, Default::default());
-            return modules(ws, a, "").into_iter().chain([std]).collect();
+            let python = item("python", CompletionItemKind::MODULE, 1, Default::default());
+            return modules(ws, a, "")
+                .into_iter()
+                .chain([std, python])
+                .collect();
         }
         ["import", ..] => return modules(ws, a, words.get(1).unwrap_or(&"")),
         ["from", path] if c.dot.is_some() => return modules(ws, a, path),
+        ["from", "python", "import", ..] => {
+            // Which ones this Python has is not known here.
+            let known = scepter_syntax::beginners::OF_PYTHON.iter();
+            return known
+                .map(|m| item(m, CompletionItemKind::MODULE, 0, Default::default()))
+                .collect();
+        }
         ["from", path, "import", ..] => return exports(ws, a, &c, path),
         ["case"] if c.dot.is_none() => return cases(a, &c),
         ["def" | "struct" | "model" | "enum" | "for"] | ["par", "for"] => return Vec::new(),
