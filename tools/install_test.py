@@ -128,6 +128,14 @@ def short_name(folder: Path) -> str:
     return text.value if done else str(folder)
 
 
+def entries() -> int:
+    """How often the folder is in PATH, under whatever name."""
+    ends = (
+        x.rstrip("\\").lower().endswith(r"\programs\scepter\bin") for x in user_path().split(";")
+    )
+    return sum(ends)
+
+
 def in_apps() -> bool:
     import winreg
 
@@ -293,7 +301,7 @@ def test(c: Computer, version: str, archive: Path, zig: Path, settings: bool) ->
     check("the doctor finds a compiler", states["compiler"] == "good", doctor)
 
     if settings and WINDOWS:
-        check("it is on PATH", str(c.dir / "bin").lower() in user_path().lower(), user_path())
+        check("it is on PATH", entries() == 1, user_path())
         check("the rest of PATH is as before", user_path().startswith(before), user_path())
         check("it is in Settings > Apps", in_apps())
     elif settings:
@@ -311,7 +319,7 @@ def test(c: Computer, version: str, archive: Path, zig: Path, settings: bool) ->
     check("an update while the language server runs", server.poll() is None)
     c.scepter("run", work / "hello.scep")
     if settings and WINDOWS:
-        check("PATH has it once", user_path().lower().count(str(c.dir / "bin").lower()) == 1)
+        check("PATH has it once", entries() == 1, user_path())
     if WINDOWS:
         # Its file cannot be deleted now, and half an uninstallation would be worse than none.
         have = files_in(c.dir)
@@ -354,7 +362,10 @@ def test(c: Computer, version: str, archive: Path, zig: Path, settings: bool) ->
         check(f"{file.name} is as before", text.strip() == "export MINE=1", text)
     ours = ("programs", "temp")
     left = [
-        p for p in c.home.rglob("*") if p.is_file() and p.relative_to(c.home).parts[0] not in ours
+        # In this order: some programs of a Mac may not even be looked at.
+        p
+        for p in c.home.rglob("*")
+        if p.relative_to(c.home).parts[0] not in ours and p.is_file()
     ]
     # The start files were made by us if they were not there, and are empty now.
     left = [p for p in left if p.read_text(errors="replace").strip()]

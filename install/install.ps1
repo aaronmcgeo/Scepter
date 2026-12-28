@@ -78,12 +78,13 @@
         }
     }
 
-    function Add-ToPath([string]$folder) {
+    # `$names`: the same folder as older installations have written it.
+    function Add-ToPath([string]$folder, [string[]]$names) {
         $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
         # Not expanded: what somebody wrote as %USERPROFILE% stays like that.
         $path = [string]$key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
         $all = @($path -split ';' | Where-Object { $_ })
-        if (@($all | Where-Object { $_.TrimEnd('\') -ieq $folder }).Count -eq 0) {
+        if (@($all | Where-Object { $_.TrimEnd('\') -in (@($names) + $folder) }).Count -eq 0) {
             $key.SetValue('Path', ((@($all) + $folder) -join ';'), [Microsoft.Win32.RegistryValueKind]::ExpandString)
             # Windows tells other programs about it only when somebody sets a variable like this.
             [Environment]::SetEnvironmentVariable('SCEPTER_INSTALLING', $null, 'User')
@@ -174,7 +175,7 @@
         $note = Join-Path $Dir 'path.txt'
         $known = @(if (Test-Path -LiteralPath $note) { Get-Content -LiteralPath $note -Encoding UTF8 })
         Set-Content -LiteralPath $note -Value @($known + $Dir | Where-Object { $_ } | Select-Object -Unique) -Encoding UTF8
-        Add-ToPath $bin
+        Add-ToPath $bin @($known | Where-Object { $_ } | ForEach-Object { $_.TrimEnd('\') + '\bin' })
         Add-ToApps $Dir ($said -replace '^scepter ', '')
     }
 
