@@ -26,8 +26,11 @@ mod cc;
 mod clean;
 mod doctor;
 mod evolve;
+mod explain;
 mod format;
 mod migrate;
+mod resource;
+mod start;
 mod toolchain;
 
 use std::fs;
@@ -35,7 +38,9 @@ use std::path::PathBuf;
 use std::process::{Command, ExitCode};
 
 use scepter_codegen_c::{Options as CodegenOptions, RUNTIME_C, RUNTIME_H, generate, runtime_text};
+use scepter_sema::suggest::suggest;
 use scepter_syntax::ast::walk_exprs;
+use scepter_syntax::beginners;
 use scepter_syntax::diagnostics::{Diagnostic, render_all};
 use scepter_syntax::dump::{dump_ast, dump_tokens};
 use scepter_syntax::lexer::lex;
@@ -60,6 +65,9 @@ const MODEL_INFO: (&str, &str) = (
 /// `scepter tune`.
 const TUNE: (&str, &str) = ("tune.scep", include_str!("tune.scep"));
 
+/// The commands that take one file.
+const COMMANDS: [&str; 6] = ["run", "build", "check", "emit-c", "emit-llvm", "model-info"];
+
 const EXIT_OK: u8 = 0;
 const EXIT_USAGE: u8 = 2;
 const EXIT_COMPILE_ERROR: u8 = 65;
@@ -67,6 +75,18 @@ const EXIT_INTERNAL: u8 = 101;
 
 /// Stack size of the compiler thread.
 const STACK_BYTES: usize = 256 * 1024 * 1024;
+
+/// For somebody who types `scepter` to see what happens.
+const WELCOME: &str =
+    "Scepter, a compiled language with the syntax of Python, for AI on small computers.
+
+    scepter run hello.scep      build a program and start it
+    scepter check hello.scep    only look for mistakes
+    scepter build hello.scep    make a program that can be given away
+    scepter doctor              is everything there that Scepter needs?
+    scepter --help              everything else
+
+Learn it: https://github.com/aaronmcgeo/Scepter";
 
 const USAGE: &str =
     "usage: scepter <run|build|check|emit-c|emit-llvm> \"<file.scep>\" [options] [-- program arguments]
@@ -76,6 +96,7 @@ const USAGE: &str =
        scepter cache info
        scepter toolchain install [--archive <file> | --if-needed | --again]
        scepter doctor [--json]
+       scepter explain <code, for example E0401>
        scepter lsp
        scepter model-info <model.gguf or model.safetensors>
        scepter tune [--evolve matmul [--seconds N]]
@@ -291,7 +312,18 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
         return Ok(opts);
     }
     let [command, file] = positional.as_slice() else {
-        return Err("expected a command and a file".to_string());
+        return Err(match positional.as_slice() {
+            [file] if file.ends_with(".scep") => {
+                format!("say what to do with it: `scepter run {file}`")
+            }
+            [c] if COMMANDS.contains(&c.as_str()) => {
+                format!("`{c}` needs a file: `scepter {c} hello.scep`")
+            }
+            [_, file, more, ..] => format!(
+                "one file at a time, and `{more}` is too much. For the program itself: `scepter run {file} -- {more}`"
+            ),
+            _ => "expected a command and a file: `scepter run hello.scep`".to_string(),
+        });
     };
     opts.command = command.clone();
     opts.file = file.clone();
@@ -301,8 +333,7 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
 /// Read a source file the way the prototype does: UTF-8, with `\r\n` and `\r` turned into `\n`,
 /// and forward slashes in the displayed name so messages look the same on every platform.
 fn read_source(path: &str) -> Result<Source, String> {
-    let bytes = fs::read(path).map_err(|e| format!("cannot read {path}: {e}"))?;
-    let text = String::from_utf8(bytes).map_err(|_| format!("cannot read {path}: not UTF-8"))?;
+    let text = start::read_text(path)?;
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
     Ok(Source::new(&path.replace('\\', "/"), &text))
 }
@@ -313,9 +344,19 @@ fn main() -> ExitCode {
         println!("scepter {VERSION}");
         return ExitCode::from(EXIT_OK);
     }
-    if matches!(args.first().map(String::as_str), Some("--help" | "-h")) {
+    if args.is_empty() {
+        println!("{WELCOME}");
+        return ExitCode::from(EXIT_USAGE);
+    }
+    if matches!(
+        args.first().map(String::as_str),
+        Some("--help" | "-h" | "help")
+    ) {
         println!("{USAGE}");
         return ExitCode::from(EXIT_OK);
+    }
+    if args.first().is_some_and(|a| a == "explain") {
+        return ExitCode::from(explain::run(&args[1..]));
     }
     if args.first().is_some_and(|a| a == "doctor") {
         return match &args[1..] {
@@ -347,7 +388,7 @@ fn main() -> ExitCode {
             o
         }
         Err(msg) => {
-            eprintln!("error: {msg}\n{USAGE}");
+            eprintln!("error: {msg}\n  = help: `scepter --help` lists all commands and options");
             return ExitCode::from(EXIT_USAGE);
         }
     };
@@ -395,7 +436,15 @@ fn run(opts: &Options) -> u8 {
         opts.command.as_str(),
         "run" | "build" | "check" | "emit-c" | "emit-llvm"
     ) {
-        eprintln!("error: unknown command `{}`\n{USAGE}", opts.command);
+        let known = COMMANDS.iter().map(|c| c.to_string()).collect::<Vec<_>>();
+        let help = match suggest(&opts.command, &known) {
+            Some(near) => format!("did you mean `{near}`?"),
+            None => "`scepter --help` lists all commands and options".to_string(),
+        };
+        eprintln!(
+            "error: unknown command `{}`\n  = help: {help}",
+            opts.command
+        );
         return EXIT_USAGE;
     }
     let read = match opts.built_in {
@@ -643,7 +692,10 @@ fn run(opts: &Options) -> u8 {
         let done = if opts.command == "build" {
             finish_build(opts, &built, &c_source)
         } else {
-            run_program(opts, &built)
+            run_program(opts, &built).map(|code| {
+                // Windows has larger ones than a byte, and they must not become 0.
+                u8::try_from(code).unwrap_or_else(|_| std::process::exit(code))
+            })
         };
         match done {
             Ok(code) => return code,
@@ -657,7 +709,7 @@ fn run(opts: &Options) -> u8 {
 }
 
 /// `scepter run`: start the program and wait for it. Err: it did not start.
-fn run_program(opts: &Options, built: &build::Built) -> Result<u8, String> {
+fn run_program(opts: &Options, built: &build::Built) -> Result<i32, String> {
     // For tests on processors that are not there: what starts the program, for example Intel's emulator.
     let with = std::env::var("SCEPTER_RUN_WITH").unwrap_or_default();
     let mut words = with.split_whitespace();
@@ -678,8 +730,8 @@ fn run_program(opts: &Options, built: &build::Built) -> Result<u8, String> {
     }
     let status = program
         .status()
-        .map_err(|e| format!("cannot run {}: {e}", built.exe.display()))?;
-    Ok(status.code().map_or(EXIT_INTERNAL, |c| c as u8))
+        .map_err(|e| start::cannot_start(&built.exe, &e))?;
+    Ok(start::ended(status))
 }
 
 /// `scepter build`: put the executable where the user asked, and the C beside it if asked.
@@ -712,7 +764,7 @@ fn finish_build(opts: &Options, built: &build::Built, c_source: &str) -> Result<
             PathBuf::from(format!("{stem}{}", exe_suffix()))
         }
     };
-    fs::copy(&built.exe, &out).map_err(|e| format!("cannot write {}: {e}", out.display()))?;
+    fs::copy(&built.exe, &out).map_err(|e| start::cannot_copy(&built.exe, &out, &e))?;
     if opts.keep_c {
         let c_path = out.with_extension("c");
         let dir = c_path.parent().map(PathBuf::from).unwrap_or_default();
@@ -750,7 +802,11 @@ fn internal_error(what: &str, problems: &[String]) -> u8 {
 }
 
 fn compile_errors(diagnostics: &[Diagnostic], smap: &SourceMap) -> u8 {
-    eprint!("{}", smap.render_all(diagnostics));
+    eprint!(
+        "{}",
+        smap.render_all(&beginners::improve_all(diagnostics, smap))
+    );
+    explain::offer(diagnostics);
     EXIT_COMPILE_ERROR
 }
 
@@ -763,12 +819,14 @@ fn read_module(path: &[String], main_name: &str) -> Result<(String, String), Str
             .map(|text| (shown.clone(), text.to_string()))
             .ok_or(shown);
     }
-    match fs::read(&shown)
-        .ok()
-        .and_then(|b| String::from_utf8(b).ok())
-    {
-        Some(text) => Ok((shown, text)),
-        None => {
+    match start::read_text(&shown) {
+        Ok(text) => Ok((shown, text)),
+        // It is there: then say why it is of no use.
+        Err(why) if std::path::Path::new(&shown).is_file() => {
+            let why = why.lines().next().unwrap_or("").to_string();
+            Err(format!("{shown} that is good ({why})"))
+        }
+        Err(_) => {
             let there = |name: &str| std::path::Path::new(name).is_file();
             let gone = !there(&shown);
             Err(missing(shown, |old| gone && there(old)))
@@ -777,6 +835,11 @@ fn read_module(path: &[String], main_name: &str) -> Result<(String, String), Str
 }
 
 pub(crate) fn compile_error(diagnostics: &[Diagnostic], source: &Source) -> u8 {
-    eprint!("{}", render_all(diagnostics, source));
+    let better: Vec<_> = diagnostics
+        .iter()
+        .map(|d| beginners::improve(d, source))
+        .collect();
+    eprint!("{}", render_all(&better, source));
+    explain::offer(diagnostics);
     EXIT_COMPILE_ERROR
 }

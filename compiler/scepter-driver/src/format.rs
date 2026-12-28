@@ -8,7 +8,7 @@ use scepter_syntax::fmt::{FmtError, format};
 use scepter_syntax::modules::old_extension_error;
 use scepter_syntax::source::Source;
 
-use crate::{EXIT_COMPILE_ERROR, EXIT_INTERNAL, EXIT_OK, EXIT_USAGE, compile_error};
+use crate::{EXIT_COMPILE_ERROR, EXIT_INTERNAL, EXIT_OK, EXIT_USAGE, compile_error, start};
 
 /// `--check`: at least one file is not formatted.
 const EXIT_WOULD_CHANGE: u8 = 1;
@@ -69,19 +69,19 @@ fn one(path: &Path, check: bool) -> Result<bool, u8> {
         eprintln!("{error}");
         return Err(EXIT_COMPILE_ERROR);
     }
-    let mut bytes = Vec::new();
-    let read = if stdin {
-        io::stdin().read_to_end(&mut bytes).map(|_| ())
-    } else {
-        fs::read(path).map(|b| bytes = b)
-    };
     let fail = |code: u8, what: String| {
         eprintln!("error: {what}");
         code
     };
-    read.map_err(|e| fail(EXIT_USAGE, format!("cannot read {name}: {e}")))?;
-    let old = String::from_utf8(bytes)
-        .map_err(|_| fail(EXIT_USAGE, format!("cannot read {name}: not UTF-8")))?;
+    let read = if stdin {
+        let mut text = String::new();
+        let done = io::stdin().read_to_string(&mut text);
+        done.map(|_| text)
+            .map_err(|e| format!("cannot read {name}: {e}"))
+    } else {
+        start::read_text(&name)
+    };
+    let old = read.map_err(|what| fail(EXIT_USAGE, what))?;
     let source = Source::new(&name, &old.replace("\r\n", "\n").replace('\r', "\n"));
     let mut new = match format(&source) {
         Ok(text) => text,

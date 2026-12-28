@@ -17,6 +17,7 @@ use scepter_codegen_c::{
 use crate::cache;
 use crate::cc::{CCompiler, CcKind};
 use crate::evolve;
+use crate::resource;
 
 /// How the program is compiled by the C compiler.
 #[derive(Clone, Debug, Default)]
@@ -434,7 +435,7 @@ fn build_once(
             }
         }
     }
-    let objects = compile_all(cc, &cc_id, &jobs, &headers, verbose)?;
+    let mut objects = compile_all(cc, &cc_id, &jobs, &headers, verbose)?;
     for (name, text) in sources.iter().chain(&headers) {
         fs::write(own.join(name), text)
             .map_err(|e| gone(&own, format!("cannot write {name}: {e}")))?;
@@ -459,10 +460,26 @@ fn build_once(
     for (name, _) in sources {
         cmd.arg(own.join(name));
     }
-    cmd.args(&objects);
-    cmd.arg("-o").arg(&own_exe);
     // Link flags depend on what the C compiler targets, not on the system the compiler runs on.
     let target = cc.target();
+    if target.contains("mingw") || target.contains("windows-gnu") || cc.link_set().is_some() {
+        let texts = [
+            ("FileDescription", "A program made with Scepter"),
+            ("ProductName", "Scepter program"),
+            ("ProductVersion", version),
+            ("FileVersion", version), // PowerShell shows nothing without this one
+        ];
+        let arch = target.split('-').next().unwrap_or("");
+        let about = own.join("about.o");
+        // Without it the program works too.
+        if let Some(bytes) = resource::object(arch, version, &texts)
+            && fs::write(&about, bytes).is_ok()
+        {
+            objects.push(about);
+        }
+    }
+    cmd.args(&objects);
+    cmd.arg("-o").arg(&own_exe);
     if target.contains("msvc") {
         // clang for the Microsoft toolchain: the math library is part of the C runtime, and the
         // linker (lld-link) takes `/STACK:` for a bigger stack (the debug build allows 2,500 calls).
@@ -507,6 +524,11 @@ fn build_once(
             own.join(sources.first().map_or("prog.c", |s| s.0))
                 .display()
         ));
+    }
+    if !own_exe.is_file() && own.is_dir() {
+        // The C compiler was content, so somebody else has taken it away.
+        let gone = std::io::Error::from(std::io::ErrorKind::NotFound);
+        return Err(crate::start::cannot_start(&own_exe, &gone));
     }
     // The sources go with it, for whoever looks for a mistake. The program is the last one.
     for f in fs::read_dir(&own).into_iter().flatten().flatten() {

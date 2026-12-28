@@ -3,9 +3,9 @@
 use std::rc::Rc;
 
 use lsp_types::{
-    DiagnosticRelatedInformation, DiagnosticSeverity, DocumentHighlight, DocumentHighlightKind,
-    DocumentSymbol, Hover, HoverContents, Location, MarkupContent, MarkupKind, NumberOrString,
-    Position, Range, SymbolInformation, SymbolKind, TextEdit,
+    CodeDescription, DiagnosticRelatedInformation, DiagnosticSeverity, DocumentHighlight,
+    DocumentHighlightKind, DocumentSymbol, Hover, HoverContents, Location, MarkupContent,
+    MarkupKind, NumberOrString, Position, Range, SymbolInformation, SymbolKind, TextEdit,
 };
 use scepter_sema::Type;
 use scepter_syntax::ast::{FuncDef, Item};
@@ -30,8 +30,8 @@ pub fn diagnostic(p: &Problem, a: &Analysis) -> lsp_types::Diagnostic {
     if !d.label.is_empty() {
         message.push_str(&format!(": {}", d.label));
     }
-    if !d.help.is_empty() {
-        message.push_str(&format!("\nhelp: {}", d.help));
+    if !p.help.is_empty() {
+        message.push_str(&format!("\nhelp: {}", p.help));
     }
     let mut range = p.range;
     if range.end <= range.start {
@@ -41,11 +41,27 @@ pub fn diagnostic(p: &Problem, a: &Analysis) -> lsp_types::Diagnostic {
         range,
         severity: Some(DiagnosticSeverity::ERROR),
         code: Some(NumberOrString::String(d.code.to_string())),
+        // The code is a link in the editor.
+        code_description: page_of(d.code),
         source: Some("scepter".to_string()),
         message,
         related_information: related(p, a),
         ..Default::default()
     }
+}
+
+/// The part of docs/errors.md about a code. The end of the address is made by GitHub from the title: `### E0401: mismatched types`.
+fn page_of(code: &str) -> Option<CodeDescription> {
+    const TEXT: &str = include_str!("../../../docs/errors.md");
+    let start = TEXT.find(&format!("\n### {code}: "))? + "\n### ".len();
+    let title = TEXT[start..].lines().next()?.to_lowercase();
+    let kept = title
+        .chars()
+        .filter(|c| c.is_alphanumeric() || " -_".contains(*c));
+    let part: String = kept.map(|c| if c == ' ' { '-' } else { c }).collect();
+    let page = "https://github.com/aaronmcgeo/Scepter/blob/main/docs/errors.md";
+    let href = format!("{page}#{part}").parse().ok()?;
+    Some(CodeDescription { href })
 }
 
 /// "`x` is already defined": show where.

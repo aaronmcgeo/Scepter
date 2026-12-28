@@ -10,6 +10,7 @@
 //! ```
 
 pub mod ast;
+pub mod beginners;
 pub mod diagnostics;
 pub mod dump;
 pub mod fmt;

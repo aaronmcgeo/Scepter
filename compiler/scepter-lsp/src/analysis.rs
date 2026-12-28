@@ -14,6 +14,7 @@ use std::time::SystemTime;
 use lsp_types::{Range, Uri};
 use scepter_sema::{Checked, check_tolerant};
 use scepter_syntax::ast::{Item, Module};
+use scepter_syntax::beginners;
 use scepter_syntax::diagnostics::Diagnostic;
 use scepter_syntax::lexer::lex_tolerant;
 use scepter_syntax::modules::{
@@ -268,6 +269,8 @@ pub struct Problem {
     pub path: String,
     pub range: Range,
     pub what: Diagnostic,
+    /// The help for people. `what` has that of the compiler, which the quick fixes read.
+    pub help: String,
 }
 
 /// A place in a file.
@@ -584,6 +587,7 @@ fn located(smap: &SourceMap, library: &str, found: &[Diagnostic]) -> Vec<Problem
             path: at.path,
             range: at.range,
             what: d.clone(),
+            help: beginners::improve(d, smap.for_span(d.span)).help,
         }
     };
     found.iter().map(problem).collect()

@@ -53,6 +53,8 @@ pub fn replace(text: &str, range: Option<Range>, new: &str) -> String {
 
 /// Text as the compiler reads it: every line ends with `\n`.
 pub fn clean(text: &str) -> String {
+    // The mark that some editors put in front of UTF-8 is no part of the program.
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     text.replace("\r\n", "\n").replace('\r', "\n")
 }
 

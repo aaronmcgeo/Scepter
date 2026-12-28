@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use common::{Editor, find, repo};
+use scepter_syntax::beginners::improve_all;
 use scepter_syntax::modules::{SourceMap, load_program, shown_name};
 use scepter_syntax::source::Source;
 use scepter_syntax::stdlib;
@@ -176,7 +177,8 @@ fn checked(path: &str, text: &str) -> Vec<(String, u64, u64, String)> {
     let found = load_program(&mut smap, &read).and_then(|m| scepter_sema::check(&m));
     let found = found.err().map_or(vec![], |e| e.diagnostics);
     let mut out = Vec::new();
-    for d in found {
+    // With the help that the compiler shows.
+    for d in improve_all(&found, &smap) {
         let mut message = d.title.clone();
         if !d.label.is_empty() {
             message += &format!(": {}", d.label);

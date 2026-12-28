@@ -61,6 +61,7 @@ pub fn run(as_json: bool) -> u8 {
         on_path(),
         compiler(),
         builds(),
+        app_control(),
         cache_folder(),
         processor(),
         tuned(),
@@ -291,6 +292,24 @@ fn builds() -> Option<Finding> {
         ),
         fix,
     ))
+}
+
+/// Smart App Control of Windows 11 starts only programs that somebody has signed or that Microsoft knows.
+fn app_control() -> Option<Finding> {
+    if !cfg!(windows) {
+        return None;
+    }
+    let key = r"HKLM\SYSTEM\CurrentControlSet\Control\CI\Policy";
+    let args = ["query", key, "/v", "VerifiedAndReputablePolicyState"];
+    let said = ask(Path::new("reg"), &args)?;
+    // 0: off, 1: on, 2: Windows is still deciding
+    said.contains("0x1").then(|| {
+        note(
+            "app-control",
+            "Smart App Control is on, and may stop programs that you build".to_string(),
+            "if it does: Windows Security > App & browser control > Smart App Control",
+        )
+    })
 }
 
 fn cache_folder() -> Option<Finding> {
