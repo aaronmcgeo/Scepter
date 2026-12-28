@@ -53,6 +53,7 @@ typedef __int128 sct_i128;
 
 typedef uint8_t sct_none;           /* the type of `None` (always 0) */
 typedef void (*sct_fn)(void);       /* a function value (`grad(f)`): only its type matters */
+typedef struct sct_py_obj *sct_py;         /* runtime/python/sct_py.h */
 typedef struct sct_tensor_obj *sct_tensor; /* runtime/tensor/sct_tensor.h */
 
 extern int sct_par_active; /* a `par for` is running (see below) */
@@ -84,6 +85,12 @@ typedef struct sct_obj {
     const char *dbg_site;
 #endif
 } sct_obj;
+
+/* An object of Python: it owns one reference to it. */
+struct sct_py_obj {
+    sct_obj hdr;
+    void *ref;
+};
 
 /* A new object of `size` bytes (header included) with one reference. `site` names the function
  * that allocated it, for the leak report. */
@@ -1041,6 +1048,13 @@ sct_str sct_i_read_line(void);
 bool sct_i_stdin_eof(void);
 /* fflush(stdout), in the only right way: a signal may come in the middle. */
 void sct_flush(void);
+/* The same if something waits; for calls of Python, which writes there too. */
+void sct_flush_waiting(void);
+/* exit(), or at once if the program is already ending: `sct_leaving` is set around what runs then and can fail itself. */
+extern bool sct_leaving;
+SCT_NORETURN void sct_leave(int code);
+extern void (*sct_before_end)(void); /* runs after `main`, before the look for objects that were never freed */
+sct_str sct_i_program(void); /* the name of the program itself */
 /* fopen for a path in UTF-8, on every system. */
 FILE *sct_open(sct_str path, const char *mode);
 #ifdef _WIN32

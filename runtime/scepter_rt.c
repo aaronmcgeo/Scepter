@@ -67,6 +67,7 @@ static void rt_unlock(void) { pthread_mutex_unlock(&rt_lock_); }
 /* What is printed waits in here. To a terminal it goes line by line, otherwise 64 KB at a time. */
 static char out_buffer[1 << 16];
 static bool to_terminal = false;
+static bool waiting = false; /* is there something in it? */
 
 /* AddressSanitizer has handlers of its own, which say more. */
 #if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
@@ -380,6 +381,7 @@ void sct_flush(void) {
 #ifndef _WIN32
     writing = 1;
 #endif
+    waiting = false;
     const int failed = fflush(stdout);
     const int why = errno;
 #ifndef _WIN32
@@ -388,6 +390,10 @@ void sct_flush(void) {
 #endif
     errno = why;
     if (failed != 0) output_failed();
+}
+
+void sct_flush_waiting(void) {
+    if (waiting) sct_flush();
 }
 
 /* What a program prints. */
@@ -404,6 +410,7 @@ static void put_out(const char *text, size_t n, bool now) {
         errno = why;
         output_failed();
     }
+    waiting = true;
     if (now || to_terminal) sct_flush();
 }
 
@@ -882,8 +889,25 @@ void sct_collect_cycles(void) {
     garbage.n = 0;
 }
 
+bool sct_leaving = false;
+void (*sct_before_end)(void) = NULL;
+
+void sct_leave(int code) {
+    if (!sct_leaving) exit(code);
+    sct_flush();
+    fflush(stderr);
+#ifdef _WIN32
+    leave_console();
+#endif
+    _Exit(code);
+}
+
 void sct_rt_exit(void) {
     if (roots.n > 0) sct_collect_cycles();
+    if (sct_before_end != NULL) {
+        sct_before_end();
+        if (roots.n > 0) sct_collect_cycles();
+    }
     sct_flush();
     if (getenv("SCEPTER_STATS") != NULL) {
         fprintf(stderr,
@@ -980,7 +1004,7 @@ void sct_panic(const char *code, const char *title, const sct_loc *loc, const ch
 #ifdef _WIN32
     errors_end(page);
 #endif
-    exit(70);
+    sct_leave(70);
 }
 
 void sct_overflow(const sct_loc *loc, const char *type_name) {
@@ -1608,6 +1632,8 @@ int64_t sct_i_peak_memory(void) {
 
 int64_t sct_i_arg_count(void) { return sct_argc_ > 1 ? sct_argc_ - 1 : 0; }
 
+sct_str sct_i_program(void) { return sct_argc_ > 0 ? str_of_c(sct_argv_[0]) : EMPTY_STR; }
+
 sct_str sct_i_arg(int64_t i) {
     if (i < 0 || i >= sct_i_arg_count()) return EMPTY_STR;
     return str_of_c(sct_argv_[i + 1]);
@@ -1902,7 +1928,7 @@ sct_str sct_i_str_lower(sct_str s) { return ascii_case(s, false); }
 
 void sct_i_exit(int64_t code) {
     sct_flush();
-    exit((int)code);
+    sct_leave((int)code);
 }
 
 sct_str sct_i_str_char(int64_t n) {

@@ -263,7 +263,8 @@ int64_t sct_t_memory(int64_t what) {
 
 static void drop_storage(sct_obj *o) {
     sct_storage *s = (sct_storage *)o;
-    if (s->mapped != 0) sct_unmap(s->ptr, s->mapped);
+    if (s->owner != NULL) s->owner_end(s->owner);
+    else if (s->mapped != 0) sct_unmap(s->ptr, s->mapped);
     else if (s->zeros != 0) sct_zero_free(s->ptr, s->zeros), sct_count_bytes(-(int64_t)s->zeros, 0);
     else if (s->gpu != NULL) sct_gpu_free(s);
     else if (s->ptr != NULL) sct_buffer_free(s->ptr);
@@ -308,6 +309,8 @@ sct_storage *sct_t_storage(size_t bytes, int device) {
     st->gpu = NULL;
     st->ptr = NULL;
     st->mapped = st->zeros = 0;
+    st->owner = NULL;
+    st->owner_end = NULL;
     return st;
 }
 
@@ -360,7 +363,7 @@ bool sct_t_contiguous(sct_tensor t) {
 }
 
 bool sct_t_unique(sct_tensor t) {
-    return t->hdr.rc == 1 && t->st->hdr.rc == 1 && t->st->mapped == 0 && (t->st->gpu == NULL || sct_gpu_unique(t->st));
+    return t->hdr.rc == 1 && t->st->hdr.rc == 1 && t->st->mapped == 0 && t->st->owner == NULL && (t->st->gpu == NULL || sct_gpu_unique(t->st));
 }
 
 /* ---- errors ---- */
