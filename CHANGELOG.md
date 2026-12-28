@@ -6,6 +6,10 @@ All notable changes to Scepter. Versions follow [Semantic Versioning](https://se
 
 ### Added
 
+- **Every library of Python**: `from python import numpy as np` (docs/python.md). Calls, attributes, slices, operators and loops work as in Python; what comes back is converted when you
+  say so, `int(x)`, `list[str](x)`. Tensors, NumPy and PyTorch share their memory. An exception shows the traceback and the line of Scepter, or is a `Result` with `std.python.attempt`. Python 3.10 or
+  newer is looked for when the program runs; programs without it stay as they are.
+- `examples/python`: a plot with matplotlib, a table of pandas, JSON with requests, a race of two tokenizers.
 - **Installing with one line** (docs/install.md), on Windows, Linux and macOS, without Rust, without an administrator and without a C compiler: if there is none that works, Scepter
   fetches one once (zig, 50 to 100 MB) and checks it. The extension for VS Code does the same with a button.
 - **`scepter doctor`** looks at everything that Scepter needs and says how to correct what is wrong; `--json` for editors.
@@ -22,6 +26,7 @@ All notable changes to Scepter. Versions follow [Semantic Versioning](https://se
 
 ### Changed
 
+- `py` is the name of a type now, and `python` that of the modules of Python: a struct or a file of a program needs another name.
 - To a terminal, `print` shows every line at once. It waited for 64 KB or the end of the program before.
 - A crash is E0513 with a message, and exit code 70. Ctrl+C and the end of a pipe (`| head`) lose nothing that was printed, and a program that nobody reads any more ends.
 - Programs use as many threads as a container, `taskset` or a job of Windows gives them.

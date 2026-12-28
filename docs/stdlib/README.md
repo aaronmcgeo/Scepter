@@ -18,6 +18,7 @@ They are internal: use the module that wraps them.
 | [time.md](time.md) | `std.time`: clock, sleep, stopwatch |
 | [random.md](random.md) | `std.random`: seeded PCG32 |
 | [env.md](env.md) | `std.env`: program arguments, environment variables |
+| [python.md](python.md) | `std.python`: exceptions of Python as values, structs as dicts |
 
 Not in v0.2: `map`/`filter`/`reduce` (they need function values and generics, Phase 4) and
 f-strings (DQ-04; use `std.fmt` and `+`). Every function behaves the same in the prototype and in

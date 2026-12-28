@@ -99,9 +99,12 @@ True False None
 **Reserved for future use.** These cannot be used as names (error E0108):
 
 ```
-import from as impl trait const mut var let class try except raise
-with yield async await global lambda del is assert fn type unsafe
+impl trait const mut var let class try except raise
+yield async await global lambda del is assert fn type unsafe
 ```
+
+Later versions made keywords of `import`, `from` (v0.2), `with` (v0.3) and `as` (v0.6, only in imports from Python). After a `.` and in front of the `=` of an
+argument every word is a name (v0.6): `re.match(x)`, `f(type=1)`.
 
 Not keywords, just ordinary names with a meaning: `self` (first parameter of a method), `_` (the
 wildcard pattern), the built-in functions (`print`, `len`, `range`, `str`, `abs`, `min`, `max`,
@@ -752,6 +755,39 @@ tensors only, not a type of its own. Which format it is (`q4_k`, `f16` ...) is k
 `x.format() -> str`. Allowed are `x.to_f32()`, `x.format()`, `size`, `ndim` and `numel`; anything else is E0419. A packed
 tensor is usually a view of a file (docs/llm/files.md) and is never written to.
 
+## v0.6: outline (Phase 6, in progress)
+
+Decisions DQ-75 to DQ-80. Each part gets its rules here when it is built.
+
+### Python (DQ-76)
+
+How to use it is in docs/python.md. The rules:
+
+```
+python_import = "from" "python" { "." NAME } "import" as_name { "," as_name } NEWLINE
+              | "import" "python" "." NAME { "." NAME } "as" NAME NEWLINE ;
+as_name       = NAME [ "as" NAME ] ;
+index         = "[" part { "," part } "]" ;          (* several parts, and slices: only for `py` *)
+part          = expr | [ expr ] ":" [ expr ] [ ":" [ expr ] ] ;
+```
+
+- Every imported name is a constant of the type `py`. They are imported before `main` starts, in the order of the file; modules are never looked for
+  on the disk by the compiler. `python` is not a name of a module of the program.
+- `py` is a type like others: for variables, parameters, fields, `list[py]`. A value of it is one reference to an object of Python, and Atom Economy
+  counts it.
+- On a `py`, these give a `py`: a call with positional and named arguments, `x.name`, `x[...]`, all arithmetic, bitwise and comparison operators if one of
+  the sides is a `py`, unary `-` and `~`. `len(x)` is an `i64`. `if`, `while`, `and`, `or`, `not` and `a if x else b` take a `py` as Python would. `for` goes
+  through everything that it gives, one after the other, without a copy. `x.name = v` and `x[i] = v` work, and `x += v` is the operation in place of Python: lists and arrays
+  change themselves.
+- Into Python go: `py`, numbers, `bool`, `str`, `None`, `list`, `dict`, `set` and `Option` of such, tensors of f32, f64, i32 and i64, and a function of the program whose
+  types go through. Anything else is E0401.
+- Where a `py` is needed (a variable, a parameter, a field, `return`, an item, the other arm of `a if x else b`), such a value becomes one by itself. A list that is written there, or as an argument for Python, may hold different things.
+- Where another type than `py` is needed, there is no conversion by itself (E0401). Explicit ones: the names of the number types, `int`, `float`,
+  `bool`, `str`, `list[T](x)`, `dict[K, V](x)`, `Option[T](x)`, `orb.from_numpy(x)`, `orb.from_torch(x)`.
+- An exception ends the program with E0514 and exit code 70. `std.python.attempt(f, ...)` gives `Result[py, PyError]` instead. The language has no
+  `try`.
+- In a `par for` nothing may be done with a `py`, and nothing with one in it may be turned into text (E0415), and `grad` of a function that does is E0420.
+
 ## Known gaps
 
 What v0 deliberately does not have, or does only partly. Each item is either deferred on purpose
@@ -858,6 +894,7 @@ file (after the 20th it stops).
 | E0511 | shape mismatch | Tensor sizes that were only known at run time do not fit. |
 | E0512 | built for another kind of processor | The program needs instructions that this processor does not have. Build it with `--portable`. |
 | E0513 | the program has crashed | It used memory that is not its own, or an instruction that the processor does not have. Without `--unchecked` that is a mistake in Scepter. |
+| E0514 | Python | An exception of Python that nobody caught, or there is no Python that can be used. |
 | E0601 | cannot open | A model file is not there or cannot be read. |
 | E0602 | not a model file | Another kind of file, or a version or byte order that is not supported. |
 | E0603 | damaged file | A count, a position or a name in a model file is not possible. |

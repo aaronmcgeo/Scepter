@@ -29,16 +29,61 @@ match read_line():
 ### Libraries of Python
 
 ```scep
+import matplotlib.pyplot as plt
+```
+
+> it is a module of Python: `from python.matplotlib import pyplot as plt`
+
+```scep
+from python.matplotlib import pyplot as plt
+
+plt.plot([1, 4, 9])
+plt.show()
+```
+
+How that works is in [python.md](python.md).
+
+### NumPy
+
+```scep
 import numpy as np
 ```
 
-> Scepter has tensors of its own: `import orb` (docs/orb)
+> it is a module of Python: `from python import numpy as np`; for tensors of Scepter: `import orb`
 
 ```scep
 import orb
 
 x = orb.ones(3)
 print(x)
+```
+
+### Modules that come with Python
+
+```scep
+import json
+```
+
+> it is a module of Python: `from python import json`
+
+```scep
+from python import json
+
+print(json.dumps([1, 2]))
+```
+
+### One thing out of a module
+
+```scep
+from datetime import date
+```
+
+> it is a module of Python: `from python.datetime import date`
+
+```scep
+from python.datetime import date
+
+print(date.today())
 ```
 
 ### Another name for a module

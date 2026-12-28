@@ -372,6 +372,12 @@ It used memory that is not its own, or an instruction that the processor does no
 
 With `--unchecked`: run it without that, and it says what is wrong and where. Otherwise it is a mistake in Scepter; [please report it](https://github.com/aaronmcgeo/Scepter/issues) with the program.
 
+### E0514: Python
+
+An exception of Python that nobody caught, or there is no Python that can be used.
+
+Above it is the traceback of Python. To go on in spite of it, catch it: `attempt(f, x)` from `std.python` gives a `Result`. For "Python cannot be used", `scepter doctor` says which one was found; `SCEPTER_PYTHON` names another one. See [python.md](python.md).
+
 ## Model files
 
 ### E0601: cannot open

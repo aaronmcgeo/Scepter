@@ -31,6 +31,13 @@ Known in v0.5.0 (2026-12-27).
 - With a temperature, the same seed can give another text on another computer, because the number of guesses depends on the processor. At temperature 0 the text is the same.
 - The speed of the AVX-512 kernels has not been measured.
 
+## Libraries of Python
+
+- An exception of Python in a function of the program that Python has called ends the program. It does not go on through Python, where an `attempt` further out could catch it.
+- Only the main thread can call functions of the program: no `ThreadPoolExecutor` with them.
+- Free-threaded Pythons (3.13t) and PyPy are not supported.
+- Libraries that open windows of their own (`plt.show()`) were not tested on macOS.
+
 ## Windows, macOS and Linux around Scepter
 
 - A crash (E0513) says what has happened, and not in which line of the program. With `--unchecked`, the same program without it says that.
