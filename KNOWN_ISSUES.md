@@ -31,6 +31,10 @@ Known in v0.5.0 (2026-12-27).
 - With a temperature, the same seed can give another text on another computer, because the number of guesses depends on the processor. At temperature 0 the text is the same.
 - The speed of the AVX-512 kernels has not been measured.
 
+## Windows Explorer
+
+- *Run with Scepter* does not find a file with the name of a variable between two `%`, for example `%OS%.scep`. In a terminal it works.
+
 ## Libraries of Python
 
 - An exception of Python in a function of the program that Python has called ends the program, unless the function was handed over in a `try` block: then it goes on through Python up to there. `attempt` does not catch it.

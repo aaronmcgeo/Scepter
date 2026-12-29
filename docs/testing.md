@@ -74,7 +74,7 @@ The same file gives the same cases every time. `--seed 7` gives others.
 | `--seed 7` | other values |
 | `--only sort` | only tests with this in their name |
 | `--replay name:token` | one case again |
-| `--release` | faster, and without checks for overflow |
+| `--release` | faster, and without checks for overflow; `--overflow-checks` keeps them |
 
 `@property_test(cases=1000, seed=3)` sets them for one test.
 

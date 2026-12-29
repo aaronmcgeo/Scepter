@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center">A compiled language with Python syntax, built to run AI fast on small machines.</p>
+<p align="center">A compiled language with Python syntax, statically typed with inference, built to run AI fast on small machines.</p>
 
 <p align="center">
   <a href="https://github.com/aaronmcgeo/Scepter/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/aaronmcgeo/Scepter/actions/workflows/ci.yml/badge.svg?branch=main"></a>
@@ -13,7 +13,8 @@
   <a href="https://github.com/aaronmcgeo/Scepter/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/aaronmcgeo/Scepter?color=9B111E"></a>
 </p>
 
-**Status: v0.5.0** ([known issues](KNOWN_ISSUES.md)). `scepter` compiles Scepter to native programs through LLVM IR (with clang and lld) or C.
+**Status: v0.5.0** ([known issues](KNOWN_ISSUES.md)). Scepter is **statically typed with inference**: functions say what they take and give, and the compiler works out the types of everything in them.
+`scepter` compiles it to native programs through LLVM IR (with clang and lld) or C.
 The language has functions, structs, enums with `match`, lists, dicts, sets, modules, a standard library
 and `par for` loops with data races rejected at compile time. It has **tensors** whose shapes are checked at
 compile time, **`grad`** in the compiler, and **Orb**, a library for neural networks. A small GPT trains faster than with PyTorch on a laptop's CPU
@@ -56,7 +57,7 @@ scepter run --release examples/llm/chat.scep -- --model ../scepter-models/smollm
 ```
 
 `scepter check` type-checks only; `scepter build -o prog` writes an executable; `scepter emit-llvm`
-and `scepter emit-c` show the generated code. `scepter fmt` formats `.scep` files. `scepter --help` lists every option. Start with the 20 programs in `examples/` and the
+and `scepter emit-c` show the generated code. `scepter fmt` formats `.scep` files. `scepter guide` is the manual, without the internet. `scepter --help` lists every option. Start with the 20 programs in `examples/` and the
 language reference in [docs/syntax-spec-v0.md](docs/syntax-spec-v0.md).
 
 Speed: across nine benchmarks Scepter takes 1.1x the time of hand-written C (geometric mean; from
@@ -67,6 +68,8 @@ Tensors: [docs/tensors.md](docs/tensors.md), gradients: [docs/grad.md](docs/grad
 How the compiler works: [docs/compiler-architecture.md](docs/compiler-architecture.md). The language
 server for editors, `scepter lsp`: [docs/lsp.md](docs/lsp.md). VS Code, Neovim and Helix:
 [docs/editors.md](docs/editors.md).
+
+**With a coding agent:** copy [skills/scepter](skills/scepter/SKILL.md) into `.claude/skills` of your project. It is one file with everything that Claude Code and others need to write Scepter.
 
 ## What Scepter aims for
 
@@ -80,6 +83,16 @@ server for editors, `scepter lsp`: [docs/lsp.md](docs/lsp.md). VS Code, Neovim a
 
 These are goals. Today Scepter has the language core, a native compiler, Atom Economy memory, tensors,
 gradients, the first version of Orb, language models with 4 and 8 bits on the CPU, and a back end for GPUs that is still slower than the CPU on most laptops.
+
+## How Scepter compares
+
+One line each, as of December 2026. If one of them fits you better, take it.
+
+- **Is it like Cython?** Cython turns Python with C types into extensions for Python, is mature, and is the better choice for making parts of an existing Python project faster; Scepter makes programs that need no Python, with tensors and gradients in the language.
+- **Is it like Mojo?** It is the closest relative, with a company behind it and far ahead of Scepter on GPUs; it runs natively on Linux and macOS and on Windows [through WSL](https://mojolang.org/docs/faq), while Scepter is one person's project that runs natively on all three and aims at small laptops.
+- **Is it like Codon?** Codon compiles code that is much closer to ordinary Python, so more of what you have already will run; Scepter wants types at functions, and gives you shapes checked by the compiler, `grad`, and language models for it.
+- **Is it like Lua?** No: Lua is small, dynamically typed and made to be put into other programs, and for scripts in a game or an editor it is the right one; Scepter has to compile first, and cannot be embedded like that.
+- **Does it replace PyTorch?** No: PyTorch is the standard, with far more operations, models and GPUs; Scepter is a language, and for small models on a laptop's CPU it is faster in some of [our measurements](bench/history.md) and slower in others.
 
 ## Roadmap
 
@@ -98,6 +111,7 @@ examples/    20 example programs; tests/ has conformance, modules, memory, stdli
              and a 352-program corpus from the prototype's tests
 bench/       benchmarks against hand-written C and PyTorch, and their history
 learning/    Phase 0 exercises: indent lexer, calculators (Python, Rust), Lox, micrograd
+skills/      what coding agents need to know to write Scepter
 tools/       test runners and differential testers
 docs/        decision log, learning log
 devlog/      development posts
@@ -106,7 +120,8 @@ tasks.py     task runner: python tasks.py help
 
 ## About
 
-Built in public, solo, by Aaron.
+Built in public, solo, by Aaron: I design and decide, Claude Code implements, and the tests, reviews and benchmarks are public.
+[How Scepter is built](docs/how-its-built.md) says exactly who does what.
 
 ## License
 

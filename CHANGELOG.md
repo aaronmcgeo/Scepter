@@ -13,9 +13,15 @@ All notable changes to Scepter. Versions follow [Semantic Versioning](https://se
 - **`with`** for structs with `__enter__` and `__exit__`, for objects of Python, and for files: `fs.open(path, "r")` in `std.fs` (docs/language/with.md). They are closed on every way out, also by an error.
 - **Property tests** (docs/testing.md): `@property_test` above a function that returns a `bool`, and `scepter test file.scep` looks for values for which it is not true, makes them as small as possible, and can repeat exactly
   that case with `--replay`. `@generator` for your own values, with `std.testing`.
+- **`--release --overflow-checks`** (docs/overflow.md): whole numbers that do not fit stop the program with E0503, as they do without `--release`. Loops still use vectors. On a fast core of an i3-1215U a sum of a million `i64`
+  takes 1.12 times as long, `i64` matmul 1.42 times, `f64` matmul the same, a sum in the cache 2.16 times, and the worst case 3.9 times.
 - **Modules for Python, written in Scepter**: `@export` above a function or a struct, and `scepter build --python-module NAME file.scep` makes a `.pyd` or `.abi3.so` for Python 3.10 and newer
   (docs/python-modules.md). Arrays of NumPy and PyTorch go in and out without a copy, errors are exceptions, structs are classes, and other threads of Python go on while Scepter works.
 - `examples/python`: a plot with matplotlib, a table of pandas, JSON with requests, a race of two tokenizers.
+- **`scepter guide`**: the manual in the program itself, without the internet. `scepter guide tensors` reads a page, `scepter guide errors E0401` explains an error, and `scepter guide sort` looks for a word on all pages.
+- **For coding agents**: `skills/scepter/SKILL.md` is all that Claude Code and others need to write Scepter. Copy the folder `skills/scepter` into `.claude/skills` of a project, or into `~/.claude/skills`.
+- **New icons for `.scep` files**: a page with the scepter in the Explorer and on Linux, and a small scepter in VS Code, for light and for dark themes.
+- The installer tells the Windows Explorer and the Linux desktop what a `.scep` file is. A double click opens the editor; *Run with Scepter* is in the menu of the right mouse button.
 - **Installing with one line** (docs/install.md), on Windows, Linux and macOS, without Rust, without an administrator and without a C compiler: if there is none that works, Scepter
   fetches one once (zig, 50 to 100 MB) and checks it. The extension for VS Code does the same with a button.
 - **`scepter doctor`** looks at everything that Scepter needs and says how to correct what is wrong; `--json` for editors.
