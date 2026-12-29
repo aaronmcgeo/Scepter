@@ -73,7 +73,9 @@ SCT_DIRS = [
     "bench",
     *(
         f"tests/{d}"
-        for d in "conformance gpu llm memory modules native orb_vs_torch par python stdlib".split()
+        for d in (
+            "conformance gpu llm memory modules native orb_vs_torch par python python_module stdlib"
+        ).split()
     ),
 ]
 

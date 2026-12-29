@@ -1,0 +1,129 @@
+# A module for test_stubborn.py: what goes wrong when Python does something in the middle.
+
+import orb
+from std import env
+
+
+@export
+struct Item:
+    v: i64
+
+
+@export
+struct Bag:
+    items: list[Item] = []
+    nums: list[i64] = []
+    named: dict[str, Item] = dict()
+
+    def add(self, v: i64):
+        self.items.append(Item(v))
+        self.nums.append(v)
+        self.named[str(v)] = Item(v)
+
+    def clear(self):
+        self.items.clear()
+        self.nums.clear()
+        self.named.clear()
+
+    def first(self) -> i64:
+        it = self.items[0]
+        print("go")
+        return it.v
+
+    def total(self) -> i64:
+        xs = self.nums
+        t = 0
+        for i in range(len(xs)):
+            print(t)
+            t += xs[i]
+        return t
+
+    def walk(self) -> i64:
+        t = 0
+        for it in self.items:
+            print(t)
+            t += it.v
+        return t
+
+    def all(self) -> list[Item]:
+        return self.items
+
+    def all_named(self) -> dict[str, Item]:
+        return self.named
+
+
+@export
+struct Zero:
+    a: i64
+    b: i64 = 10 // (0 * 1)
+
+
+@export
+struct Cls:
+    cls: i64
+    self_: i64 = 0
+
+
+@export
+struct Node:
+    v: i64
+    next: Option[Node] = Nothing
+
+
+@export
+def chain(n: i64) -> i64:
+    top = Node(0)
+    for i in range(n):
+        top = Node(i, Some(top))
+    return top.v
+
+
+@export
+def optional(x: Option[list[i64]]) -> i64:
+    match x:
+        case Some(xs):
+            return len(xs)
+        case Nothing:
+            return -1
+
+
+@export
+def say(text: str, x: py):
+    print("a:", text, x)
+
+
+@export
+def text_of(x: list[py]) -> str:
+    return str(x)
+
+
+@export
+def leave_in_loop(n: i64) -> i64:
+    out = [0]
+    for i in range(n):
+        out.append(0)
+    par for i in range(n):
+        if i == 77:
+            env.exit(3)
+        out[i] = i
+    return out[1]
+
+
+@export
+def ones(n: i64) -> Tensor[f32, ?]:
+    return orb.ones(n)
+
+
+@export
+def number(x: f64, n: i64) -> f64:
+    return x + f64(n)
+
+
+@export
+def whole(x: Tensor[i64, N]) -> i64:
+    return x.sum().item()
+
+
+@export
+def dims(x: Tensor[f32, *S]) -> i64:
+    return x.ndim()

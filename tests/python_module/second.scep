@@ -1,0 +1,12 @@
+# Another module in the same process.
+
+
+@export
+def greet(name: str) -> str:
+    return "hello, " + name
+
+
+@export
+def pick(i: i64) -> i64:
+    xs = [1, 2]
+    return xs[i]

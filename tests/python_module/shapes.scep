@@ -1,0 +1,243 @@
+# Everything that a module can show to Python. test_modules.py calls it.
+
+import orb
+from python import builtins
+from std import env
+
+SCALE: f64 = 2.5
+NAMES: list[str] = ["zero", "one", "two"]
+
+
+## A point in the plane.
+@export
+struct Point:
+    ## To the right
+    x: f64
+    y: f64 = 1.5
+    tags: list[str] = []
+    _secret: i64 = 7
+
+    ## How far it is from the middle.
+    def length(self) -> f64:
+        return sqrt(self.x * self.x + self.y * self.y)
+
+    def move(self, dx: f64, dy: f64):
+        self.x += dx
+        self.y += dy
+
+    def tag(self, name: str) -> i64:
+        self.tags.append(name)
+        return len(self.tags)
+
+    def _hidden(self) -> i64:
+        return self._secret
+
+
+## A line between two points.
+@export
+struct Line:
+    a: Point
+    b: Point
+
+    def middle(self) -> Point:
+        return Point((self.a.x + self.b.x) / 2.0, (self.a.y + self.b.y) / 2.0)
+
+
+struct Inside:
+    x: i64
+
+
+## Adds two numbers.
+## The second line.
+@export
+def add(a: i64, b: i64) -> i64:
+    return a + b
+
+
+@export
+def small(a: i8, b: u8, c: f32, d: u64) -> str:
+    return str(a) + " " + str(b) + " " + str(c) + " " + str(d)
+
+
+@export
+def flip(x: bool) -> bool:
+    return not x
+
+
+@export
+def shout(s: str) -> str:
+    return s + "!"
+
+
+@export
+def nothing():
+    pass
+
+
+@export
+def scaled(xs: list[f64]) -> list[f64]:
+    out: list[f64] = []
+    for x in xs:
+        out.append(x * SCALE)
+    return out
+
+
+@export
+def name_of(i: i64) -> str:
+    return NAMES[i]
+
+
+@export
+def count(words: list[str]) -> dict[str, i64]:
+    d: dict[str, i64] = dict()
+    for w in words:
+        d[w] = d.get_or(w, 0) + 1
+    return d
+
+
+@export
+def total(d: dict[str, list[f64]]) -> f64:
+    t = 0.0
+    for k in d:
+        for x in d[k]:
+            t += x
+    return t
+
+
+@export
+def half(x: Option[f64]) -> Option[f64]:
+    match x:
+        case Some(v):
+            return Some(v / 2.0)
+        case Nothing:
+            return Nothing
+
+
+@export
+def divide(a: i64, b: i64) -> i64:
+    return a // b
+
+
+@export
+def lookup(d: dict[str, i64], key: str) -> i64:
+    return d[key]
+
+
+@export
+def deep(n: i64) -> i64:
+    return 0 if n == 0 else 1 + deep(n - 1)
+
+
+@export
+def farthest(points: list[Point]) -> Option[Point]:
+    best: Option[Point] = Nothing
+    most = 0.0
+    for p in points:
+        if p.length() > most:
+            most = p.length()
+            best = Some(p)
+    return best
+
+
+@export
+def corner() -> Point:
+    return Point(3.0, 4.0)
+
+
+## The squares of the distances between all rows.
+@export
+def distances(x: Tensor[f32, N, D]) -> Tensor[f32, N, N]:
+    s = (x * x).sum(1).unsqueeze(1)
+    return s + s.transpose(0, 1) - (x @ x.transpose(0, 1)) * 2.0
+
+
+@export
+def first_row(x: Tensor[f64, ?, 3]) -> Tensor[f64, 3]:
+    return x[0]
+
+
+@export
+def same(x: Tensor[f32, *S]) -> Tensor[f32, *S]:
+    return x
+
+
+@export
+def fill(x: Tensor[f32, N], v: f32) -> Tensor[f32, N]:
+    y = x
+    y[0] = v
+    return y
+
+
+@export
+def ones(n: i64) -> Tensor[f32, ?]:
+    return orb.ones(n)
+
+
+@export
+def add_all(x: Tensor[i64, N]) -> i64:
+    return x.sum().item()
+
+
+@export
+def slow_sum(n: i64) -> i64:
+    parts = [0]
+    for i in range(63):
+        parts.append(0)
+    par for i in range(64):
+        t = 0
+        for k in range(n):
+            t += (k * i) % 7
+        parts[i] = t
+    t = 0
+    for p in parts:
+        t += p
+    return t
+
+
+@export
+def wrong_in_loop(n: i64) -> i64:
+    xs = [1, 2, 3]
+    out = [0]
+    for i in range(n):
+        out.append(0)
+    par for i in range(n):
+        out[i] = xs[i]
+    return out[0]
+
+
+@export
+def apply(f: py, x: f64) -> f64:
+    return float(f(x)) + 1.0
+
+
+@export
+def show(x: py) -> str:
+    return str(x)
+
+
+def twice(x: i64) -> i64:
+    return x * 2
+
+
+@export
+def map_twice(xs: py) -> py:
+    return builtins.list(builtins.map(twice, xs))
+
+
+@export
+def say(text: str):
+    print("Scepter:", text)
+
+
+@export
+def leave(code: i64):
+    env.exit(code)
+
+
+## Not for Python.
+def private(x: Inside) -> i64:
+    return x.x
+
+
+def main():
+    print(add(1, 2), private(Inside(3)))

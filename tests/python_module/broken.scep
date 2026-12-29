@@ -1,0 +1,9 @@
+# A module whose constants cannot be computed.
+
+XS: list[i64] = [1, 2]
+Y: i64 = XS[5]
+
+
+@export
+def f() -> i64:
+    return Y

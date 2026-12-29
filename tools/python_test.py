@@ -8,7 +8,9 @@
 
 2. The programs in examples/python: that they run, and say what they should.
 
-3. How a program finds Python: SCEPTER_PYTHON, VIRTUAL_ENV, PATH, and what it says when
+3. Modules for Python: tests/python_module, built in each of these ways, used by test_modules.py.
+
+4. How a program finds Python: SCEPTER_PYTHON, VIRTUAL_ENV, PATH, and what it says when
    there is none or a wrong one.
 
 Usage: python tools/python_test.py [--python EXE] [--all] [--quick] [--only NAME]
@@ -100,6 +102,42 @@ def run_program(path: Path, python: str, way: tuple[str, dict[str, str], list[st
     if problems:
         problems += [f"  | {line}" for line in run.stderr.splitlines()[:8]]
     return problems
+
+
+# ---- modules for Python ----
+
+
+def modules(python: str, way: tuple[str, dict[str, str], list[str]], work: Path) -> str:
+    name, settings, options = way
+    if "-fsanitize" in os.environ.get("SCEPTER_CFLAGS", ""):
+        return "skipped: Python itself is not built for the sanitizers"
+    folder = work / f"modules ü {name}"
+    folder.mkdir()
+    debug = [] if options else ["--debug"]
+    for module in ("shapes", "second", "stubborn", "broken"):
+        file = f"tests/python_module/{module}.scep"
+        built = scepter(
+            "build",
+            "--python-module",
+            module,
+            file,
+            *debug,
+            "-o",
+            str(folder),
+            env=environment(**settings),
+        )
+        if built.code != 0 or built.stderr:
+            return f"{name}: {built}"
+    for file in ("test_modules.py", "test_stubborn.py"):
+        test = str(ROOT / "tests" / "python_module" / file)
+        kind = "debug" if debug else "release"
+        command = [python, "-X", "faulthandler", test, str(folder), kind]
+        env = environment(PYTHONIOENCODING="utf-8", PYTHONDONTWRITEBYTECODE="1")
+        done = subprocess.run(command, env=env, capture_output=True, timeout=600)
+        said = (done.stdout + done.stderr).decode("utf-8", "replace").strip()
+        if done.returncode != 0:
+            return f"{name}, {file}: exit code {done.returncode}\n{said}"
+    return ""
 
 
 # ---- the examples ----
@@ -367,6 +405,8 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory(prefix="scepter python ", ignore_cleanup_errors=True) as d:
         tests: list[tuple[str, Callable[[], str]]] = finding(args.python, Path(d))
+        for way in ways(args.quick):
+            tests.append((f"modules ({way[0]})", partial(modules, args.python, way, Path(d))))
         for name, run in EXAMPLES:
             path = ROOT / "examples" / "python" / f"{name}.scep"
             missing = [] if args.all else missing_packages(args.python, path)
