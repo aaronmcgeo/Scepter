@@ -28,6 +28,7 @@ mod doctor;
 mod evolve;
 mod explain;
 mod format;
+mod guide;
 mod migrate;
 mod resource;
 mod start;
@@ -105,6 +106,7 @@ const USAGE: &str =
        scepter cache info
        scepter toolchain install [--archive <file> | --if-needed | --again]
        scepter doctor [--json]
+       scepter guide [<page> | errors <code> | <a word>]
        scepter explain <code, for example E0401>
        scepter lsp
        scepter model-info <model.gguf or model.safetensors>
@@ -113,6 +115,7 @@ const USAGE: &str =
 
 options:
   --release          optimize (-O3); integer overflow wraps, bounds and division checks stay
+  --overflow-checks  with --release: whole numbers that do not fit stop the program (E0503), as without --release
   --unchecked        with --release: also drop bounds and division checks (benchmarks only)
   --portable         for other computers too: kernels for several processors, chosen when the program starts
   --cc <compiler>    the C compiler (default: SCEPTER_CC, clang, gcc, zig cc)
@@ -143,6 +146,7 @@ struct Options {
     dump_types: bool,
     dump_sir: bool,
     release: bool,
+    overflow_checks: bool,
     unchecked: bool,
     portable: bool,
     /// Count how often every part of the program runs, or use what was counted.
@@ -204,6 +208,7 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
             "--dump-sir" => opts.dump_sir = true,
             "--release" => opts.release = true,
             "--debug" => opts.debug = true,
+            "--overflow-checks" => opts.overflow_checks = true,
             "--unchecked" => opts.unchecked = true,
             "--portable" => opts.portable = true,
             "--profile" => opts.profile = true,
@@ -410,6 +415,9 @@ fn main() -> ExitCode {
     }
     if args.first().is_some_and(|a| a == "explain") {
         return ExitCode::from(explain::run(&args[1..]));
+    }
+    if args.first().is_some_and(|a| a == "guide") {
+        return ExitCode::from(guide::run(&args[1..]));
     }
     if args.first().is_some_and(|a| a == "doctor") {
         return match &args[1..] {
@@ -622,6 +630,10 @@ fn run(opts: &Options) -> u8 {
     let vizier = scepter_vizier::Options {
         memory: !opts.no_rc_opt,
         fuse: !opts.no_fuse,
+        // For bench/phase6/overflow.py: what would it cost without the pass for loops?
+        overflow: opts.release
+            && opts.overflow_checks
+            && std::env::var("SCEPTER_OVERFLOW").is_err_and(|_| true),
         profile,
     };
     let report = match scepter_vizier::run(&mut program, &vizier) {
@@ -691,6 +703,7 @@ fn run(opts: &Options) -> u8 {
     };
     let mode = Mode {
         release: opts.release,
+        overflow: opts.release && opts.overflow_checks,
         unchecked: opts.unchecked,
         // The variable is for tests, which then need no option of their own.
         portable: opts.portable || std::env::var("SCEPTER_PORTABLE").is_ok_and(|v| v == "1"),
@@ -832,7 +845,11 @@ fn run_program(opts: &Options, built: &build::Built) -> Result<i32, String> {
         } else {
             String::new()
         };
-        let release = if opts.release { " --release" } else { "" };
+        let release = match (opts.release, opts.overflow_checks) {
+            (true, true) => " --release --overflow-checks",
+            (true, false) => " --release",
+            _ => "",
+        };
         let again = format!("{quote}{}{quote}{release}", opts.file);
         program.env("SCEPTER_TEST_FILE", again);
     }
@@ -872,6 +889,7 @@ fn llvm_output(
     let lo = scepter_codegen_llvm::Options {
         version: VERSION.to_string(),
         release: opts.release,
+        overflow: opts.overflow_checks,
         unchecked: opts.unchecked,
         triple: triple.filter(|t| !t.is_empty()),
         fn_attrs,

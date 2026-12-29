@@ -192,7 +192,8 @@ def conformance(args: list[str]) -> None:
     1. the front end: tokens, AST and type-checker output of every program and 150 mutated ones;
     2. examples/ and tests/{conformance,modules,memory}/ on both backends: same stdout, stderr
        and exit code;
-    3. the same programs compiled with --release (debug-only error cases skipped);
+    3. the same programs compiled with --release (debug-only error cases skipped), and with
+       --overflow-checks too, then many loops with random numbers (tools/overflow_test.py);
     4. every runnable program of the prototype's own tests (tests/corpus) on both backends;
     5. RC fuzzing (see `memory`);
     6. with clang: the C and the LLVM back end each on every program.
@@ -200,7 +201,12 @@ def conformance(args: list[str]) -> None:
     run("cargo", "build", "-p", "scepter-driver")
     run(py(), str(ROOT / "tools" / "frontend_diff.py"), "--fuzz", "150")
     run(py(), str(ROOT / "tools" / "scep_test.py"), "--backend", "both")
-    run(py(), str(ROOT / "tools" / "scep_test.py"), "--backend", "native", "--release")
+    scep_test = str(ROOT / "tools" / "scep_test.py")
+    run(py(), scep_test, "--backend", "native", "--release")
+    full = "--full" in args
+    some = [] if full else ["--dir", str(ROOT / "tests" / "conformance")]
+    run(py(), scep_test, "--backend", "native", "--release", "--overflow-checks", *some)
+    run(py(), str(ROOT / "tools" / "overflow_test.py"), *([] if full else ["--quick"]))
     fuzz = ["--fuzz", "300"] if "--full" in args else []
     run(py(), str(ROOT / "tools" / "run_diff.py"), *fuzz)
     memory(args)
@@ -282,6 +288,9 @@ def ux_test(args: list[str]) -> None:
     """What beginners meet: messages for common mistakes, consoles, crashes, paths."""
     run("cargo", "build", "-p", "scepter-driver")
     run(py(), str(ROOT / "tools" / "ux_test.py"), *args)
+    guide = [str(p) for p in sorted((ROOT / "docs" / "guide").glob("*.md"))]
+    skill = str(ROOT / "skills" / "scepter" / "SKILL.md")
+    run(py(), str(ROOT / "tools" / "skill_test.py"), skill, *guide)
 
 
 def property_test(args: list[str]) -> None:
@@ -380,7 +389,7 @@ TASKS: dict[str, tuple[Callable[[list[str]], None], str]] = {
     "gpu-test": (gpu_test, "the Vulkan back end (--quick, --device NAME)"),
     "lsp-test": (lsp_test, "the language server (--long: optimized, more fuzzing, latency)"),
     "ext-test": (ext_test, "the VS Code extension, in a real VS Code (needs Node.js)"),
-    "ux-test": (ux_test, "the messages for common mistakes, consoles, crashes, paths"),
+    "ux-test": (ux_test, "common mistakes, consoles, crashes, paths, the guide, the agent skill"),
     "property-test": (property_test, "`scepter test` and the property tests of Scepter itself"),
     "python-test": (python_test, "libraries of Python in Scepter programs (docs/python.md)"),
     "install-test": (

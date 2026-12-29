@@ -334,7 +334,7 @@ The label shows the index and the length. The last item has the index `len(xs) -
 
 A result does not fit its integer type.
 
-Use a larger type. With `--release` a result that is too large starts again from below, without a message.
+Use a larger type. With `--release` a result that is too large starts again from below, without a message; `--release --overflow-checks` keeps this error (docs/overflow.md).
 
 ### E0504: stack overflow
 

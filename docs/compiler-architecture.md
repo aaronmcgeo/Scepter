@@ -76,7 +76,7 @@ release-build stack-overflow handler. The compiler embeds both files (`include_s
 next to the generated C, so an installed `scepter` needs nothing else.
 
 Build modes are only `-D` flags on the same C file: debug (default), `--release` (`-DSCT_RELEASE`,
-`-O3 -march=native -fwrapv`), `--unchecked` (`-DSCT_UNCHECKED`). See docs/decisions.md for the policy.
+`-O3 -march=native -fwrapv`), `--overflow-checks` (`-DSCT_OVERFLOW_CHECKS`, [overflow.md](overflow.md)), `--unchecked` (`-DSCT_UNCHECKED`). See docs/decisions.md for the policy.
 
 Programs with tensors are also linked with the files of `runtime/tensor/` and with `kernels.c`, the program's own fused loops.
 They are always optimized, take no part in link-time optimization, and each is compiled once and kept in

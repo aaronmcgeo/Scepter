@@ -25,6 +25,8 @@ use crate::resource;
 pub struct Mode {
     /// `-O3` and wrapping integer arithmetic (bounds and division checks stay on).
     pub release: bool,
+    /// With `release`: whole numbers that do not fit are still E0503.
+    pub overflow: bool,
     /// Also drop the bounds and division checks (for benchmarks only).
     pub unchecked: bool,
     /// For every processor of this kind, not only for this one: the kernels are there once for each level.
@@ -73,6 +75,9 @@ impl Mode {
             }
         } else {
             f.extend(["-O0", "-g"].map(String::from));
+        }
+        if self.overflow {
+            f.push("-DSCT_OVERFLOW_CHECKS".to_string());
         }
         if self.unchecked {
             f.push("-DSCT_UNCHECKED".to_string());

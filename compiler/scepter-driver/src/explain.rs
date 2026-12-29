@@ -16,6 +16,19 @@ fn about(code: &str) -> Option<&'static str> {
     Some(rest[..rest.find("\n#").unwrap_or(rest.len())].trim_end())
 }
 
+/// One line for each error.
+pub fn all() -> String {
+    let titles = TEXT.lines().filter_map(|l| l.strip_prefix("### E"));
+    titles
+        .map(|t| {
+            format!(
+                "  E{t}
+"
+            )
+        })
+        .collect()
+}
+
 pub fn run(args: &[String]) -> u8 {
     let [code] = args else {
         eprintln!("error: use `scepter explain E0401`, with the code of an error");
