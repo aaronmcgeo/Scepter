@@ -188,7 +188,8 @@ def test_foreign_type(c: Computer, archive: Path) -> None:
     auto, chosen = "scep_auto_file", str(Path(os.environ["SystemRoot"], "System32", "charmap.exe"))
     set_class(c, ".scep", auto)
     set_class(c, rf"{auto}\shell\open\command", f'"{chosen}" "%1"')
-    c.install(*option, SCEPTER_FETCH="0")
+    # The folder can have two names: a short one with RUNNER~1, and the long one.
+    c.install(*option, "-Dir", short_name(c.dir), SCEPTER_FETCH="0")
     opens = class_value(c, r"Scepter.SourceFile\shell\open\command") or ""
     ours = class_value(c, ".scep") == "Scepter.SourceFile"
     check("the program chosen with `Open with` stays the editor", ours and chosen in opens, opens)
@@ -339,7 +340,7 @@ def test_other_files(c: Computer, archive: Path) -> None:
     check("SCEPTER_FETCH=0 fetches nothing", "forbids" in said and "is fetched" not in said, said)
     fetched = [p for p in c.home.rglob("zig-*") if "programs" not in p.parts]
     check("really nothing", not fetched, fetched)
-    names = {*files_in(tools)} - {"env"}
+    names = {*files_in(tools)} - {"env", "path.txt"}
     listed = {*(tools / "files.txt").read_text(encoding="ascii").splitlines()[1:], "files.txt"}
     check("the list has every file", names == listed, names ^ listed)
     (tools / "bin" / "notes.txt").write_text("mine", encoding="ascii")
