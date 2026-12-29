@@ -14,7 +14,7 @@ Quoted words and symbols are tokens of their own. `[ x ]` is optional, `{ x }` i
 Rule names are snake_case.
 
 ```
-program      = { item } EOF ;
+program      = { item | statement } EOF ;          (* statements at the top level: v0.6, only in the main file *)
 item         = function | struct_def | enum_def | constant ;
 constant     = NAME ":" type "=" expr NEWLINE ;
 
@@ -99,7 +99,7 @@ True False None
 **Reserved for future use.** These cannot be used as names (error E0108):
 
 ```
-impl trait const mut var let class try except raise
+impl trait const mut var let class raise
 yield async await global lambda del is assert fn type unsafe
 ```
 
@@ -236,7 +236,7 @@ if a:
 
 ## Program structure
 
-Decided: DQ-30 and DQ-29 (2026-12-21, autonomous defaults).
+Decided: DQ-30 and DQ-29 (2026-12-21, autonomous defaults). DQ-75 replaces DQ-30 in v0.6: see "Programs without `main`" there.
 
 A program is one file. At the top level only these may appear: functions (`def`), structs
 (`struct`, `model`), enums (`enum`) and constants (`NAME: T = expr`). Anything else (an
@@ -472,7 +472,7 @@ print(len(primes), primes[0])
 Decided: DQ-20.
 
 `Option[T]` has the variants `Some(x)` and `Nothing`. `Result[T, E]` has `Ok(x)` and `Err(e)`. They
-are built with those names and taken apart with `match`. There are no exceptions and no `?`
+are built with those names and taken apart with `match`. There are no exceptions (only those of Python, see `try` in the additions for v0.6) and no `?`
 operator in v0. A runtime error stops the program with an E05xx message.
 
 ```
@@ -784,9 +784,53 @@ part          = expr | [ expr ] ":" [ expr ] [ ":" [ expr ] ] ;
 - Where a `py` is needed (a variable, a parameter, a field, `return`, an item, the other arm of `a if x else b`), such a value becomes one by itself. A list that is written there, or as an argument for Python, may hold different things.
 - Where another type than `py` is needed, there is no conversion by itself (E0401). Explicit ones: the names of the number types, `int`, `float`,
   `bool`, `str`, `list[T](x)`, `dict[K, V](x)`, `Option[T](x)`, `orb.from_numpy(x)`, `orb.from_torch(x)`.
-- An exception ends the program with E0514 and exit code 70. `std.python.attempt(f, ...)` gives `Result[py, PyError]` instead. The language has no
-  `try`.
+- An exception ends the program with E0514 and exit code 70, unless a `try` catches it (below). `std.python.attempt(f, ...)` gives `Result[py, PyError]` instead.
+- `try: ... except PyError as e: ...` catches exceptions of Python (not `SystemExit`) that come up in the block: in it, in functions of the program that it calls, and in those that Python calls from there. The rest of the block is
+  left out, open `with` blocks in it are closed, and the block below `except` runs. `e` is a `std.python.PyError`; `as e` may be missing. There is exactly one `except`, and only for `PyError`. Errors of the program (E05xx) are not caught.
+
+```
+try_stmt      = "try" ":" block "except" "PyError" [ "as" NAME ] ":" block ;
+```
+
 - In a `par for` nothing may be done with a `py`, and nothing with one in it may be turned into text (E0415), and `grad` of a function that does is E0420.
+
+### Programs without `main` (DQ-75)
+
+```
+print("Hello, world!")
+```
+
+- Statements at the top level of the main file are the program. They run in the order of the file, after all constants have their values. `return` is E0208 there.
+- With statements at the top level there is no `def main():` (E0304). In an imported file they are E0208: importing a module does not run anything. A module for Python runs them when Python imports it.
+- **Variables.** What is assigned at the top level, not inside of an `if` or a loop, is a variable of the program. Functions can read it; they see the value that it has when they run. They cannot change it: a name that a function
+  assigns is its own, as in Python, and reading it before that is E0301.
+- A function that reads a variable may only be called below the line that gives it its first value, also through other functions (E0301). The compiler checks that, so it can also refuse a call that would never happen.
+- **Constants.** In a file with such statements, `NAME: T = value` is a constant only if the value is made of numbers, texts and other constants and nothing assigns `NAME` again; otherwise it is a statement like the others, and in a type its name stands for any size. Only constants can be
+  used in types.
+
+### `with` (DQ-78)
+
+How to use it is in docs/language/with.md. The rules:
+
+```
+with_stmt     = "with" context { "," context } ":" block ;
+context       = expr [ "as" NAME ] ;
+```
+
+- `with a as x, b as y:` is `with a as x:` with a `with b as y:` in it.
+- The value is a struct with `def __enter__(self) -> T:` and `def __exit__(self):`, an object of Python, or `orb.step()`; anything else is E0407. `NAME` is a variable of the block with what `__enter__` returns; if that is nothing, E0401.
+- `__exit__` runs at the end of the block, before `return` (whose value is computed before), `break` and `continue` leave it, when `std.env.exit` is called, and when an error at run time ends the program, then before its message. For
+  objects of Python it gets `None` three times.
+- In a `par for` an error does not run them.
+
+### Property tests (DQ-79)
+
+How to use them is in docs/testing.md. The rules:
+
+- `@property_test`, or `@property_test(cases=100, seed=0)` with whole numbers, above a function that returns a `bool`. In a program it has no effect. `scepter test` runs those of the main file.
+- Parameters can have all types but `py`, `None` and `packed`; structs and enums if that is true for what is in them, or if there is a generator.
+- `@generator` above a function without parameters: it makes the values of the type that it returns, one function for each type.
+- A file with one of them needs no `main`. Wrong uses are E0310.
 
 ### Modules for Python (DQ-77)
 
@@ -797,7 +841,7 @@ item          = { decorator } ( function | struct_def ) | ... ;
 decorator     = "@" NAME [ "(" [ arg { "," arg } ] ")" ] NEWLINE ;
 ```
 
-- The only decorator so far is `@export`, without arguments, once, above a function or a struct (also a `model`); anything else is E0310. In a program it has no effect.
+- `@export` stands without arguments, once, above a function or a struct (also a `model`); an unknown decorator, or one in the wrong place, is E0310. In a program it has no effect.
 - `scepter build --python-module NAME file.scep` makes a module of what has `@export` in this file; imported files keep theirs for themselves. A file with one
   needs no `main` (no E0304); `main` itself cannot be exported.
 - Parameters may have the types: integers, floats, `bool`, `str`, `py`, `list`, `dict` and `Option` of such, tensors of f32, f64, i32 and i64, and structs with `@export`. Results: these, `None` and
@@ -868,13 +912,13 @@ file (after the 20th it stops).
 | E0205 | chained comparison | `a < b < c`. Comparisons cannot be chained; use `and`. |
 | E0206 | expected a type | A type was expected, for example after `:` or `->`. |
 | E0207 | invalid pattern | A `case` pattern is not one of the allowed forms. |
-| E0208 | statement not allowed at the top level | Only definitions and constants may appear at the top level. |
+| E0208 | statement not allowed at the top level | A statement at the top level of an imported file, or a `return` there. |
 | E0209 | not supported yet | Syntax that is reserved but not part of v0, such as a user-defined generic. |
 | E0210 | nested too deeply | Expressions or blocks nested more than 100 levels deep (a guard against stack overflow). |
 | E0301 | undefined name | A name that is not a variable, function, type or built-in in this scope. |
 | E0302 | name already defined | A duplicate function, type, field, variant or parameter, or an annotation on a visible variable. |
 | E0303 | unknown type | A type name that does not exist. |
-| E0304 | no `main` function | The program has no `def main():`. |
+| E0304 | no `main` function | The program has neither `def main():` nor statements at the top level, or both. |
 | E0305 | `break` or `continue` outside a loop | |
 | E0306 | module not found | An `import` names a module that has no file. |
 | E0307 | import cycle | Modules import each other in a circle. |

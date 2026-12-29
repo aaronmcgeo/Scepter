@@ -7,8 +7,12 @@ All notable changes to Scepter. Versions follow [Semantic Versioning](https://se
 ### Added
 
 - **Every library of Python**: `from python import numpy as np` (docs/python.md). Calls, attributes, slices, operators and loops work as in Python; what comes back is converted when you
-  say so, `int(x)`, `list[str](x)`. Tensors, NumPy and PyTorch share their memory. An exception shows the traceback and the line of Scepter, or is a `Result` with `std.python.attempt`. Python 3.10 or
+  say so, `int(x)`, `list[str](x)`. Tensors, NumPy and PyTorch share their memory. An exception shows the traceback and the line of Scepter; `try: ... except PyError as e:` catches it, and `std.python.attempt` makes a `Result` of it. Python 3.10 or
   newer is looked for when the program runs; programs without it stay as they are.
+- **`main` is not needed any more**: a program can be one line, `print("Hello, world!")`. Functions read the variables at the top level.
+- **`with`** for structs with `__enter__` and `__exit__`, for objects of Python, and for files: `fs.open(path, "r")` in `std.fs` (docs/language/with.md). They are closed on every way out, also by an error.
+- **Property tests** (docs/testing.md): `@property_test` above a function that returns a `bool`, and `scepter test file.scep` looks for values for which it is not true, makes them as small as possible, and can repeat exactly
+  that case with `--replay`. `@generator` for your own values, with `std.testing`.
 - **Modules for Python, written in Scepter**: `@export` above a function or a struct, and `scepter build --python-module NAME file.scep` makes a `.pyd` or `.abi3.so` for Python 3.10 and newer
   (docs/python-modules.md). Arrays of NumPy and PyTorch go in and out without a copy, errors are exceptions, structs are classes, and other threads of Python go on while Scepter works.
 - `examples/python`: a plot with matplotlib, a table of pandas, JSON with requests, a race of two tokenizers.
@@ -41,6 +45,9 @@ All notable changes to Scepter. Versions follow [Semantic Versioning](https://se
 
 ### Fixed
 
+- After a `break` or `continue` in a branch that had given a tensor another shape, the compiler took the old shape for granted: it refused programs that were right, and
+  left out a check in others.
+- `scepter fmt` puts no empty lines above an `else` at the top level.
 - `orb.save` and `orb.load` on Windows with umlauts in the path, and paths of more than 260 characters in all functions for files.
 - Source files that start with a byte order mark, as Windows PowerShell writes them. For UTF-16 there is a message that says what it is.
 - `scepter run` on Windows gave exit codes above 255 on wrongly: 256 became 0.

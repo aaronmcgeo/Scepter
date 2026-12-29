@@ -220,13 +220,35 @@ def main():
     Dog("Rex").bark()
 ```
 
-### Exceptions
+### Catching everything
 
 ```scep
+from python import json
+
 try:
-    print(1)
+    print(json.loads("[1"))
 except:
-    print(2)
+    print("not JSON")
+```
+
+> `except PyError as e:` catches every exception of Python, and `e.kind` says which one it is; what else can fail returns a `Result`
+
+```scep
+from python import json
+
+try:
+    print(json.loads("[1"))
+except PyError as e:
+    print("not JSON:", e.message)
+```
+
+### Exceptions of your own
+
+```scep
+def half(x: i64) -> i64:
+    if x % 2 != 0:
+        raise ValueError("odd")
+    return x // 2
 ```
 
 > there are no exceptions: what can fail returns a `Result`, and `match` looks at it
@@ -1022,7 +1044,7 @@ def main():
     print("hi")
 ```
 
-### Code outside of a function
+### Code beside a `main`
 
 ```scep
 print("hi")
@@ -1032,7 +1054,23 @@ def main():
     pass
 ```
 
-> put the code inside `def main():`
+> put this into `main`, or take `def main():` away
+
+```scep
+print("hi")
+```
+
+### Calling `main`
+
+```scep
+def main():
+    print("hi")
+
+
+main()
+```
+
+> remove this line: `main` is started by itself
 
 ```scep
 def main():

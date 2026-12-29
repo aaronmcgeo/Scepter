@@ -12,6 +12,24 @@ Text files are UTF-8. Every operation that can fail returns a `Result` whose err
 | `exists(path) -> bool` | is there a regular file? |
 | `folder(path) -> str` | the folder of a file, with the slash at its end: `folder("a/b.txt")` is `a/` |
 | `remove(path) -> Result[bool, str]` | delete a file |
+| `open(path, mode) -> Result[File, str]` | a file that stays open: `"r"` to read, `"w"` to write a new one, `"a"` to write at its end |
+
+A `File` has `read_line() -> Option[str]` (`Nothing` at the end), `write(text) -> Result[i64, str]` and `close()`. `with` closes it by itself ([docs/language/with.md](../language/with.md)):
+
+```python
+from std import fs
+
+match fs.open("notes.txt", "r"):
+    case Ok(file):
+        with file:
+            match file.read_line():
+                case Some(line):
+                    print(line)
+                case Nothing:
+                    print("it is empty")
+    case Err(e):
+        print(e)
+```
 
 ```python
 import std.fs

@@ -33,12 +33,18 @@ Known in v0.5.0 (2026-12-27).
 
 ## Libraries of Python
 
-- An exception of Python in a function of the program that Python has called ends the program. It does not go on through Python, where an `attempt` further out could catch it.
+- An exception of Python in a function of the program that Python has called ends the program, unless the function was handed over in a `try` block: then it goes on through Python up to there. `attempt` does not catch it.
 - Only the main thread can call functions of the program: no `ThreadPoolExecutor` with them.
 - Free-threaded Pythons (3.13t) and PyPy are not supported.
 - A module for Python that has an error in a function keeps the memory that the function had at that moment (not that of its arguments).
 - In a module built without `--debug`, a recursion that never ends ends Python too: there the stack is smaller, and nobody counts.
 - Libraries that open windows of their own (`plt.show()`) were not tested on macOS.
+
+## `with` and property tests
+
+- An error in a `par for` ends the program without `__exit__` of the `with` blocks around it. A crash (E0513) does not close anything either, and neither does a recursion that is too deep in a `--release` build.
+- A property test that never ends is not stopped. With `--release`, one that calls itself too often ends all of them.
+- A test that fails with an error keeps the memory it had at that moment, until the tests are over.
 
 ## Windows, macOS and Linux around Scepter
 

@@ -7,26 +7,26 @@
 
 | | median | min to max | against Python |
 | --- | --- | --- | --- |
-| Python | 295.3 ms | 227.9 ms to 314.8 ms | 1 times |
-| NumPy | 35.1 ms | 23.0 ms to 41.0 ms | 8.41 times |
-| Scepter, one thread | 12.6 ms | 7.4 ms to 14.9 ms | 23.4 times |
-| Scepter, `par for` | 6.5 ms | 5.0 ms to 7.4 ms | 45.8 times |
+| Python | 253.8 ms | 162.1 ms to 283.4 ms | 1 times |
+| NumPy | 31.1 ms | 19.5 ms to 39.4 ms | 8.17 times |
+| Scepter, one thread | 11.6 ms | 7.2 ms to 12.2 ms | 21.9 times |
+| Scepter, `par for` | 6.1 ms | 3.9 ms to 7.6 ms | 41.7 times |
 
 ## Distances between 300 points with 8 coordinates
 
 | | median | min to max | against Python |
 | --- | --- | --- | --- |
-| Python | 94.2 ms | 69.1 ms to 121.8 ms | 1 times |
-| NumPy, f32 | 1.2 ms | 0.8 ms to 2.7 ms | 79.9 times |
-| Scepter, the same loops over lists | 12.5 ms | 6.6 ms to 15.3 ms | 7.53 times |
-| Scepter, tensors, f32 | 0.3 ms | 0.2 ms to 0.4 ms | 319 times |
+| Python | 78.7 ms | 55.8 ms to 89.5 ms | 1 times |
+| NumPy, f32 | 0.9 ms | 0.7 ms to 1.2 ms | 85.7 times |
+| Scepter, the same loops over lists | 10.6 ms | 6.0 ms to 13.8 ms | 7.44 times |
+| Scepter, tensors, f32 | 0.3 ms | 0.1 ms to 0.3 ms | 281 times |
 
 ## One call
 
 | | median |
 | --- | --- |
-| a function of Python with two numbers | 50 ns |
-| `nothing()` of Scepter | 335 ns |
-| `add(1, 2)` of Scepter | 430 ns |
-| `distances_of(x)` of a 2 x 2 array in Scepter | 9951 ns |
-| the same in NumPy | 13411 ns |
+| a function of Python with two numbers | 47 ns |
+| `nothing()` of Scepter | 190 ns |
+| `add(1, 2)` of Scepter | 415 ns |
+| `distances_of(x)` of a 2 x 2 array in Scepter | 7956 ns |
+| the same in NumPy | 11280 ns |

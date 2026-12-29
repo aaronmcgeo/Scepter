@@ -74,20 +74,37 @@ error[E0514]: an exception of Python: JSONDecodeError
   |            ^^^^^^^^^^^^^^^^ Expecting value: line 1 column 4 (char 3)
 ```
 
-Scepter has no `try`: what can fail is a `Result`. `attempt` makes one of a call:
+`try` catches it, as in Python:
 
 ```python
 from python import json
+
+try:
+    data = json.loads(text)
+    print(data["name"])
+except PyError as e:
+    print(e.kind, e.message)  # and e.traceback
+```
+
+It catches every exception of Python in the block, also one in a function of the program that is called there, or that Python calls from there. `e` is a `PyError` with three texts: `kind` is the
+name of the exception, for example `"JSONDecodeError"`. `with` blocks on the way are closed.
+
+There is only `except PyError`, once, and no `finally` or `else`; to go on differently for each kind, look at `e.kind`. **Errors of the program itself are not caught**: an index out of range, an overflow, a wrong
+shape. They end the program as always. What else can fail in Scepter returns a `Result`. `sys.exit()` ends the program with its exit code.
+
+If you want the exception of one call as a value, `attempt` gives a `Result`:
+
+```python
 from std.python import attempt
 
 match attempt(json.loads, text):
     case Ok(data):
         print(data["name"])
     case Err(e):
-        print(e.kind, e.message)  # and e.traceback
+        print(e.kind, e.message)
 ```
 
-The function comes without its brackets, then its arguments, also with names. `sys.exit()` ends the program with its exit code.
+The function comes without its brackets, then its arguments, also with names.
 
 ## Tensors, NumPy and PyTorch
 
@@ -124,7 +141,7 @@ builtins.sorted([31, 12, 23], key=last_digit)
 ```
 
 Its parameters are converted as above. The wrong number of them is a `TypeError`. An error in it ends the program, also an exception of Python that
-it does not catch. Only the main thread of the program can call it: in a `ThreadPoolExecutor` it is a `RuntimeError`.
+it does not catch, unless the function was handed over in a `try` block: then the exception goes on through Python, up to that `except`. Only the main thread of the program can call it: in a `ThreadPoolExecutor` it is a `RuntimeError`.
 
 ## Speed
 

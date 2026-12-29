@@ -112,9 +112,9 @@ A pattern is a number, a text, `True`, `Some(x)`, a case of an enum, or `_` for 
 
 ### E0208: statement not allowed at the top level
 
-Only definitions and constants may appear at the top level.
+A statement at the top level of a file that is imported, or a `return` there.
 
-Put it into a function, for example into `def main():`.
+Only the program itself can have statements at the top level. In a module, put them into a function and call that.
 
 ### E0209: not supported yet
 
@@ -150,9 +150,9 @@ The types are `i8` to `i64`, `u8` to `u64`, `f32`, `f64`, `bool`, `str`, `list[T
 
 ### E0304: no `main` function
 
-The program has no `def main():`.
+There is nothing to run, or two things: `def main():` and statements at the top level.
 
-Write `def main():` and put into it what the program does.
+A small program is just its statements, one below the other. A larger one can put them into `def main():`; then nothing else may stand outside of functions.
 
 ### E0305: `break` or `continue` outside a loop
 
@@ -186,7 +186,7 @@ Run `scepter migrate` in the folder.
 
 A line with `@` that is unknown or in the wrong place, or something for Python with a type that Python cannot get.
 
-Numbers, `bool`, `str`, tensors, lists, dicts, `Option` and structs that have `@export` themselves can go through. See [python-modules.md](python-modules.md).
+There are `@export`: numbers, `bool`, `str`, tensors, lists, dicts, `Option` and structs that have `@export` themselves can go through ([python-modules.md](python-modules.md)); and `@property_test` and `@generator` for tests ([testing.md](testing.md)).
 
 ## Types
 
@@ -382,7 +382,7 @@ With `--unchecked`: run it without that, and it says what is wrong and where. Ot
 
 An exception of Python that nobody caught, or there is no Python that can be used.
 
-Above it is the traceback of Python. To go on in spite of it, catch it: `attempt(f, x)` from `std.python` gives a `Result`. For "Python cannot be used", `scepter doctor` says which one was found; `SCEPTER_PYTHON` names another one. See [python.md](python.md).
+Above it is the traceback of Python. To go on in spite of it, catch it: `try:` and `except PyError as e:`. For "Python cannot be used", `scepter doctor` says which one was found; `SCEPTER_PYTHON` names another one. See [python.md](python.md).
 
 ## Model files
 
