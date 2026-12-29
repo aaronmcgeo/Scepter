@@ -27,9 +27,22 @@ use crate::text::library_name;
 const MISSING: &str = "__missing_name";
 
 /// Keywords that start a statement in a block, and those inside an expression.
-const STATEMENTS: [&str; 13] = [
-    "if", "elif", "else", "for", "while", "match", "case", "with", "return", "break", "continue",
-    "pass", "par for",
+const STATEMENTS: [&str; 15] = [
+    "if",
+    "elif",
+    "else",
+    "for",
+    "while",
+    "match",
+    "case",
+    "with",
+    "return",
+    "break",
+    "continue",
+    "pass",
+    "par for",
+    "try",
+    "except PyError as e",
 ];
 const EXPRESSIONS: [&str; 10] = [
     "and", "or", "not", "in", "if", "else", "True", "False", "None", "Nothing",
@@ -108,10 +121,25 @@ pub fn complete(ws: &Workspace, a: &Rc<Analysis>, offset: usize) -> Vec<Completi
                 .collect();
         }
         ["@"] => {
-            let what =
-                "Shows it to Python: `scepter build --python-module NAME file.scep`.".to_string();
-            let about = ("@export".to_string(), what);
-            return vec![item("export", CompletionItemKind::KEYWORD, 0, about)];
+            let all = [
+                (
+                    "export",
+                    "Shows it to Python: `scepter build --python-module NAME file.scep`.",
+                ),
+                (
+                    "property_test",
+                    "`scepter test file.scep` looks for values for which it is not true.",
+                ),
+                (
+                    "generator",
+                    "Makes the values of the type that it returns, for property tests.",
+                ),
+            ];
+            let offer = |(name, what): (&str, &str)| {
+                let about = (format!("@{name}"), what.to_string());
+                item(name, CompletionItemKind::KEYWORD, 0, about)
+            };
+            return all.into_iter().map(offer).collect();
         }
         ["import", ..] => return modules(ws, a, words.get(1).unwrap_or(&"")),
         ["from", path] if c.dot.is_some() => return modules(ws, a, path),
@@ -145,10 +173,13 @@ fn names(ws: &Workspace, a: &Rc<Analysis>, c: &Cursor, starts: bool) -> Vec<Comp
     let indent = source.line_chars(line.line).iter();
     let indent = indent.take_while(|c| **c == ' ').count().min(line.col - 1);
     let keyword = |k: &&'static str| item(k, CompletionItemKind::KEYWORD, 4, Default::default());
-    if starts && indent == 0 {
+    let statement = (a.global(c.statement), a.global(c.word));
+    // Beside a `main`, a statement at the top level would be an error.
+    let has_main = |i: &Item| matches!(i, Item::Func(f) if f.name == "main" && !f.top_level);
+    if starts && indent == 0 && a.outline.iter().any(has_main) {
         return TOP_LEVEL.iter().map(keyword).collect();
     }
-    let mut out = locals(a, a.global(c.offset), a.global(c.statement), indent);
+    let mut out = locals(a, a.global(c.offset), statement, indent);
 
     // The fields of a struct that is being built.
     if let Some(open) = c.open.last().filter(|o| o.bracket == '(')
@@ -199,6 +230,9 @@ fn names(ws: &Workspace, a: &Rc<Analysis>, c: &Cursor, starts: bool) -> Vec<Comp
     if starts {
         out.extend(STATEMENTS.iter().map(keyword));
         out.extend(["True", "False", "not"].iter().map(keyword));
+        if indent == 0 {
+            out.extend(TOP_LEVEL.iter().map(keyword));
+        }
     } else {
         out.extend(EXPRESSIONS.iter().map(keyword));
     }
@@ -206,10 +240,19 @@ fn names(ws: &Workspace, a: &Rc<Analysis>, c: &Cursor, starts: bool) -> Vec<Comp
 }
 
 /// The variables that can be used at an offset. `indent`: how far the line there is indented, which says
-/// which of the blocks that end near it still counts. `statement`: where the statement there starts; what it
-/// declares itself cannot be used in it yet.
-fn locals(a: &Analysis, offset: usize, statement: usize, indent: usize) -> Vec<CompletionItem> {
+/// which of the blocks that end near it still counts. `statement`: where the statement there starts, and the
+/// word at the cursor; what it declares itself cannot be used in it yet.
+fn locals(
+    a: &Analysis,
+    offset: usize,
+    statement: (usize, usize),
+    indent: usize,
+) -> Vec<CompletionItem> {
     let blocks = a.blocks();
+    let file = a.global(0)..a.global(a.source().chars().len());
+    let words = a.source().chars()[statement.0 - file.start..].iter();
+    let words = words.skip_while(|c| **c == ' ');
+    let is_with = words.take(5).collect::<String>() == "with ";
     let mut out: Vec<CompletionItem> = Vec::new();
     for local in a.index.locals.iter().rev() {
         let Sym::Local(at) = local.sym else {
@@ -217,16 +260,24 @@ fn locals(a: &Analysis, offset: usize, statement: usize, indent: usize) -> Vec<C
         };
         let block = match local.place {
             Place::Nowhere => None,
-            Place::Here if at >= statement => None,
             Place::Here => {
                 let around = blocks.iter().filter(|b| b.0 <= at && at < b.1);
                 around.max_by_key(|b| b.0)
             }
             Place::Below => blocks.iter().find(|b| b.0 > at),
         };
-        let visible = |b: &&(usize, usize, usize)| b.0 <= offset && offset <= b.1 && b.2 <= indent;
+        let visible = |b: &(usize, usize, usize)| b.0 <= offset && offset <= b.1 && b.2 <= indent;
+        let known = match (local.place, block) {
+            // At the top level: for what comes later, and for functions wherever they are.
+            (Place::Here, None) => {
+                file.contains(&at) && (at < statement.0 || blocks.iter().any(visible))
+            }
+            (Place::Here, Some(b)) => at < statement.0 && visible(b),
+            // `with a as x, f(x) as y:`: the second one can use the first.
+            (_, b) => b.is_some_and(visible) || is_with && statement.0 < at && at < statement.1,
+        };
         let new = !local.name.starts_with('*') && !out.iter().any(|i| i.label == local.name);
-        if block.filter(visible).is_some() && new {
+        if known && new {
             out.extend(defined(a, &local.name, &local.sym, 1));
         }
     }

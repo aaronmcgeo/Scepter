@@ -63,3 +63,49 @@ def remove(path: str) -> Result[bool, str]:
     if not __file_remove(path):
         return Err(path + ": " + __io_error())
     return Ok(True)
+
+
+## A file that is open. `with` closes it at the end of the block, whatever happens there.
+struct File:
+    path: str
+    _handle: i64
+
+    ## The next line, without its end; `Nothing` at the end of the file.
+    def read_line(self) -> Option[str]:
+        line = __handle_line(self._handle)
+        end = __str_byte_len(line)
+        if end == 0:
+            return Nothing
+        if __str_byte(line, end - 1) == 10:
+            end -= 1
+            if end > 0 and __str_byte(line, end - 1) == 13:
+                end -= 1
+        return Some(__str_slice(line, 0, end))
+
+    ## Returns the number of characters written.
+    def write(self, text: str) -> Result[i64, str]:
+        if not __handle_put(self._handle, text):
+            return Err(self.path + ": " + __io_error())
+        return Ok(len(text))
+
+    ## Afterwards nothing can be read or written. A second time does nothing.
+    def close(self) -> Result[bool, str]:
+        handle = self._handle
+        self._handle = 0
+        if not __handle_close(handle):
+            return Err(self.path + ": " + __io_error())
+        return Ok(True)
+
+    def __enter__(self) -> File:
+        return self
+
+    def __exit__(self):
+        self.close()
+
+
+## Opens a file: "r" to read, "w" to write a new one, "a" to write at the end.
+def open(path: str, mode: str) -> Result[File, str]:
+    handle = __handle_open(path, mode)
+    if handle == 0:
+        return Err(path + ": " + __io_error())
+    return Ok(File(path, handle))

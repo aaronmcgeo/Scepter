@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::heap::erase;
-use crate::sir::GradOf;
+use crate::sir::{GradOf, Runs};
 use scepter_sema::{Dim, Prim};
 
 /// The primitive behind an operator.
@@ -236,7 +236,7 @@ impl<'a> FnLower<'a> {
                 }],
                 span: e.span,
                 par_body: false,
-                guarded: false,
+                runs: Runs::Loop,
                 fast_loops: vec![],
                 grad_of: Some(of),
             });

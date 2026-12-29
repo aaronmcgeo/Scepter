@@ -31,7 +31,10 @@ fn light(f: &Func, i: &Inst) -> bool {
 /// Does it need the lock?
 fn locks(f: &Func, i: &Inst) -> bool {
     match i {
-        Inst::Py { op, .. } => !matches!(*op, "there" | "is_none" | "failed" | "wrong" | "given"),
+        Inst::Py { op, .. } => !matches!(
+            *op,
+            "there" | "is_none" | "failed" | "wrong" | "given" | "raised" | "try" | "end_try"
+        ),
         Inst::Drop { src } => *f.ty(*src) == Type::Prim(Prim::Py),
         _ => false,
     }
@@ -87,7 +90,9 @@ impl Calls {
                 Builtin::Str => shows(args),
                 _ => false,
             },
-            Inst::Intrinsic { name, .. } => self.module && name == "__eprint",
+            Inst::Intrinsic { name, .. } => {
+                self.module && (name == "__eprint" || name == "__write")
+            }
             // Its memory can belong to an array.
             Inst::Drop { src } => matches!(f.ty(*src), Type::Tensor { .. } | Type::Prim(Prim::Py)),
             Inst::TensorUpdate { .. } => true,

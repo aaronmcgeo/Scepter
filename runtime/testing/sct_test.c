@@ -1,0 +1,438 @@
+/* sct_test.c: `scepter test` (docs/testing.md). Only in programs that it builds.
+ *
+ * A test gets its values from a list of whole numbers, the *choices*: every value that is drawn takes some from there. In a random
+ * case the list grows while the test runs. A failure is made smaller by changing the list, whatever the types of the
+ * values are: leave choices out, make them smaller, and keep what still fails. 0 is always the simplest choice, and so is a list
+ * that has ended. The list itself, written short, is what `--replay` takes. */
+#if !defined(_WIN32) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE /* _setjmp, which -std=c11 would otherwise hide */
+#endif
+#include "scepter_rt.h"
+
+#include <ctype.h>
+#include <float.h>
+#include <math.h>
+#include <string.h>
+
+#define MOST_CHOICES 8192 /* then everything is 0, so that every value ends */
+#define MOST_TRIES 3000   /* runs for making one failure smaller */
+
+typedef struct {
+    uint64_t v[MOST_CHOICES];
+    int n;
+} choices;
+
+static choices now;       /* those of the case that runs */
+static int at = 0;        /* the next one */
+static bool given = false; /* they are there already; otherwise they are made */
+static uint64_t random_state = 1;
+static int size = 0; /* 0 to 64: the first cases are small */
+static int items = 1; /* how many items lists have in this case, on average */
+static int64_t level = 0; /* values inside of values: a struct in an enum in a struct */
+
+/* How the last case ended. */
+static struct {
+    bool failed;
+    char code[12], title[200], label[400];
+    sct_loc loc;
+} end;
+static sct_jump way_out;
+static bool can_jump = false, showing = false;
+static bool leaving = false; /* an error or `exit` is ending the case: what `__exit__` does now does not count */
+
+static char name[200];
+static int64_t wanted_cases, seed;
+static int tests = 0, failures = 0;
+
+/* splitmix64 */
+static uint64_t next_random(void) {
+    uint64_t z = random_state += 0x9e3779b97f4a7c15ull;
+    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull;
+    z = (z ^ (z >> 27)) * 0x94d049bb133111ebull;
+    return z ^ (z >> 31);
+}
+
+/* One of the numbers 0 to `most`. `small`: rather a small one, and sometimes one of the largest. */
+static uint64_t choose(uint64_t most, bool small) {
+    if (at >= MOST_CHOICES) return 0;
+    if (given) {
+        const uint64_t v = at < now.n ? now.v[at] : 0;
+        at++;
+        return v <= most ? v : most;
+    }
+    uint64_t v = next_random();
+    if (small) {
+        /* Half of them have up to 8 bits: mistakes that need several numbers which fit together are found among small ones. */
+        const uint64_t kind = next_random() % 16, limit = kind < 9 ? 8 : kind < 13 ? 16 : 64;
+        const uint64_t bits = next_random() % ((uint64_t)size < limit ? (uint64_t)size + 1 : limit + 1);
+        if (kind == 15) v = most - v % 3;
+        else v = bits == 0 ? 0 : v >> (64 - bits);
+    }
+    if (most != UINT64_MAX && v > most) v %= most + 1;
+    now.v[at++] = v;
+    now.n = at;
+    return v;
+}
+
+/* `v`, unless the numbers are given: then the next one of them, up to `most`. */
+static uint64_t choose_this(uint64_t v, uint64_t most) {
+    if (given || at >= MOST_CHOICES) return choose(most, false);
+    now.v[at++] = v;
+    now.n = at;
+    return v;
+}
+
+/* ---- what tests draw ---- */
+
+/* The whole numbers from `low` to `high`, the simplest first: that is 0, then 1, -1, 2, -2, or the one that is closest to 0. */
+int64_t sct_i_draw_int(int64_t low, int64_t high) {
+    if (high <= low) return low;
+    const uint64_t below = low < 0 && high >= 0 ? (uint64_t)0 - (uint64_t)low : 0;
+    const uint64_t above = low <= 0 && high > 0 ? (uint64_t)high : 0;
+    const uint64_t c = choose((uint64_t)high - (uint64_t)low, true);
+    if (low > 0) return (int64_t)((uint64_t)low + c);
+    if (high < 0) return (int64_t)((uint64_t)high - c);
+    /* In turns, until one side is used up */
+    const uint64_t both = below < above ? below : above;
+    if (c <= 2 * both) return c % 2 == 1 ? (int64_t)(c / 2 + 1) : (int64_t)((uint64_t)0 - c / 2);
+    const uint64_t rest = c - both;
+    return above > below ? (int64_t)rest : (int64_t)((uint64_t)0 - rest);
+}
+
+uint64_t sct_i_draw_uint(uint64_t high) { return choose(high, true); }
+
+/* A finite number: mostly a simple one. */
+double sct_i_draw_float(void) {
+    const uint64_t kind = choose(7, false);
+    if (kind <= 3) return (double)sct_i_draw_int(-100, 100);
+    if (kind <= 5) return (double)sct_i_draw_int(-10000, 10000) / (double)((uint64_t)1 << choose(12, true));
+    if (kind == 6) return (double)sct_i_draw_int(-999999, 999999) * pow(10.0, (double)sct_i_draw_int(-30, 30));
+    static const double edges[] = {-0.0, 1e-300, DBL_MIN, DBL_EPSILON, DBL_MAX, -DBL_MAX, 4.9e-324, 1e300};
+    return edges[choose(7, false)];
+}
+
+/* A finite number for an f32 */
+double sct_i_draw_single(void) {
+    const double v = sct_i_draw_float();
+    return v > FLT_MAX ? FLT_MAX : v < -FLT_MAX ? -FLT_MAX : (double)(float)v;
+}
+
+/* Deeper than this, everything becomes simple: a tree with two branches would never end otherwise. */
+static bool too_deep(void) { return level > 4 + size / 8; }
+
+/* One more item for a list that has `count` already? */
+bool sct_i_draw_more(int64_t count) {
+    if (count >= 100) return false;
+    const uint64_t average = (uint64_t)(level > 1 && items > 2 ? 2 : items);
+    return choose_this(!too_deep() && next_random() % (average + 1) != 0, 1) != 0;
+}
+
+/* Which of `n` variants? The first one is the simplest, and it ends. */
+int64_t sct_i_draw_case(int64_t n) {
+    const uint64_t c = next_random() % (uint64_t)n;
+    return (int64_t)choose_this(too_deep() ? 0 : c, (uint64_t)n - 1);
+}
+
+void sct_i_draw_level(int64_t change) { level += change; }
+
+/* The letters of texts, the simplest first */
+static int64_t draw_letter(void) {
+    static const char first[] = "abcdefghijklmnopqrstuvwxyzABCXYZ0123456789 .,-_/\\\"'\n\t{}<>%";
+    static const int64_t others[] = {0xe4, 0xdf, 0x3b1, 0x4f60, 0x1f600, 0x301, 0x200d, 0xfeff, 0x7f, 0x10ffff, 0};
+    const uint64_t c = choose(99, true);
+    if (c < sizeof first - 1) return first[c];
+    const uint64_t k = (c - (sizeof first - 1)) % (sizeof others / sizeof *others + 1);
+    if (k < sizeof others / sizeof *others) return others[k];
+    const int64_t any = (int64_t)choose(0x10ffff, false);
+    return any >= 0xd800 && any < 0xe000 ? 0x3f : any;
+}
+
+sct_str sct_i_draw_str(void) {
+    sct_buf b = {NULL, 0, 0};
+    for (int64_t n = 0; sct_i_draw_more(n); n++) {
+        const sct_str s = sct_i_str_char(draw_letter());
+        sct_buf_str(&b, s, 1);
+        sct_str_drop(s);
+    }
+    const sct_str r = sct_str_repair(b.data != NULL ? b.data : "", (int64_t)b.len);
+    free(b.data);
+    return r;
+}
+
+/* ---- running ---- */
+
+static void on_error(const char *code, const char *title, const sct_loc *loc, const char *label) {
+    if (!can_jump) return;
+    /* The first error counts, and an error more than an `exit`. */
+    if (!leaving || (strcmp(end.code, "exit") == 0 && strcmp(code, "exit") != 0)) {
+        leaving = end.failed = true;
+        snprintf(end.code, sizeof end.code, "%s", code);
+        snprintf(end.title, sizeof end.title, "%s", title);
+        snprintf(end.label, sizeof end.label, "%s", label != NULL ? label : "");
+        if (loc != NULL) end.loc = *loc;
+    }
+    sct_with_close(0);
+    SCT_LONGJMP(way_out);
+}
+
+static void on_exit_(int code) {
+    char title[60];
+    snprintf(title, sizeof title, "the program was ended with `exit(%d)`", code);
+    on_error("exit", title, NULL, NULL);
+}
+
+/* `exit` before the first test. Without a word it would look as if all of them had passed. */
+void sct_test_early(int code) {
+    sct_on_exit = NULL;
+    sct_with_close(0);
+    sct_flush();
+    fprintf(stderr, "error: the program was ended with `exit(%d)` before the first test\n  = help: statements at the top level run before the tests\n", code);
+    sct_leave(1);
+}
+
+/* What a test prints is only interesting for the case that is shown. */
+static void on_output(const char *text, size_t n, bool error) {
+    if (showing || !can_jump) fwrite(text, 1, n, error ? stderr : stdout);
+}
+
+void sct_i_test_fail(void) {
+    end.failed = true;
+    snprintf(end.code, sizeof end.code, "False");
+}
+
+void sct_i_test_show(sct_str what, sct_str text) {
+    if (!showing) return;
+    printf("  %.*s = ", (int)what.len, what.ptr);
+    fwrite(text.ptr, 1, (size_t)text.len, stdout); /* it may have a NUL in it */
+    putchar('\n');
+}
+
+bool sct_i_test_showing(void) { return showing; }
+
+/* One case. True: it failed. */
+static bool run(sct_par_body body, void *const *env) {
+    const int64_t depth = sct_depth;
+    at = 0;
+    level = 0;
+    leaving = false;
+    if (!given) {
+        now.n = 0;
+        /* Mostly short lists, sometimes a long one */
+        const uint64_t kind = next_random() % 8;
+        items = kind < 4 ? 2 : kind < 6 ? 8 : kind < 7 ? 30 : 120;
+        if (items > 1 + 2 * size) items = 1 + 2 * size;
+    }
+    memset(&end, 0, sizeof end);
+    if (SCT_SETJMP(way_out) == 0) {
+        can_jump = true;
+        body(env, 0, 1);
+    } else {
+        sct_leaks_expected = true; /* what it had is lost */
+        sct_recovered();
+        if (sct_after_error != NULL) sct_after_error();
+    }
+    can_jump = false;
+    sct_depth = depth;
+    if (at < now.n) now.n = at;
+    return end.failed;
+}
+
+/* ---- making a failure smaller ---- */
+
+static int tries;
+
+static void set_all(choices *c, const int *where, int n, uint64_t v) {
+    for (int i = 0; i < n; i++) c->v[where[i]] = v;
+}
+
+/* Does it still fail like this, in the same way? Then it stays. */
+static bool try_it(sct_par_body body, void *const *env, const choices *c, choices *best, const char *code) {
+    if (tries >= MOST_TRIES) return false;
+    tries++;
+    now = *c;
+    given = true;
+    if (!run(body, env) || strcmp(end.code, code) != 0) return false;
+    /* Shorter, or as long and smaller at the first difference: so this ends. */
+    if (now.n > best->n) return false;
+    if (now.n == best->n) {
+        int i = 0;
+        while (i < now.n && now.v[i] == best->v[i]) i++;
+        if (i == now.n || now.v[i] > best->v[i]) return false;
+    }
+    *best = now;
+    return true;
+}
+
+/* Make the numbers at `where` smaller, which are all the same: as small as possible, if smaller ones fail too. */
+static bool smaller_number(sct_par_body body, void *const *env, choices *best, const char *code, const int *where, int n) {
+    static choices c;
+    bool better = false;
+#define TRY(value) (c = *best, set_all(&c, where, n, (value)), try_it(body, env, &c, best, code) && (better = true))
+    if (best->v[where[0]] == 0 || TRY(0)) return better;
+    /* In steps of two first, because numbers above and below 0 come in turns; then the other side. */
+    for (int side = 0; side < 2; side++) {
+        if (where[n - 1] >= best->n) return better;
+        uint64_t v = best->v[where[0]], low = 0, high = v / 2; /* v - 2 * low fails; v - 2 * (high + 1) is less than 0 */
+        while (low < high) {
+            const uint64_t middle = high - (high - low) / 2;
+            if (TRY(v - 2 * middle)) low = middle;
+            else high = middle - 1;
+            if (where[n - 1] >= best->n) return better;
+        }
+        if (best->v[where[0]] == 0 || !TRY(best->v[where[0]] - 1)) return better;
+    }
+#undef TRY
+    return better;
+}
+
+static void make_smaller(sct_par_body body, void *const *env, choices *best) {
+    static choices c;
+    char code[12];
+    snprintf(code, sizeof code, "%s", end.code);
+    tries = 0;
+    bool better = true;
+    while (better && tries < MOST_TRIES) {
+        better = false;
+        /* Leave some out: that makes lists and texts shorter. Every small number of them, because an item of a list can be made of any. */
+        for (int piece = best->n / 2 > 16 ? best->n / 2 : 16; piece > 0; piece = piece > 8 ? piece / 2 : piece - 1)
+            for (int i = best->n - piece; i >= 0; i--) {
+                if (i + piece > best->n) continue;
+                c = *best;
+                memmove(c.v + i, c.v + i + piece, (size_t)(c.n - i - piece) * sizeof *c.v);
+                c.n -= piece;
+                if (try_it(body, env, &c, best, code)) better = true;
+                /* The number before may have said how many follow. */
+                else if (i > 0 && best->v[i - 1] > 0) {
+                    c = *best;
+                    memmove(c.v + i, c.v + i + piece, (size_t)(c.n - i - piece) * sizeof *c.v);
+                    c.n -= piece;
+                    c.v[i - 1]--;
+                    if (try_it(body, env, &c, best, code)) better = true;
+                }
+            }
+        for (int i = 0; i < best->n; i++)
+            if (smaller_number(body, env, best, code, &i, 1)) better = true;
+        /* Two that belong together, for example equal ones */
+        for (int i = 0; i + 1 < best->n; i++)
+            for (int k = i + 1; k < best->n && k < i + 9; k++) {
+                const int both[2] = {i, k};
+                if (i < best->n && best->v[i] > 0 && best->v[i] == best->v[k] && smaller_number(body, env, best, code, both, 2)) better = true;
+            }
+    }
+}
+
+/* ---- the token ---- */
+
+static void print_token(const choices *c) {
+    printf("%s:", name);
+    int n = c->n;
+    while (n > 0 && c->v[n - 1] == 0) n--; /* a list that has ended is 0 */
+    for (int i = 0; i < n; i++) {
+        char text[16];
+        int k = 0;
+        uint64_t v = c->v[i];
+        do {
+            const int d = (int)(v % 36);
+            text[k++] = (char)(d < 10 ? '0' + d : 'a' + d - 10);
+            v /= 36;
+        } while (v > 0);
+        if (i > 0) putchar('.');
+        while (k > 0) putchar(text[--k]);
+    }
+    if (n == 0) putchar('0');
+}
+
+static bool read_token(const char *text, choices *c) {
+    c->n = 0;
+    while (*text != '\0') {
+        uint64_t v = 0;
+        if (!isalnum((unsigned char)*text)) return false;
+        for (; isalnum((unsigned char)*text); text++) {
+            const int d = isdigit((unsigned char)*text) ? *text - '0' : tolower((unsigned char)*text) - 'a' + 10;
+            v = v * 36 + (uint64_t)d;
+        }
+        if (c->n < MOST_CHOICES) c->v[c->n++] = v;
+        if (*text == '.') text++;
+        else if (*text != '\0') return false;
+    }
+    return true;
+}
+
+/* ---- the tests ---- */
+
+void sct_i_test_next(sct_str test, int64_t cases, int64_t own_seed) {
+    snprintf(name, sizeof name, "%.*s", (int)test.len, test.ptr);
+    const char *c = getenv("SCEPTER_TEST_CASES"), *s = getenv("SCEPTER_TEST_SEED");
+    wanted_cases = c != NULL && atoll(c) > 0 ? atoll(c) : cases;
+    seed = s != NULL ? (int64_t)strtoull(s, NULL, 10) : own_seed;
+}
+
+static void show(sct_par_body body, void *const *env, const choices *c) {
+    now = *c;
+    given = showing = true;
+    fflush(stdout);
+    run(body, env);
+    showing = false;
+    if (strcmp(end.code, "False") == 0) {
+        printf("  it is False\n");
+    } else if (strcmp(end.code, "exit") == 0) {
+        printf("  %s\n", end.title);
+    } else if (end.failed) {
+        printf("  error[%s]: %s%s%s\n", end.code, end.title, end.label[0] ? ": " : "", end.label);
+        if (end.loc.line > 0) printf("    --> %s:%d:%d\n    %s\n", end.loc.file, (int)end.loc.line, (int)end.loc.col, end.loc.text + strspn(end.loc.text, " "));
+    } else {
+        printf("  it does not fail now\n");
+    }
+}
+
+void sct_test_run(sct_par_body body, void *const *env, int64_t lo, int64_t hi) {
+    static choices best;
+    (void)lo, (void)hi;
+    sct_on_error = on_error;
+    sct_on_exit = on_exit_;
+    sct_on_output = on_output;
+    const char *replay = getenv("SCEPTER_TEST_REPLAY"), *only = getenv("SCEPTER_TEST_ONLY");
+    if (only != NULL && strstr(name, only) == NULL) return;
+    if (replay != NULL) {
+        const size_t n = strlen(name);
+        if (strncmp(replay, name, n) != 0 || replay[n] != ':') return;
+        tests++;
+        if (!read_token(replay + n + 1, &best)) {
+            printf("%s: `%s` is no token of this test\n", name, replay);
+            failures++;
+            return;
+        }
+        printf("%s:\n", name);
+        show(body, env, &best);
+        failures += end.failed;
+        return;
+    }
+    tests++;
+    uint64_t start = 14695981039346656037ull ^ (uint64_t)seed;
+    for (const char *p = name; *p != '\0'; p++) start = (start ^ (unsigned char)*p) * 1099511628211ull;
+    for (int64_t i = 0; i < wanted_cases; i++) {
+        random_state = start + (uint64_t)i * 0x2545f4914f6cdd1dull;
+        size = i < 64 ? (int)i : 64;
+        given = false;
+        if (!run(body, env)) continue;
+        best = now;
+        make_smaller(body, env, &best);
+        failures++;
+        printf("FAIL  %s, in case %lld of %lld, made smaller in %d steps:\n", name, (long long)i + 1, (long long)wanted_cases, tries);
+        show(body, env, &best);
+        const char *file = getenv("SCEPTER_TEST_FILE");
+        printf("  again: scepter test %s --replay ", file != NULL ? file : "...");
+        print_token(&best);
+        printf("\n");
+        return;
+    }
+    printf("ok    %s (%lld cases)\n", name, (long long)wanted_cases);
+}
+
+/* The end of the program: its exit code. */
+void sct_i_test_done(void) {
+    if (tests == 0) printf("no test has this name\n");
+    else if (getenv("SCEPTER_TEST_REPLAY") == NULL) printf("\n%d passed, %d failed\n", tests - failures, failures);
+    sct_on_exit = NULL;
+    if (failures > 0 || tests == 0) sct_leave(1);
+}

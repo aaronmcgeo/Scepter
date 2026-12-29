@@ -65,9 +65,19 @@ sct_py sct_py_new_set(const sct_loc *loc);
 void sct_py_list_add(sct_py list, sct_py v, const sct_loc *loc);
 void sct_py_set_add(sct_py set, sct_py v, const sct_loc *loc);
 
+/* `try: ... except PyError as e:` (compiler/scepter-ir/src/lower/tries.rs). Between `try` and `end_try` an exception ends nothing: the
+ * operation gives something harmless, and `raised` is true until `caught` takes the exception. `set_aside` and `put_back` are for
+ * `__exit__` on the way: the exception that was there first stays. */
+void sct_py_try(const sct_loc *loc);
+void sct_py_end_try(const sct_loc *loc);
+bool sct_py_raised(const sct_loc *loc);
+sct_py sct_py_caught(const sct_loc *loc); /* for error_kind and so on; it ends the `try` too */
+sct_py sct_py_set_aside(const sct_loc *loc);
+void sct_py_put_back(sct_py error, const sct_loc *loc);
+
 /* A function of the program that Python can call: it gets the tuple of its arguments. */
 typedef sct_py (*sct_py_function)(sct_py arguments);
-sct_py sct_py_func(sct_py_function f, sct_str name, int64_t count, const sct_loc *loc);
+sct_py sct_py_func(sct_py_function f, sct_str name, int64_t count, bool stops, const sct_loc *loc);
 
 /* Tensors and arrays in the same memory (sct_py_tensor.c, only in programs with tensors). `dtype`: SCT_F32 ... */
 sct_tensor sct_py_from_numpy(sct_py x, int dtype, const sct_loc *loc);

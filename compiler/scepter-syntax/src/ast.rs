@@ -268,10 +268,17 @@ pub enum StmtKind {
         cases: Vec<Case>,
     },
     Comptime(Vec<Stmt>),
-    /// `with orb.step():`
+    /// `with open_it() as f:`, and `with orb.step():`. Several contexts are blocks inside of each other.
     With {
         context: Expr,
+        var: Option<(String, Span)>,
         body: Vec<Stmt>,
+    },
+    /// `try:` and `except PyError as e:`, for exceptions of Python.
+    Try {
+        body: Vec<Stmt>,
+        var: Option<(String, Span)>,
+        handler: Vec<Stmt>,
     },
 }
 
@@ -327,6 +334,8 @@ pub struct FuncDef {
     /// None means `-> None`.
     pub ret: Option<TypeRef>,
     pub body: Vec<Stmt>,
+    /// A `main` that nobody has written: the statements at the top level of the file, in order (DQ-75).
+    pub top_level: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -451,7 +460,7 @@ fn walk_func(func: &FuncDef, f: &mut impl FnMut(&Expr)) {
     walk_stmts(&func.body, f);
 }
 
-fn walk_stmts(stmts: &[Stmt], f: &mut impl FnMut(&Expr)) {
+pub fn walk_stmts(stmts: &[Stmt], f: &mut impl FnMut(&Expr)) {
     for s in stmts {
         match &s.kind {
             StmtKind::Expr(e) => walk_expr(e, f),
@@ -483,9 +492,13 @@ fn walk_stmts(stmts: &[Stmt], f: &mut impl FnMut(&Expr)) {
                 }
             }
             StmtKind::Comptime(body) => walk_stmts(body, f),
-            StmtKind::With { context, body } => {
+            StmtKind::With { context, body, .. } => {
                 walk_expr(context, f);
                 walk_stmts(body, f);
+            }
+            StmtKind::Try { body, handler, .. } => {
+                walk_stmts(body, f);
+                walk_stmts(handler, f);
             }
             StmtKind::Return(None) | StmtKind::Pass | StmtKind::Break | StmtKind::Continue => {}
         }

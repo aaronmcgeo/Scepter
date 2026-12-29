@@ -35,8 +35,8 @@ def load_table() -> dict[str, tuple[list[Type], Type]]:
             continue
         head, ret = (part.strip() for part in line.split("->"))
         name, params = head.split("(", 1)
-        if name.strip().startswith("__py_"):
-            continue  # Python in Scepter is newer than the prototype
+        if name.strip().startswith(("__py_", "__with_", "__draw_", "__test_")):
+            continue  # they are newer than the prototype
         names = [p.strip() for p in params.rstrip(")").split(",") if p.strip()]
         table[name.strip()] = ([PRIMITIVES[p] for p in names], PRIMITIVES[ret])
     return table
@@ -103,6 +103,40 @@ def _file_write(path: str, text: str, append: bool) -> bool:
         return True
 
     return _io(write, False)
+
+
+_files: dict[int, Any] = {}
+
+
+def _handle_open(path: str, mode: str) -> int:
+    if mode not in ("r", "w", "a"):
+        _state["io_error"] = 'a file is opened with "r", "w" or "a"'
+        return 0
+
+    def opened() -> int:
+        handle = len(_files) + 1
+        _files[handle] = open(path, mode + "b")  # noqa: SIM115
+        return handle
+
+    return _io(opened, 0)
+
+
+def _handle(f: Callable[[Any], Any], handle: int, default: Any) -> Any:
+    file = _files.get(handle)
+    if file is None or file.closed:
+        _state["io_error"] = "the file is closed"
+        return default
+    return _io(lambda: f(file), default)
+
+
+def _put(file: Any, text: str) -> bool:
+    file.write(_utf8(text))
+    return True
+
+
+def _close(file: Any) -> bool:
+    file.close()
+    return True
 
 
 def _file_remove(path: str) -> bool:
@@ -195,6 +229,10 @@ IMPLEMENTATIONS: dict[str, Callable[..., Any]] = {
     "__file_write": _file_write,
     "__file_exists": lambda path: os.path.isfile(path),
     "__file_remove": _file_remove,
+    "__handle_open": _handle_open,
+    "__handle_line": lambda h: _handle(lambda f: _text(f.readline()), h, ""),
+    "__handle_put": lambda h, text: _handle(lambda f: _put(f, text), h, False),
+    "__handle_close": lambda h: h == 0 or _handle(_close, h, False),
     "__io_error": lambda: _state["io_error"],
     "__str_byte_len": lambda s: len(_utf8(s)),
     "__str_byte": _str_byte,

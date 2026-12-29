@@ -1345,11 +1345,7 @@ impl<'a> Emitter<'a> {
     /// A call of an outlined `par for` body: `sct_par_for(trampoline, env, lo, hi)`, where env
     /// holds a pointer to the slot of each captured local (`%parenv`, made in the entry block).
     fn par_call(&mut self, f: &Func, callee: &Func, args: &[LocalId]) {
-        let run = if callee.guarded {
-            "sct_py_run"
-        } else {
-            "sct_par_for"
-        };
+        let run = callee.runs.with();
         self.declare(format!("declare void @{run}(ptr, ptr, i64, i64)"));
         for (k, a) in args[2..].iter().enumerate() {
             let at = self.t();

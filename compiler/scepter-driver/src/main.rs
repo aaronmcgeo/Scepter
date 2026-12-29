@@ -66,7 +66,15 @@ const MODEL_INFO: (&str, &str) = (
 const TUNE: (&str, &str) = ("tune.scep", include_str!("tune.scep"));
 
 /// The commands that take one file.
-const COMMANDS: [&str; 6] = ["run", "build", "check", "emit-c", "emit-llvm", "model-info"];
+const COMMANDS: [&str; 7] = [
+    "run",
+    "build",
+    "check",
+    "test",
+    "emit-c",
+    "emit-llvm",
+    "model-info",
+];
 
 const EXIT_OK: u8 = 0;
 const EXIT_USAGE: u8 = 2;
@@ -90,6 +98,7 @@ Learn it: https://github.com/aaronmcgeo/Scepter";
 
 const USAGE: &str =
     "usage: scepter <run|build|check|emit-c|emit-llvm> \"<file.scep>\" [options] [-- program arguments]
+       scepter test \"<file.scep>\" [--cases N] [--seed N] [--only <word>] [--replay <token>]
        scepter fmt <files or folders> [--check]
        scepter migrate [folders] [--dry-run]
        scepter clean [--project | --legacy] [folder]
@@ -147,6 +156,8 @@ struct Options {
     /// `build --python-module NAME`, and with checks instead of speed.
     python_module: Option<String>,
     debug: bool,
+    /// `test`: settings for the program that runs the tests.
+    test: Vec<(&'static str, String)>,
     debug_lines: bool,
     no_rc_opt: bool,
     no_fuse: bool,
@@ -215,7 +226,7 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
                 opts.backend = Some(value.clone());
             }
             "--cc" | "-o" | "--profile-file" | "--evolve" | "--seconds" | "--archive"
-            | "--python-module" => {
+            | "--python-module" | "--cases" | "--seed" | "--replay" | "--only" => {
                 i += 1;
                 let value = args
                     .get(i)
@@ -224,6 +235,13 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
                     "-o" => opts.output = Some(value.clone()),
                     "--cc" => opts.cc = Some(value.clone()),
                     "--python-module" => opts.python_module = Some(value.clone()),
+                    "--cases" | "--seed" if value.parse::<u64>().is_err() => {
+                        return Err(format!("`{arg}` needs a whole number, not `{value}`"));
+                    }
+                    "--cases" => opts.test.push(("SCEPTER_TEST_CASES", value.clone())),
+                    "--seed" => opts.test.push(("SCEPTER_TEST_SEED", value.clone())),
+                    "--replay" => opts.test.push(("SCEPTER_TEST_REPLAY", value.clone())),
+                    "--only" => opts.test.push(("SCEPTER_TEST_ONLY", value.clone())),
                     "--evolve" => opts.evolve = Some(value.clone()),
                     "--seconds" => opts.seconds = Some(value.clone()),
                     "--archive" => opts.archive = Some(value.clone()),
@@ -259,6 +277,9 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
         opts.release = !opts.debug;
     } else if opts.debug {
         return Err("`--debug` belongs to `build --python-module`; programs are built like that without `--release`".to_string());
+    }
+    if !opts.test.is_empty() && positional.first().is_none_or(|c| c != "test") {
+        return Err("`--cases`, `--seed`, `--only` and `--replay` belong to `test`".to_string());
     }
     if opts.dry_run && positional.first().is_none_or(|c| c != "migrate") {
         return Err("`--dry-run` belongs to `migrate`".to_string());
@@ -466,7 +487,7 @@ fn run(opts: &Options) -> u8 {
     }
     if !matches!(
         opts.command.as_str(),
-        "run" | "build" | "check" | "emit-c" | "emit-llvm"
+        "run" | "build" | "check" | "test" | "emit-c" | "emit-llvm"
     ) {
         let known = COMMANDS.iter().map(|c| c.to_string()).collect::<Vec<_>>();
         let help = match suggest(&opts.command, &known) {
@@ -541,7 +562,26 @@ fn run(opts: &Options) -> u8 {
         return EXIT_OK;
     }
 
-    if opts.python_module.is_none() && !checked.has_main && opts.command != "check" {
+    let testing = opts.command == "test";
+    if testing && checked.properties.is_empty() {
+        eprintln!(
+            "error: there are no tests in {}\n  = help: write `@property_test` above a function that returns a `bool` (docs/testing.md)",
+            opts.file
+        );
+        return EXIT_COMPILE_ERROR;
+    }
+    if opts.python_module.is_none()
+        && !checked.has_main
+        && !matches!(opts.command.as_str(), "check" | "test")
+    {
+        if !checked.properties.is_empty() {
+            eprintln!(
+                "error: there are only tests in {}
+  = help: `scepter test \"{}\"` runs them",
+                opts.file, opts.file
+            );
+            return EXIT_COMPILE_ERROR;
+        }
         eprintln!(
             "error: {} has no `main`: with `@export` it is a module for Python\n  = help: `scepter build --python-module NAME \"{}\"` builds it",
             opts.file, opts.file
@@ -550,6 +590,7 @@ fn run(opts: &Options) -> u8 {
     }
     let doc = |span: scepter_syntax::source::Span| smap.for_span(span).doc_above(span.line);
     let mut program = match &opts.python_module {
+        None if testing => scepter_ir::lower_tests(&module, &checked),
         None => scepter_ir::lower(&module, &checked),
         Some(_) => scepter_ir::lower_module(&module, &checked, &doc),
     };
@@ -654,6 +695,7 @@ fn run(opts: &Options) -> u8 {
         // The variable is for tests, which then need no option of their own.
         portable: opts.portable || std::env::var("SCEPTER_PORTABLE").is_ok_and(|v| v == "1"),
         module: opts.python_module.is_some(),
+        test: testing,
     };
     // LLVM is the default where it is fast: the C compiler is clang (it compiles the IR) and lld is
     // there for link-time optimization (without LTO the C helpers stay calls, slower than C).
@@ -778,6 +820,22 @@ fn run_program(opts: &Options, built: &build::Built) -> Result<i32, String> {
         None => Command::new(&built.exe),
     };
     program.args(&opts.program_args);
+    if opts.command == "test" {
+        // Only what stands on the command line counts.
+        for name in ["CASES", "SEED", "REPLAY", "ONLY"] {
+            program.env_remove(format!("SCEPTER_TEST_{name}"));
+        }
+        program.envs(opts.test.iter().map(|(n, v)| (n, v)));
+        // For the line that says how to run one case again.
+        let quote = if opts.file.contains(' ') {
+            '"'.to_string()
+        } else {
+            String::new()
+        };
+        let release = if opts.release { " --release" } else { "" };
+        let again = format!("{quote}{}{quote}{release}", opts.file);
+        program.env("SCEPTER_TEST_FILE", again);
+    }
     if opts.gpu_report {
         program.env("SCEPTER_GPU_REPORT", "1");
     }

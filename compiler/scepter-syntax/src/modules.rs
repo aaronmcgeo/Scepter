@@ -16,7 +16,7 @@ use crate::ast::{
 };
 use crate::diagnostics::{CompileError, Diagnostic, render};
 use crate::lexer::{lex, lex_tolerant};
-use crate::parser::{parse_from, parse_tolerant};
+use crate::parser::{assigned, parse_from, parse_tolerant};
 use crate::source::{Source, Span};
 
 /// The files of a program, each at its own base offset. The main file is first, at base 0.
@@ -363,6 +363,21 @@ fn load(smap: &mut SourceMap, read: &Reader<'_>, sink: &mut Sink) -> Result<Modu
             next_id,
             sink,
         )?;
+        // Importing a module does not run anything.
+        let top = |i: &Item| matches!(i, Item::Func(f) if f.top_level);
+        if let Some(i) = sub.items.iter().position(top) {
+            let d = Diagnostic::new(
+                "E0208",
+                "statement not allowed at the top level",
+                sub.items[i].span(),
+                format!(
+                    "`{name}` is imported, and only the program itself can have statements here"
+                ),
+                "put it into a function",
+            );
+            sub.items.remove(i);
+            report(sink, d)?;
+        }
         split_library_imports(&mut sub, read);
         next_id = sub.expr_count;
         let mut sub_chain = chain;
@@ -394,6 +409,23 @@ fn load(smap: &mut SourceMap, read: &Reader<'_>, sink: &mut Sink) -> Result<Modu
     })
 }
 
+/// The variables that the statements at the top level make, without those of inner blocks.
+fn variables_of(items: &[Item]) -> HashSet<String> {
+    let body = items.iter().filter_map(|i| match i {
+        Item::Func(f) if f.top_level => Some(&f.body),
+        _ => None,
+    });
+    body.flatten()
+        .filter_map(|s| match &s.kind {
+            StmtKind::Assign { target, .. } => match &target.kind {
+                ExprKind::Name(n) => Some(n.clone()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect()
+}
+
 struct Qualifier<'a> {
     prefix: String,
     exports: &'a HashMap<String, HashSet<String>>,
@@ -402,6 +434,8 @@ struct Qualifier<'a> {
     modules: HashMap<String, String>,
     imports: Vec<(Span, Vec<String>, Option<Vec<String>>)>,
     locals: HashSet<String>,
+    /// The variables at the top level of the program, which functions can read: they hide imported names.
+    tops: HashSet<String>,
     sink: &'a mut Sink,
 }
 
@@ -440,6 +474,10 @@ impl<'a> Qualifier<'a> {
                 .collect(),
             imports,
             locals: HashSet::new(),
+            tops: match name.is_empty() {
+                true => variables_of(&module.items),
+                false => HashSet::new(),
+            },
             sink,
         }
     }
@@ -517,7 +555,8 @@ impl<'a> Qualifier<'a> {
 
     fn function(&mut self, f: &mut FuncDef) -> Result<(), CompileError> {
         self.locals = f.params.iter().map(|p| p.name.clone()).collect();
-        collect_locals(&f.body, &mut self.locals);
+        assigned(&f.body, &mut self.locals);
+        self.locals.extend(self.tops.iter().cloned());
         for p in &mut f.params {
             if let Some(t) = &mut p.ty {
                 self.type_ref(t)?;
@@ -602,9 +641,13 @@ impl<'a> Qualifier<'a> {
                     }
                 }
                 StmtKind::Comptime(body) => self.stmts(body)?,
-                StmtKind::With { context, body } => {
+                StmtKind::With { context, body, .. } => {
                     self.expr(context)?;
                     self.stmts(body)?;
+                }
+                StmtKind::Try { body, handler, .. } => {
+                    self.stmts(body)?;
+                    self.stmts(handler)?;
                 }
                 StmtKind::Return(None) | StmtKind::Pass | StmtKind::Break | StmtKind::Continue => {}
             }
@@ -693,45 +736,6 @@ impl<'a> Qualifier<'a> {
             | ExprKind::Str(_)
             | ExprKind::Bool(_)
             | ExprKind::None => Ok(()),
-        }
-    }
-}
-
-/// Every name a function body binds (Python's rule: assigned anywhere means local).
-fn collect_locals(stmts: &[Stmt], out: &mut HashSet<String>) {
-    for s in stmts {
-        match &s.kind {
-            StmtKind::Assign { target, .. } => {
-                if let ExprKind::Name(n) = &target.kind {
-                    out.insert(n.clone());
-                }
-            }
-            StmtKind::If { body, orelse, .. } => {
-                collect_locals(body, out);
-                collect_locals(orelse, out);
-            }
-            StmtKind::While { body, .. }
-            | StmtKind::Comptime(body)
-            | StmtKind::With { body, .. } => collect_locals(body, out),
-            StmtKind::For { var, body, .. } => {
-                out.insert(var.clone());
-                collect_locals(body, out);
-            }
-            StmtKind::Match { cases, .. } => {
-                for c in cases {
-                    match &c.pattern.kind {
-                        PatternKind::Name(n) => {
-                            out.insert(n.clone());
-                        }
-                        PatternKind::Variant { bindings, .. } => {
-                            out.extend(bindings.iter().flatten().cloned());
-                        }
-                        _ => {}
-                    }
-                    collect_locals(&c.body, out);
-                }
-            }
-            _ => {}
         }
     }
 }

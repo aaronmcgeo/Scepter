@@ -35,9 +35,13 @@ use scepter_syntax::ast::{
     StructDef, TypeArg, TypeRef, UnOp,
 };
 use scepter_syntax::diagnostics::{CompileError, Diagnostic};
+use scepter_syntax::parser::assigned;
 use scepter_syntax::source::Span;
 
 mod exports;
+mod program;
+mod properties;
+pub use properties::Property;
 mod python;
 mod tensors;
 
@@ -94,6 +98,9 @@ pub enum CallKind {
     },
 }
 
+/// What `except PyError as e:` gives (stdlib/std/python.scep).
+pub const PY_ERROR: &str = "std.python.PyError";
+
 /// How an attribute expression was resolved.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AttrKind {
@@ -108,6 +115,8 @@ pub enum AttrKind {
 pub enum NameKind {
     Local,
     Const,
+    /// A variable of the program (its statements at the top level), read by a function.
+    Top,
     /// The built-in `Nothing`.
     Nothing,
     /// A function used as a value (only as the argument of `grad`).
@@ -177,6 +186,17 @@ pub struct Checked {
     pub objects: HashSet<u32>,
     /// Without it, the program is only a module for Python (`@export`).
     pub has_main: bool,
+    /// The variables at the top level that functions read, and their types.
+    pub tops: Vec<(String, Type)>,
+    /// Those of them that an `__exit__` reads, or a function that Python has got: both can run at any time.
+    pub read_at_exit: HashSet<String>,
+    /// The functions and methods (`Struct::method`) that can run inside of a `try`: they stop when Python raises something.
+    pub in_try: HashSet<String>,
+    /// For every struct and enum how many values inside of values there are at least. It is not there if a value never ends.
+    pub depths: HashMap<String, usize>,
+    /// What has `@property_test`, and which functions with `@generator` make the values of which type.
+    pub properties: Vec<Property>,
+    pub generators: Vec<(Type, String)>,
     /// The record types that `grad` returns: name and fields.
     pub records: Vec<(String, Vec<(String, Type)>)>,
     /// The types of loop variables and of names bound by patterns, by the start of the span they were
@@ -480,6 +500,8 @@ struct Checker<'m> {
     /// Local variables: a stack of scopes, innermost last. Each block pushes one.
     scopes: Vec<HashMap<String, Type>>,
     loop_depth: usize,
+    /// For every loop we are in: the shapes at each `break`, and at each `continue`.
+    jumps: Vec<[Vec<tensors::VarShapes>; 2]>,
     /// The declared return type of the function being checked.
     ret: Type,
     types: Vec<Option<Type>>,
@@ -488,6 +510,18 @@ struct Checker<'m> {
     names: HashMap<u32, NameKind>,
     /// Every `par for`, for the race checker (race.rs).
     par_loops: Vec<crate::race::ParLoop<'m>>,
+    /// The variables at the top level, once `main` has been checked.
+    tops: HashMap<String, program::Top>,
+    /// Which of them each function reads.
+    top_reads: HashMap<String, HashSet<String>>,
+    read_at_exit: HashSet<String>,
+    in_try: HashSet<String>,
+    depths: HashMap<String, usize>,
+    /// The function that is being checked (`main`, `Point::length`), or ""; and the names that are its own.
+    current: String,
+    own_names: HashSet<String>,
+    properties: Vec<Property>,
+    generators: Vec<(Type, String)>,
     objects: HashSet<u32>,
     shape_checks: HashMap<u32, Vec<Dim>>,
     records: Vec<(String, Vec<(String, Type)>)>,
@@ -510,12 +544,22 @@ impl<'m> Checker<'m> {
             consts: OrderedMap::new(),
             scopes: vec![HashMap::new()],
             loop_depth: 0,
+            jumps: Vec::new(),
             ret: NONE,
             types: vec![None; module.expr_count as usize],
             calls: HashMap::new(),
             attrs: HashMap::new(),
             names: HashMap::new(),
             par_loops: Vec::new(),
+            tops: HashMap::new(),
+            top_reads: HashMap::new(),
+            read_at_exit: HashSet::new(),
+            in_try: HashSet::new(),
+            depths: HashMap::new(),
+            current: String::new(),
+            own_names: HashSet::new(),
+            properties: Vec::new(),
+            generators: Vec::new(),
             shape_checks: HashMap::new(),
             objects: HashSet::new(),
             records: Vec::new(),
@@ -558,9 +602,7 @@ impl<'m> Checker<'m> {
     /// E0415 and E0416 (race.rs), on a program that type-checked.
     fn check_races(&mut self) -> Vec<Diagnostic> {
         let loops = std::mem::take(&mut self.par_loops);
-        let (funcs, consts) = self.race_inputs();
-        let objects = self.with_objects();
-        crate::race::check_races(&funcs, &consts, &self.types, &objects, &loops)
+        crate::race::check_races(&self.race_inputs(), &loops)
     }
 
     /// The types in a struct or an enum.
@@ -581,15 +623,49 @@ impl<'m> Checker<'m> {
             .collect()
     }
 
-    /// Every function and method (`Struct.method`), and the names of the constants.
-    fn race_inputs(&self) -> (HashMap<String, crate::race::Func<'m>>, HashSet<String>) {
+    /// The structs and enums with something in them that can be changed: a list, a dict, a set or a struct.
+    fn with_changing_parts(&self) -> HashSet<String> {
+        fn has(t: &Type, found: &HashSet<String>) -> bool {
+            match t {
+                Type::List(_) | Type::Dict(..) | Type::Set(_) | Type::Struct(_) => true,
+                Type::Enum(n) => found.contains(n),
+                Type::Option(e) => has(e, found),
+                Type::Result(a, b) => has(a, found) || has(b, found),
+                _ => false,
+            }
+        }
+        let names: Vec<String> = self
+            .structs
+            .keys()
+            .into_iter()
+            .chain(self.enums.keys())
+            .collect();
+        let mut found = HashSet::new();
+        loop {
+            let new: Vec<String> = names
+                .iter()
+                .filter(|n| !found.contains(*n))
+                .filter(|n| self.types_inside(n).iter().any(|t| has(t, &found)))
+                .cloned()
+                .collect();
+            if new.is_empty() {
+                return found;
+            }
+            found.extend(new);
+        }
+    }
+
+    /// Every function and method (`Struct.method`), every struct with default values, the constants and more.
+    fn race_inputs(&self) -> crate::race::Program<'_> {
         use crate::race::Func;
         let params = |node: &'m FuncDef| node.params.iter().map(|p| p.name.clone()).collect();
-        let mut funcs: HashMap<String, Func<'m>> = HashMap::new();
+        let mut funcs: HashMap<String, Func<'_>> = HashMap::new();
         for sig in self.funcs.values() {
             let f = Func {
                 params: params(sig.node),
                 body: &sig.node.body,
+                defaults: Vec::new(),
+                is_struct: false,
             };
             funcs.insert(sig.node.name.clone(), f);
         }
@@ -598,11 +674,41 @@ impl<'m> Checker<'m> {
                 let f = Func {
                     params: params(sig.node),
                     body: &sig.node.body,
+                    defaults: Vec::new(),
+                    is_struct: false,
                 };
                 funcs.insert(format!("{}.{m}", info.name), f);
             }
         }
-        (funcs, self.consts.keys().into_iter().collect())
+        for info in self.structs.values() {
+            let f = Func {
+                params: Vec::new(),
+                body: &[],
+                defaults: self.default_values(&info.name),
+                is_struct: true,
+            };
+            if !f.defaults.is_empty() {
+                funcs.insert(info.name.clone(), f);
+            }
+        }
+        crate::race::Program {
+            funcs,
+            consts: self.consts.keys().into_iter().collect(),
+            types: &self.types,
+            names: &self.names,
+            objects: self.with_objects(),
+            holders: self.with_changing_parts(),
+        }
+    }
+
+    /// What the fields of a struct are if nobody says so.
+    fn default_values(&self, name: &str) -> Vec<&'m Expr> {
+        let item = self.module.items.iter().find_map(|i| match i {
+            Item::Struct(s) if s.name == name => Some(s),
+            _ => None,
+        });
+        let fields = item.into_iter().flat_map(|s| &s.fields);
+        fields.filter_map(|f| f.default.as_ref()).collect()
     }
 
     fn finish(self) -> Checked {
@@ -648,6 +754,12 @@ impl<'m> Checker<'m> {
             shape_checks: self.shape_checks,
             objects: self.objects,
             has_main,
+            tops: program::shared(&self.tops, &self.top_reads),
+            read_at_exit: self.read_at_exit,
+            in_try: self.in_try,
+            depths: self.depths,
+            properties: self.properties,
+            generators: self.generators,
             records: self.records,
             bound: self.bound,
         }
@@ -1042,6 +1154,7 @@ impl<'m> Checker<'m> {
 
     fn check_bodies(&mut self) {
         let module = self.module;
+        self.check_program();
         for item in &module.items {
             match item {
                 Item::Const(c) => {
@@ -1054,11 +1167,16 @@ impl<'m> Checker<'m> {
             }
         }
         for name in self.funcs.keys() {
-            if let Some(s) = self.funcs.get(&name).cloned() {
+            if let Some(s) = self.funcs.get(&name).cloned()
+                && !s.node.top_level
+            {
                 self.check_function(&s, None);
             }
         }
+        self.check_order();
+        self.find_in_try();
         self.check_exports();
+        self.check_properties();
         self.check_main();
     }
 
@@ -1136,7 +1254,14 @@ impl<'m> Checker<'m> {
         self.pinned.clear();
         self.dim_names.clear();
         self.declare_dims(&sig.sig.params);
+        self.current = match owner {
+            Some(owner) => format!("{}::{}", owner.name, node.name),
+            None => node.name.clone(),
+        };
+        self.own_names = node.params.iter().map(|p| p.name.clone()).collect();
+        assigned(&node.body, &mut self.own_names);
         self.check_statements(&node.body);
+        self.current.clear();
         if sig.sig.ret != NONE && !sig.sig.ret.is_error() && !returns(&node.body) {
             self.error(
                 "E0411",
@@ -1260,15 +1385,46 @@ impl<'m> Checker<'m> {
                 parallel,
             } => {
                 if *parallel {
-                    let outer = self.scopes.iter().flat_map(|s| s.keys().cloned()).collect();
+                    let mut outer: HashSet<String> =
+                        self.scopes.iter().flat_map(|s| s.keys().cloned()).collect();
+                    if !self.current.is_empty() {
+                        // Those at the top level, which this function can read.
+                        let mine = |n: &&String| !self.own_names.contains(*n);
+                        outer.extend(self.tops.keys().filter(mine).cloned());
+                    }
                     self.par_loops.push(crate::race::ParLoop { stmt: s, outer });
                 }
                 self.check_for(var, *var_span, iterable, body);
             }
             StmtKind::Match { subject, cases } => self.check_match(subject, cases),
             StmtKind::Comptime(body) => self.check_block(body),
-            StmtKind::With { context, body } => self.check_with(context, body),
+            StmtKind::With { context, var, body } => self.check_with(context, var.as_ref(), body),
+            StmtKind::Try { body, var, handler } => {
+                let before = self.shapes_now();
+                self.check_block(body);
+                let after = self.shapes_now();
+                // An exception can come before and after each assignment in the block.
+                let caught = self.shapes_on_the_way(body, &before, &after);
+                self.set_shapes(&caught);
+                self.scopes.push(HashMap::new());
+                if let Some((name, span)) = var {
+                    self.declare_var(name, Type::Struct(PY_ERROR.to_string()), *span);
+                }
+                self.check_statements(handler);
+                self.scopes.pop();
+                let other = self.shapes_now();
+                let joined = match (leaves(body), leaves(handler)) {
+                    (true, false) => other,
+                    (false, true) => after,
+                    _ => Self::join_shapes(&after, &other),
+                };
+                self.set_shapes(&joined);
+            }
             StmtKind::Break | StmtKind::Continue => {
+                let shapes = self.shapes_now();
+                if let Some(all) = self.jumps.last_mut() {
+                    all[usize::from(matches!(s.kind, StmtKind::Continue))].push(shapes);
+                }
                 if self.loop_depth == 0 {
                     let word = if matches!(s.kind, StmtKind::Break) {
                         "break"
@@ -1880,6 +2036,10 @@ impl<'m> Checker<'m> {
             self.names.insert(e.id, NameKind::Const);
             return t;
         }
+        if let Some(t) = self.read_top(name) {
+            self.names.insert(e.id, NameKind::Top);
+            return t;
+        }
         if name == "Nothing" {
             return match expected {
                 Some(t @ Type::Option(_)) => {
@@ -1912,6 +2072,15 @@ impl<'m> Checker<'m> {
                 e.span,
                 "use it to build a value",
                 "",
+            );
+        }
+        if self.tops.contains_key(name) && !self.current.is_empty() {
+            return self.error(
+                "E0301",
+                format!("cannot find `{name}`"),
+                e.span,
+                "a function can read what is at the top level, but not change it",
+                format!("`{name}` is a variable of this function, because it assigns it: use another name, or take it as a parameter and return the new value"),
             );
         }
         let guess = suggest(name, &self.visible_names());
@@ -3193,6 +3362,7 @@ fn stmt_returns(s: &Stmt) -> bool {
             !cases.is_empty() && cases.iter().all(|c| returns(&c.body))
         }
         StmtKind::Comptime(body) | StmtKind::With { body, .. } => returns(body),
+        StmtKind::Try { body, handler, .. } => returns(body) && returns(handler),
         _ => false,
     }
 }

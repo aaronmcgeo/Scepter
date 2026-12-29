@@ -106,11 +106,14 @@ impl<'a> FnLower<'a> {
                 let label = self.text(name);
                 let count = self.sh.checked.func(name).map_or(0, |f| f.params.len());
                 let count = self.konst(I64, Const::Int(count as i128));
+                // Does it stop when something in it raises an exception inside of a `try`?
+                let stops = self.sh.checked.in_try.contains(name);
+                let stops = self.konst(BOOL, Const::Bool(stops));
                 let dst = self.temp(PY);
                 self.emit(Inst::Py {
                     dst,
                     op: "func",
-                    args: vec![label, count],
+                    args: vec![label, count, stops],
                     func: Some(func),
                     loc: e.span,
                 });
@@ -407,6 +410,7 @@ impl<'a> FnLower<'a> {
         self.emit(Inst::ListCopy { dst: copy, list });
         let list = copy;
         self.py("hold", NONE, vec![], no_loc);
+        self.tries.holds += 1;
         let n = self.temp(I64);
         self.emit(Inst::Builtin {
             dst: Some(n),
@@ -450,12 +454,14 @@ impl<'a> FnLower<'a> {
         });
         self.jump_to(header, exit);
         self.scopes.pop();
+        self.tries.holds -= 1;
         self.py("let_go", NONE, vec![], no_loc);
     }
 
     /// Run `body` for everything that an object gives in a loop, for conversions.
     fn each_object(&mut self, v: LocalId, loc: Span, body: impl FnOnce(&mut Self, LocalId)) {
         self.py("hold", NONE, vec![], loc);
+        self.tries.holds += 1;
         let iterator = self.py("iter", PY, vec![v], loc);
         let (header, inside, exit) = (self.new_block(), self.new_block(), self.new_block());
         self.jump_to(header, header);
@@ -465,6 +471,7 @@ impl<'a> FnLower<'a> {
         self.cur = inside;
         body(self, item);
         self.jump_to(header, exit);
+        self.tries.holds -= 1;
         self.py("let_go", NONE, vec![], loc);
     }
 
@@ -483,6 +490,8 @@ impl<'a> FnLower<'a> {
         self.loops.push(LoopTargets {
             break_to: exit,
             continue_to: header,
+            withs: self.withs.len(),
+            tries: self.tries.handlers.len(),
         });
         self.stmts(body);
         self.loops.pop();
@@ -593,18 +602,7 @@ impl<'a> FnLower<'a> {
                     payload: vec![result],
                 });
                 self.jump_to(end, bad);
-                let fields = ["error_kind", "error_message", "error_traceback"]
-                    .map(|op| self.py(op, STR, vec![result], e.span));
-                let error = match &ty {
-                    Type::Result(_, error) => (**error).clone(),
-                    _ => NONE,
-                };
-                let error = self.temp(error);
-                self.emit(Inst::NewStruct {
-                    dst: error,
-                    fields: fields.to_vec(),
-                    on_stack: false,
-                });
+                let error = self.described(result, e.span);
                 self.emit(Inst::NewEnum {
                     dst: out,
                     variant: 1,
@@ -664,6 +662,18 @@ impl<'a> FnLower<'a> {
         self.py(op, PY, all, loc)
     }
 
+    /// A call with arguments that are there already.
+    pub(super) fn py_call_with(
+        &mut self,
+        op: &'static str,
+        f: LocalId,
+        args: Vec<LocalId>,
+        loc: Span,
+    ) -> LocalId {
+        let names = self.text("");
+        self.py(op, PY, [vec![f, names], args].concat(), loc)
+    }
+
     /// A function that Python can call: it takes the tuple of the arguments and gives an object.
     fn callback(&mut self, name: &str) -> FuncId {
         let key = format!("__callback_{name}");
@@ -691,6 +701,7 @@ impl<'a> FnLower<'a> {
             return id;
         }
         let mut f = FnLower::new(self.sh);
+        f.tries.raises = self.sh.checked.in_try.contains(name).then_some(PY);
         let tuple = f.temp(PY);
         let args = sig
             .params

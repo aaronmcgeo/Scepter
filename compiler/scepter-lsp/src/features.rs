@@ -274,6 +274,7 @@ pub fn document_symbols(a: &Analysis) -> Vec<DocumentSymbol> {
     for item in &a.outline {
         out.push(match item {
             Item::Import { .. } => continue,
+            Item::Func(f) if f.top_level => continue,
             Item::Func(f) => function(a, f, SymbolKind::FUNCTION),
             Item::Struct(s) => {
                 let kind = if s.is_model {

@@ -14,7 +14,7 @@
 
 use crate::diagnostics::CompileError;
 use crate::lexer::lex;
-use crate::parser::parse;
+use crate::parser::parse_tolerant;
 use crate::source::Source;
 use crate::tokens::{Token, TokenKind};
 
@@ -35,7 +35,12 @@ pub enum FmtError {
 /// The formatted text of a file.
 pub fn format(source: &Source) -> Result<String, FmtError> {
     let tokens = lex(source).map_err(FmtError::Syntax)?;
-    parse(tokens.clone()).map_err(FmtError::Syntax)?;
+    // `main` with statements beside it is a mistake, but one that can be formatted.
+    let (_, mut diagnostics) = parse_tolerant(tokens.clone(), 0);
+    diagnostics.retain(|d| d.code != "E0304");
+    if !diagnostics.is_empty() {
+        return Err(FmtError::Syntax(CompileError { diagnostics }));
+    }
     let out = layout(source, &tokens);
     let again = Source::new(&source.name, &out);
     if same_program(source, &again) {
@@ -563,6 +568,8 @@ enum What {
     Decorator,
     /// `def`, `struct`, `model`, `enum`
     Definition,
+    /// `else`, `elif`, `except`: goes on with the statement above.
+    Next,
     Other,
 }
 
@@ -654,6 +661,7 @@ fn statement(line: &mut Vec<Tok>, level: usize, in_enum: bool) -> Entry {
         K::IMPORT | K::FROM => What::Import,
         K::DEF | K::STRUCT | K::MODEL | K::ENUM => What::Definition,
         K::AT => What::Decorator,
+        K::ELSE | K::ELIF | K::EXCEPT => What::Next,
         _ => What::Other,
     };
     let entry = Entry {
@@ -694,6 +702,12 @@ fn blank_lines(entries: &[Entry], i: usize) -> usize {
             (false, 0) => 2,
             (false, _) => 1,
         };
+    }
+    // Comments between a block and its `else` belong to the statement, with or without empty lines.
+    let rest = entries[i..].iter().take_while(|e| e.level == entry.level);
+    let mut rest = rest.skip_while(|e| e.what == What::Comment);
+    if rest.next().is_some_and(|e| e.what == What::Next) {
+        return 0;
     }
     if entry.level == 0 && above.level > 0 {
         return 2;

@@ -760,6 +760,10 @@ fn transfers(f: &mut Func, heap: &[bool], borrowed: &[LocalId], cyclic: &[bool])
 /// remove the late ones.
 fn early_drops(f: &mut Func, heap: &[bool], borrowed: &[LocalId]) {
     let live = live_out(f);
+    // What a `with` has to close is needed until it is closed, also where the end of the block is never reached:
+    // an error in a `while True:` closes it too, and no instruction says so.
+    let is_with = |x: LocalId| f.locals[x as usize].name == scepter_ir::OPEN;
+    let closes = |i: &Inst| matches!(i, Inst::Intrinsic { name, .. } if name == "__with_pop");
     let owned: Vec<LocalId> = (0..f.locals.len() as LocalId)
         .filter(|l| heap[*l as usize] && !borrowed.contains(l))
         .collect();
@@ -779,6 +783,7 @@ fn early_drops(f: &mut Func, heap: &[bool], borrowed: &[LocalId]) {
         for s in successors(&block.term) {
             for x in &owned {
                 if live[b][*x as usize]
+                    && !is_with(*x)
                     && !live_in(s as usize, *x)
                     && !at_start[s as usize].contains(x)
                 {
@@ -802,6 +807,13 @@ fn early_drops(f: &mut Func, heap: &[bool], borrowed: &[LocalId]) {
             };
             if matches!(insts[last], Inst::Move { src, .. } if src == *x) {
                 continue;
+            }
+            if is_with(*x) {
+                let opened = |i: &Inst| matches!(i, Inst::Call { args, .. } if args.len() == 3 && args[2] == *x);
+                let from = insts[..=last].iter().rposition(opened).map_or(0, |i| i + 1);
+                if !insts[from..=last].iter().any(closes) {
+                    continue; // when it is opened again, or at the end of the function
+                }
             }
             // Not while a value read out of a container is borrowed: from its read to its `forget`.
             // (Strings and tensors are not containers: dropping one never ends a borrow.)

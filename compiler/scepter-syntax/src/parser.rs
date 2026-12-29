@@ -17,6 +17,8 @@
 //! parser skips to the next line (`synchronize`) so one run reports several errors. At most
 //! `MAX_ERRORS` are kept; after that the parser stops.
 
+use std::collections::HashSet;
+
 use crate::ast::{
     Arg, BinOp, Case, ConstDef, Decorator, EnumDef, Expr, ExprId, ExprKind, Field, FuncDef, Item,
     Module, Param, Pattern, PatternKind, Stmt, StmtKind, StructDef, TypeArg, TypeRef, UnOp,
@@ -122,6 +124,8 @@ struct Parser {
     next_id: ExprId,
     /// How deeply expressions and blocks are nested right now.
     depth: usize,
+    /// The first `try`: `PyError` comes from the library, which is imported for it.
+    uses_try: Option<Span>,
 }
 
 impl Parser {
@@ -132,6 +136,7 @@ impl Parser {
             errors: Vec::new(),
             next_id: 0,
             depth: 0,
+            uses_try: None,
         }
     }
 
@@ -289,17 +294,28 @@ impl Parser {
 
     fn parse_module(mut self) -> (Module, Vec<Diagnostic>) {
         let first = self.peek().span;
-        let mut items = Vec::new();
+        let mut parts: Vec<Part> = Vec::new();
         while !self.at(K::EOF) {
             let before = self.pos;
             let result = if self.at_python_import() {
-                self.python_import().map(|all| items.extend(all))
+                self.python_import()
+                    .map(|all| parts.extend(all.into_iter().map(Part::Item)))
+            } else if self.at_item() {
+                self.item().map(|item| parts.push(Part::Item(item)))
             } else {
-                self.item().map(|item| items.push(item))
+                self.top_statement().map(|s| parts.push(Part::Stmt(s)))
             };
             if let Err(error) = result {
                 self.recover(error, before);
             }
+        }
+        let mut items = self.program(parts);
+        if let Some(span) = self.uses_try {
+            items.push(Item::Import {
+                span,
+                path: vec!["std".to_string(), "python".to_string()],
+                names: None,
+            });
         }
         let span = if items.is_empty() {
             first
@@ -312,6 +328,108 @@ impl Parser {
             expr_count: self.next_id,
         };
         (module, self.errors)
+    }
+
+    /// Does a definition start here, and not a statement?
+    fn at_item(&self) -> bool {
+        match self.kind() {
+            K::IMPORT | K::FROM | K::AT | K::DEF | K::STRUCT | K::MODEL | K::ENUM => true,
+            K::AS | K::INDENT => true, // the errors for these are the same as in v0
+            K::NAME => self.peek_at(1).kind == K::COLON,
+            _ => false,
+        }
+    }
+
+    fn top_statement(&mut self) -> PResult<Stmt> {
+        if self.at(K::RETURN) {
+            return Err(Diagnostic::new(
+                "E0208",
+                "`return` outside of a function",
+                self.peek().span,
+                "there is nobody to return to",
+                "`exit(0)` ends the program: `from std.env import exit`",
+            ));
+        }
+        self.statement()
+    }
+
+    /// Statements at the top level are the body of `main`. In a file that has some, `NAME: type = value` is one too, unless it is plain
+    /// and nothing changes it: then it stays a constant, which types and functions can use.
+    fn program(&mut self, parts: Vec<Part>) -> Vec<Item> {
+        let first = parts.iter().find_map(|p| match p {
+            Part::Stmt(s) => Some(s.span),
+            Part::Item(_) => None,
+        });
+        let Some(first) = first else {
+            let item = |p| match p {
+                Part::Item(i) => Some(i),
+                Part::Stmt(_) => None,
+            };
+            return parts.into_iter().filter_map(item).collect();
+        };
+        let mut changed = HashSet::new();
+        let mut constants: HashSet<String> = HashSet::new();
+        let mut twice: HashSet<String> = HashSet::new();
+        for p in &parts {
+            match p {
+                Part::Stmt(s) => assigned(std::slice::from_ref(s), &mut changed),
+                Part::Item(Item::Const(c)) if !constants.insert(c.name.clone()) => {
+                    twice.insert(c.name.clone());
+                }
+                Part::Item(_) => {}
+            }
+        }
+        constants.retain(|c| !changed.contains(c) && !twice.contains(c));
+        let (mut items, mut body) = (Vec::new(), Vec::new());
+        for p in parts {
+            match p {
+                Part::Stmt(s) => body.push(s),
+                Part::Item(Item::Const(c))
+                    if !c.from_python
+                        && !(constants.contains(&c.name) && is_plain(&c.value, &constants)) =>
+                {
+                    // Also for those that come later and use it.
+                    constants.remove(&c.name);
+                    let target = self.mk(c.name_span, ExprKind::Name(c.name));
+                    body.push(Stmt {
+                        span: c.span,
+                        kind: StmtKind::Assign {
+                            target,
+                            annotation: Some(c.ty),
+                            value: c.value,
+                        },
+                    });
+                }
+                Part::Item(i) => items.push(i),
+            }
+        }
+        let written = items.iter().find_map(|i| match i {
+            Item::Func(f) if f.name == "main" => Some(f.name_span.line),
+            _ => None,
+        });
+        if let Some(line) = written {
+            if self.errors.len() < MAX_ERRORS {
+                self.errors.push(Diagnostic::new(
+                    "E0304",
+                    "a program with `main` and with statements beside it",
+                    first,
+                    format!("`main` is in line {line}"),
+                    "put this into `main`, or take `def main():` away",
+                ));
+            }
+            return items;
+        }
+        items.push(Item::Func(FuncDef {
+            decorators: Vec::new(),
+            span: first,
+            name: "main".to_string(),
+            name_span: first,
+            params: Vec::new(),
+            ret: None,
+            body,
+            top_level: true,
+        }));
+        items
     }
 
     fn item(&mut self) -> PResult<Item> {
@@ -422,6 +540,7 @@ impl Parser {
             params,
             ret,
             body,
+            top_level: false,
         })
     }
 
@@ -841,14 +960,30 @@ impl Parser {
             K::MATCH => return self.match_stmt(),
             K::WITH => {
                 let start = self.advance();
-                let context = self.expr()?;
+                let mut parts = Vec::new();
+                loop {
+                    let context = self.expr()?;
+                    let var = match self.accept(K::AS) {
+                        Some(_) => Some(self.expect(K::NAME, "a name after `as`")?),
+                        None => None,
+                    };
+                    parts.push((context, var.map(|t| (t.text, t.span))));
+                    if self.accept(K::COMMA).is_none() {
+                        break;
+                    }
+                }
                 self.expect(K::COLON, "`:`")?;
-                let body = self.block()?;
-                return Ok(Stmt {
-                    span: start.span,
-                    kind: StmtKind::With { context, body },
-                });
+                let mut body = self.block()?;
+                // `with a, b:` is `with a:` with a `with b:` in it.
+                while let Some((context, var)) = parts.pop() {
+                    body = vec![Stmt {
+                        span: start.span,
+                        kind: StmtKind::With { context, var, body },
+                    }];
+                }
+                return Ok(body.remove(0));
             }
+            K::TRY => return self.try_stmt(),
             K::COMPTIME => {
                 let start = self.advance();
                 self.expect(K::COLON, "`:`")?;
@@ -1041,6 +1176,61 @@ impl Parser {
                 iterable,
                 body,
                 parallel,
+            },
+        })
+    }
+
+    /// `try:` with one `except PyError as e:`. Errors of the program itself cannot be caught, so there is nothing else to name.
+    fn try_stmt(&mut self) -> PResult<Stmt> {
+        const HELP: &str = "`except PyError as e:` catches every exception of Python, and `e.kind` says which one it is; what else can fail returns a `Result`";
+        let start = self.advance();
+        self.uses_try.get_or_insert(start.span);
+        self.expect(K::COLON, "`:`")?;
+        let body = self.block()?;
+        let other = |t: &Token, title: &str| {
+            Diagnostic::new(
+                "E0201",
+                title,
+                t.span,
+                "only `except PyError` can stand here",
+                HELP,
+            )
+        };
+        let except = self.peek().clone();
+        if except.kind != K::EXCEPT {
+            return Err(other(&except, "a `try` without `except PyError`"));
+        }
+        self.advance();
+        let what = self.peek().clone();
+        if what.kind != K::NAME || what.text != "PyError" {
+            let title = match what.kind {
+                K::COLON => "`except` has to say what it catches".to_string(),
+                _ => format!("`except {}` is not possible", what.text),
+            };
+            return Err(other(&what, &title));
+        }
+        self.advance();
+        let var = match self.accept(K::AS) {
+            Some(_) => Some(self.expect(K::NAME, "a name after `as`")?),
+            None => None,
+        };
+        self.expect(K::COLON, "`:`")?;
+        let handler = self.block()?;
+        let after = self.peek().clone();
+        if after.kind == K::EXCEPT {
+            return Err(other(&after, "a second `except`"));
+        }
+        let is_finally = after.text == "finally" && self.peek_at(1).kind == K::COLON;
+        if after.kind == K::ELSE || is_finally {
+            let title = format!("a `try` has no `{}`", after.text);
+            return Err(other(&after, &title));
+        }
+        Ok(Stmt {
+            span: start.span,
+            kind: StmtKind::Try {
+                body,
+                var: var.map(|t| (t.text, t.span)),
+                handler,
             },
         })
     }
@@ -1499,5 +1689,74 @@ fn str_value(token: &Token) -> String {
     match &token.value {
         TokenValue::Str(s) => s.clone(),
         _ => String::new(),
+    }
+}
+
+/// What is at the top level of a file, in order.
+enum Part {
+    Item(Item),
+    Stmt(Stmt),
+}
+
+/// The names that statements assign, and those of loops and patterns.
+pub fn assigned(stmts: &[Stmt], out: &mut HashSet<String>) {
+    for s in stmts {
+        match &s.kind {
+            StmtKind::Assign { target, .. } | StmtKind::AugAssign { target, .. } => {
+                if let ExprKind::Name(n) = &target.kind {
+                    out.insert(n.clone());
+                }
+            }
+            StmtKind::If { body, orelse, .. } => {
+                assigned(body, out);
+                assigned(orelse, out);
+            }
+            StmtKind::With { var, body, .. } => {
+                out.extend(var.iter().map(|v| v.0.clone()));
+                assigned(body, out);
+            }
+            StmtKind::Try { body, var, handler } => {
+                assigned(body, out);
+                out.extend(var.iter().map(|(name, _)| name.clone()));
+                assigned(handler, out);
+            }
+            StmtKind::While { body, .. } | StmtKind::Comptime(body) => assigned(body, out),
+            StmtKind::For { var, body, .. } => {
+                out.insert(var.clone());
+                assigned(body, out);
+            }
+            StmtKind::Match { cases, .. } => {
+                for c in cases {
+                    match &c.pattern.kind {
+                        PatternKind::Name(n) => {
+                            out.insert(n.clone());
+                        }
+                        PatternKind::Variant { bindings, .. } => {
+                            out.extend(bindings.iter().flatten().cloned());
+                        }
+                        _ => {}
+                    }
+                    assigned(&c.body, out);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// A number or a text, calculated from others: it is the same whenever it is computed.
+fn is_plain(e: &Expr, constants: &HashSet<String>) -> bool {
+    match &e.kind {
+        ExprKind::Int { .. }
+        | ExprKind::Float { .. }
+        | ExprKind::Str(_)
+        | ExprKind::Bool(_)
+        | ExprKind::None => true,
+        ExprKind::Name(n) => constants.contains(n) || n == "Nothing",
+        ExprKind::Unary { operand, .. } => is_plain(operand, constants),
+        ExprKind::Binary { left, right, .. } => {
+            is_plain(left, constants) && is_plain(right, constants)
+        }
+        _ => false,
     }
 }

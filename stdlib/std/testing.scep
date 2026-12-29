@@ -1,0 +1,33 @@
+# std.testing: values for property tests. docs/testing.md
+# Functions with `@generator` make values of a type for all tests with these. In a program that is not a test
+# they give the simplest value.
+
+
+## A whole number from `low` to `high`, both included. The simplest one is the closest to 0.
+def integer(low: i64, high: i64) -> i64:
+    return __draw_int(low, high)
+
+
+## A finite number of any size.
+def number() -> f64:
+    return __draw_float()
+
+
+## A number from `low` to `high`.
+def between(low: f64, high: f64) -> f64:
+    part = f64(__draw_int(0, 1000000)) / 1000000.0
+    # Rounding can go a little too far.
+    return min(max(low * (1.0 - part) + high * part, low), high)
+
+
+def flag() -> bool:
+    return __draw_int(0, 1) == 1
+
+
+def text() -> str:
+    return __draw_str()
+
+
+## Should a list that has `count` items get another one? `while more(len(xs)):`
+def more(count: i64) -> bool:
+    return __draw_more(count)

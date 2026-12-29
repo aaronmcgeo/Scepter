@@ -15,6 +15,7 @@
 typedef struct session {
     sct_jump at;   /* where an error in the function goes */
     bool can_jump; /* the function runs */
+    int withs;     /* `with` blocks that were open before */
     sct_jump out;  /* where an error of Scepter goes that comes before or after it */
     void *thread; /* what Python knows about this thread, while its lock is given back */
     bool gil;     /* do we have the lock of Python? */
@@ -23,11 +24,14 @@ typedef struct session {
     int64_t depth;
     keeper *over; /* what Python does not need any more */
     PyObject *kind, *value, *trace; /* the first exception, or NULL */
+    int64_t catching; /* how many `try` blocks we are in */
+    PyObject *waits;  /* the exception that has not been caught yet */
     struct {
         bool there;
         char code[12], title[200], label[400];
         sct_loc loc;
-        int exit;
+        bool is_exit;
+        int exit; /* its code */
     } error; /* the error of Scepter that ended the function */
 } session;
 
@@ -143,15 +147,34 @@ void sct_py_drop_reference(void *o) {
     sct_py_let_go(lock);
 }
 
+/* Before the way out: `__exit__` of the `with` blocks in this call. The first exception counts. */
+static void close_blocks(session *s) {
+    s->catching = 0; /* no `try` catches anything any more */
+    if (s->waits != NULL) {
+        PyObject *o = s->waits;
+        s->waits = NULL;
+        sct_py_drop_reference(o);
+    }
+    if (sct_with_open() > s->withs) sct_with_close(s->withs);
+}
+
+/* Not an error in `__exit__` while another one is on its way out: that one is the reason. After an `exit` it does count. */
+static bool first_one(session *s) {
+    if (s->error.there && s->error.is_exit) s->error.there = false;
+    return !s->error.there && s->kind == NULL;
+}
+
 /* An exception in an operation of Python. It ends the function, or, while arguments are converted, is kept for the end. */
 static SCT_COLD void fail(sct_py_lock lock, const sct_loc *loc) {
     (void)loc;
     session *s = (session *)lock.session;
-    if (s->kind == NULL) py.PyErr_Fetch(&s->kind, &s->value, &s->trace);
+    if (s->catching > 0 && keep(&s->waits)) return;
+    if (first_one(s)) py.PyErr_Fetch(&s->kind, &s->value, &s->trace);
     else py.PyErr_Clear();
     if (!s->can_jump) return;
     own_both();
     enter(s);
+    close_blocks(s);
     SCT_LONGJMP(s->at);
 }
 
@@ -159,22 +182,32 @@ static SCT_COLD void fail(sct_py_lock lock, const sct_loc *loc) {
 static void on_error(const char *code, const char *title, const sct_loc *loc, const char *label) {
     session *s = now;
     if (s == NULL) return;
-    s->error.there = true;
-    s->error.exit = -1;
-    snprintf(s->error.code, sizeof s->error.code, "%s", code);
-    snprintf(s->error.title, sizeof s->error.title, "%s", title);
-    snprintf(s->error.label, sizeof s->error.label, "%s", label != NULL ? label : "");
-    s->error.loc = loc != NULL ? *loc : nowhere;
-    if (s->can_jump) SCT_LONGJMP(s->at);
+    if (first_one(s)) {
+        s->error.there = true;
+        s->error.is_exit = false;
+        snprintf(s->error.code, sizeof s->error.code, "%s", code);
+        snprintf(s->error.title, sizeof s->error.title, "%s", title);
+        snprintf(s->error.label, sizeof s->error.label, "%s", label != NULL ? label : "");
+        s->error.loc = loc != NULL ? *loc : nowhere;
+    }
+    if (s->can_jump) {
+        close_blocks(s);
+        SCT_LONGJMP(s->at);
+    }
     SCT_LONGJMP(s->out);
 }
 
 static void on_exit_(int code) {
     session *s = now;
     if (s == NULL) return;
-    s->error.there = true;
-    s->error.exit = code;
-    if (s->can_jump) SCT_LONGJMP(s->at);
+    if (!s->error.there && s->kind == NULL) {
+        s->error.there = s->error.is_exit = true;
+        s->error.exit = code;
+    }
+    if (s->can_jump) {
+        close_blocks(s);
+        SCT_LONGJMP(s->at);
+    }
     SCT_LONGJMP(s->out);
 }
 
@@ -568,7 +601,7 @@ static void take_error(session *s) {
     if (!s->error.there) return;
     s->error.there = false;
     const sct_py_lock lock = sct_py_hold(&nowhere);
-    if (s->error.exit >= 0) {
+    if (s->error.is_exit) {
         void *code = sct_py_new_int(s->error.exit);
         ask_bridge("_exit", &code, 1);
     } else {
@@ -589,12 +622,14 @@ void sct_py_run(sct_par_body body, void *const *env, int64_t lo, int64_t hi) {
     volatile bool failed = true;
     if (SCT_SETJMP(s->at) == 0) {
         s->can_jump = true;
+        s->withs = sct_with_open();
         body(env, lo, hi);
         failed = false;
     }
     s->can_jump = false;
     if (failed) {
         s->held = 0;
+        s->catching = 0;
         sct_depth = depth;
         take_error(s);
     } else {
@@ -730,6 +765,7 @@ static PyObject *called(PyObject *self, PyObject *const *args, ptrdiff_t n, PyOb
     end_waiting();
     leave();
     py.Py_DecRef(all);
+    if (s.waits != NULL) py.Py_DecRef(s.waits); /* an error has ended a `try` */
     if (s.kind == NULL) return r;
     if (r != NULL) py.Py_DecRef(r);
     py.PyErr_Restore(s.kind, s.value, s.trace);
@@ -763,7 +799,8 @@ static PyObject *new_function(const sct_py_export *x, PyObject *module) {
 }
 
 /* A function of the module that is given to Python as an argument */
-sct_py sct_py_func(sct_py_function f, sct_str name, int64_t count, const sct_loc *loc) {
+sct_py sct_py_func(sct_py_function f, sct_str name, int64_t count, bool stops, const sct_loc *loc) {
+    (void)stops; /* a call from Python is a session of its own, outside of every `try` */
     char text[200];
     snprintf(text, sizeof text, "%.*s", (int)(name.len < 190 ? name.len : 190), name.ptr);
     const sct_py_export x = {0, "", text, NULL, f, (int)count, NULL, NULL};

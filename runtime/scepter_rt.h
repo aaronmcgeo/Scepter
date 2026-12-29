@@ -134,6 +134,14 @@ typedef void (*sct_par_body)(void *const *env, int64_t lo, int64_t hi);
 /* For a loop that waits for another thread: the core can do something else meanwhile. `turn` counts from 1. */
 void sct_par_pause(int turn);
 void sct_par_for(sct_par_body body, void *const *env, int64_t lo, int64_t hi);
+
+/* The `with` blocks that are open. When an error ends the program, their `__exit__` runs first, the innermost one first: body(env, 0, 1),
+ * where env[0] is the address of the variable that has the value. Its function is still on the stack then. */
+void sct_with_push(sct_par_body body, void *const *env, int64_t lo, int64_t hi);
+void sct_i_with_pop(void);
+int sct_with_open(void);         /* how many there are */
+extern void (*sct_before_close)(void); /* before an error calls `__exit__`: set by the bridge to Python */
+void sct_with_close(int except); /* close all but the first `except` ones */
 /* What sct_i_set_threads was last called with. */
 int64_t sct_threads_wanted(void);
 /* How many threads a loop that starts now gets. */
@@ -1051,13 +1059,36 @@ bool sct_i_stdin_eof(void);
 void sct_flush(void);
 /* The same if something waits; for calls of Python, which writes there too. */
 void sct_flush_waiting(void);
-#ifdef SCT_MODULE
+#if defined(SCT_MODULE) || defined(SCT_TEST)
+#define SCT_RECOVER /* the program goes on after an error */
+#endif
+#ifdef SCT_RECOVER
 /* A module for Python lives in the process of somebody else: no error may end it. What would print a message and exit goes
  * through these first (runtime/python/sct_py_module.h), and they only come back if nobody waits for the error. */
 extern void (*sct_on_error)(const char *code, const char *title, const sct_loc *loc, const char *label);
 extern void (*sct_on_exit)(int code);
 extern void (*sct_on_output)(const char *text, size_t n, bool error);
 void sct_module_init(void);
+extern void (*sct_after_error)(void); /* in a test: set by the bridge to Python */
+extern bool sct_leaks_expected; /* what a function had in the moment of an error is lost */
+#ifdef SCT_TEST
+/* `scepter test` (runtime/testing/sct_test.c) */
+void sct_test_early(int code);
+void sct_test_run(sct_par_body body, void *const *env, int64_t lo, int64_t hi);
+void sct_i_test_next(sct_str test, int64_t cases, int64_t own_seed);
+void sct_i_test_show(sct_str what, sct_str text);
+bool sct_i_test_showing(void);
+void sct_i_test_fail(void);
+void sct_i_test_done(void);
+int64_t sct_i_draw_int(int64_t low, int64_t high);
+uint64_t sct_i_draw_uint(uint64_t high);
+double sct_i_draw_float(void);
+double sct_i_draw_single(void);
+bool sct_i_draw_more(int64_t count);
+int64_t sct_i_draw_case(int64_t n);
+void sct_i_draw_level(int64_t change);
+sct_str sct_i_draw_str(void);
+#endif
 void sct_recovered(void); /* after an error has left a function in the middle */
 /* A way out of a function that has gone wrong, without looking at what is on the stack: programs of the LLVM back end have no notes
  * about that, and the longjmp of Windows wants them unless there is no frame in the buffer. */
@@ -1088,6 +1119,19 @@ wchar_t *sct_wide_path(sct_str path);
 void sct_i_eprint(sct_str text);
 void sct_i_write(sct_str text);
 sct_str sct_i_file_read(sct_str path);
+#ifndef SCT_TEST
+int64_t sct_i_draw_int(int64_t low, int64_t high);
+double sct_i_draw_float(void);
+double sct_i_draw_single(void);
+bool sct_i_draw_more(int64_t count);
+int64_t sct_i_draw_case(int64_t n);
+void sct_i_draw_level(int64_t change);
+sct_str sct_i_draw_str(void);
+#endif
+int64_t sct_i_handle_open(sct_str path, sct_str mode);
+sct_str sct_i_handle_line(int64_t handle);
+bool sct_i_handle_put(int64_t handle, sct_str text);
+bool sct_i_handle_close(int64_t handle);
 bool sct_i_file_write(sct_str path, sct_str text, bool append);
 bool sct_i_file_exists(sct_str path);
 bool sct_i_file_remove(sct_str path);

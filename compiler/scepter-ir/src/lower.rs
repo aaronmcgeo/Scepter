@@ -26,13 +26,16 @@ use scepter_syntax::source::Span;
 use crate::heap::erase;
 use crate::sir::{
     Block, BlockId, Buffer, Builtin, Const, EnumDef, Func, FuncId, Global, Inst, Local, LocalId,
-    Program, StructDef as SirStruct, Term,
+    Program, Runs, StructDef as SirStruct, Term,
 };
 
 mod exports;
 mod models;
 mod python;
 mod tensors;
+mod tests;
+mod tries;
+mod with;
 
 /// Lower a checked module to SIR.
 pub fn lower(module: &Module, checked: &Checked) -> Program {
@@ -44,6 +47,13 @@ pub fn lower_module(module: &Module, checked: &Checked, docs: Docs) -> Program {
     Lowering::new(module, checked).run(Some(docs))
 }
 
+/// The same for `scepter test`: a `main` that runs what has `@property_test`.
+pub fn lower_tests(module: &Module, checked: &Checked) -> Program {
+    let mut p = Lowering::new(module, checked);
+    p.shared.is_test = true;
+    p.run(None)
+}
+
 pub use exports::Docs;
 
 /// Everything the function lowerings share (read-only).
@@ -51,6 +61,8 @@ struct Shared<'a> {
     checked: &'a Checked,
     /// "name" for functions, "Struct.method" for methods.
     func_ids: HashMap<String, FuncId>,
+    /// Those that stop when Python raises something inside of a `try` (tries.rs).
+    in_try: std::collections::HashSet<FuncId>,
     global_ids: HashMap<String, u32>,
     struct_asts: HashMap<String, &'a StructDef>,
     /// Outlined `par for` bodies and gradient functions, numbered after the functions of `func_ids`.
@@ -62,6 +74,9 @@ struct Shared<'a> {
     items: &'a [Item],
     /// Built for Python: nothing may end the process.
     is_module: bool,
+    is_test: bool,
+    /// The variables at the top level that functions read, as globals.
+    top_ids: HashMap<String, u32>,
 }
 
 struct Lowering<'a> {
@@ -109,10 +124,20 @@ impl<'a> Lowering<'a> {
             .enumerate()
             .map(|(i, (n, _))| (n.clone(), i as u32))
             .collect();
+        let first = checked.consts.len() as u32;
+        let top_ids = (first..)
+            .zip(&checked.tops)
+            .map(|(i, (n, _))| (n.clone(), i))
+            .collect();
         Lowering {
             module,
             shared: Shared {
                 checked,
+                in_try: checked
+                    .in_try
+                    .iter()
+                    .filter_map(|n| func_ids.get(n).copied())
+                    .collect(),
                 func_ids,
                 global_ids,
                 struct_asts,
@@ -121,6 +146,8 @@ impl<'a> Lowering<'a> {
                 callbacks: std::cell::RefCell::default(),
                 items: &module.items,
                 is_module: false,
+                is_test: false,
+                top_ids,
             },
         }
     }
@@ -177,7 +204,14 @@ impl<'a> Lowering<'a> {
                 name: c.name.clone(),
                 ty: erase(checked.const_type(&c.name).unwrap_or(&Type::Error)),
                 literal: literal_const(&c.value, checked),
+                variable: false,
             })
+            .chain(checked.tops.iter().map(|(name, ty)| Global {
+                name: name.clone(),
+                ty: erase(ty),
+                literal: None,
+                variable: true,
+            }))
             .collect();
 
         // Functions, in the order of `func_ids`.
@@ -225,12 +259,18 @@ impl<'a> Lowering<'a> {
                 _ => {}
             }
         }
+        let top = |i: &Item| matches!(i, Item::Func(f) if f.top_level);
+        let runs = self.module.items.iter().any(top);
         let exports = docs.map(|docs| exports::exports(&self.shared, &self.module.items, docs));
+        let tests = self
+            .shared
+            .is_test
+            .then(|| tests::tests(&self.shared, runs));
         let mut funcs: Vec<Func> = funcs.into_iter().flatten().collect();
         funcs.append(&mut self.shared.extra.borrow_mut());
 
         // The start-up function: computes every constant that is not a plain literal.
-        let needs_init = globals.iter().any(|g| g.literal.is_none());
+        let needs_init = globals.iter().any(|g| g.literal.is_none() && !g.variable);
         let init = if needs_init {
             let f = FnLower::lower_init(&self.shared, &const_asts);
             funcs.push(f);
@@ -238,7 +278,8 @@ impl<'a> Lowering<'a> {
         } else {
             None
         };
-        let main = self.shared.func_ids.get("main").copied().unwrap_or(0);
+        let main = self.shared.func_ids.get("main").copied();
+        let main = tests.or(main).unwrap_or(0);
         Program {
             structs,
             enums,
@@ -247,6 +288,7 @@ impl<'a> Lowering<'a> {
             init,
             main,
             exports,
+            runs,
             kernels: vec![],
             counted: Vec::new(),
             profile: Vec::new(),
@@ -286,6 +328,9 @@ fn int_or_float(v: i128, ty: &Type) -> Const {
 struct LoopTargets {
     break_to: BlockId,
     continue_to: BlockId,
+    /// How many `with` blocks were open where it starts.
+    withs: usize,
+    tries: usize,
 }
 
 type Scopes = Vec<HashMap<String, LocalId>>;
@@ -303,6 +348,14 @@ struct FnLower<'a> {
     captures: Vec<(LocalId, LocalId)>,
     /// The name of the argument of an exported function that is being converted.
     label: Option<LocalId>,
+    /// The body of the program itself: some of its variables are globals too.
+    is_program: bool,
+    /// See `lend`.
+    nothing: HashMap<String, LocalId>,
+    /// The `with` blocks that are open: what they were entered with.
+    withs: Vec<LocalId>,
+    /// `try` (lower/tries.rs).
+    tries: tries::Tries,
 }
 
 impl<'a> FnLower<'a> {
@@ -317,6 +370,10 @@ impl<'a> FnLower<'a> {
             outer: None,
             captures: Vec::new(),
             label: None,
+            is_program: false,
+            nothing: HashMap::new(),
+            withs: Vec::new(),
+            tries: tries::Tries::default(),
         }
     }
 
@@ -350,7 +407,12 @@ impl<'a> FnLower<'a> {
             params.push(fl.var(&p.name, ty));
             at.push((params[params.len() - 1], p.span));
         }
+        fl.tries.raises = sh.checked.in_try.contains(name).then(|| erase(ret));
+        fl.is_program = node.top_level;
         fl.enter(&at);
+        if node.top_level {
+            fl.make_nothing();
+        }
         fl.stmts(&node.body);
         fl.finish_function(ret);
         fl.into_func(name, params, erase(ret), node.span)
@@ -393,7 +455,7 @@ impl<'a> FnLower<'a> {
             ret,
             locals: self.locals,
             par_body: self.outer.is_some(),
-            guarded: false,
+            runs: Runs::Loop,
             fast_loops: Vec::new(),
             grad_of: None,
             blocks: self
@@ -459,7 +521,11 @@ impl<'a> FnLower<'a> {
     }
 
     fn emit(&mut self, inst: Inst) {
+        let raises = self.can_raise(&inst);
         self.blocks[self.cur as usize].0.push(inst);
+        if raises {
+            self.look_for_exception();
+        }
     }
 
     /// End the current block. Code that follows (dead code after a `return`, say) goes into a fresh
@@ -537,25 +603,32 @@ impl<'a> FnLower<'a> {
             StmtKind::Expr(e) => {
                 self.expr(e);
             }
-            StmtKind::Assign { target, value, .. } => self.assign(target, value),
+            StmtKind::Assign { target, value, .. } => {
+                self.assign(target, value);
+                self.share(target);
+            }
             StmtKind::AugAssign { op, target, value } => {
-                self.aug_assign(s.span, *op, target, value)
+                self.aug_assign(s.span, *op, target, value);
+                self.share(target);
             }
             StmtKind::Pass => {}
             StmtKind::Break => {
                 if let Some(l) = self.loops.last() {
-                    let t = l.break_to;
+                    let (t, withs, tries) = (l.break_to, l.withs, l.tries);
+                    self.leave(withs, tries, s.span);
                     self.terminate(Term::Jump(t));
                 }
             }
             StmtKind::Continue => {
                 if let Some(l) = self.loops.last() {
-                    let t = l.continue_to;
+                    let (t, withs, tries) = (l.continue_to, l.withs, l.tries);
+                    self.leave(withs, tries, s.span);
                     self.terminate(Term::Jump(t));
                 }
             }
             StmtKind::Return(value) => {
                 let v = value.as_ref().map(|e| self.expr(e));
+                self.leave(0, 0, s.span);
                 self.terminate(Term::Return(v));
             }
             StmtKind::If { cond, body, orelse } => self.if_stmt(cond, body, orelse),
@@ -573,7 +646,69 @@ impl<'a> FnLower<'a> {
             }
             StmtKind::Match { subject, cases } => self.match_stmt(s, subject, cases),
             StmtKind::Comptime(body) => self.block(body),
-            StmtKind::With { body, .. } => self.with_step(s.span, body),
+            StmtKind::With { context, var, body } => {
+                self.with_block(s.span, context, var.as_ref(), body)
+            }
+            StmtKind::Try { body, var, handler } => {
+                self.try_block(s.span, body, var.as_ref(), handler)
+            }
+        }
+    }
+
+    /// Before a text or a tensor at the top level is changed in its place: the second reference, for functions, would make it a
+    /// copy every time. `share` follows right after the change. Only what is in `read_at_exit` could look in between.
+    fn lend(&mut self, target: &Expr) {
+        let ExprKind::Name(name) = &target.kind else {
+            return;
+        };
+        if self.is_program
+            && let Some(&id) = self.sh.top_ids.get(name)
+            && let Some(&var) = self.scopes[0].get(name)
+            && self.lookup(name) == Some(var)
+            && !self.sh.checked.read_at_exit.contains(name)
+            && let Some(&src) = self.nothing.get(name)
+        {
+            self.emit(Inst::StoreGlobal { id, src });
+        }
+    }
+
+    /// For `lend`: an empty text and an empty tensor, made once.
+    fn make_nothing(&mut self) {
+        use scepter_sema::Prim;
+        let sh = self.sh;
+        for (name, ty) in &sh.checked.tops {
+            let ty = erase(ty);
+            let src = match &ty {
+                Type::Prim(Prim::Str) => self.konst(ty, Const::Str(String::new())),
+                Type::Tensor {
+                    dtype: Prim::F32 | Prim::F64 | Prim::I32 | Prim::I64,
+                    ..
+                } => self.tensor_op("zeros", ty, vec![], vec![], Span::default()),
+                _ => continue,
+            };
+            self.nothing.insert(name.clone(), src);
+        }
+    }
+
+    /// After an assignment at the top level: functions see the new value. (`x[i] = 0.0` makes another tensor too.)
+    fn share(&mut self, target: &Expr) {
+        let mut root = target;
+        while let ExprKind::Index { obj, .. } = &root.kind {
+            root = obj;
+        }
+        let ExprKind::Name(name) = &root.kind else {
+            return;
+        };
+        if !self.is_program {
+            return;
+        }
+        // Not a variable of an inner block that has the same name.
+        if let Some(&id) = self.sh.top_ids.get(name)
+            && let Some(&src) = self.scopes[0].get(name)
+            && self.lookup(name) == Some(src)
+            && (std::ptr::eq(root, target) || self.is_tensor(src))
+        {
+            self.emit(Inst::StoreGlobal { id, src });
         }
     }
 
@@ -608,6 +743,7 @@ impl<'a> FnLower<'a> {
                 }
                 let i = self.expr(index);
                 if self.is_tensor(list) {
+                    self.lend(obj);
                     self.set_item(list, i, v, index.span);
                     return;
                 }
@@ -740,6 +876,7 @@ impl<'a> FnLower<'a> {
         match &target.kind {
             ExprKind::Name(_) => {
                 let cur = self.expr(target);
+                self.lend(target);
                 if self.is_tensor(cur) {
                     let src = self.tensor_binary(op, cur, v, erase(&ty), span);
                     self.emit(Inst::Copy { dst: cur, src });
@@ -758,6 +895,7 @@ impl<'a> FnLower<'a> {
                 let i = self.expr(index);
                 let cur = self.tensor_op("select", ty.clone(), vec![x, i], vec![0], index.span);
                 let r = self.tensor_binary(op, cur, v, ty, span);
+                self.lend(obj);
                 self.set_item(x, i, r, index.span);
             }
             ExprKind::Index { obj, index } if matches!(self.ty(obj), Type::Dict(..)) => {
@@ -854,6 +992,8 @@ impl<'a> FnLower<'a> {
         self.loops.push(LoopTargets {
             break_to: exit,
             continue_to: header,
+            withs: self.withs.len(),
+            tries: self.tries.handlers.len(),
         });
         self.block(body);
         self.loops.pop();
@@ -957,6 +1097,8 @@ impl<'a> FnLower<'a> {
         self.loops.push(LoopTargets {
             break_to: exit,
             continue_to: latch,
+            withs: self.withs.len(),
+            tries: self.tries.handlers.len(),
         });
         self.stmts(body);
         self.loops.pop();
@@ -1148,6 +1290,8 @@ impl<'a> FnLower<'a> {
         self.loops.push(LoopTargets {
             break_to: exit,
             continue_to: latch,
+            withs: self.withs.len(),
+            tries: self.tries.handlers.len(),
         });
         self.stmts(body);
         self.loops.pop();
@@ -1425,6 +1569,12 @@ impl<'a> FnLower<'a> {
             Some(NameKind::Const) => {
                 let dst = self.temp(self.ty(e));
                 let id = self.sh.global_ids[name];
+                self.emit(Inst::LoadGlobal { dst, id });
+                dst
+            }
+            Some(NameKind::Top) => {
+                let dst = self.temp(self.ty(e));
+                let id = self.sh.top_ids[name];
                 self.emit(Inst::LoadGlobal { dst, id });
                 dst
             }
@@ -1824,7 +1974,7 @@ impl<'a> FnLower<'a> {
                 });
                 return self.konst(ty, Const::None);
             }
-            "print" => simple(Builtin::Print),
+            "print" => (Builtin::Print, self.shown_first(vals, e.span)),
             "str" => simple(Builtin::Str),
             "len" => simple(Builtin::Len),
             "abs" => simple(Builtin::Abs),

@@ -21,7 +21,7 @@ use std::collections::{HashMap, HashSet};
 
 use scepter_ir::validate::{def, successors, term_uses, uses};
 use scepter_ir::{
-    Block, Builtin, Const, Func, FuncId, GradOf, Inst, Local, LocalId, Program, Term, erase,
+    Block, Builtin, Const, Func, FuncId, GradOf, Inst, Local, LocalId, Program, Runs, Term, erase,
 };
 use scepter_sema::{Dim, Prim, Type};
 use scepter_syntax::ast::{BinOp, UnOp};
@@ -1316,7 +1316,7 @@ fn helper(name: String, params: LocalId, ret: Type, span: Span) -> Func {
         blocks: vec![],
         span,
         par_body: false,
-        guarded: false,
+        runs: Runs::Loop,
         fast_loops: vec![],
         grad_of: None,
     }

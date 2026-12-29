@@ -70,9 +70,15 @@ fn every_corpus_program() {
     for path in names {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         let text = fs::read_to_string(&path).unwrap();
-        // Tensors and `grad` follow spec v0.3; the prototype is frozen at v0.2.
-        if text.contains("Tensor[") || text.contains("grad(") {
-            let section = format!("=== {name} exit ");
+        // Tensors and `grad` follow spec v0.3; the prototype is frozen at v0.2. Statements at the top level are allowed since v0.6.
+        let section = format!("=== {name} exit ");
+        let told = expected.find(&section).is_some_and(|i| {
+            let end = expected[i + 4..]
+                .find("=== ")
+                .unwrap_or(expected.len() - i - 4);
+            expected[i..i + 4 + end].contains("statement not allowed at the top level")
+        });
+        if text.contains("Tensor[") || text.contains("grad(") || told {
             if let Some(i) = expected.find(&section) {
                 let end = expected[i + 4..]
                     .find("=== ")

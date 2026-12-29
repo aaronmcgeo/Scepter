@@ -245,7 +245,7 @@ const BAD: &[(&str, &str, &str)] = &[
         "E0404",
         "it has value, grad, g0",
     ),
-    ("with n:\n    pass", "E0209", "orb.step"),
+    ("with n:\n    pass", "E0407", "__enter__"),
 ];
 
 #[test]

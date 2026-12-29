@@ -343,7 +343,7 @@ fn guarded<'a>(
     let id = (sh.func_ids.len() + extra.len()) as FuncId;
     let mut made = f.into_func(&format!("__run_{id}_{name}"), params, NONE, span);
     made.par_body = true;
-    made.guarded = true;
+    made.runs = Runs::Guarded;
     extra.push(made);
     id
 }

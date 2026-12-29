@@ -215,7 +215,7 @@
         },
         {
           "name": "keyword.control.flow.scepter",
-          "match": "(?<!\\.)\\b(?:return|pass|with|comptime|par|import|from)\\b"
+          "match": "(?<!\\.)\\b(?:return|pass|with|try|except|comptime|par|import|from)\\b"
         },
         {
           "name": "keyword.operator.logical.scepter",
@@ -227,7 +227,7 @@
         },
         {
           "name": "invalid.illegal.reserved.scepter",
-          "match": "(?<!\\.)\\b(?:as|impl|trait|const|mut|var|let|class|try|except|raise|yield|async|await|global|lambda|del|is|assert|fn|type|unsafe)\\b"
+          "match": "(?<!\\.)\\b(?:as|impl|trait|const|mut|var|let|class|raise|yield|async|await|global|lambda|del|is|assert|fn|type|unsafe)\\b"
         }
       ]
     },

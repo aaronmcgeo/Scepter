@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 
-use scepter_sema::{CallKind, Checked, FuncSig, Type};
+use scepter_sema::{CallKind, Checked, FuncSig, NameKind, Type};
 use scepter_syntax::ast::{
     Arg, Expr, ExprKind, FuncDef, Item, Module, Pattern, PatternKind, Stmt, StmtKind, StructDef,
     TypeArg, TypeRef,
@@ -144,6 +144,7 @@ pub fn build(p: &Program) -> Index {
         p,
         index: Index::default(),
         scopes: vec![HashMap::new()],
+        tops: HashMap::new(),
         in_header: false,
     };
     for (name, span) in p.modules {
@@ -153,7 +154,21 @@ pub fn build(p: &Program) -> Index {
     p.module.items.iter().for_each(|i| b.define_item(i));
     p.imports.iter().for_each(|i| b.import(i));
     let here = |i: &&Item| (p.root.0..=p.root.1).contains(&i.span().start);
-    p.module.items.iter().filter(here).for_each(|i| b.item(i));
+    // The variables of the program first: functions read them.
+    let top = |i: &&Item| matches!(i, Item::Func(f) if f.top_level);
+    p.module
+        .items
+        .iter()
+        .filter(here)
+        .filter(top)
+        .for_each(|i| b.item(i));
+    let rest = |i: &&Item| !top(i);
+    p.module
+        .items
+        .iter()
+        .filter(here)
+        .filter(rest)
+        .for_each(|i| b.item(i));
     let mut index = b.index;
     index.uses.sort_by_key(|u| (u.span.start, u.span.end));
     index
@@ -163,6 +178,8 @@ struct Builder<'a> {
     p: &'a Program<'a>,
     index: Index,
     scopes: Vec<HashMap<String, Sym>>,
+    /// The variables at the top level.
+    tops: HashMap<String, Sym>,
     /// Between `def` and the colon.
     in_header: bool,
 }
@@ -210,6 +227,7 @@ impl Builder<'_> {
         let checked = self.p.checked;
         match item {
             Item::Import { .. } => {}
+            Item::Func(f) if f.top_level => {}
             Item::Func(f) => {
                 let text = header(&f.name, f, checked.func(&f.name));
                 let sym = Sym::Item(f.name.clone());
@@ -406,6 +424,10 @@ impl Builder<'_> {
         self.scopes = vec![HashMap::new()];
         match item {
             Item::Import { .. } => {}
+            Item::Func(f) if f.top_level => {
+                self.stmts(&f.body);
+                self.tops = self.scopes.swap_remove(0);
+            }
             Item::Func(f) => {
                 let sig = self.p.checked.func(&f.name);
                 self.function(f, Sym::Item(f.name.clone()), sig, None);
@@ -567,9 +589,25 @@ impl Builder<'_> {
                 }
             }
             StmtKind::Comptime(body) => self.block(body),
-            StmtKind::With { context, body } => {
+            StmtKind::With { context, var, body } => {
                 self.expr(context);
+                self.scopes.push(HashMap::new());
+                if let Some((name, span)) = var {
+                    let ty = self.bound(span.start, name);
+                    self.declare_below(name, *span, ty);
+                }
+                self.stmts(body);
+                self.scopes.pop();
+            }
+            StmtKind::Try { body, var, handler } => {
                 self.block(body);
+                self.scopes.push(HashMap::new());
+                if let Some((name, span)) = var {
+                    let ty = self.bound(span.start, name);
+                    self.declare_below(name, *span, ty);
+                }
+                self.stmts(handler);
+                self.scopes.pop();
             }
             StmtKind::Return(None) | StmtKind::Pass | StmtKind::Break | StmtKind::Continue => {}
         }
@@ -650,6 +688,11 @@ impl Builder<'_> {
         match &e.kind {
             ExprKind::Name(name) => match self.lookup(name) {
                 Some(sym) => self.note(e.span, sym, false, ty),
+                None if self.p.checked.names.get(&e.id) == Some(&NameKind::Top) => {
+                    if let Some(sym) = self.tops.get(name).cloned() {
+                        self.note(e.span, sym, false, ty);
+                    }
+                }
                 None => self.note_global(name, e.span.start, e.span.end, ty),
             },
             ExprKind::Attribute {

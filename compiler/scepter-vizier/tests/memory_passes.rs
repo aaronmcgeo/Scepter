@@ -103,3 +103,32 @@ fn memory_pass_snapshots() {
         insta::assert_snapshot!(name, shown);
     }
 }
+
+/// A text (or a tensor) at the top level that functions read: while it changes, it has one reference, so nothing is copied.
+#[test]
+fn what_functions_read_can_change_in_its_place() {
+    let text = "def f() -> i64:\n    return len(s)\n\n\ns = \"a\"\nfor i in range(3):\n    s += \"b\"\nprint(f())\n";
+    let mut program = optimized(text);
+    atom_economy(&mut program, true);
+    let shown = program.dump();
+    let main = &shown[shown.find("fn main").unwrap()..];
+    let (name, change) = ("s", "append");
+    let lines: Vec<&str> = main.lines().map(str::trim).collect();
+    let at = lines
+        .iter()
+        .position(|l| l.contains(change))
+        .unwrap_or_else(|| panic!("{main}"));
+    let global = format!("global {name} = ");
+    assert!(
+        lines[..at]
+            .iter()
+            .rev()
+            .take(4)
+            .any(|l| l.starts_with(&global)),
+        "{name}: {main}"
+    );
+    assert!(
+        lines[at..].iter().take(6).any(|l| l.starts_with(&global)),
+        "{name}: {main}"
+    );
+}

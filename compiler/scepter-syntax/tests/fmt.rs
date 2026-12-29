@@ -113,6 +113,20 @@ fn definitions_have_two_blank_lines_and_methods_one() {
 }
 
 #[test]
+fn a_statement_at_the_top_level_stays_together() {
+    let text = "if a:\n    b()\nelif c:\n    d()\nelse:\n    e()\n\n\ntry:\n    f()\n# In that case\nexcept PyError:\n    g()\n\n\nh()\n";
+    check(text, text);
+    for text in [
+        "if a:\n    b()\n\n\nelse:\n    c()\n",
+        "if a:\n    b()\n# d\n\nelse:\n    c()\n",
+        "if a:\n    b()\n\n# d\n\n\n# e\nelse:\n    c()\n",
+    ] {
+        let lines: Vec<&str> = text.lines().filter(|l| !l.is_empty()).collect();
+        check(text, &(lines.join("\n") + "\n"));
+    }
+}
+
+#[test]
 fn a_comment_directly_above_a_definition_stays_with_it() {
     check(
         "# File.\n\n## Doc.\n## More.\ndef f():\n    pass\n# Of g.\ndef g():\n    pass\n",
@@ -419,4 +433,10 @@ fn comments_anywhere_in_a_bracket_survive() {
             }
         }
     });
+}
+
+#[test]
+fn statements_beside_a_main_are_formatted_too() {
+    let text = "print( 1 )\n\n\ndef main():\n    pass\n";
+    check(text, &text.replace("( 1 )", "(1)"));
 }

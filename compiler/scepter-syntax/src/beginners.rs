@@ -138,9 +138,8 @@ fn help(d: &Diagnostic, p: &Place) -> Option<String> {
         "E0108" => return reserved(p),
         "E0201" => return syntax(d, p),
         "E0203" => "all lines of a block start in the same column: use four spaces for each step",
-        "E0208" if p.word == "if" && p.line.contains("__name__") => {
-            "remove these lines: `main` is started by itself"
-        }
+        "E0304" if p.line.contains("__name__") => "remove these lines: `main` is started by itself",
+        "E0304" if p.line.trim() == "main()" => "remove this line: `main` is started by itself",
         "E0209" if p.word == "{" => collection(p),
         "E0301" => return name(d, p),
         "E0303" => match p.word.as_str() {
@@ -224,7 +223,7 @@ fn reserved(p: &Place) -> Option<String> {
     }
     let fixed = match p.word.as_str() {
         "class" => "use `struct`: it has fields and methods",
-        "try" | "except" | "raise" => {
+        "raise" => {
             "there are no exceptions: what can fail returns a `Result`, and `match` looks at it"
         }
         "lambda" | "fn" => "functions are written with `def`, at the top level",
@@ -359,6 +358,7 @@ fn name(d: &Diagnostic, p: &Place) -> Option<String> {
         "random" => RANDOM,
         "time" => "for example `from std.time import stopwatch`",
         "math" => "for example `from std.math import sin`; `sqrt` is there without an import",
+        "__name__" => "remove these lines: the program is started by itself",
         "exit" | "quit" => return std("env", "exit"),
         "round" | "floor" | "ceil" | "sin" | "cos" | "tan" | "exp" | "log" | "pow" => {
             return std("math", &p.word);

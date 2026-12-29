@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 
 use scepter_ir::validate::successors;
-use scepter_ir::{Block, Func, FuncId, Inst, LocalId, Program, Term};
+use scepter_ir::{Block, Func, FuncId, Inst, LocalId, Program, Runs, Term};
 use scepter_sema::shapes::{self, Solver};
 use scepter_sema::{Dim, Type};
 
@@ -303,7 +303,7 @@ pub fn inline_small(program: &mut Program) {
         }
     }
     // An error leaves a guarded function in the middle: nothing may be held there but the arguments, which are not its own.
-    for f in program.funcs.iter_mut().filter(|f| !f.guarded) {
+    for f in program.funcs.iter_mut().filter(|f| f.runs != Runs::Guarded) {
         for _ in 0..4 {
             let site = |f: &Func| {
                 f.blocks.iter().enumerate().find_map(|(b, block)| {

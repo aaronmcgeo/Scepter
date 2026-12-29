@@ -366,9 +366,21 @@ fn stmt_v(st: &Stmt) -> V {
             vec![("subject", expr_v(subject)), ("cases", list(cases, case_v))],
         ),
         StmtKind::Comptime(body) => V::Node("Comptime", vec![("body", list(body, stmt_v))]),
-        StmtKind::With { context, body } => V::Node(
+        StmtKind::With { context, var, body } => V::Node(
             "With",
-            vec![("context", expr_v(context)), ("body", list(body, stmt_v))],
+            vec![
+                ("context", expr_v(context)),
+                ("var", opt(var, |v| s(&v.0))),
+                ("body", list(body, stmt_v)),
+            ],
+        ),
+        StmtKind::Try { body, var, handler } => V::Node(
+            "Try",
+            vec![
+                ("body", list(body, stmt_v)),
+                ("var", opt(var, |v| s(&v.0))),
+                ("handler", list(handler, stmt_v)),
+            ],
         ),
     }
 }

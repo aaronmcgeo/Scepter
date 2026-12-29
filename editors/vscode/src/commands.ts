@@ -158,10 +158,9 @@ struct Point:
         return sqrt(self.x * self.x + self.y * self.y)
 
 
-def main():
-    points = [Point(3.0, 4.0), Point(x=1.0, y=1.0)]
-    for p in points:
-        print(p, p.length())
+points = [Point(3.0, 4.0), Point(x=1.0, y=1.0)]
+for p in points:
+    print(p, p.length())
 `;
 
 async function openExample(): Promise<void> {

@@ -313,7 +313,7 @@ static void on_crash(int sig, siginfo_t *info, void *context) {
 static void start_thread_guard(size_t stack) {
 #ifndef SCT_SANITIZED
     const char here = 0;
-    if (stack > 0) stack_low = &here - stack;
+    if (stack > 0) stack_low = (const char *)((uintptr_t)&here - stack); /* a number: gcc knows that `here` is not that large */
     stack_t ss;
     memset(&ss, 0, sizeof ss);
     ss.ss_size = 1 << 16;
@@ -398,7 +398,7 @@ void sct_flush_waiting(void) {
 
 /* What a program prints. */
 static void put_out(const char *text, size_t n, bool now) {
-#ifdef SCT_MODULE
+#ifdef SCT_RECOVER
     (void)now;
     if (sct_on_output != NULL) {
         sct_on_output(text, n, false);
@@ -657,16 +657,22 @@ uint64_t sct_stat_rc_ops = 0;
 static sct_obj *live_objects = NULL; /* debug builds: every object that is alive, for leaks */
 #endif
 
-#ifdef SCT_MODULE
+#ifdef SCT_RECOVER
 void (*sct_on_error)(const char *code, const char *title, const sct_loc *loc, const char *label) = NULL;
+#ifdef SCT_TEST
+void (*sct_on_exit)(int code) = sct_test_early;
+#else
 void (*sct_on_exit)(int code) = NULL;
+#endif
+bool sct_leaks_expected = false;
+void (*sct_after_error)(void) = NULL;
 void (*sct_on_output)(const char *text, size_t n, bool error) = NULL;
 static void error_in_module(const char *code, const char *title, const sct_loc *loc, const char *label);
 static void exit_in_module(int code);
 #endif
 
 SCT_NORETURN void sct_out_of_memory(void) {
-#ifdef SCT_MODULE
+#ifdef SCT_RECOVER
     error_in_module("memory", "out of memory", NULL, NULL);
 #endif
     sct_flush();
@@ -939,7 +945,7 @@ bool sct_leaving = false;
 void (*sct_before_end)(void) = NULL;
 
 void sct_leave(int code) {
-#ifdef SCT_MODULE
+#ifdef SCT_RECOVER
     exit_in_module(code);
 #endif
     if (!sct_leaving) exit(code);
@@ -974,6 +980,9 @@ void sct_rt_exit(void) {
                 (unsigned long long)sct_stat_cycles_freed);
     }
 #ifndef SCT_RELEASE
+#ifdef SCT_RECOVER
+    if (sct_leaks_expected) return;
+#endif
     if (live_objects == NULL) return;
     size_t count = 0;
     for (sct_obj *o = live_objects; o != NULL; o = o->dbg_next) count++;
@@ -1032,10 +1041,60 @@ static void digits_of(char *out, size_t cap, sct_i128 v) {
     out[k] = '\0';
 }
 
+static struct {
+    sct_par_body close;
+    void *it;
+} *open_blocks = NULL;
+static int open_count = 0, open_room = 0;
+
+void sct_with_push(sct_par_body body, void *const *env, int64_t lo, int64_t hi) {
+    (void)lo, (void)hi;
+    if (sct_par_active) return; /* the list belongs to the main thread: see sct_with_close */
+    if (open_count == open_room) {
+        open_room = open_room > 0 ? 2 * open_room : 16;
+        open_blocks = sct_xrealloc(open_blocks, (size_t)open_room * sizeof *open_blocks);
+    }
+    open_blocks[open_count].close = body;
+    open_blocks[open_count++].it = env[0];
+}
+
+void sct_i_with_pop(void) {
+    if (!sct_par_active && open_count > 0) open_count--;
+}
+
+int sct_with_open(void) { return open_count; }
+void (*sct_before_close)(void) = NULL;
+
+void sct_with_close(int except) {
+    /* In a loop on several threads the others are still working with what would be closed here. */
+    if (sct_par_active) return;
+    if (open_count > except && sct_before_close != NULL) sct_before_close();
+    while (open_count > except) {
+        /* First off the list: an error in `__exit__` goes on with the next one. */
+        const sct_par_body close = open_blocks[--open_count].close;
+        void *const env[1] = {open_blocks[open_count].it};
+        /* After "recursion is too deep", `__exit__` needs some room. */
+        if (sct_depth > SCT_MAX_DEPTH - 500) sct_depth = SCT_MAX_DEPTH - 500;
+        close(env, 0, 1);
+    }
+}
+
+/* The error that ends the program. Another one in `__exit__`, on the way out, does not hide it. */
+static struct {
+    const char *code, *title, *label;
+    const sct_loc *loc;
+} first;
+
 void sct_panic(const char *code, const char *title, const sct_loc *loc, const char *label) {
-#ifdef SCT_MODULE
+#ifdef SCT_RECOVER
     error_in_module(code, title, loc, label);
 #endif
+    if (first.code != NULL) {
+        code = first.code, title = first.title, label = first.label, loc = first.loc;
+    } else if (!sct_par_active) {
+        first.title = title, first.label = label, first.loc = loc, first.code = code;
+    }
+    sct_with_close(0);
     if (sct_par_active) rt_lock(); /* one error report; the other threads wait here until exit */
     sct_flush();
 #ifdef _WIN32
@@ -1262,7 +1321,7 @@ void sct_buf_grow(sct_buf *b, size_t extra) {
 
 void sct_print_end(void) {
     sct_buf_putc(&sct_print_buf, '\n');
-#ifdef SCT_MODULE
+#ifdef SCT_RECOVER
     /* Python writes it, and may print something else meanwhile, also in another thread. */
     const sct_buf text = sct_print_buf;
     sct_print_buf = (sct_buf){NULL, 0, 0};
@@ -1788,7 +1847,7 @@ sct_str sct_i_read_line(void) {
 bool sct_i_stdin_eof(void) { return stdin_at_eof; }
 
 void sct_i_eprint(sct_str text) {
-#ifdef SCT_MODULE
+#ifdef SCT_RECOVER
     if (sct_on_output != NULL) {
         sct_on_output(text.ptr, (size_t)text.len, true);
         sct_on_output("\n", 1, true);
@@ -1956,6 +2015,111 @@ bool sct_i_file_remove(sct_str path) {
     return rc == 0;
 }
 
+#ifndef SCT_TEST
+/* std.testing outside of `scepter test` */
+int64_t sct_i_draw_int(int64_t low, int64_t high) { return low > 0 ? low : high < 0 ? high : 0; }
+double sct_i_draw_float(void) { return 0; }
+double sct_i_draw_single(void) { return 0; }
+bool sct_i_draw_more(int64_t count) { return (void)count, false; }
+int64_t sct_i_draw_case(int64_t n) { return (void)n, 0; }
+void sct_i_draw_level(int64_t change) { (void)change; }
+sct_str sct_i_draw_str(void) { return EMPTY_STR; }
+#endif
+
+/* Files that stay open. The number of one is its place in the table and how often that was used before, so that the number of a
+ * closed file never means another one. */
+static struct {
+    FILE *f;
+    int64_t times;
+    bool reads;
+} *files = NULL;
+static int64_t file_room = 0;
+
+static FILE *file_of(int64_t handle) {
+    const int64_t at = (handle & 0xffff) - 1;
+    if (at >= 0 && at < file_room && files[at].f != NULL && files[at].times == handle >> 16) return files[at].f;
+    snprintf(io_error, sizeof io_error, "the file is closed");
+    return NULL;
+}
+
+int64_t sct_i_handle_open(sct_str path, sct_str mode) {
+    const char m = mode.len == 1 ? mode.ptr[0] : 0;
+    if (m != 'r' && m != 'w' && m != 'a') {
+        snprintf(io_error, sizeof io_error, "a file is opened with \"r\", \"w\" or \"a\"");
+        return 0;
+    }
+    int64_t at = 0;
+    while (at < file_room && files[at].f != NULL) at++;
+    if (at >= 0xffff) {
+        set_io_error(EMFILE);
+        return 0;
+    }
+    errno = 0;
+    FILE *f = sct_open(path, m == 'r' ? "rb" : m == 'w' ? "wb" : "ab");
+    if (f == NULL) {
+        set_io_error(errno ? errno : ENOENT);
+        return 0;
+    }
+    if (at == file_room) {
+        const int64_t room = file_room > 0 ? 2 * file_room : 16;
+        files = sct_xrealloc(files, (size_t)room * sizeof *files);
+        memset(files + file_room, 0, (size_t)(room - file_room) * sizeof *files);
+        file_room = room;
+    }
+    files[at].f = f;
+    files[at].reads = m == 'r';
+    files[at].times++;
+    set_io_error(0);
+    return files[at].times << 16 | (at + 1);
+}
+
+sct_str sct_i_handle_line(int64_t handle) {
+    FILE *f = file_of(handle);
+    /* Reading from a file that is being written would damage it on Windows. */
+    if (f == NULL || !files[(handle & 0xffff) - 1].reads) return EMPTY_STR;
+    char part[1024];
+    char *line = NULL;
+    size_t n = 0;
+    /* A line may have a NUL in it, so fgets does not say how long it is. */
+    int c = 0;
+    size_t k = 0;
+    while (c != '\n' && (c = getc(f)) != EOF) {
+        part[k++] = (char)c;
+        if (k == sizeof part) {
+            line = sct_xrealloc(line, n + k);
+            memcpy(line + n, part, k);
+            n += k;
+            k = 0;
+        }
+    }
+    if (n == 0) return sct_str_repair(part, (int64_t)k);
+    line = sct_xrealloc(line, n + k + 1);
+    memcpy(line + n, part, k);
+    sct_str r = sct_str_repair(line, (int64_t)(n + k));
+    free(line);
+    return r;
+}
+
+bool sct_i_handle_put(int64_t handle, sct_str text) {
+    FILE *f = file_of(handle);
+    if (f == NULL) return false;
+    errno = 0;
+    const bool good = fwrite(text.ptr, 1, (size_t)text.len, f) == (size_t)text.len;
+    set_io_error(good ? 0 : errno ? errno : EIO);
+    return good;
+}
+
+bool sct_i_handle_close(int64_t handle) {
+    if (handle == 0) return true;
+    FILE *f = file_of(handle);
+    if (f == NULL) return false;
+    files[(handle & 0xffff) - 1].f = NULL;
+    errno = 0;
+    const bool good = fclose(f) == 0;
+    set_io_error(good ? 0 : errno ? errno : EIO);
+    return good;
+}
+
 sct_str sct_i_io_error(void) { return io_error[0] ? str_of_c(io_error) : EMPTY_STR; }
 
 int64_t sct_i_str_byte_len(sct_str s) { return s.len; }
@@ -1993,6 +2157,17 @@ sct_str sct_i_str_upper(sct_str s) { return ascii_case(s, true); }
 sct_str sct_i_str_lower(sct_str s) { return ascii_case(s, false); }
 
 void sct_i_exit(int64_t code) {
+#ifndef SCT_RECOVER
+    /* In `__exit__`, on the way out because of an error: that error is what counts. */
+    if (first.code != NULL) sct_panic(first.code, first.title, first.loc, first.label);
+    /* And of two `exit`s the first. */
+    static bool leaving = false;
+    static int64_t first_code;
+    if (leaving) code = first_code;
+    leaving = true;
+    first_code = code;
+    sct_with_close(0); /* in a module, whoever takes the error does it */
+#endif
     sct_flush();
     sct_leave((int)code);
 }
@@ -2332,7 +2507,7 @@ static void prof_chunk(int64_t from) {
 }
 #endif
 
-#ifdef SCT_MODULE
+#ifdef SCT_RECOVER
 /* An error in a loop: the thread leaves its piece, nobody begins another one, and when all are done the caller has the error. */
 static struct {
     int there;
@@ -2432,7 +2607,7 @@ static struct {
 } place[SCT_MOST_THREADS];
 
 static void run_chunks(int me) {
-#ifdef SCT_MODULE
+#ifdef SCT_RECOVER
 #ifdef _WIN32
     runs_in[me].thread = GetCurrentThreadId();
 #else
@@ -2638,7 +2813,7 @@ void sct_par_for(sct_par_body body, void *const *env, int64_t lo, int64_t hi) {
     job.chunk = chunk > 0 ? chunk : 1;
     job.lo = lo;
     deal(threads);
-#ifdef SCT_MODULE
+#ifdef SCT_RECOVER
     running_in = threads;
 #endif
     sct_par_active = 1;
@@ -2664,7 +2839,7 @@ void sct_par_for(sct_par_body body, void *const *env, int64_t lo, int64_t hi) {
     prof_loop_ends();
 #endif
     sct_par_active = 0;
-#ifdef SCT_MODULE
+#ifdef SCT_RECOVER
     if (loop_error.there) {
         loop_error.there = 0;
         error_in_module(loop_error.code, loop_error.title, loop_error.loc, loop_error.label);

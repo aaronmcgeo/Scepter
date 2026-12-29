@@ -160,7 +160,7 @@ pub(crate) fn report(program: &Program) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use scepter_ir::Block;
+    use scepter_ir::{Block, Runs};
 
     fn block(term: Term, origin: u32) -> Block {
         Block {
@@ -190,6 +190,7 @@ mod tests {
             init: None,
             main: 0,
             exports: None,
+            runs: false,
             kernels: vec![],
             counted: vec![],
             profile: counts.to_vec(),
@@ -202,7 +203,7 @@ mod tests {
             blocks,
             span: scepter_syntax::source::Span::default(),
             par_body: false,
-            guarded: false,
+            runs: Runs::Loop,
             fast_loops: vec![],
             grad_of: None,
         });

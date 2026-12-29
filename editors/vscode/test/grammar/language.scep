@@ -120,6 +120,16 @@ def long(
 #   ^^^^^^^^ keyword.control.flow.scepter
         with orb.step():
 #       ^^^^ keyword.control.flow.scepter
+            pass
+        with f as x:
+#       ^^^^ keyword.control.flow.scepter
+#              ^^ keyword.control.import.scepter
+            try:
+#           ^^^ keyword.control.flow.scepter
+                pass
+            except PyError as e:
+#           ^^^^^^ keyword.control.flow.scepter
+                pass
             a.match = 1
 #             ^^^^^ variable.other.property.scepter
     class = "not closed

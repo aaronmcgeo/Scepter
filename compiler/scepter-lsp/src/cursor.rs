@@ -34,9 +34,9 @@ pub fn is_word(c: char) -> bool {
 /// Words that start a statement and cannot stand inside a bracket. After an unclosed bracket further up,
 /// they tell that a new statement begins. (`if`, `else` and `for` are not among them: expressions that
 /// are broken into lines can start a line with them.)
-const STARTS: [&str; 18] = [
+const STARTS: [&str; 20] = [
     "def", "struct", "model", "enum", "import", "from", "elif", "while", "par", "return", "match",
-    "case", "with", "comptime", "pass", "break", "continue", "in",
+    "case", "with", "try", "except", "comptime", "pass", "break", "continue", "in",
 ];
 
 impl Cursor {

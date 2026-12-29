@@ -697,3 +697,90 @@ fn decorators_are_offered_and_documentation_goes_above_them() {
     assert!(e.diagnostics("a.scep").is_empty(), "no `main` is needed");
     assert!(e.hover("a.scep", find(good, "|f(x")).contains("Adds one."));
 }
+
+const SCRIPT: &str = "def total() -> i64:
+    return count + 1
+
+
+count = 1
+print(total(), count)
+with Door(count) as d:
+    print(d)
+
+
+struct Door:
+    n: i64
+
+    def __enter__(self) -> str:
+        return str(self.n)
+
+    def __exit__(self):
+        pass
+";
+
+#[test]
+fn variables_at_the_top_level_are_known_in_functions() {
+    let mut e = Editor::new("script", &[("a.scep", SCRIPT)]);
+    e.open("a.scep", SCRIPT);
+    let found = e.diagnostics("a.scep");
+    assert!(found.is_empty(), "{found:?}");
+    let code = |text: &str| format!("```scepter\n{text}\n```");
+    assert_eq!(
+        e.hover("a.scep", find(SCRIPT, "return |count")),
+        code("(variable) count: i64")
+    );
+    assert_eq!(
+        e.hover("a.scep", find(SCRIPT, "print(|d)")),
+        code("(variable) d: str")
+    );
+    let there = e.at("definition", "a.scep", find(SCRIPT, "return |count"));
+    assert_eq!(
+        there["range"]["start"],
+        json!({ "line": 4, "character": 0 })
+    );
+    // They are offered where they are known, and so are the words that start a line there.
+    let mut offered = |place: &str| {
+        let all = e.at("completion", "a.scep", find(SCRIPT, place));
+        let items = all.as_array().or_else(|| all["items"].as_array()).unwrap();
+        let labels = items
+            .iter()
+            .map(|i| i["label"].as_str().unwrap().to_string());
+        labels.collect::<Vec<_>>()
+    };
+    let has = |all: &[String], name: &str| all.iter().any(|l| l == name);
+    for place in [
+        "return |count",
+        "print(total(), |count",
+        "with Door(|count",
+        "return str(|self",
+    ] {
+        assert!(has(&offered(place), "count"), "{place}");
+    }
+    let first = offered("|count = 1");
+    for name in ["count", "d"] {
+        assert!(!has(&first, name), "{name} comes later");
+    }
+    for name in ["print", "with", "def", "struct", "total"] {
+        assert!(has(&first, name), "{name}");
+    }
+    // `with` looks for these two names.
+    let (line, character) = find(SCRIPT, "def |__exit__");
+    let at = json!({ "textDocument": { "uri": e.uri("a.scep") }, "position": { "line": line, "character": character } });
+    let refused = e.ask("textDocument/prepareRename", at).unwrap_err();
+    assert!(refused.to_string().contains("`with` calls"), "{refused}");
+    // All four places: the function too.
+    let (line, character) = find(SCRIPT, "|count = 1");
+    let edits = e.request(
+        "textDocument/rename",
+        json!({
+            "textDocument": { "uri": e.uri("a.scep") },
+            "position": { "line": line, "character": character },
+            "newName": "number"
+        }),
+    );
+    assert_eq!(
+        edits.to_string().matches("\"number\"").count(),
+        4,
+        "{edits}"
+    );
+}

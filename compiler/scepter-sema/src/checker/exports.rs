@@ -9,10 +9,10 @@ const CAN: &str =
     "numbers, bool, str, tensors, lists, dicts, Option and structs with `@export` can go through";
 
 impl<'m> Checker<'m> {
-    /// Is there something for Python in the main file?
+    /// Is there something for Python, or a test, in the main file?
     pub(super) fn has_exports(&self) -> bool {
-        // Names of other modules have a point in them.
-        let func = |f: &Sig| f.node.is_exported() && !f.node.name.contains('.');
+        // Names of other modules have a point in them. Tests do not need a `main` either.
+        let func = |f: &Sig| !f.node.decorators.is_empty() && !f.node.name.contains('.');
         let st = |s: &SInfo| s.node.is_exported() && !s.node.name.contains('.');
         self.funcs.values().any(func) || self.structs.values().any(st)
     }
@@ -43,7 +43,7 @@ impl<'m> Checker<'m> {
 
     pub(super) fn check_exports(&mut self) {
         for f in self.funcs.values().cloned().collect::<Vec<_>>() {
-            self.check_decorators(&f.node.decorators);
+            self.check_decorators(&f.node.decorators, true);
             if !f.node.is_exported() || f.node.name.contains('.') {
                 continue;
             }
@@ -61,7 +61,7 @@ impl<'m> Checker<'m> {
             self.check_signature(f.node, &f.sig);
         }
         for s in self.structs.values().cloned().collect::<Vec<_>>() {
-            self.check_decorators(&s.node.decorators);
+            self.check_decorators(&s.node.decorators, false);
             if !s.node.is_exported() || s.name.contains('.') {
                 continue;
             }
@@ -106,12 +106,13 @@ impl<'m> Checker<'m> {
         }
     }
 
-    fn check_decorators(&mut self, all: &'m [Decorator]) {
+    fn check_decorators(&mut self, all: &'m [Decorator], of_function: bool) {
         for (i, d) in all.iter().enumerate() {
             let label = match d.name.as_str() {
-                "export" if !d.args.is_empty() => "it takes nothing in brackets",
-                "export" if all[..i].iter().any(|e| e.name == d.name) => "it is there twice",
-                "export" => continue,
+                n if all[..i].iter().any(|e| e.name == n) => "it is there twice",
+                "export" | "generator" if !d.args.is_empty() => "it takes nothing in brackets",
+                "property_test" | "generator" if !of_function => "it is for functions",
+                "export" | "property_test" | "generator" => continue,
                 _ => "there is no such decorator",
             };
             self.error(
@@ -119,7 +120,7 @@ impl<'m> Checker<'m> {
                 format!("`@{}` cannot stand here", d.name),
                 d.span,
                 label,
-                "`@export` shows a function or a struct to Python (docs/python-modules.md)",
+                "there are `@export` (docs/python-modules.md), `@property_test` and `@generator` (docs/testing.md)",
             );
         }
     }

@@ -146,6 +146,9 @@ static keeper *keepers = NULL; /* all of them; changed with the lock of Python *
 /* Those that another thread gave up: the counts of the program are not made for two threads at a time. */
 static keeper *waiting = NULL;
 static void end_waiting(void);
+#ifndef SCT_MODULE
+static void no_more_tries(void);
+#endif
 /* Where in the program objects are turned into text just now. */
 static const sct_loc nowhere = {"", 0, 1, 0, ""}, *place = &nowhere;
 
@@ -169,6 +172,7 @@ static bool at_home(void) { return pthread_equal(pthread_self(), home) != 0; }
 
 static const char BRIDGE[] =
     "import io, sys, traceback\n"
+    "_ends = (SystemExit, KeyboardInterrupt)\n"
     "__name__ = '__main__'\n"
     "def _setup(argv, folder):\n"
     "    sys.argv = argv\n"
@@ -513,6 +517,9 @@ static bool start_new_way(void *library, const char *executable) {
     return start(config) == 0;
 }
 
+#ifdef SCT_TEST
+static void after_error(void);
+#endif
 static void load(const sct_loc *loc) {
     const found f = find_python(loc);
     char label[1200];
@@ -588,6 +595,10 @@ static void load(const sct_loc *loc) {
     const sct_py_lock lock = {0, NULL};
     py.Py_DecRef((PyObject *)sct_py_helper("_setup", args, 2, lock, loc));
     inside--;
+    sct_before_close = no_more_tries;
+#ifdef SCT_TEST
+    sct_after_error = after_error;
+#endif
     sct_before_end = finish; /* before the program looks for objects that were never freed */
     atexit(finish);
     py.PyEval_SaveThread(); /* from here on the lock is taken for each operation */
@@ -615,9 +626,39 @@ static void end_dropped(void) {
     }
 }
 
+/* An exception in a `try` of the program: what `fetch` says about it, and then its kind, the object and its traceback. */
+static bool keep(PyObject **waits);
+
 #ifdef SCT_MODULE
 #include "sct_py_module.h"
+#define CATCHING (now->catching)
+#define WAITS (now->waits)
 #else
+static int64_t CATCHING = 0; /* how many `try` blocks we are in */
+static PyObject *WAITS = NULL; /* the exception that has not been caught yet */
+
+/* An error ends the program: no `try` catches anything any more, also not in the `__exit__` that are called now. */
+static void no_more_tries(void) {
+    CATCHING = 0;
+    if (WAITS != NULL) {
+        PyObject *o = WAITS;
+        WAITS = NULL;
+        sct_py_drop_reference(o);
+    }
+}
+
+#ifdef SCT_TEST
+/* A test has ended in the middle: nobody lets go of the lock any more. */
+static void after_error(void) {
+    no_more_tries();
+    inside = 0;
+    if (held > 0) {
+        held = 0;
+        py.PyGILState_Release(held_state);
+    }
+}
+#endif
+
 static void end_waiting(void) {
     while (waiting != NULL) {
         keeper *k = waiting;
@@ -715,9 +756,40 @@ static PyObject *fetch(void) {
     return said;
 }
 
-static int number_of(PyObject *said, int i) { return (int)py.PyLong_AsLongLong(py.PyTuple_GetItem(said, i)); }
+/* Is the exception that has just happened one that nothing stops: `sys.exit()`, or Ctrl+C? */
+static SCT_COLD bool ends_all(void) {
+    PyObject *kind = NULL, *value = NULL, *trace = NULL;
+    py.PyErr_Fetch(&kind, &value, &trace);
+    const bool ends = kind != NULL && py.PyErr_GivenExceptionMatches(kind, py.PyDict_GetItemString(bridge, "_ends")) != 0;
+    py.PyErr_Restore(kind, value, trace);
+    return ends;
+}
+
+/* False: it goes on. */
+static SCT_COLD bool keep(PyObject **waits) {
+    if (ends_all()) return false;
+    PyObject *all[3] = {NULL, NULL, NULL};
+    py.PyErr_Fetch(&all[0], &all[1], &all[2]);
+    py.PyErr_NormalizeException(&all[0], &all[1], &all[2]);
+    for (int i = 0; i < 3; i++) py.Py_IncRef(all[i] != NULL ? all[i] : none);
+    py.PyErr_Restore(all[0], all[1], all[2]);
+    PyObject *said = fetch();
+    PyObject *t = py.PyTuple_New(6);
+    for (int i = 0; i < 3; i++) {
+        PyObject *part = py.PyTuple_GetItem(said, i);
+        py.Py_IncRef(part);
+        py.PyTuple_SetItem(t, i, part);
+        py.PyTuple_SetItem(t, i + 3, all[i] != NULL ? all[i] : none);
+    }
+    py.Py_DecRef(said);
+    if (*waits == NULL) *waits = t;
+    else py.Py_DecRef(t); /* the first one counts */
+    return true;
+}
 
 #ifndef SCT_MODULE
+static int number_of(PyObject *said, int i) { return (int)py.PyLong_AsLongLong(py.PyTuple_GetItem(said, i)); }
+
 /* `sys.exit()` */
 static void end_if_wanted(PyObject *said, sct_py_lock lock, const sct_loc *loc) {
     (void)lock, (void)loc;
@@ -727,9 +799,9 @@ static void end_if_wanted(PyObject *said, sct_py_lock lock, const sct_loc *loc) 
     sct_i_exit(number_of(said, 4));
 }
 
-/* An exception that nobody catches. */
-static SCT_NORETURN SCT_COLD void fail(sct_py_lock lock, const sct_loc *loc) {
-    (void)lock;
+/* An exception. If nobody catches it, that is the end. */
+static SCT_COLD void fail(sct_py_lock lock, const sct_loc *loc) {
+    if (CATCHING > 0 && keep(&WAITS)) return;
     PyObject *said = fetch();
     end_if_wanted(said, lock, loc);
     const sct_str kind = text_of(py.PyTuple_GetItem(said, 0)), message = text_of(py.PyTuple_GetItem(said, 1));
@@ -743,12 +815,6 @@ static SCT_NORETURN SCT_COLD void fail(sct_py_lock lock, const sct_loc *loc) {
     snprintf(label, sizeof label, "%.*s", (int)n, message.ptr);
     inside--; /* if this was the only call that was running, Python ends in order: its files are written */
     sct_panic("E0514", title, loc, label);
-}
-#else
-static void end_if_wanted(PyObject *said, sct_py_lock lock, const sct_loc *loc) {
-    if (number_of(said, 3) == 0) return;
-    void *code = sct_py_new_int(number_of(said, 4));
-    sct_py_helper("_exit", &code, 1, lock, loc); /* it goes on through whoever called the module */
 }
 #endif
 
@@ -906,9 +972,8 @@ sct_py sct_py_call(sct_py f, sct_str names, const sct_py *args, int64_t n, const
 sct_py sct_py_try_call(sct_py f, sct_str names, const sct_py *args, int64_t n, const sct_loc *loc) {
     const sct_py_lock lock = sct_py_hold(loc);
     PyObject *r = call(f, names, args, n);
-    if (r != NULL) return give(r, lock, loc);
+    if (r != NULL || ends_all()) return give(r, lock, loc);
     r = fetch();
-    end_if_wanted(r, lock, loc);
     sct_py_let_go(lock);
     sct_py o = sct_py_wrap(r);
     o->hdr.type = &error_type;
@@ -918,6 +983,50 @@ sct_py sct_py_try_call(sct_py f, sct_str names, const sct_py *args, int64_t n, c
 bool sct_py_failed(sct_py o, const sct_loc *loc) {
     (void)loc;
     return o->hdr.type == &error_type;
+}
+
+void sct_py_try(const sct_loc *loc) {
+    (void)loc;
+    CATCHING++;
+}
+
+void sct_py_end_try(const sct_loc *loc) {
+    (void)loc;
+    CATCHING--;
+}
+
+bool sct_py_raised(const sct_loc *loc) {
+    (void)loc;
+    return WAITS != NULL;
+}
+
+sct_py sct_py_set_aside(const sct_loc *loc) {
+    (void)loc;
+    sct_py o = sct_py_wrap(WAITS);
+    o->hdr.type = &error_type;
+    WAITS = NULL;
+    return o;
+}
+
+void sct_py_put_back(sct_py error, const sct_loc *loc) {
+    const sct_py_lock lock = sct_py_hold(loc);
+    PyObject *other = NULL;
+#ifdef SCT_MODULE
+    session *s = (session *)lock.session;
+    other = s->waits;
+    s->waits = ref(error);
+#else
+    other = WAITS;
+    WAITS = ref(error);
+#endif
+    py.Py_IncRef(ref(error));
+    if (other != NULL) py.Py_DecRef(other);
+    sct_py_let_go(lock);
+}
+
+sct_py sct_py_caught(const sct_loc *loc) {
+    CATCHING--;
+    return sct_py_set_aside(loc);
 }
 
 static sct_str part_of(sct_py error, int i, const sct_loc *loc) {
@@ -1218,6 +1327,7 @@ typedef struct {
     method_def def;
     sct_py_function f;
     int64_t count;
+    bool stops; /* does it look for exceptions, because a `try` can reach it? */
     char name[200];
 } callback;
 
@@ -1240,8 +1350,30 @@ static PyObject *called_back(PyObject *self, PyObject *args) {
     }
     py.Py_IncRef(args);
     held++; /* for as long as the function runs, unless Python calls something that lets go of it */
+    const int64_t catching = CATCHING;
+    /* It can run while an exception is on its way: `__del__`, when something is dropped there. That one has nothing to do with it. */
+    PyObject *const before = WAITS;
+    WAITS = NULL;
+    if (!c->stops) CATCHING = 0; /* then an exception in it ends the program, as everywhere else */
     sct_py all = sct_py_wrap(args), result = c->f(all);
+    CATCHING = catching;
     held--;
+    PyObject *const raised = WAITS;
+    WAITS = before;
+    if (raised != NULL) {
+        /* It goes on through Python, which may catch it, up to our `try`. */
+        PyObject *parts[3];
+        for (int i = 0; i < 3; i++) {
+            parts[i] = py.PyTuple_GetItem(raised, i + 3);
+            if (parts[i] == none) parts[i] = NULL;
+            else py.Py_IncRef(parts[i]);
+        }
+        py.Py_DecRef(raised);
+        sct_drop((sct_obj *)result);
+        sct_drop((sct_obj *)all);
+        py.PyErr_Restore(parts[0], parts[1], parts[2]);
+        return NULL;
+    }
     PyObject *r = ref(result);
     py.Py_IncRef(r);
     sct_drop((sct_obj *)result);
@@ -1251,13 +1383,14 @@ static PyObject *called_back(PyObject *self, PyObject *args) {
 
 static void end_callback(PyObject *capsule) { free(py.PyCapsule_GetPointer(capsule, FUNCTION)); }
 
-sct_py sct_py_func(sct_py_function f, sct_str name, int64_t count, const sct_loc *loc) {
+sct_py sct_py_func(sct_py_function f, sct_str name, int64_t count, bool stops, const sct_loc *loc) {
     const sct_py_lock lock = sct_py_hold(loc);
     callback *c = (callback *)sct_xrealloc(NULL, sizeof *c);
     snprintf(c->name, sizeof c->name, "%.*s", (int)(name.len < 190 ? name.len : 190), name.ptr);
     c->def = (method_def){c->name, called_back, 1 /* the arguments as a tuple */, NULL};
     c->f = f;
     c->count = count;
+    c->stops = stops;
     /* Python keeps the pointer to `def` as long as the function lives, and the function keeps the capsule. */
     PyObject *capsule = py.PyCapsule_New(c, FUNCTION, end_callback);
     PyObject *r = capsule != NULL ? py.PyCFunction_NewEx(&c->def, capsule, NULL) : NULL;

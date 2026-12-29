@@ -34,6 +34,23 @@ __arg(i64) -> str
 __env_has(str) -> bool
 __env_get(str) -> str
 __exit(i64) -> None
+# the end of a `with` block (the compiler calls it)
+__with_pop() -> None
+# `scepter test`: values for tests, and what is said about them
+__draw_int(i64, i64) -> i64
+__draw_float() -> f64
+__draw_more(i64) -> bool
+__draw_case(i64) -> i64
+__draw_level(i64) -> None
+__draw_str() -> str
+# these only in what `scepter test` builds (lower/tests.rs)
+__draw_single() -> f64
+__draw_uint(u64) -> u64
+__test_next(str, i64, i64) -> None
+__test_showing() -> bool
+__test_show(str, str) -> None
+__test_fail() -> None
+__test_done() -> None
 # how many threads `par for` and tensors use from now on, and the most memory the
 # program has used, in bytes
 __set_threads(i64) -> None
@@ -64,6 +81,11 @@ __file_write(str, str, bool) -> bool
 __file_exists(str) -> bool
 __file_remove(str) -> bool
 __io_error() -> str
+# files that stay open: a number for each (0: it did not work), a line with its end ("" at the end of the file)
+__handle_open(str, str) -> i64
+__handle_line(i64) -> str
+__handle_put(i64, str) -> bool
+__handle_close(i64) -> bool
 
 # strings (byte offsets)
 __str_byte_len(str) -> i64

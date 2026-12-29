@@ -155,7 +155,9 @@ fn renaming_there_and_back_changes_nothing() {
                 let known = a.index.defs.get(&u.sym);
                 let own = known.is_some_and(|d| d.kind != Kind::Module && d.span == u.span);
                 let (word, start) = word(&a, u);
-                if !own || seen.contains(&&u.sym) || word == "main" || word == "self" {
+                // Names that the language gives a meaning
+                let fixed = ["main", "self", "__enter__", "__exit__"].contains(&word.as_str());
+                if !own || seen.contains(&&u.sym) || fixed {
                     continue;
                 }
                 seen.push(&u.sym);

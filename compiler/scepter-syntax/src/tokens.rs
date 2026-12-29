@@ -28,7 +28,7 @@ token_kinds! {
     // brackets and punctuation
     LPAREN, RPAREN, LBRACKET, RBRACKET, LBRACE, RBRACE, COMMA, COLON, DOT, ARROW,
     // operators (DQ-10)
-    QUESTION, WITH, PLUS, MINUS, STAR, SLASH, SLASHSLASH, PERCENT, STARSTAR, AT, AMP, PIPE, CARET, TILDE, LSHIFT,
+    QUESTION, WITH, TRY, EXCEPT, PLUS, MINUS, STAR, SLASH, SLASHSLASH, PERCENT, STARSTAR, AT, AMP, PIPE, CARET, TILDE, LSHIFT,
     RSHIFT, EQEQ, NOTEQ, LT, LE, GT, GE, PIPEGT,
     // assignment
     ASSIGN, PLUSEQ, MINUSEQ, STAREQ, SLASHEQ, SLASHSLASHEQ, PERCENTEQ, STARSTAREQ,
@@ -60,6 +60,8 @@ pub fn keyword(word: &str) -> Option<TokenKind> {
         "par" => K::PAR,
         "comptime" => K::COMPTIME,
         "with" => K::WITH,
+        "try" => K::TRY,
+        "except" => K::EXCEPT,
         "True" => K::TRUE,
         "False" => K::FALSE,
         "None" => K::NONE,
@@ -72,8 +74,8 @@ pub fn keyword(word: &str) -> Option<TokenKind> {
 
 /// Words that may become keywords later. Using one as a name is an error today (DQ-06).
 pub const RESERVED: &[&str] = &[
-    "impl", "trait", "const", "mut", "var", "let", "class", "try", "except", "raise", "yield",
-    "async", "await", "global", "lambda", "del", "is", "assert", "fn", "type", "unsafe",
+    "impl", "trait", "const", "mut", "var", "let", "class", "raise", "yield", "async", "await",
+    "global", "lambda", "del", "is", "assert", "fn", "type", "unsafe",
 ];
 
 /// Operators and punctuation, longest first so the lexer can match the longest one ("**=" before

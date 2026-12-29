@@ -292,6 +292,7 @@ impl FuncValidator<'_> {
                     Const::Bool(_) => t == Type::Prim(Prim::Bool),
                     Const::Str(_) => t == Type::Prim(Prim::Str),
                     Const::None => t.is_none(),
+                    Const::Empty => t.prim().is_none(),
                 };
                 if !ok {
                     self.fail(bi, format!("constant {value} cannot have type {t}"));
@@ -620,7 +621,8 @@ impl FuncValidator<'_> {
                     // From a value of the program to an object
                     "from_int" | "from_uint" | "from_float" | "from_bool" | "from_str"
                     | "numpy" | "torch" | "import" => args.iter().all(|a| *self.ty(*a) != PY),
-                    "hold" | "let_go" | "wrong" => args.is_empty(),
+                    "hold" | "let_go" | "wrong" | "try" | "end_try" | "raised" | "caught"
+                    | "set_aside" => args.is_empty(),
                     "from_struct" | "give_numpy" => args.iter().all(|a| *self.ty(*a) != PY),
                     // The object, and then numbers and texts
                     op if op.starts_with("arg_") => args
@@ -654,6 +656,10 @@ impl FuncValidator<'_> {
                         | "from_torch"
                         | "hold"
                         | "let_go"
+                        | "try"
+                        | "end_try"
+                        | "raised"
+                        | "put_back"
                 ) && !op.starts_with("to_")
                     && (!op.starts_with("arg_") || *op == "arg_items")
                     && !op.starts_with("error_");

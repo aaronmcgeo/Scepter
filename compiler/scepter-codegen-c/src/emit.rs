@@ -965,6 +965,7 @@ impl<'a> Gen<'a> {
             (Const::Bool(b), _) => b.to_string(),
             (Const::Str(s), _) => format!("SCT_STR({}, {})", c_string(s.as_bytes()), s.len()),
             (Const::None, _) => "0".to_string(),
+            (Const::Empty, _) => format!("({}){{0}}", self.types.c_type(ty)),
         }
     }
 
@@ -1385,11 +1386,7 @@ impl<'a> Gen<'a> {
                     } else {
                         caps.join(", ")
                     };
-                    let run = if callee.guarded {
-                        "sct_py_run"
-                    } else {
-                        "sct_par_for"
-                    };
+                    let run = callee.runs.with();
                     return vec![format!(
                         "{{ void *sct_env[] = {{{env}}}; {run}(sct_pt_{}, sct_env, (int64_t){}, (int64_t){}); }}",
                         c_ident(&callee.name),
@@ -1765,7 +1762,19 @@ impl<'a> Gen<'a> {
                 vec![format!("{} = {};", n(dst), self.global_name(*id))]
             }
             Inst::StoreGlobal { id, src } => {
-                vec![format!("{} = {};", self.global_name(*id), n(src))]
+                let g = &self.p.globals[*id as usize];
+                let name = self.global_name(*id);
+                match self.drop_code(&g.ty, "sct_old") {
+                    // It may have a value already.
+                    Some(d) if g.variable => {
+                        let ct = self.ct(&g.ty);
+                        vec![format!(
+                            "{{ {ct} sct_old = {name}; {name} = {}; {d} }}",
+                            n(src)
+                        )]
+                    }
+                    _ => vec![format!("{name} = {};", n(src))],
+                }
             }
             Inst::FuncValue { dst, .. } => vec![format!("{} = (sct_fn)0;", n(dst))],
             Inst::RangeContinues {

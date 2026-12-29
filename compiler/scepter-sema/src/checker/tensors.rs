@@ -226,16 +226,55 @@ impl<'m> Checker<'m> {
             .collect()
     }
 
+    /// The shapes at any place of `body`, which starts with `before` and ends with `after`.
+    pub(super) fn shapes_on_the_way(
+        &self,
+        body: &[Stmt],
+        before: &VarShapes,
+        after: &VarShapes,
+    ) -> VarShapes {
+        let once = |name: &String| {
+            super::program::times(body, name) == 1
+                && body.iter().any(|s| {
+                    matches!(&s.kind, StmtKind::Assign { target, .. }
+                        if matches!(&target.kind, ExprKind::Name(n) if n == name))
+                })
+        };
+        let mut out = Self::join_shapes(before, after);
+        for (_, name, dims) in &mut out {
+            // One with a declared shape keeps it.
+            let changes = super::program::times(body, name) > 0 && !self.pinned.contains(name);
+            if changes && !once(name) {
+                *dims = shapes::unknown();
+            }
+        }
+        out
+    }
+
     /// Check a loop. Its body starts with the shapes from before the loop, or those its last
     /// iteration left; when they differ, check again with what both have in common.
     pub(super) fn check_loop(&mut self, body: &mut dyn FnMut(&mut Self)) {
         let mut entry = self.shapes_now();
+        let mut breaks = Vec::new();
+        // A jump can come from deeper blocks, which have variables of their own.
+        let outside = |entry: &VarShapes, all: Vec<VarShapes>| -> Vec<VarShapes> {
+            let known =
+                |v: &(usize, String, Vec<Dim>)| entry.iter().any(|e| (e.0, &e.1) == (v.0, &v.1));
+            all.into_iter()
+                .map(|s| s.into_iter().filter(known).collect())
+                .collect()
+        };
         for round in 0.. {
             let (errors, loops, grads) =
                 (self.errors.len(), self.par_loops.len(), self.grads.len());
+            self.jumps.push([Vec::new(), Vec::new()]);
             body(self);
-            let end = self.shapes_now();
-            let joined = Self::join_shapes(&entry, &end);
+            let [left, next] = self.jumps.pop().unwrap_or_default();
+            breaks = outside(&entry, left);
+            let mut joined = Self::join_shapes(&entry, &self.shapes_now());
+            for s in outside(&entry, next) {
+                joined = Self::join_shapes(&joined, &s);
+            }
             if joined == entry || self.errors.len() > errors {
                 break;
             }
@@ -255,6 +294,9 @@ impl<'m> Checker<'m> {
                 entry.iter().zip(&joined).map(widen).collect()
             };
             self.set_shapes(&entry);
+        }
+        for s in breaks {
+            entry = Self::join_shapes(&entry, &s);
         }
         self.set_shapes(&entry);
     }
@@ -708,13 +750,19 @@ impl<'m> Checker<'m> {
         if sites.is_empty() {
             return vec![];
         }
-        let (funcs, consts) = self.race_inputs();
-        let objects = self.with_objects();
-        let effects = crate::race::effects(&funcs, &consts, &self.types, &objects);
+        let effects = crate::race::effects(&self.race_inputs());
         let mut out = Vec::new();
         for g in sites {
-            let (io, par) = effects.get(&g.func).copied().unwrap_or_default();
-            if io {
+            let (io, global, par) = effects.get(&g.func).copied().unwrap_or_default();
+            if global && !io {
+                out.push(Diagnostic::new(
+                    "E0420",
+                    format!("`{}` changes a variable at the top level", g.func),
+                    g.span,
+                    "a gradient needs a function that only computes",
+                    "return the value instead: a function can return a struct of them, and `grad` a part of it",
+                ));
+            } else if io {
                 out.push(Diagnostic::new(
                     "E0420",
                     format!("`{}` does input or output", g.func),
@@ -736,22 +784,6 @@ impl<'m> Checker<'m> {
     }
 
     // ---- with ----
-
-    pub(super) fn check_with(&mut self, context: &'m Expr, body: &'m [Stmt]) {
-        let step = matches!(&context.kind, ExprKind::Call { func, args }
-            if args.is_empty() && matches!(&func.kind, ExprKind::Name(n) if n == "orb.step"));
-        if !step {
-            self.error(
-                "E0209",
-                "`with` is only for `orb.step()`",
-                context.span,
-                "",
-                "write `with orb.step():` around one training step",
-            );
-        }
-        self.set_type(context, NONE);
-        self.check_block(body);
-    }
 }
 
 /// The value of an integer or bool written as a literal.

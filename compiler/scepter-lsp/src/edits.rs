@@ -51,6 +51,9 @@ fn renamable(a: &Analysis, offset: usize) -> Result<&Use, String> {
         "main" if def.kind == Kind::Function => {
             Err("a program starts at the function called `main`".to_string())
         }
+        name @ ("__enter__" | "__exit__") if def.kind == Kind::Method => {
+            Err(format!("`with` calls the method with the name `{name}`"))
+        }
         _ => Ok(u),
     }
 }
@@ -355,6 +358,10 @@ fn walk<'a>(stmts: &'a [Stmt], f: &mut dyn FnMut(&'a Stmt)) {
             StmtKind::If { body, orelse, .. } => {
                 walk(body, f);
                 walk(orelse, f);
+            }
+            StmtKind::Try { body, handler, .. } => {
+                walk(body, f);
+                walk(handler, f);
             }
             StmtKind::While { body, .. }
             | StmtKind::For { body, .. }

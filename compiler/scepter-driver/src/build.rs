@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use scepter_codegen_c::{
     DISPATCH_FILE, GPU_FILES, LEVEL_FILES, PYTHON_FILES, RUNTIME_C, RUNTIME_H, TENSOR_FILES,
-    runtime_text,
+    TEST_FILE, runtime_text,
 };
 
 use crate::cache;
@@ -31,6 +31,8 @@ pub struct Mode {
     pub portable: bool,
     /// A library that Python loads, not a program.
     pub module: bool,
+    /// `scepter test`.
+    pub test: bool,
 }
 
 /// The levels of a portable program (runtime/tensor/sct_level.h) and the C compiler flags of each; the first one is what
@@ -74,6 +76,9 @@ impl Mode {
         }
         if self.unchecked {
             f.push("-DSCT_UNCHECKED".to_string());
+        }
+        if self.test {
+            f.push("-DSCT_TEST".to_string());
         }
         if self.module {
             f.push("-DSCT_MODULE".to_string());
@@ -360,6 +365,10 @@ fn build_once(
         parts.push(kernel_text.as_bytes());
     }
     parts.extend(python_files.iter().map(|(_, text)| text.as_bytes()));
+    let test_text = runtime_text(TEST_FILE.0, TEST_FILE.1);
+    if mode.test {
+        parts.push(test_text.as_bytes());
+    }
     parts.extend([
         header.as_bytes(),
         runtime.as_bytes(),
@@ -487,6 +496,12 @@ fn build_once(
                 .map(ToString::to_string)
                 .chain(["-O2".to_string()])
                 .collect(),
+        });
+    }
+    if mode.test {
+        jobs.push(Job {
+            file: (TEST_FILE.0, &test_text),
+            args: args.iter().map(ToString::to_string).collect(),
         });
     }
     let mut objects = compile_all(cc, &cc_id, &jobs, &headers, verbose)?;

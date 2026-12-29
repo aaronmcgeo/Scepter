@@ -33,6 +33,8 @@ pub enum Const {
     Bool(bool),
     Str(String),
     None,
+    /// No value at all: what a local has before anything is in it. Nobody may look at it (lower/tries.rs).
+    Empty,
 }
 
 /// The built-in functions that stay calls in the SIR.
@@ -478,6 +480,35 @@ pub struct Local {
     pub is_temp: bool,
 }
 
+/// The name of the variable with what a `with` has to close. It is needed until then, whatever the instructions say.
+pub const OPEN: &str = " with";
+
+/// What a call of an outlined body (`par_body`) does with it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Runs {
+    /// The iterations of a `par for`, on all threads.
+    #[default]
+    Loop,
+    /// Once and here, and an error in it comes back (lower/exports.rs).
+    Guarded,
+    /// Not now: when an error ends the program, unless `__with_pop` comes first (lower/with.rs).
+    Later,
+    /// Many times, with other values: a property test (lower/tests.rs).
+    Tested,
+}
+
+impl Runs {
+    /// The function of the runtime that does it.
+    pub fn with(self) -> &'static str {
+        match self {
+            Runs::Loop => "sct_par_for",
+            Runs::Guarded => "sct_py_run",
+            Runs::Later => "sct_with_push",
+            Runs::Tested => "sct_test_run",
+        }
+    }
+}
+
 /// Something that Python sees of a module (`@export`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Export {
@@ -528,8 +559,8 @@ pub struct Func {
     /// lo..hi. A call to it means "run lo..hi on the thread pool"; every analysis may read it as
     /// the plain call, because the iterations are independent (the checker's E0415).
     pub par_body: bool,
-    /// Built like the body of a `par for`, but it runs once and here, and an error in it comes back (lower/exports.rs).
-    pub guarded: bool,
+    /// How a function that is built like the body of a `par for` runs.
+    pub runs: Runs,
     pub fast_loops: Vec<FastLoop>,
     /// `grad(f)(...)`: this function has no body yet; Vizier writes it from the body of `f`.
     pub grad_of: Option<GradOf>,
@@ -571,6 +602,8 @@ pub struct Global {
     /// A plain literal can be written straight into the C file; anything else is computed by the
     /// start-up function before `main` runs.
     pub literal: Option<Const>,
+    /// A variable at the top level of the program: `main` stores into it, and functions read it.
+    pub variable: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -584,6 +617,8 @@ pub struct Program {
     pub main: FuncId,
     /// A module for Python has no `main` that runs, but these.
     pub exports: Option<Vec<Export>>,
+    /// `main` are statements at the top level: a module runs them when it is imported.
+    pub runs: bool,
     pub kernels: Vec<Kernel>,
     /// The functions whose blocks have counters; the first block of the first one has number 0 (scepter_vizier::profile).
     pub counted: Vec<Counted>,
@@ -629,6 +664,7 @@ impl fmt::Display for Const {
             Const::Bool(b) => write!(out, "{}", if *b { "True" } else { "False" }),
             Const::Str(s) => write!(out, "{}", scepter_syntax::pyrepr::repr_str(s)),
             Const::None => write!(out, "None"),
+            Const::Empty => write!(out, "(empty)"),
         }
     }
 }

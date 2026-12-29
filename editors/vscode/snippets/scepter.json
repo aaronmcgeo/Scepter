@@ -2,7 +2,22 @@
   "Main function": {
     "prefix": "main",
     "body": ["def main():", "    ${0:pass}"],
-    "description": "The function a program starts with"
+    "description": "The function a program starts with. Without one, the statements at the top level are the program"
+  },
+  "Property test": {
+    "prefix": "property",
+    "body": ["@property_test", "def ${1:what_is_true}(${2:xs: list[i64]}) -> bool:", "    ${0:return True}"],
+    "description": "scepter test looks for values for which it is not true"
+  },
+  "With": {
+    "prefix": "with",
+    "body": ["with ${1:value} as ${2:name}:", "    ${0:pass}"],
+    "description": "Closes the value at the end of the block, whatever happens"
+  },
+  "Try": {
+    "prefix": "try",
+    "body": ["try:", "    ${1:pass}", "except PyError as e:", "    ${0:print(e.kind, e.message)}"],
+    "description": "Catches exceptions of Python"
   },
   "Function": {
     "prefix": "def",

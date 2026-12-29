@@ -78,7 +78,10 @@ impl Gen<'_> {
                 let name = func.map_or(String::new(), |id| {
                     Self::func_name(&self.p.funcs[id as usize])
                 });
-                let e = format!("sct_py_func({name}, {}, {}, {l})", names[0], names[1]);
+                let e = format!(
+                    "sct_py_func({name}, {}, {}, {}, {l})",
+                    names[0], names[1], names[2]
+                );
                 if self.ext {
                     // In the helper file of the LLVM back end the function is somewhere else.
                     let dst = Self::local_name(f, *dst);
@@ -120,14 +123,24 @@ impl Gen<'_> {
     pub(crate) fn module(&self, all: &[Export]) -> String {
         let mut out = String::from("/* ---- what Python sees ---- */\n");
         let func = |id: scepter_ir::FuncId| Self::func_name(&self.p.funcs[id as usize]);
+        // Statements at the top level run when it is imported, as in Python.
+        let program = self.p.runs.then_some(self.p.main);
         if self.ext {
             // The functions are in the other half (LLVM).
             for e in all {
                 let _ = writeln!(out, "extern sct_py {}(sct_py);", func(e.func));
             }
-            if let Some(init) = self.p.init {
-                let _ = writeln!(out, "extern void {}(void);", func(init));
+            for f in self.p.init.into_iter().chain(program) {
+                let _ = writeln!(out, "extern void {}(void);", func(f));
             }
+        }
+        if let Some(program) = program {
+            let init = self.p.init.map_or(String::new(), |i| func(i) + "(); ");
+            let _ = writeln!(
+                out,
+                "static void sct_start(void) {{ {init}{}(); }}",
+                func(program)
+            );
         }
         let mut table = String::new();
         for (i, e) in all.iter().enumerate() {
@@ -173,7 +186,10 @@ impl Gen<'_> {
             );
         }
         let (name, doc) = self.opts.module.clone().unwrap_or_default();
-        let init = self.p.init.map_or("NULL".to_string(), func);
+        let init = match program {
+            Some(_) => "sct_start".to_string(),
+            None => self.p.init.map_or("NULL".to_string(), func),
+        };
         let _ = write!(
             out,
             "static const sct_py_export sct_exports[] = {{\n{table}}};\n\

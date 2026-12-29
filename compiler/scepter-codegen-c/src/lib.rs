@@ -92,6 +92,12 @@ pub const PYTHON_FILES: &[(&str, &str)] = &[
     ),
 ];
 
+/// `scepter test`: what draws values, runs the cases and makes failures smaller.
+pub const TEST_FILE: (&str, &str) = (
+    "sct_test.c",
+    include_str!("../../../runtime/testing/sct_test.c"),
+);
+
 /// The Vulkan back end, linked into programs that ask for a device (`runtime/gpu/`).
 pub const GPU_FILES: &[(&str, &str)] = &[
     (
@@ -111,7 +117,14 @@ pub const GPU_FILES: &[(&str, &str)] = &[
 pub fn runtime_text(name: &str, embedded: &'static str) -> Cow<'static, str> {
     if cfg!(debug_assertions) {
         let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../runtime");
-        let folders = ["", "tensor/", "gpu/", "python/", "third_party/vulkan/"];
+        let folders = [
+            "",
+            "tensor/",
+            "gpu/",
+            "python/",
+            "testing/",
+            "third_party/vulkan/",
+        ];
         let places = folders.map(|f| format!("{root}/{f}{name}"));
         if let Some(text) = places.iter().find_map(|p| std::fs::read_to_string(p).ok()) {
             return Cow::Owned(text);

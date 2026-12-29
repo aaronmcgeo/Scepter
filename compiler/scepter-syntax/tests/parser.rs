@@ -399,7 +399,7 @@ fn expression_ids_are_unique_and_counted() {
 
 #[test]
 fn top_level_statement() {
-    assert_eq!(codes("x = 1\n"), ["E0208"]);
+    assert_eq!(codes("return 1\n"), ["E0208"]);
 }
 
 #[test]
@@ -477,7 +477,7 @@ fn error_span_points_at_the_offending_token() {
 
 #[test]
 fn at_most_twenty_errors_are_reported() {
-    let src = "x = 1\n".repeat(50);
+    let src = "x = = 1\n".repeat(50);
     assert_eq!(errors(&src).len(), 20);
 }
 
@@ -541,7 +541,6 @@ fn as_is_a_reserved_word_everywhere_else() {
         "def f():\n    as = 1\n",
         "def f(as: i64):\n    pass\n",
         "def f():\n    x = 1 + as\n",
-        "def f():\n    with x as y:\n        pass\n",
     ] {
         let e = errors(text);
         assert_eq!((e.len(), e[0].code), (1, "E0108"), "{text}{e:?}");
@@ -593,4 +592,114 @@ fn decorators_that_are_not_complete() {
     assert_eq!(codes("@\ndef f():\n    pass\n")[0], "E0201");
     assert_eq!(codes("@export def f():\n    pass\n")[0], "E0201");
     assert_eq!(codes("@export\n"), ["E0201"]);
+}
+
+// ---- programs without `main` (DQ-75) ----
+
+/// The statements at the top level, and the names of the constants that stay constants.
+fn program(text: &str) -> (String, Vec<String>) {
+    let m = module(text);
+    let constants = m.items.iter().filter_map(|i| match i {
+        Item::Const(c) => Some(c.name.clone()),
+        _ => None,
+    });
+    let constants = constants.collect();
+    let body = m.items.iter().find_map(|i| match i {
+        Item::Func(f) if f.top_level => Some(sexp_stmts(&f.body)),
+        _ => None,
+    });
+    (body.unwrap_or_default(), constants)
+}
+
+#[test]
+fn statements_at_the_top_level_are_a_main() {
+    let (body, constants) = program("x = 1\nprint(x)\n\n\ndef f():\n    pass\n\n\nf()\n");
+    assert_eq!(constants, Vec::<String>::new());
+    assert_eq!(body, stmts("x = 1\nprint(x)\nf()"));
+    // Without a statement everything is as it was.
+    let (body, constants) = program("X: i64 = f()\n\n\ndef main():\n    pass\n");
+    assert_eq!((body.as_str(), constants.len()), ("", 1));
+}
+
+#[test]
+fn constants_beside_statements_are_plain_and_never_changed() {
+    let text = "A: i64 = 2 * 3\nB: i64 = A + 1\nc: i64 = 0\nd: list[i64] = []\ne: i64 = c + 1\ng: i64 = f(1)\nh: i64 = g\nc += 1\nT: str = \"t\"\n";
+    let (body, constants) = program(text);
+    assert_eq!(constants, ["A", "B", "T"]);
+    let order: Vec<_> = ["c", "d", "e", "g", "h", "c"]
+        .iter()
+        .scan(0, |from, n| {
+            let at = body[*from..].find(&format!("(Name {n})"))? + *from;
+            *from = at + 1;
+            Some(at)
+        })
+        .collect();
+    assert_eq!(order.len(), 6, "{body}");
+}
+
+#[test]
+fn a_main_and_statements_are_an_error() {
+    let e = errors("print(1)\n\n\ndef main():\n    pass\n\n\nprint(2)\n");
+    assert_eq!((e.len(), e[0].code), (1, "E0304"));
+    assert_eq!(
+        (e[0].span.line, e[0].label.as_str()),
+        (1, "`main` is in line 4")
+    );
+}
+
+// ---- `with` (DQ-78) ----
+
+#[test]
+fn several_contexts_are_blocks_inside_of_each_other() {
+    assert_eq!(
+        stmts("with a as x, b(1) as y, c:\n    pass"),
+        stmts("with a as x:\n    with b(1) as y:\n        with c:\n            pass")
+    );
+    assert_eq!(codes("with a as 1:\n    pass\n"), ["E0201"]);
+    assert_eq!(codes("with a, :\n    pass\n"), ["E0201"]);
+}
+
+// ---- `try` ----
+
+#[test]
+fn try_has_one_except_for_exceptions_of_python() {
+    let m = module(
+        "try:\n    f()\nexcept PyError as e:\n    pass\ntry:\n    pass\nexcept PyError:\n    f()\n",
+    );
+    let import = m.items.iter().find_map(|i| match i {
+        Item::Import { path, names, .. } => Some((path.join("."), names.clone())),
+        _ => None,
+    });
+    assert_eq!(
+        import,
+        Some(("std.python".to_string(), None)),
+        "`PyError` comes from there"
+    );
+    for (text, title) in [
+        ("try:\n    pass\n", "a `try` without `except PyError`"),
+        (
+            "try:\n    pass\nexcept:\n    pass\n",
+            "`except` has to say what it catches",
+        ),
+        (
+            "try:\n    pass\nexcept ValueError:\n    pass\n",
+            "`except ValueError` is not possible",
+        ),
+        (
+            "try:\n    pass\nexcept PyError:\n    pass\nexcept PyError:\n    pass\n",
+            "a second `except`",
+        ),
+        (
+            "try:\n    pass\nexcept PyError:\n    pass\nfinally:\n    pass\n",
+            "a `try` has no `finally`",
+        ),
+        (
+            "try:\n    pass\nexcept PyError:\n    pass\nelse:\n    pass\n",
+            "a `try` has no `else`",
+        ),
+    ] {
+        let e = errors(text);
+        assert_eq!((e[0].code, e[0].title.as_str()), ("E0201", title), "{text}");
+        assert!(e[0].help.contains("`except PyError as e:`"), "{text}");
+    }
 }

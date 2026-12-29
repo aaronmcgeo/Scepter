@@ -78,6 +78,10 @@ pub const FILES: &[(&str, &str)] = &[
         include_str!("../../../stdlib/std/math.scep"),
     ),
     (
+        "std/testing.scep",
+        include_str!("../../../stdlib/std/testing.scep"),
+    ),
+    (
         "std/python.scep",
         include_str!("../../../stdlib/std/python.scep"),
     ),

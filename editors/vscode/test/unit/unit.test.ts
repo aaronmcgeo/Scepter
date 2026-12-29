@@ -160,7 +160,7 @@ test('the grammar and the snippets know the words of the compiler', () => {
     const keywords = [...tokens.matchAll(/^\s+"(\w+)" => K::/gm)].map((m) => m[1]!);
     const list = /RESERVED: &\[&str\] = &\[([^\]]*)\]/.exec(tokens)![1]!;
     const reserved = [...list.matchAll(/"(\w+)"/g)].map((m) => m[1]!);
-    assert.ok(keywords.length >= 27 && reserved.length >= 20);
+    assert.ok(keywords.length >= 29 && reserved.length >= 19);
     const grammar = read('editors/vscode/syntaxes/scepter.tmLanguage.json');
     for (const word of [...keywords, ...reserved]) {
         assert.ok(new RegExp(`[(|:]${word}[|)]`).test(grammar), `${word} is missing`);
