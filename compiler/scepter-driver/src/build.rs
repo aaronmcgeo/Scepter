@@ -29,6 +29,8 @@ pub struct Mode {
     pub unchecked: bool,
     /// For every processor of this kind, not only for this one: the kernels are there once for each level.
     pub portable: bool,
+    /// A library that Python loads, not a program.
+    pub module: bool,
 }
 
 /// The levels of a portable program (runtime/tensor/sct_level.h) and the C compiler flags of each; the first one is what
@@ -72,6 +74,14 @@ impl Mode {
         }
         if self.unchecked {
             f.push("-DSCT_UNCHECKED".to_string());
+        }
+        if self.module {
+            f.push("-DSCT_MODULE".to_string());
+            let target = cc.target();
+            if !(target.contains("mingw") || target.contains("windows")) {
+                // Two modules in one process must not see each other's functions.
+                f.extend(["-fPIC", "-fvisibility=hidden"].map(String::from));
+            }
         }
         if cc.kind == CcKind::ZigCc {
             // zig turns this on for debug builds, and it needs a library of its own.
@@ -295,6 +305,9 @@ fn build_once(
     // `-flto` changes what the objects contain, so it belongs to both steps; choosing the linker is
     // only about the last one, and clang rejects it as unused when it just compiles (-Werror).
     let mut link_flags: Vec<String> = Vec::new();
+    if mode.module {
+        link_flags.push("-shared".to_string());
+    }
     let target = cc.target();
     if target.contains("mingw") || target.contains("windows-gnu") {
         // Otherwise a program can need the DLLs of the C compiler, which nobody else has.
@@ -359,7 +372,12 @@ fn build_once(
     let root = cache::root();
     let _ = cache::prepare(&root); // if it cannot be written, the building says so
     let dir = root.join(format!("{hash:016x}"));
-    let exe = dir.join(format!("prog{}", exe_suffix()));
+    let suffix = match mode.module {
+        true if cfg!(windows) => ".pyd",
+        true => ".so",
+        false => exe_suffix(),
+    };
+    let exe = dir.join(format!("prog{suffix}"));
     if exe.is_file() {
         cache::touch(&dir);
         cache::tidy(&root);
@@ -376,7 +394,7 @@ fn build_once(
     // the moment the program exists: nobody ever starts half of one.
     let own = cache::own_folder(&dir)
         .map_err(|e| format!("cannot write to the cache {}: {e}", dir.display()))?;
-    let own_exe = own.join(format!("prog{}", exe_suffix()));
+    let own_exe = own.join(format!("prog{suffix}"));
     let common = [
         "-std=c11",
         "-Wall",
@@ -500,7 +518,10 @@ fn build_once(
     let target = cc.target();
     if target.contains("mingw") || target.contains("windows-gnu") || cc.link_set().is_some() {
         let texts = [
-            ("FileDescription", "A program made with Scepter"),
+            match mode.module {
+                true => ("FileDescription", "A module for Python made with Scepter"),
+                false => ("FileDescription", "A program made with Scepter"),
+            },
             ("ProductName", "Scepter program"),
             ("ProductVersion", version),
             ("FileVersion", version), // PowerShell shows nothing without this one
@@ -527,7 +548,9 @@ fn build_once(
             || target.contains("windows")
             || (target.is_empty() && cfg!(windows))
         {
-            cmd.arg("-Wl,--stack,67108864");
+            if !mode.module {
+                cmd.arg("-Wl,--stack,67108864");
+            }
         } else {
             cmd.arg("-pthread"); // the `par for` thread pool (Windows uses Win32 threads)
             if gpu || needs.python {
@@ -636,7 +659,15 @@ fn link_windows(
         }
         link.arg(object);
     }
-    link.args(objects).arg(set.join("crt2.obj"));
+    if mode.module {
+        link.arg("-DLL");
+    }
+    let start = if mode.module {
+        "dllcrt2.obj"
+    } else {
+        "crt2.obj"
+    };
+    link.args(objects).arg(set.join(start));
     let mut libraries: Vec<PathBuf> = fs::read_dir(set)
         .map_err(|e| format!("cannot read {}: {e}", set.display()))?
         .flatten()

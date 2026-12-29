@@ -313,7 +313,7 @@ static void on_crash(int sig, siginfo_t *info, void *context) {
 static void start_thread_guard(size_t stack) {
 #ifndef SCT_SANITIZED
     const char here = 0;
-    if (stack > 0) stack_low = (const char *)((uintptr_t)&here - stack); /* a number: gcc knows that `here` is not that large */
+    if (stack > 0) stack_low = &here - stack;
     stack_t ss;
     memset(&ss, 0, sizeof ss);
     ss.ss_size = 1 << 16;
@@ -398,6 +398,13 @@ void sct_flush_waiting(void) {
 
 /* What a program prints. */
 static void put_out(const char *text, size_t n, bool now) {
+#ifdef SCT_MODULE
+    (void)now;
+    if (sct_on_output != NULL) {
+        sct_on_output(text, n, false);
+        return;
+    }
+#endif
 #ifndef _WIN32
     writing = 1;
 #endif
@@ -650,7 +657,18 @@ uint64_t sct_stat_rc_ops = 0;
 static sct_obj *live_objects = NULL; /* debug builds: every object that is alive, for leaks */
 #endif
 
+#ifdef SCT_MODULE
+void (*sct_on_error)(const char *code, const char *title, const sct_loc *loc, const char *label) = NULL;
+void (*sct_on_exit)(int code) = NULL;
+void (*sct_on_output)(const char *text, size_t n, bool error) = NULL;
+static void error_in_module(const char *code, const char *title, const sct_loc *loc, const char *label);
+static void exit_in_module(int code);
+#endif
+
 SCT_NORETURN void sct_out_of_memory(void) {
+#ifdef SCT_MODULE
+    error_in_module("memory", "out of memory", NULL, NULL);
+#endif
     sct_flush();
     fputs("error: out of memory\n", stderr);
     exit(70);
@@ -683,13 +701,19 @@ void *sct_new(size_t size, const sct_type *type, const char *site) {
         } else {
             __atomic_fetch_add(&sct_stat_system, 1, __ATOMIC_RELAXED);
             o = (sct_obj *)malloc(cls * 16);
-            if (o == NULL) sct_out_of_memory();
+            if (o == NULL) {
+                if (par) rt_unlock();
+                sct_out_of_memory();
+            }
         }
     } else {
         cls = 0;
         __atomic_fetch_add(&sct_stat_system, 1, __ATOMIC_RELAXED);
         o = (sct_obj *)malloc(size);
-        if (o == NULL) sct_out_of_memory();
+        if (o == NULL) {
+            if (par) rt_unlock();
+            sct_out_of_memory();
+        }
     }
     o->rc = 1;
     o->flags = 0;
@@ -712,7 +736,20 @@ void *sct_new(size_t size, const sct_type *type, const char *site) {
 
 static void release(sct_obj *o);
 
-void sct_free_obj(sct_obj *o) {
+typedef struct objvec {
+    sct_obj **v;
+    size_t n, cap;
+} objvec;
+
+static void vec_push(objvec *s, sct_obj *o) {
+    if (s->n == s->cap) {
+        s->cap = s->cap ? s->cap * 2 : 256;
+        s->v = (sct_obj **)sct_xrealloc(s->v, s->cap * sizeof *s->v);
+    }
+    s->v[s->n++] = o;
+}
+
+static void free_one(sct_obj *o) {
     if (o->type->drop_children != NULL) o->type->drop_children(o);
     if (o->flags & SCT_FLAG_STACK) return; /* the memory belongs to a C local */
     if (o->flags & SCT_FLAG_BUFFERED) {
@@ -720,6 +757,28 @@ void sct_free_obj(sct_obj *o) {
         return;
     }
     release(o);
+}
+
+/* A list of a million nodes must not need a million calls inside of each other: from a certain depth on, objects wait until the outer
+ * ones are done. */
+#define SCT_FREE_DEPTH 200
+static int free_depth = 0;
+static objvec free_later;
+
+void sct_free_obj(sct_obj *o) {
+    /* Not in a loop on several threads (the list is not made for that), and not for what is gone when a function returns. */
+    if (sct_par_active || (o->flags & SCT_FLAG_STACK) || o->type->drop_children == NULL) {
+        free_one(o);
+        return;
+    }
+    if (free_depth >= SCT_FREE_DEPTH) {
+        vec_push(&free_later, o);
+        return;
+    }
+    free_depth++;
+    free_one(o);
+    while (free_depth == 1 && free_later.n > 0) free_one(free_later.v[--free_later.n]);
+    free_depth--;
 }
 
 /* Give the memory of a dead object back (its children are already dropped). */
@@ -756,19 +815,6 @@ enum { BLACK = 0, GRAY = 1, WHITE = 2, PURPLE = 3 };
 #define SCT_ROOTS_LIMIT 10000
 
 uint64_t sct_stat_cycles_freed = 0, sct_stat_collections = 0;
-
-typedef struct objvec {
-    sct_obj **v;
-    size_t n, cap;
-} objvec;
-
-static void vec_push(objvec *s, sct_obj *o) {
-    if (s->n == s->cap) {
-        s->cap = s->cap ? s->cap * 2 : 256;
-        s->v = (sct_obj **)sct_xrealloc(s->v, s->cap * sizeof *s->v);
-    }
-    s->v[s->n++] = o;
-}
 
 static objvec roots, work, work2, garbage;
 
@@ -893,6 +939,9 @@ bool sct_leaving = false;
 void (*sct_before_end)(void) = NULL;
 
 void sct_leave(int code) {
+#ifdef SCT_MODULE
+    exit_in_module(code);
+#endif
     if (!sct_leaving) exit(code);
     sct_flush();
     fflush(stderr);
@@ -984,6 +1033,9 @@ static void digits_of(char *out, size_t cap, sct_i128 v) {
 }
 
 void sct_panic(const char *code, const char *title, const sct_loc *loc, const char *label) {
+#ifdef SCT_MODULE
+    error_in_module(code, title, loc, label);
+#endif
     if (sct_par_active) rt_lock(); /* one error report; the other threads wait here until exit */
     sct_flush();
 #ifdef _WIN32
@@ -1203,19 +1255,26 @@ void sct_buf_grow(sct_buf *b, size_t extra) {
     while (cap < need) cap *= 2;
     __atomic_fetch_add(&sct_stat_system, 1, __ATOMIC_RELAXED);
     char *p = (char *)realloc(b->data, cap);
-    if (p == NULL) {
-        fputs("error: out of memory\n", stderr);
-        exit(70);
-    }
+    if (p == NULL) sct_out_of_memory();
     b->data = p;
     b->cap = cap;
 }
 
 void sct_print_end(void) {
     sct_buf_putc(&sct_print_buf, '\n');
+#ifdef SCT_MODULE
+    /* Python writes it, and may print something else meanwhile, also in another thread. */
+    const sct_buf text = sct_print_buf;
+    sct_print_buf = (sct_buf){NULL, 0, 0};
+    put_out(text.data, text.len, false);
+    free(text.data);
+#else
     put_out(sct_print_buf.data, sct_print_buf.len, false);
     sct_print_buf.len = 0;
+#endif
 }
+
+int sct_fmt_depth = 0;
 
 sct_str sct_buf_take(sct_buf *b) {
     sct_str s = new_str(b->data, b->len);
@@ -1729,6 +1788,13 @@ sct_str sct_i_read_line(void) {
 bool sct_i_stdin_eof(void) { return stdin_at_eof; }
 
 void sct_i_eprint(sct_str text) {
+#ifdef SCT_MODULE
+    if (sct_on_output != NULL) {
+        sct_on_output(text.ptr, (size_t)text.len, true);
+        sct_on_output("\n", 1, true);
+        return;
+    }
+#endif
     sct_flush();
 #ifdef _WIN32
     const UINT page = errors_begin();
@@ -2266,7 +2332,86 @@ static void prof_chunk(int64_t from) {
 }
 #endif
 
-static void run_chunk(int64_t lo, int64_t hi) {
+#ifdef SCT_MODULE
+/* An error in a loop: the thread leaves its piece, nobody begins another one, and when all are done the caller has the error. */
+static struct {
+    int there;
+    char code[12], title[200], label[400];
+    const sct_loc *loc;
+} loop_error;
+static struct {
+    sct_jump at;
+#ifdef _WIN32
+    DWORD thread;
+#else
+    pthread_t thread;
+#endif
+} runs_in[SCT_MOST_THREADS];
+static int running_in = 0; /* how many of them count in this loop */
+
+static void error_in_module(const char *code, const char *title, const sct_loc *loc, const char *label) {
+    if (sct_par_active) {
+        for (int i = 0; i < running_in; i++) {
+#ifdef _WIN32
+            if (runs_in[i].thread != GetCurrentThreadId()) continue;
+#else
+            if (!pthread_equal(runs_in[i].thread, pthread_self())) continue;
+#endif
+            if (__atomic_exchange_n(&loop_error.there, 1, __ATOMIC_ACQ_REL) == 0) {
+                snprintf(loop_error.code, sizeof loop_error.code, "%s", code);
+                snprintf(loop_error.title, sizeof loop_error.title, "%s", title);
+                snprintf(loop_error.label, sizeof loop_error.label, "%s", label != NULL ? label : "");
+                loop_error.loc = loc;
+            }
+            SCT_LONGJMP(runs_in[i].at);
+        }
+    }
+    /* The end of a loop in which `exit` was called */
+    if (strcmp(code, "exit") == 0 && sct_on_exit != NULL) sct_on_exit(atoi(label));
+    if (sct_on_error != NULL) sct_on_error(code, title, loc, label);
+}
+
+static void exit_in_module(int code) {
+    char label[16];
+    snprintf(label, sizeof label, "%d", code);
+    if (sct_par_active) error_in_module("exit", "", NULL, label);
+    else if (sct_on_exit != NULL) sct_on_exit(code);
+}
+
+void sct_recovered(void) {
+    free(sct_print_buf.data);
+    sct_print_buf = (sct_buf){NULL, 0, 0};
+    sct_fmt_depth = 0;
+    free_depth = 0;
+}
+
+static __attribute__((noinline)) void run_chunk(int me, int64_t lo, int64_t hi) {
+    if (__atomic_load_n(&loop_error.there, __ATOMIC_RELAXED)) return;
+    if (SCT_SETJMP(runs_in[me].at) == 0) job.body(job.env, lo, hi);
+}
+
+#ifndef _WIN32
+/* After fork() there is only the thread that called it. */
+static void after_fork(void) {
+    pool_size = 0;
+    sct_par_active = 0;
+    job.busy = 0;
+    pthread_mutex_init(&pool_lock_, NULL);
+    pthread_mutex_init(&rt_lock_, NULL);
+    pthread_cond_init(&pool_wake, NULL);
+    pthread_cond_init(&pool_done, NULL);
+    pthread_cond_init(&pool_idle, NULL);
+}
+#endif
+
+void sct_module_init(void) {
+#ifndef _WIN32
+    pthread_atfork(NULL, NULL, after_fork);
+#endif
+}
+#else
+static void run_chunk(int me, int64_t lo, int64_t hi) {
+    (void)me;
 #ifdef SCT_PROFILE
     int64_t from = prof_now();
     job.body(job.env, lo, hi);
@@ -2275,6 +2420,7 @@ static void run_chunk(int64_t lo, int64_t hi) {
     job.body(job.env, lo, hi);
 #endif
 }
+#endif
 
 void sct_par_pause(int turn) { spin_pause(turn); }
 
@@ -2286,6 +2432,13 @@ static struct {
 } place[SCT_MOST_THREADS];
 
 static void run_chunks(int me) {
+#ifdef SCT_MODULE
+#ifdef _WIN32
+    runs_in[me].thread = GetCurrentThreadId();
+#else
+    runs_in[me].thread = pthread_self();
+#endif
+#endif
     const int threads = THREADS_OF(__atomic_load_n(&job.round, __ATOMIC_RELAXED));
     for (;;) {
         uint64_t mine = __atomic_load_n(&place[me].left, __ATOMIC_ACQUIRE);
@@ -2294,7 +2447,7 @@ static void run_chunks(int me) {
             if (!__atomic_compare_exchange_n(&place[me].left, &mine, mine + (1ull << 32), false, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED))
                 continue;
             const int64_t lo = job.lo + a * job.chunk;
-            run_chunk(lo, job.hi - lo > job.chunk ? lo + job.chunk : job.hi);
+            run_chunk(me, lo, job.hi - lo > job.chunk ? lo + job.chunk : job.hi);
             continue;
         }
         /* The later half of what the thread with the most work has left. */
@@ -2485,6 +2638,9 @@ void sct_par_for(sct_par_body body, void *const *env, int64_t lo, int64_t hi) {
     job.chunk = chunk > 0 ? chunk : 1;
     job.lo = lo;
     deal(threads);
+#ifdef SCT_MODULE
+    running_in = threads;
+#endif
     sct_par_active = 1;
 #ifdef SCT_PROFILE
     prof_loop_begins();
@@ -2508,6 +2664,12 @@ void sct_par_for(sct_par_body body, void *const *env, int64_t lo, int64_t hi) {
     prof_loop_ends();
 #endif
     sct_par_active = 0;
+#ifdef SCT_MODULE
+    if (loop_error.there) {
+        loop_error.there = 0;
+        error_in_module(loop_error.code, loop_error.title, loop_error.loc, loop_error.label);
+    }
+#endif
 }
 
 /* ---- counters of a program (scepter build --profile) ---- */

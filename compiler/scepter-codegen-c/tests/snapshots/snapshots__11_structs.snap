@@ -162,12 +162,18 @@ static SCT_UNUSED void sct_f_main(void) {
 static SCT_UNUSED void sct_fmt_s_Point(sct_buf *b, sct_s_Point * v, int top, int known) {
     (void)top;
     (void)known;
+    if (sct_fmt_depth >= 200) {
+        sct_buf_puts(b, "...");
+        return;
+    }
+    sct_fmt_depth++;
     sct_buf_puts(b, "Point(");
     sct_buf_puts(b, "x=");
     sct_buf_f64(b, v->f_x);
     sct_buf_puts(b, ", y=");
     sct_buf_f64(b, v->f_y);
     sct_buf_putc(b, ')');
+    sct_fmt_depth--;
 }
 
 int main(int argc, char **argv) {

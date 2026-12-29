@@ -620,7 +620,14 @@ impl FuncValidator<'_> {
                     // From a value of the program to an object
                     "from_int" | "from_uint" | "from_float" | "from_bool" | "from_str"
                     | "numpy" | "torch" | "import" => args.iter().all(|a| *self.ty(*a) != PY),
-                    "hold" | "let_go" => args.is_empty(),
+                    "hold" | "let_go" | "wrong" => args.is_empty(),
+                    "from_struct" | "give_numpy" => args.iter().all(|a| *self.ty(*a) != PY),
+                    // The object, and then numbers and texts
+                    op if op.starts_with("arg_") => args
+                        .iter()
+                        .enumerate()
+                        .all(|(i, a)| (*self.ty(*a) == PY) == (i == 0)),
+                    "argument" | "peek" | "given" => args.len() == 2 && *self.ty(args[0]) == PY,
                     "func" => func.is_some(),
                     "attr" | "set_attr" | "call" | "try_call" => {
                         args.len() > 1
@@ -635,6 +642,8 @@ impl FuncValidator<'_> {
                     "truth"
                         | "there"
                         | "failed"
+                        | "wrong"
+                        | "given"
                         | "is_none"
                         | "len"
                         | "set_attr"
@@ -646,6 +655,7 @@ impl FuncValidator<'_> {
                         | "hold"
                         | "let_go"
                 ) && !op.starts_with("to_")
+                    && (!op.starts_with("arg_") || *op == "arg_items")
                     && !op.starts_with("error_");
                 if !ok || (*self.ty(*dst) == PY) != gives_object {
                     self.fail(bi, format!("py {op} on the wrong types"));

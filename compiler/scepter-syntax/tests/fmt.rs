@@ -81,6 +81,14 @@ fn slices_have_no_spaces() {
 }
 
 #[test]
+fn a_decorator_stays_with_its_definition() {
+    check(
+        "x: i64 = 1\n## Text\n@ export\n\n\ndef f():\n    y = a@b\n@export\nstruct P:\n    x: i64\n",
+        "x: i64 = 1\n\n\n## Text\n@export\ndef f():\n    y = a @ b\n\n\n@export\nstruct P:\n    x: i64\n",
+    );
+}
+
+#[test]
 fn numbers_strings_and_parentheses_stay_as_written() {
     let text = "x = ((0xFF + 1_000)) * 1e-3f32 + len(r\"a\\b  c\")";
     check_body(text, text);

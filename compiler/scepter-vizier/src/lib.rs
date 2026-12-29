@@ -72,7 +72,8 @@ pub fn run(program: &mut Program, opts: &Options) -> Result<Report, Error> {
     check(program, "lowering")?;
     optimize(program)?;
     if program.funcs.iter().any(|f| f.grad_of.is_some()) {
-        rc_opt::share_snapshots(program);
+        let python = python::Calls::of(program);
+        rc_opt::share_snapshots(program, &python);
         ad::differentiate(program).map_err(Error::NoDerivative)?;
         check(program, "differentiation")?;
     }

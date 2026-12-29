@@ -13,6 +13,18 @@ from orb import nn
 #    ^^^ entity.name.namespace.scepter
 #        ^^^^^^ keyword.control.import.scepter
 #               ^^ variable.other.scepter
+from python import numpy as np
+#    ^^^^^^ entity.name.namespace.scepter
+#           ^^^^^^ keyword.control.import.scepter
+#                        ^^ keyword.control.import.scepter
+#                           ^^ entity.name.namespace.scepter
+
+@export
+# <- punctuation.definition.decorator.scepter
+#^^^^^^ entity.name.function.decorator.scepter
+def f(x: py):
+#        ^^ support.type.primitive.scepter
+    pass
 
 LIMIT: i64 = 0xFF_00u8
 # <----- variable.other.constant.scepter

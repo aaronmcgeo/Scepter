@@ -27,18 +27,20 @@ use scepter_syntax::ast::BinOp;
 
 use scepter_ir::needs_rc;
 
+use crate::python::Calls;
 use crate::rc::{borrowed_params, insert_rc_with};
 use scepter_ir::validate::{def, successors, term_uses, uses};
 use scepter_ir::{Builtin, Func, Inst, LocalId, Program};
 
 /// The memory pipeline: reference counting, plus the layer-2 optimizations when `optimize` is set.
 pub fn atom_economy(program: &mut Program, optimize: bool) {
+    let python = Calls::of(program);
     let mut quiet = vec![false; program.funcs.len()];
     if optimize {
-        share_snapshots(program);
+        share_snapshots(program, &python);
         str_append(program);
         mark_stack(program);
-        quiet = quiet_funcs(program);
+        quiet = quiet_funcs(program, &python);
     }
     insert_rc_with(program, optimize, &quiet);
     if optimize {
@@ -63,7 +65,7 @@ pub fn atom_economy(program: &mut Program, optimize: bool) {
             for _ in 0..4 {
                 let before = f.blocks.clone();
                 drop_empty(f);
-                borrowed_reads(f, &heap[fi], &quiet);
+                borrowed_reads(f, &heap[fi], &quiet, &python);
                 if f.blocks == before {
                     break;
                 }
@@ -74,7 +76,7 @@ pub fn atom_economy(program: &mut Program, optimize: bool) {
             }
             drop_empty(f);
         }
-        crate::loops::hoist_checks(program);
+        crate::loops::hoist_checks(program, &python);
     }
     reuse_buffers(program);
 }
@@ -103,7 +105,8 @@ fn reuse_buffers(program: &mut Program) {
 
 /// `for x in xs` copies `xs` first, so that the body may change it. When nothing that runs while the
 /// copy is in use (calls included) changes a list of that type, the copy is just another name.
-pub(crate) fn share_snapshots(program: &mut Program) {
+pub(crate) fn share_snapshots(program: &mut Program, python: &Calls) {
+    // Lists of any type can change: `Type::Error` stands for that.
     let mut changes: Vec<Vec<Type>> = vec![vec![]; program.funcs.len()];
     loop {
         let mut grew = false;
@@ -115,6 +118,7 @@ pub(crate) fn share_snapshots(program: &mut Program) {
                     | Inst::ListSet { list, .. }
                     | Inst::ListMethod { list, .. } => vec![f.ty(*list).clone()],
                     Inst::Call { func, .. } => changes[*func as usize].clone(),
+                    _ if python.by(inst, f) => vec![Type::Error],
                     _ => continue,
                 };
                 for t in new {
@@ -136,8 +140,11 @@ pub(crate) fn share_snapshots(program: &mut Program) {
             Inst::ListAppend { list, .. }
             | Inst::ListSet { list, .. }
             | Inst::ListMethod { list, .. } => f.ty(*list) == ty,
-            Inst::Call { func, .. } => changes[*func as usize].contains(ty),
-            _ => false,
+            Inst::Call { func, .. } => {
+                let all = &changes[*func as usize];
+                all.contains(ty) || all.contains(&Type::Error)
+            }
+            _ => python.by(inst, f),
         };
         let mut shared = Vec::new();
         for (bi, b) in f.blocks.iter().enumerate() {
@@ -166,7 +173,7 @@ pub(crate) fn share_snapshots(program: &mut Program) {
 /// The functions that only look at heap values. While one runs nothing is freed, so everything its
 /// caller could reach stays alive and no local needs a reference of its own. Solved over the whole
 /// program: start optimistic, remove until nothing changes.
-fn quiet_funcs(program: &Program) -> Vec<bool> {
+fn quiet_funcs(program: &Program, python: &Calls) -> Vec<bool> {
     let heap: Vec<Vec<bool>> = program
         .funcs
         .iter()
@@ -178,6 +185,7 @@ fn quiet_funcs(program: &Program) -> Vec<bool> {
         for (fi, f) in program.funcs.iter().enumerate() {
             let is_heap = |l: LocalId| heap[fi][l as usize];
             let ok = |inst: &Inst| match inst {
+                _ if python.by(inst, f) => false,
                 Inst::Copy { .. }
                 | Inst::Const { .. }
                 | Inst::GetField { .. }
@@ -196,7 +204,6 @@ fn quiet_funcs(program: &Program) -> Vec<bool> {
                 Inst::MapSet { .. }
                 | Inst::StrAppend { .. }
                 | Inst::TensorUpdate { .. }
-                | Inst::Py { .. } // may call the program back
                 | Inst::NewMap { .. } => false,
                 Inst::ListCopy { .. } => false,
                 Inst::Builtin {
@@ -555,8 +562,9 @@ fn consumes(inst: &Inst, x: LocalId) -> bool {
 
 /// Can `inst` free an object that some other local only borrows? (It drops a reference, or it runs
 /// code that might.)
-fn may_free(inst: &Inst, f: &Func, heap: &[bool], quiet: &[bool]) -> bool {
+fn may_free(inst: &Inst, f: &Func, heap: &[bool], quiet: &[bool], python: &Calls) -> bool {
     match inst {
+        _ if python.by(inst, f) => true,
         // Borrowed values live in containers, and strings and tensors are not containers.
         Inst::StrAppend { .. } | Inst::TensorUpdate { .. } => false,
         Inst::Drop { src } => !matches!(f.ty(*src), Type::Prim(Prim::Str) | Type::Tensor { .. }),
@@ -566,7 +574,6 @@ fn may_free(inst: &Inst, f: &Func, heap: &[bool], quiet: &[bool]) -> bool {
         Inst::ListMethod { .. }
         | Inst::MapSet { .. }
         | Inst::MapMethod { .. }
-        | Inst::Py { .. }
         | Inst::StoreGlobal { .. } => true,
         _ => false,
     }
@@ -631,12 +638,12 @@ fn drop_empty(f: &mut Func) {
 /// A value read out of a container (`d = o.f`, `d = xs[i]`, a payload, a constant) and then only
 /// looked at, in the same block, while no instruction can free anything, does not need its own
 /// reference: the `dup` goes and `d` is forgotten after its last use.
-fn borrowed_reads(f: &mut Func, heap: &[bool], quiet: &[bool]) {
+fn borrowed_reads(f: &mut Func, heap: &[bool], quiet: &[bool], python: &Calls) {
     let live = live_out(f);
     for bi in 0..f.blocks.len() {
         let mut i = 0;
         while i + 1 < f.blocks[bi].insts.len() {
-            if let Some((dup_at, last)) = borrowed_read_at(f, &live, heap, quiet, bi, i) {
+            if let Some((dup_at, last)) = borrowed_read_at(f, &live, heap, quiet, python, bi, i) {
                 let insts = &mut f.blocks[bi].insts;
                 let d = def(&insts[i]).expect("a read defines a local");
                 insts.remove(dup_at);
@@ -668,6 +675,7 @@ fn borrowed_read_at(
     live: &[Vec<bool>],
     heap: &[bool],
     quiet: &[bool],
+    python: &Calls,
     bi: usize,
     i: usize,
 ) -> Option<(usize, Option<usize>)> {
@@ -687,7 +695,10 @@ fn borrowed_read_at(
             return Some((i + 1, last)); // the value ends here
         }
         if uses(inst).contains(&d) {
-            let lent = !matches!(inst, Inst::Call { func, .. } if !quiet[*func as usize]);
+            // Constants stay where they are, whatever runs.
+            let fixed = matches!(insts[i], Inst::LoadGlobal { .. });
+            let lent = !matches!(inst, Inst::Call { func, .. } if !quiet[*func as usize])
+                && (fixed || !python.by(inst, f));
             if barrier || consumes(inst, d) || !lent {
                 return None;
             }
@@ -696,7 +707,7 @@ fn borrowed_read_at(
         if def(inst) == Some(d) {
             return None;
         }
-        barrier |= may_free(inst, f, heap, quiet);
+        barrier |= may_free(inst, f, heap, quiet, python);
     }
     if term_uses(&f.blocks[bi].term).contains(&d) || live[bi][d as usize] {
         return None;

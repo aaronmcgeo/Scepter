@@ -37,6 +37,7 @@ use scepter_syntax::ast::{
 use scepter_syntax::diagnostics::{CompileError, Diagnostic};
 use scepter_syntax::source::Span;
 
+mod exports;
 mod python;
 mod tensors;
 
@@ -174,6 +175,8 @@ pub struct Checked {
     pub shape_checks: HashMap<u32, Vec<Dim>>,
     /// Expressions whose value becomes an object of Python, because one is needed there.
     pub objects: HashSet<u32>,
+    /// Without it, the program is only a module for Python (`@export`).
+    pub has_main: bool,
     /// The record types that `grad` returns: name and fields.
     pub records: Vec<(String, Vec<(String, Type)>)>,
     /// The types of loop variables and of names bound by patterns, by the start of the span they were
@@ -603,6 +606,7 @@ impl<'m> Checker<'m> {
     }
 
     fn finish(self) -> Checked {
+        let has_main = self.funcs.contains("main");
         let structs = self
             .structs
             .values()
@@ -643,6 +647,7 @@ impl<'m> Checker<'m> {
             names: self.names,
             shape_checks: self.shape_checks,
             objects: self.objects,
+            has_main,
             records: self.records,
             bound: self.bound,
         }
@@ -1053,6 +1058,7 @@ impl<'m> Checker<'m> {
                 self.check_function(&s, None);
             }
         }
+        self.check_exports();
         self.check_main();
     }
 
@@ -1081,6 +1087,8 @@ impl<'m> Checker<'m> {
 
     fn check_main(&mut self) {
         match self.funcs.get("main").cloned() {
+            // What has `@export` is for Python: `scepter build --python-module`.
+            None if self.has_exports() => {}
             None => {
                 self.error(
                     "E0304",

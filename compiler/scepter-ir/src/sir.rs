@@ -478,6 +478,42 @@ pub struct Local {
     pub is_temp: bool,
 }
 
+/// Something that Python sees of a module (`@export`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Export {
+    pub kind: ExportKind,
+    /// The struct that it belongs to, or "".
+    pub owner: String,
+    pub name: String,
+    /// `self` is one of them.
+    pub params: Vec<ExportParam>,
+    /// The type of the result, for people.
+    pub ret: String,
+    pub doc: String,
+    /// `fn(arguments: py) -> py`
+    pub func: FuncId,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExportKind {
+    Function,
+    /// Builds a struct.
+    New,
+    Get,
+    Set,
+    Method,
+    /// `repr(p)`
+    Show,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ExportParam {
+    pub name: String,
+    /// For people
+    pub ty: String,
+    pub optional: bool,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Func {
     /// `main`, `area`, `Particle.step`
@@ -492,6 +528,8 @@ pub struct Func {
     /// lo..hi. A call to it means "run lo..hi on the thread pool"; every analysis may read it as
     /// the plain call, because the iterations are independent (the checker's E0415).
     pub par_body: bool,
+    /// Built like the body of a `par for`, but it runs once and here, and an error in it comes back (lower/exports.rs).
+    pub guarded: bool,
     pub fast_loops: Vec<FastLoop>,
     /// `grad(f)(...)`: this function has no body yet; Vizier writes it from the body of `f`.
     pub grad_of: Option<GradOf>,
@@ -544,6 +582,8 @@ pub struct Program {
     /// The function that stores the non-literal constants (runs first), if there are any.
     pub init: Option<FuncId>,
     pub main: FuncId,
+    /// A module for Python has no `main` that runs, but these.
+    pub exports: Option<Vec<Export>>,
     pub kernels: Vec<Kernel>,
     /// The functions whose blocks have counters; the first block of the first one has number 0 (scepter_vizier::profile).
     pub counted: Vec<Counted>,

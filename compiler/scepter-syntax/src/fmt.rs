@@ -333,7 +333,8 @@ fn spaces(line: &mut [Tok]) {
                 _ => true,
             },
         };
-        sign_before = matches!(kind, K::MINUS | K::TILDE | K::STAR) && !after_value;
+        // `@` in front of a line is a decorator, and otherwise a product.
+        sign_before = matches!(kind, K::MINUS | K::TILDE | K::STAR | K::AT) && !after_value;
         if matches!(kind, K::LPAREN | K::LBRACKET | K::COMMA) && i + 1 < line.len() {
             let next = &mut line[i + 1].comments;
             if next.first().is_some_and(|c| !c.own_line) {
@@ -558,6 +559,8 @@ impl Builder<'_, '_> {
 enum What {
     Comment,
     Import,
+    /// `@export`: belongs to the definition below it.
+    Decorator,
     /// `def`, `struct`, `model`, `enum`
     Definition,
     Other,
@@ -650,6 +653,7 @@ fn statement(line: &mut Vec<Tok>, level: usize, in_enum: bool) -> Entry {
     let what = match line[0].kind() {
         K::IMPORT | K::FROM => What::Import,
         K::DEF | K::STRUCT | K::MODEL | K::ENUM => What::Definition,
+        K::AT => What::Decorator,
         _ => What::Other,
     };
     let entry = Entry {
@@ -684,8 +688,8 @@ fn blank_lines(entries: &[Entry], i: usize) -> usize {
     {
         next += 1;
     }
-    if entries[next].what == What::Definition {
-        return match (attached, entry.level) {
+    if matches!(entries[next].what, What::Definition | What::Decorator) {
+        return match (attached || above.what == What::Decorator, entry.level) {
             (true, _) => 0,
             (false, 0) => 2,
             (false, _) => 1,

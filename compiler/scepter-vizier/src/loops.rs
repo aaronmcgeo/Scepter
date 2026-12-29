@@ -30,7 +30,9 @@ use scepter_ir::validate::{def, successors};
 use scepter_ir::{Access, Block, BlockId, Buffer, Const, FastLoop, Func, Inst, Ix, Local, LocalId};
 use scepter_ir::{Program, Term};
 
-pub fn hoist_checks(program: &mut Program) {
+use crate::python::Calls;
+
+pub fn hoist_checks(program: &mut Program, python: &Calls) {
     let heap: Vec<Vec<bool>> = program
         .funcs
         .iter()
@@ -43,7 +45,7 @@ pub fn hoist_checks(program: &mut Program) {
         for (fi, f) in program.funcs.iter().enumerate() {
             let ok = f.blocks.iter().flat_map(|b| &b.insts).all(|i| match i {
                 Inst::Call { func, .. } => plain[*func as usize],
-                _ => harmless(i, &heap[fi]),
+                _ => harmless(i, &heap[fi]) && !python.by(i, f),
             });
             if plain[fi] && !ok {
                 plain[fi] = false;
@@ -56,7 +58,7 @@ pub fn hoist_checks(program: &mut Program) {
     }
     for (fi, f) in program.funcs.iter_mut().enumerate() {
         for header in 0..f.blocks.len() as BlockId {
-            if let Some(plan) = plan(f, header, &heap[fi], &plain) {
+            if let Some(plan) = plan(f, header, &heap[fi], &plain, python) {
                 apply(f, header, plan);
             }
         }
@@ -107,7 +109,7 @@ struct Plan {
     unchecked: HashMap<(BlockId, usize), Option<usize>>,
 }
 
-fn plan(f: &Func, header: BlockId, heap: &[bool], plain: &[bool]) -> Option<Plan> {
+fn plan(f: &Func, header: BlockId, heap: &[bool], plain: &[bool], python: &Calls) -> Option<Plan> {
     let h = &f.blocks[header as usize];
     let Some(Inst::RangeContinues {
         dst: go,
@@ -180,7 +182,7 @@ fn plan(f: &Func, header: BlockId, heap: &[bool], plain: &[bool]) -> Option<Plan
     };
     let ok = insts().all(|(_, _, i)| match i {
         Inst::Call { func, .. } => plain[*func as usize],
-        _ => harmless(i, heap),
+        _ => harmless(i, heap) && !python.by(i, f),
     });
     if !ok {
         return None;

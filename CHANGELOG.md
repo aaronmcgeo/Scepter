@@ -9,6 +9,8 @@ All notable changes to Scepter. Versions follow [Semantic Versioning](https://se
 - **Every library of Python**: `from python import numpy as np` (docs/python.md). Calls, attributes, slices, operators and loops work as in Python; what comes back is converted when you
   say so, `int(x)`, `list[str](x)`. Tensors, NumPy and PyTorch share their memory. An exception shows the traceback and the line of Scepter, or is a `Result` with `std.python.attempt`. Python 3.10 or
   newer is looked for when the program runs; programs without it stay as they are.
+- **Modules for Python, written in Scepter**: `@export` above a function or a struct, and `scepter build --python-module NAME file.scep` makes a `.pyd` or `.abi3.so` for Python 3.10 and newer
+  (docs/python-modules.md). Arrays of NumPy and PyTorch go in and out without a copy, errors are exceptions, structs are classes, and other threads of Python go on while Scepter works.
 - `examples/python`: a plot with matplotlib, a table of pandas, JSON with requests, a race of two tokenizers.
 - **Installing with one line** (docs/install.md), on Windows, Linux and macOS, without Rust, without an administrator and without a C compiler: if there is none that works, Scepter
   fetches one once (zig, 50 to 100 MB) and checks it. The extension for VS Code does the same with a button.

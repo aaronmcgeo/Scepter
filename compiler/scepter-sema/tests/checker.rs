@@ -494,3 +494,65 @@ for x in xs:
     });
     assert_eq!(seen, ["i64"]);
 }
+
+// ---- what Python sees (DQ-77) ----
+
+#[test]
+fn exports_need_no_main_and_programs_do() {
+    let c = ok(
+        "@export\ndef f(x: list[f64], t: Tensor[f32, N, 3]) -> Option[str]:\n    return Nothing\n",
+    );
+    assert!(!c.has_main);
+    assert!(ok("@export\ndef f():\n    pass\n\n\ndef main():\n    f()\n").has_main);
+    assert_eq!(codes("def f():\n    pass\n"), ["E0304"]);
+}
+
+#[test]
+fn only_types_that_python_knows_can_be_exported() {
+    let hidden = "struct Hidden:\n    x: i64\n\n\nenum E:\n    A\n\n\n";
+    for signature in [
+        "x: Hidden",
+        "x: E",
+        "x: list[Hidden]",
+        "x: set[i64]",
+        "x: Option[Option[i64]]",
+        "x: Tensor[packed, N]",
+        "x: Result[i64, str]",
+        "x: None",
+    ] {
+        let text = format!("{hidden}@export\ndef f({signature}):\n    pass\n");
+        assert_eq!(codes(&text), ["E0310"], "{signature}");
+    }
+    let result = format!("{hidden}@export\ndef f() -> Hidden:\n    return Hidden(1)\n");
+    assert_eq!(codes(&result), ["E0310"]);
+    ok(&format!(
+        "{hidden}@export\ndef f() -> set[i64]:\n    s: set[i64] = set()\n    return s\n"
+    ));
+}
+
+#[test]
+fn exported_structs_are_checked_with_their_methods() {
+    ok("@export\nstruct P:\n    x: i64\n\n    def next(self) -> P:\n        return P(self.x)\n");
+    let hidden = "struct Hidden:\n    x: i64\n\n\n";
+    let field = format!("{hidden}@export\nstruct P:\n    h: Hidden\n");
+    assert_eq!(codes(&field), ["E0310"]);
+    let method = |name: &str| {
+        format!(
+            "{hidden}@export\nstruct P:\n    x: i64\n\n    def {name}(self, h: Hidden):\n        pass\n"
+        )
+    };
+    assert_eq!(codes(&method("take")), ["E0310"]);
+    ok(&method("_take"));
+}
+
+#[test]
+fn decorators_that_are_wrong() {
+    for text in [
+        "@nothing\ndef main():\n    pass\n",
+        "@export\ndef main():\n    pass\n",
+        "@export(1)\ndef f():\n    pass\n",
+        "@export\n@export\ndef f():\n    pass\n",
+    ] {
+        assert_eq!(codes(text), ["E0310"], "{text}");
+    }
+}

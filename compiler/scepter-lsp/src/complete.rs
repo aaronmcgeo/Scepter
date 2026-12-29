@@ -107,6 +107,12 @@ pub fn complete(ws: &Workspace, a: &Rc<Analysis>, offset: usize) -> Vec<Completi
                 .chain([std, python])
                 .collect();
         }
+        ["@"] => {
+            let what =
+                "Shows it to Python: `scepter build --python-module NAME file.scep`.".to_string();
+            let about = ("@export".to_string(), what);
+            return vec![item("export", CompletionItemKind::KEYWORD, 0, about)];
+        }
         ["import", ..] => return modules(ws, a, words.get(1).unwrap_or(&"")),
         ["from", path] if c.dot.is_some() => return modules(ws, a, path),
         ["from", "python", "import", ..] => {

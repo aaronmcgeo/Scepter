@@ -195,11 +195,7 @@ void *sct_buffer_new(size_t bytes) {
     unlock_pool();
     if (b == NULL) {
         b = (block *)system_alloc(size + 64);
-        if (b == NULL) {
-            sct_flush();
-            fputs("error: out of memory\n", stderr);
-            exit(70);
-        }
+        if (b == NULL) sct_out_of_memory();
         b->cls = cls;
     }
     return (char *)b + 64;
@@ -323,7 +319,13 @@ sct_tensor sct_t_over(sct_storage *st, sct_tensor t) {
 
 sct_tensor sct_t_new(int dtype, int ndim, const int64_t *shape, int device) {
     size_t n = sct_dtype_size(dtype);
-    for (int i = 0; i < ndim; i++) n *= (size_t)shape[i];
+    bool fits = true, empty = false;
+    for (int i = 0; i < ndim; i++) {
+        empty = empty || shape[i] == 0;
+        fits = !__builtin_mul_overflow(n, (size_t)shape[i], &n) && fits;
+    }
+    if (empty) n = 0;
+    else if (!fits || n > SIZE_MAX / 4) sct_out_of_memory(); /* more numbers than any computer has room for */
     sct_storage *st = sct_t_storage(n, device);
     if (device == SCT_GPU || sct_gpu_shares()) sct_gpu_alloc(st);
     else st->ptr = sct_buffer_new(n);

@@ -443,6 +443,7 @@ void sct_buf_str(sct_buf *b, sct_str s, int top); /* raw at the top level, quote
 
 /* The shared buffer `print` writes a line into; `sct_print_end` writes it and a newline. */
 extern sct_buf sct_print_buf;
+extern int sct_fmt_depth; /* structs inside of structs in what is being printed */
 void sct_print_end(void);
 /* Turn the contents of `b` into a new string (one reference) and clear `b`. */
 sct_str sct_buf_take(sct_buf *b);
@@ -1050,6 +1051,29 @@ bool sct_i_stdin_eof(void);
 void sct_flush(void);
 /* The same if something waits; for calls of Python, which writes there too. */
 void sct_flush_waiting(void);
+#ifdef SCT_MODULE
+/* A module for Python lives in the process of somebody else: no error may end it. What would print a message and exit goes
+ * through these first (runtime/python/sct_py_module.h), and they only come back if nobody waits for the error. */
+extern void (*sct_on_error)(const char *code, const char *title, const sct_loc *loc, const char *label);
+extern void (*sct_on_exit)(int code);
+extern void (*sct_on_output)(const char *text, size_t n, bool error);
+void sct_module_init(void);
+void sct_recovered(void); /* after an error has left a function in the middle */
+/* A way out of a function that has gone wrong, without looking at what is on the stack: programs of the LLVM back end have no notes
+ * about that, and the longjmp of Windows wants them unless there is no frame in the buffer. */
+#include <setjmp.h>
+typedef struct sct_jump {
+    jmp_buf at;
+} sct_jump;
+#ifdef _WIN32
+#define SCT_SETJMP(j) _setjmp((j).at, NULL)
+#define SCT_LONGJMP(j) longjmp((j).at, 1)
+#else
+#define SCT_SETJMP(j) _setjmp((j).at)
+#define SCT_LONGJMP(j) _longjmp((j).at, 1)
+#endif
+#endif
+
 /* exit(), or at once if the program is already ending: `sct_leaving` is set around what runs then and can fail itself. */
 extern bool sct_leaving;
 SCT_NORETURN void sct_leave(int code);

@@ -236,6 +236,7 @@ impl<'a> FnLower<'a> {
                 }],
                 span: e.span,
                 par_body: false,
+                guarded: false,
                 fast_loops: vec![],
                 grad_of: Some(of),
             });

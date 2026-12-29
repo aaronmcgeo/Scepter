@@ -27,6 +27,7 @@ fn c_for(name: &str, text: &str) -> String {
         debug_lines: false,
         version: "test".to_string(),
         profile: None,
+        module: None,
     };
     generate(&program, &SourceMap::new(source), &options)
 }

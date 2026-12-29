@@ -31,6 +31,8 @@ pub struct Options {
     pub version: String,
     /// Count how often every block runs (`--profile`).
     pub profile: Option<scepter_ir::profile::Counting>,
+    /// A module for Python: its name, and what is written about it.
+    pub module: Option<(String, String)>,
 }
 
 /// Generate the C program.
@@ -43,7 +45,7 @@ pub fn generate(program: &Program, source: &SourceMap, opts: &Options) -> String
 pub(crate) struct Gen<'a> {
     pub(crate) p: &'a Program,
     src: &'a SourceMap,
-    opts: &'a Options,
+    pub(crate) opts: &'a Options,
     types: Types<'a>,
     locs: Vec<Span>,
     loc_index: HashMap<(usize, usize, usize, usize), usize>,
@@ -144,7 +146,10 @@ impl<'a> Gen<'a> {
         out.push_str(&formatters.0);
         out.push_str(&functions);
         out.push_str(&formatters.1);
-        self.emit_main(&mut out);
+        match &self.p.exports {
+            Some(all) => out.push_str(&self.module(all)),
+            None => self.emit_main(&mut out),
+        }
         out
     }
 
@@ -1380,8 +1385,13 @@ impl<'a> Gen<'a> {
                     } else {
                         caps.join(", ")
                     };
+                    let run = if callee.guarded {
+                        "sct_py_run"
+                    } else {
+                        "sct_par_for"
+                    };
                     return vec![format!(
-                        "{{ void *sct_env[] = {{{env}}}; sct_par_for(sct_pt_{}, sct_env, (int64_t){}, (int64_t){}); }}",
+                        "{{ void *sct_env[] = {{{env}}}; {run}(sct_pt_{}, sct_env, (int64_t){}, (int64_t){}); }}",
                         c_ident(&callee.name),
                         n(&args[0]),
                         n(&args[1])
@@ -2106,7 +2116,20 @@ impl<'a> Gen<'a> {
                 "static SCT_UNUSED void sct_fmt_{m}(sct_buf *b, {ct} v, int top, int known)"
             );
             let _ = writeln!(protos, "{head};");
-            let body = self.formatter_body(&ty);
+            let mut body = self.formatter_body(&ty);
+            // `__str__` of an object in it can change everything around it, so this must not go away meanwhile.
+            if crate::python::holds_object(self.p, &ty)
+                && let (Some(dup), Some(drop)) = (self.dup_code(&ty, "v"), self.drop_code(&ty, "v"))
+            {
+                let end = format!("{{ {drop} return; }}");
+                body = body.replace("return;", &end);
+                body = format!("    {dup}\n{body}    {drop}\n");
+            }
+            // A struct can be in itself.
+            if matches!(ty, Type::Struct(_)) {
+                let limit = "    if (sct_fmt_depth >= 200) {\n        sct_buf_puts(b, \"...\");\n        return;\n    }\n    sct_fmt_depth++;\n";
+                body = format!("{limit}{body}    sct_fmt_depth--;\n");
+            }
             let _ = writeln!(
                 defs,
                 "{head} {{\n    (void)top;\n    (void)known;\n{body}}}\n"
@@ -2493,7 +2516,11 @@ impl<'a> Helpers<'a> {
                 let _ = writeln!(out, "    {d}");
             }
         }
-        out.push_str("}\n\n/* ---- the layout the IR relies on ---- */\n");
+        out.push_str("}\n\n");
+        if let Some(all) = &self.g.p.exports {
+            out.push_str(&self.g.module(all));
+        }
+        out.push_str("/* ---- the layout the IR relies on ---- */\n");
         for a in &self.asserts {
             let _ = writeln!(out, "{a}");
         }

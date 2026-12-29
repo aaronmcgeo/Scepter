@@ -18,8 +18,9 @@
 //! `MAX_ERRORS` are kept; after that the parser stops.
 
 use crate::ast::{
-    Arg, BinOp, Case, ConstDef, EnumDef, Expr, ExprId, ExprKind, Field, FuncDef, Item, Module,
-    Param, Pattern, PatternKind, Stmt, StmtKind, StructDef, TypeArg, TypeRef, UnOp, Variant,
+    Arg, BinOp, Case, ConstDef, Decorator, EnumDef, Expr, ExprId, ExprKind, Field, FuncDef, Item,
+    Module, Param, Pattern, PatternKind, Stmt, StmtKind, StructDef, TypeArg, TypeRef, UnOp,
+    Variant,
 };
 use crate::diagnostics::{CompileError, Diagnostic};
 use crate::source::Span;
@@ -317,6 +318,7 @@ impl Parser {
         let token = self.peek().clone();
         match token.kind {
             K::IMPORT | K::FROM => self.import_item(),
+            K::AT => self.decorated(),
             K::DEF => Ok(Item::Func(self.function()?)),
             K::STRUCT | K::MODEL => Ok(Item::Struct(self.struct_def()?)),
             K::ENUM => Ok(Item::Enum(self.enum_def()?)),
@@ -336,6 +338,40 @@ impl Parser {
                 "only imports, `def`, `struct`, `enum`, `model` and constants may appear here",
                 "put the code inside `def main():`",
             )),
+        }
+    }
+
+    /// `@name` or `@name(...)`, each on a line of its own, and then the definition.
+    fn decorated(&mut self) -> PResult<Item> {
+        let mut decorators = Vec::new();
+        while self.at(K::AT) {
+            let at = self.advance();
+            let name = self.expect(K::NAME, "a name after `@`")?;
+            let (mut span, mut args) = (at.span.join(name.span), Vec::new());
+            if self.at(K::LPAREN) {
+                self.advance();
+                args = self.args()?;
+                span = span.join(self.expect(K::RPAREN, "`)`")?.span);
+            }
+            self.expect_newline()?;
+            decorators.push(Decorator {
+                span,
+                name: name.text,
+                args,
+            });
+        }
+        match self.kind() {
+            K::DEF => {
+                let mut f = self.function()?;
+                f.decorators = decorators;
+                Ok(Item::Func(f))
+            }
+            K::STRUCT | K::MODEL => {
+                let mut s = self.struct_def()?;
+                s.decorators = decorators;
+                Ok(Item::Struct(s))
+            }
+            _ => Err(self.expected("`def` or `struct` after a line with `@`", "")),
         }
     }
 
@@ -379,6 +415,7 @@ impl Parser {
         self.expect(K::COLON, "`:`")?;
         let body = self.block()?;
         Ok(FuncDef {
+            decorators: Vec::new(),
             span: start.span.join(name.span),
             name: name.text,
             name_span: name.span,
@@ -442,6 +479,7 @@ impl Parser {
         }
         self.expect(K::DEDENT, "the end of the block")?;
         Ok(StructDef {
+            decorators: Vec::new(),
             span: keyword.span.join(name.span),
             name: name.text,
             name_span: name.span,
@@ -1327,8 +1365,8 @@ impl Parser {
         }
     }
 
-    fn call(&mut self, func: Expr) -> PResult<Expr> {
-        self.expect(K::LPAREN, "`(`")?;
+    /// What is between the brackets of a call.
+    fn args(&mut self) -> PResult<Vec<Arg>> {
         let mut args = Vec::new();
         while !self.at(K::RPAREN) {
             if self.at(K::NAME) && self.peek_at(1).kind == K::ASSIGN {
@@ -1353,6 +1391,12 @@ impl Parser {
                 break;
             }
         }
+        Ok(args)
+    }
+
+    fn call(&mut self, func: Expr) -> PResult<Expr> {
+        self.expect(K::LPAREN, "`(`")?;
+        let args = self.args()?;
         let end = self.expect(K::RPAREN, "`)` to close the call")?;
         let span = func.span.join(end.span);
         Ok(self.mk(

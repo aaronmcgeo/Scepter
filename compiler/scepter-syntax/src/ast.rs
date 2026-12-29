@@ -292,8 +292,34 @@ pub struct Param {
     pub ty: Option<TypeRef>,
 }
 
+/// `@export`, above a function or a struct.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Decorator {
+    pub span: Span,
+    pub name: String,
+    pub args: Vec<Arg>,
+}
+
+/// Is there `@export` among them?
+fn has_export(all: &[Decorator]) -> bool {
+    all.iter().any(|d| d.name == "export")
+}
+
+impl FuncDef {
+    pub fn is_exported(&self) -> bool {
+        has_export(&self.decorators)
+    }
+}
+
+impl StructDef {
+    pub fn is_exported(&self) -> bool {
+        has_export(&self.decorators)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct FuncDef {
+    pub decorators: Vec<Decorator>,
     pub span: Span,
     pub name: String,
     pub name_span: Span,
@@ -313,6 +339,7 @@ pub struct Field {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct StructDef {
+    pub decorators: Vec<Decorator>,
     pub span: Span,
     pub name: String,
     pub name_span: Span,

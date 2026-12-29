@@ -297,11 +297,13 @@ pub fn inline_small(program: &mut Program) {
             .iter()
             .any(|p| matches!(f.ty(*p), Type::Tensor { .. }));
         let short = f.blocks.len() == 1 && f.blocks[0].insts.len() <= 40;
-        if tensors && short && !recursive[i] && f.grad_of.is_none() && i as u32 != program.main {
+        let plain = !f.par_body && f.grad_of.is_none() && i as u32 != program.main;
+        if tensors && short && !recursive[i] && plain {
             small.insert(i as FuncId, f.clone());
         }
     }
-    for f in &mut program.funcs {
+    // An error leaves a guarded function in the middle: nothing may be held there but the arguments, which are not its own.
+    for f in program.funcs.iter_mut().filter(|f| !f.guarded) {
         for _ in 0..4 {
             let site = |f: &Func| {
                 f.blocks.iter().enumerate().find_map(|(b, block)| {

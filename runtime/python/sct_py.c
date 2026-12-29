@@ -5,6 +5,10 @@
 #if !defined(_WIN32) && !defined(_GNU_SOURCE)
 #define _GNU_SOURCE /* dlfcn.h, realpath */
 #endif
+#if defined(_WIN32) && (!defined(_WIN32_WINNT) || _WIN32_WINNT < 0x0602)
+#undef _WIN32_WINNT
+#define _WIN32_WINNT 0x0602 /* GetCurrentThreadStackLimits */
+#endif
 #include "sct_py.h"
 
 #include <stdatomic.h>
@@ -12,8 +16,13 @@
 #include <sys/stat.h>
 #ifdef _WIN32
 #include <windows.h>
+#ifdef SCT_MODULE
+#define PSAPI_VERSION 2 /* they are in kernel32 */
+#include <psapi.h>
+#endif
 #else
 #include <dlfcn.h>
+#include <pthread.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #endif
@@ -104,7 +113,16 @@ typedef struct {
     F(void, PyErr_Clear, (void))                                                                                        \
     F(PyObject *, PyCapsule_New, (void *p, const char *name, void (*end)(PyObject *)))                                  \
     F(void *, PyCapsule_GetPointer, (PyObject * o, const char *name))                                                   \
-    F(PyObject *, PyCFunction_NewEx, (method_def * def, PyObject * self, PyObject * module))
+    F(PyObject *, PyCFunction_NewEx, (method_def * def, PyObject * self, PyObject * module))                            \
+    F(void, PyEval_RestoreThread, (void *thread))                                                                       \
+    F(void, PyErr_Restore, (PyObject * kind, PyObject * value, PyObject * trace))                                       \
+    F(void, PyErr_SetObject, (PyObject * kind, PyObject * value))                                                       \
+    F(PyObject *, PyObject_Type, (PyObject * o))                                                                        \
+    F(PyObject *, PyNumber_Index, (PyObject * o))                                                                       \
+    F(PyObject *, PyModule_Create2, (void *def, int version))                                                           \
+    F(void *, PyInterpreterState_Get, (void))                                                                           \
+    F(int, PyErr_GivenExceptionMatches, (PyObject * e, PyObject * kind))                                                \
+    F(void *, PyModule_GetState, (PyObject * m))
 
 #define DECLARE(result, name, params) result(*name) params;
 static struct {
@@ -118,6 +136,7 @@ static PyObject *caller = NULL, *setter = NULL; /* `_call` and `_set_item` in it
 static PyObject *none = NULL;
 /* Something of the program that Python needs, a tensor for example. */
 typedef struct keeper {
+    const char *kind; /* the name of the struct, if it is one */
     void *what;
     void (*end)(void *what);
     struct keeper *next, *before;
@@ -130,14 +149,23 @@ static void end_waiting(void);
 /* Where in the program objects are turned into text just now. */
 static const sct_loc nowhere = {"", 0, 1, 0, ""}, *place = &nowhere;
 
+#ifndef SCT_MODULE
 /* How many calls of Python are running: more than 0 in a function that Python has called back. */
 static int inside = 0;
 /* How often the main thread has the lock for longer than one operation. */
 static int held = 0;
 static int held_state;
 /* The thread that loaded Python. Only it runs code of the program: threads of Python must not. */
-static _Thread_local char here;
-static const char *home = NULL;
+#ifdef _WIN32
+static DWORD home;
+static DWORD this_thread(void) { return GetCurrentThreadId(); }
+static bool at_home(void) { return GetCurrentThreadId() == home; }
+#else
+static pthread_t home;
+static pthread_t this_thread(void) { return pthread_self(); }
+static bool at_home(void) { return pthread_equal(pthread_self(), home) != 0; }
+#endif
+#endif
 
 static const char BRIDGE[] =
     "import io, sys, traceback\n"
@@ -195,6 +223,8 @@ static const char BRIDGE[] =
     "    import numpy\n"
     "    a = numpy.asarray(x)\n"
     "    f = a.flags\n"
+    "    if a.ndim > 8:\n"
+    "        raise ValueError(f'an array of {a.ndim} dimensions: a tensor has at most 8')\n"
     "    if a.dtype != numpy.dtype(kind) or not (f.c_contiguous and f.aligned):\n"
     "        if a.dtype.kind not in 'fiub':\n"
     "            raise TypeError(f'an array of {a.dtype} cannot become a tensor of {numpy.dtype(kind)}')\n"
@@ -208,7 +238,14 @@ static const char BRIDGE[] =
     "def _from_torch(t):\n"
     "    return t.detach().cpu().numpy()\n";
 
+#ifndef SCT_MODULE
 /* ---- finding Python ---- */
+
+static SCT_NORETURN SCT_COLD void no_python(const char *why, const sct_loc *loc) {
+    char label[1200];
+    snprintf(label, sizeof label, "%s", why[0] ? why : "no Python was found. Install 3.10 or newer from python.org, or name one with SCEPTER_PYTHON");
+    sct_panic("E0514", "Python cannot be used", loc, label);
+}
 
 typedef struct {
     int major, minor, bits, no_gil;
@@ -373,12 +410,6 @@ static bool look_at(const char *program, const char *option, found *f, char *why
     return false;
 }
 
-static SCT_NORETURN SCT_COLD void no_python(const char *why, const sct_loc *loc) {
-    char label[1200];
-    snprintf(label, sizeof label, "%s", why[0] ? why : "no Python was found. Install 3.10 or newer from python.org, or name one with SCEPTER_PYTHON");
-    sct_panic("E0514", "Python cannot be used", loc, label);
-}
-
 static found find_python(const sct_loc *loc) {
     found f;
     char folder[900], path[1024], why[1200] = "";
@@ -524,7 +555,7 @@ static void load(const sct_loc *loc) {
         no_python("this Python does not start inside of a program", loc);
     }
     state = RUNNING;
-    home = &here;
+    home = this_thread();
     inside++;
     none = py.Py_BuildValue("");
     bridge = py.PyDict_New();
@@ -554,12 +585,15 @@ static void load(const sct_loc *loc) {
     char folder[1024];
     if (!setting("SCEPTER_SOURCE_DIR", folder, sizeof folder)) folder[0] = '\0';
     void *args[2] = {argv, py.PyUnicode_DecodeUTF8(folder, (ptrdiff_t)strlen(folder), "replace")};
-    py.Py_DecRef((PyObject *)sct_py_helper("_setup", args, 2, loc));
+    const sct_py_lock lock = {0, NULL};
+    py.Py_DecRef((PyObject *)sct_py_helper("_setup", args, 2, lock, loc));
     inside--;
     sct_before_end = finish; /* before the program looks for objects that were never freed */
     atexit(finish);
     py.PyEval_SaveThread(); /* from here on the lock is taken for each operation */
 }
+
+#endif
 
 /* ---- the lock ---- */
 
@@ -581,6 +615,9 @@ static void end_dropped(void) {
     }
 }
 
+#ifdef SCT_MODULE
+#include "sct_py_module.h"
+#else
 static void end_waiting(void) {
     while (waiting != NULL) {
         keeper *k = waiting;
@@ -594,13 +631,13 @@ static void look_after(const sct_loc *loc) {
     if (state == NOT_YET) load(loc);
     if (state == ENDED) no_python("it has ended already", loc);
     /* The checker does not let it get here. */
-    if (home != &here) sct_internal("Python in a thread of `par for`");
+    if (!at_home()) sct_internal("Python in a thread of `par for`");
 }
 
 sct_py_lock sct_py_hold(const sct_loc *loc) {
     look_after(loc);
     sct_flush_waiting(); /* Python may print, and that comes after what was printed before */
-    const sct_py_lock lock = {held > 0 ? -1 : py.PyGILState_Ensure()};
+    const sct_py_lock lock = {held > 0 ? -1 : py.PyGILState_Ensure(), NULL};
     inside++;
     if (waiting != NULL) end_waiting();
     if (atomic_load_explicit(&dropped_first, memory_order_relaxed) != NULL) end_dropped();
@@ -621,17 +658,28 @@ void sct_py_end(void) {
     if (--held == 0) py.PyGILState_Release(held_state);
 }
 
+void sct_py_own(void) {}
+void sct_py_disown(void) {}
+#endif
+
 /* ---- exceptions ---- */
+
+static sct_str made_str(const char *text, ptrdiff_t n) {
+    sct_py_own();
+    const sct_str r = sct_str_repair(text, (int64_t)n);
+    sct_py_disown();
+    return r;
+}
 
 static sct_str text_of(PyObject *o) {
     ptrdiff_t n = 0;
     const char *s = o != NULL ? py.PyUnicode_AsUTF8AndSize(o, &n) : NULL;
-    if (s != NULL) return sct_str_repair(s, (int64_t)n);
+    if (s != NULL) return made_str(s, n);
     py.PyErr_Clear();
     PyObject *bytes = o != NULL ? py.PyUnicode_AsEncodedString(o, "utf-8", "backslashreplace") : NULL;
     char *at = NULL;
     sct_str r = SCT_STR("?", 1);
-    if (bytes != NULL && py.PyBytes_AsStringAndSize(bytes, &at, &n) == 0) r = sct_str_repair(at, (int64_t)n);
+    if (bytes != NULL && py.PyBytes_AsStringAndSize(bytes, &at, &n) == 0) r = made_str(at, n);
     else py.PyErr_Clear();
     if (bytes != NULL) py.Py_DecRef(bytes);
     return r;
@@ -669,8 +717,10 @@ static PyObject *fetch(void) {
 
 static int number_of(PyObject *said, int i) { return (int)py.PyLong_AsLongLong(py.PyTuple_GetItem(said, i)); }
 
+#ifndef SCT_MODULE
 /* `sys.exit()` */
-static void end_if_wanted(PyObject *said) {
+static void end_if_wanted(PyObject *said, sct_py_lock lock, const sct_loc *loc) {
+    (void)lock, (void)loc;
     if (number_of(said, 3) == 0) return;
     sct_flush();
     inside--;
@@ -678,9 +728,10 @@ static void end_if_wanted(PyObject *said) {
 }
 
 /* An exception that nobody catches. */
-static SCT_NORETURN SCT_COLD void fail(const sct_loc *loc) {
+static SCT_NORETURN SCT_COLD void fail(sct_py_lock lock, const sct_loc *loc) {
+    (void)lock;
     PyObject *said = fetch();
-    end_if_wanted(said);
+    end_if_wanted(said, lock, loc);
     const sct_str kind = text_of(py.PyTuple_GetItem(said, 0)), message = text_of(py.PyTuple_GetItem(said, 1));
     sct_flush();
     sct_i_eprint(text_of(py.PyTuple_GetItem(said, 2)));
@@ -693,6 +744,13 @@ static SCT_NORETURN SCT_COLD void fail(const sct_loc *loc) {
     inside--; /* if this was the only call that was running, Python ends in order: its files are written */
     sct_panic("E0514", title, loc, label);
 }
+#else
+static void end_if_wanted(PyObject *said, sct_py_lock lock, const sct_loc *loc) {
+    if (number_of(said, 3) == 0) return;
+    void *code = sct_py_new_int(number_of(said, 4));
+    sct_py_helper("_exit", &code, 1, lock, loc); /* it goes on through whoever called the module */
+}
+#endif
 
 /* ---- values ---- */
 
@@ -712,9 +770,10 @@ static PyObject *ref(sct_py o) { return (PyObject *)o->ref; }
 
 void sct_py_add_reference(void *o) { py.Py_IncRef((PyObject *)o); }
 
+#ifndef SCT_MODULE
 void sct_py_drop_reference(void *o) {
     if (state == ENDED) return; /* Python has ended before, and took everything with it */
-    if (home != &here) {
+    if (!at_home()) {
         /* The end of a tensor in a thread of `par for`. The main thread waits for this one, maybe with the lock. */
         dropped *d = (dropped *)sct_xrealloc(NULL, sizeof *d);
         d->o = (PyObject *)o;
@@ -728,17 +787,21 @@ void sct_py_drop_reference(void *o) {
     inside--;
     if (lock >= 0) py.PyGILState_Release(lock);
 }
+#endif
 
 /* The end of an operation that gives a new reference, or NULL after an exception. */
 static sct_py give(PyObject *o, sct_py_lock lock, const sct_loc *loc) {
-    if (o == NULL) fail(loc);
+    if (o == NULL) {
+        fail(lock, loc);
+        py.Py_IncRef(o = none); /* only a module gets here: something harmless, until the function ends */
+    }
     sct_py_let_go(lock);
     return sct_py_wrap(o);
 }
 
 /* The end of one that gives -1 after an exception. */
 static void check(int status, sct_py_lock lock, const sct_loc *loc) {
-    if (status < 0) fail(loc);
+    if (status < 0) fail(lock, loc);
     sct_py_let_go(lock);
 }
 
@@ -755,7 +818,7 @@ sct_py sct_py_import(sct_str module, sct_str what, const sct_loc *loc) {
     PyObject *key = py.PyUnicode_DecodeUTF8("import_module", 13, NULL);
     PyObject *import = lib != NULL ? py.PyObject_GetAttr(lib, key) : NULL;
     PyObject *m = import != NULL ? py.PyObject_Call(import, args, NULL) : NULL;
-    if (m == NULL) fail(loc);
+    if (m == NULL) return give(NULL, lock, loc);
     if (what.len > 0) {
         PyObject *found_ = py.PyObject_GetAttr(m, item);
         if (found_ == NULL) {
@@ -769,7 +832,7 @@ sct_py sct_py_import(sct_str module, sct_str what, const sct_loc *loc) {
             py.PyTuple_SetItem(args, 0, py.PyUnicode_DecodeUTF8(b.data, (ptrdiff_t)b.len, "replace"));
             free(b.data);
             found_ = py.PyObject_Call(import, args, NULL);
-            if (found_ == NULL) fail(loc);
+            if (found_ == NULL) return give(NULL, lock, loc);
         }
         py.Py_DecRef(m);
         m = found_;
@@ -845,7 +908,7 @@ sct_py sct_py_try_call(sct_py f, sct_str names, const sct_py *args, int64_t n, c
     PyObject *r = call(f, names, args, n);
     if (r != NULL) return give(r, lock, loc);
     r = fetch();
-    end_if_wanted(r);
+    end_if_wanted(r, lock, loc);
     sct_py_let_go(lock);
     sct_py o = sct_py_wrap(r);
     o->hdr.type = &error_type;
@@ -953,14 +1016,22 @@ sct_py sct_py_invert(sct_py o, const sct_loc *loc) {
 
 sct_py sct_py_iter(sct_py o, const sct_loc *loc) {
     const sct_py_lock lock = sct_py_hold(loc);
-    return give(py.PyObject_GetIter(ref(o)), lock, loc);
+    PyObject *r = py.PyObject_GetIter(ref(o));
+    if (r == NULL) {
+        /* Only a module goes on after this: then there is nothing to loop over. */
+        fail(lock, loc);
+        PyObject *empty = py.PyTuple_New(0);
+        r = py.PyObject_GetIter(empty);
+        py.Py_DecRef(empty);
+    }
+    return give(r, lock, loc);
 }
 
 sct_py sct_py_next(sct_py iterator, const sct_loc *loc) {
     const sct_py_lock lock = sct_py_hold(loc);
     PyObject *r = py.PyIter_Next(ref(iterator));
     if (r != NULL) return give(r, lock, loc);
-    if (py.PyErr_Occurred() != NULL) fail(loc);
+    if (py.PyErr_Occurred() != NULL) fail(lock, loc);
     sct_py_let_go(lock);
     return NULL;
 }
@@ -991,19 +1062,29 @@ int64_t sct_py_len(sct_py o, const sct_loc *loc) {
 
 /* ---- out of Python ---- */
 
-static SCT_NORETURN SCT_COLD void too_large(const sct_loc *loc, const char *type) {
+static SCT_COLD void too_large(sct_py_lock lock, const sct_loc *loc, const char *type) {
+#ifdef SCT_MODULE
+    (void)type;
+    fail(lock, loc); /* it is an OverflowError */
+#else
+    (void)lock;
     py.PyErr_Clear();
     inside--;
     sct_overflow(loc, type);
+#endif
 }
 
 int64_t sct_py_to_int(sct_py o, const sct_loc *loc) {
     const sct_py_lock lock = sct_py_hold(loc);
     PyObject *n = py.PyNumber_Long(ref(o));
-    if (n == NULL) fail(loc);
-    const long long v = py.PyLong_AsLongLong(n);
-    if (v == -1 && py.PyErr_Occurred() != NULL) too_large(loc, "i64");
-    py.Py_DecRef(n);
+    long long v = 0;
+    if (n == NULL) {
+        fail(lock, loc);
+    } else {
+        v = py.PyLong_AsLongLong(n);
+        if (v == -1 && py.PyErr_Occurred() != NULL) too_large(lock, loc, "i64");
+        py.Py_DecRef(n);
+    }
     sct_py_let_go(lock);
     return (int64_t)v;
 }
@@ -1011,10 +1092,14 @@ int64_t sct_py_to_int(sct_py o, const sct_loc *loc) {
 uint64_t sct_py_to_uint(sct_py o, const sct_loc *loc) {
     const sct_py_lock lock = sct_py_hold(loc);
     PyObject *n = py.PyNumber_Long(ref(o));
-    if (n == NULL) fail(loc);
-    const unsigned long long v = py.PyLong_AsUnsignedLongLong(n);
-    if (v == (unsigned long long)-1 && py.PyErr_Occurred() != NULL) too_large(loc, "u64");
-    py.Py_DecRef(n);
+    unsigned long long v = 0;
+    if (n == NULL) {
+        fail(lock, loc);
+    } else {
+        v = py.PyLong_AsUnsignedLongLong(n);
+        if (v == (unsigned long long)-1 && py.PyErr_Occurred() != NULL) too_large(lock, loc, "u64");
+        py.Py_DecRef(n);
+    }
     sct_py_let_go(lock);
     return (uint64_t)v;
 }
@@ -1022,9 +1107,13 @@ uint64_t sct_py_to_uint(sct_py o, const sct_loc *loc) {
 double sct_py_to_float(sct_py o, const sct_loc *loc) {
     const sct_py_lock lock = sct_py_hold(loc);
     PyObject *n = py.PyNumber_Float(ref(o));
-    if (n == NULL) fail(loc);
-    const double v = py.PyFloat_AsDouble(n);
-    py.Py_DecRef(n);
+    double v = 0;
+    if (n == NULL) {
+        fail(lock, loc);
+    } else {
+        v = py.PyFloat_AsDouble(n);
+        py.Py_DecRef(n);
+    }
     sct_py_let_go(lock);
     return v;
 }
@@ -1032,12 +1121,12 @@ double sct_py_to_float(sct_py o, const sct_loc *loc) {
 sct_str sct_py_to_str(sct_py o, const sct_loc *loc) {
     const sct_py_lock lock = sct_py_hold(loc);
     PyObject *t = py.PyObject_Str(ref(o));
-    if (t == NULL) fail(loc);
     ptrdiff_t n = 0;
-    const char *s = py.PyUnicode_AsUTF8AndSize(t, &n);
-    if (s == NULL) fail(loc); /* half of a pair of UTF-16 */
-    const sct_str r = sct_str_repair(s, (int64_t)n);
-    py.Py_DecRef(t);
+    const char *s = t != NULL ? py.PyUnicode_AsUTF8AndSize(t, &n) : NULL;
+    sct_str r = SCT_STR("", 0);
+    if (s == NULL) fail(lock, loc); /* also: half of a pair of UTF-16 */
+    else r = made_str(s, n);
+    if (t != NULL) py.Py_DecRef(t);
     sct_py_let_go(lock);
     return r;
 }
@@ -1046,32 +1135,48 @@ void sct_py_at(const sct_loc *loc) { place = loc; }
 
 void sct_py_format(sct_buf *b, sct_py o, int top) {
     const sct_loc *loc = place;
-    const sct_py_lock lock = sct_py_hold(loc);
-    /* `__str__` may call a function of the program that prints something itself. */
+    const int depth = sct_fmt_depth;
+    /* `__str__` may call a function of the program that prints something itself, and in a module other threads may print. So the
+     * text so far is taken out of the buffer, and that is empty again when we come back. */
     const sct_buf so_far = *b;
     *b = (sct_buf){NULL, 0, 0};
+    const sct_py_lock lock = sct_py_hold(loc);
     PyObject *t = top ? py.PyObject_Str(ref(o)) : py.PyObject_Repr(ref(o));
+    if (t == NULL) fail(lock, loc);
+    const sct_str s = text_of(t);
+    if (t != NULL) py.Py_DecRef(t);
+    sct_py_let_go(lock);
     free(b->data);
     *b = so_far;
-    if (t == NULL) fail(loc);
-    const sct_str s = text_of(t);
+    sct_fmt_depth = depth;
     sct_buf_str(b, s, 1);
     sct_str_drop(s);
-    py.Py_DecRef(t);
-    sct_py_let_go(lock);
     place = loc;
 }
 
 /* ---- into Python ---- */
 
 sct_py sct_py_none(const sct_loc *loc) {
+#ifdef SCT_MODULE
+    if (now->gil) {
+        py.Py_IncRef(none);
+        return sct_py_wrap(none);
+    }
+#endif
     const sct_py_lock lock = sct_py_hold(loc);
     py.Py_IncRef(none);
     return give(none, lock, loc);
 }
 
+/* Numbers and texts are made without running anything of Python: a module that has its lock can keep its own one. */
+#ifdef SCT_MODULE
+#define QUICK(make) if (now->gil) return sct_py_wrap(make);
+#else
+#define QUICK(make)
+#endif
 #define FROM(name, type, make)                             \
     sct_py sct_py_##name(type v, const sct_loc *loc) {     \
+        QUICK(make)                                        \
         const sct_py_lock lock = sct_py_hold(loc);         \
         return give(make, lock, loc);                      \
     }
@@ -1108,6 +1213,7 @@ void sct_py_set_add(sct_py set, sct_py v, const sct_loc *loc) {
 
 /* ---- functions that Python can call ---- */
 
+#ifndef SCT_MODULE
 typedef struct {
     method_def def;
     sct_py_function f;
@@ -1121,10 +1227,10 @@ static PyObject *called_back(PyObject *self, PyObject *args) {
     const callback *c = (const callback *)py.PyCapsule_GetPointer(self, FUNCTION);
     if (c == NULL) return NULL;
     const ptrdiff_t n = py.PyObject_Size(args);
-    if (n != c->count || home != &here) {
+    if (n != c->count || !at_home()) {
         /* An exception, made in Python: the addresses of its kinds are no part of the functions above. */
         char text[400];
-        if (home != &here)
+        if (!at_home())
             snprintf(text, sizeof text, "raise RuntimeError('%s() is a function of Scepter, and only the main thread can call it')", c->name);
         else
             snprintf(text, sizeof text, "raise TypeError('%s() takes %d argument(s), and %d were given')", c->name, (int)c->count, (int)n);
@@ -1158,14 +1264,15 @@ sct_py sct_py_func(sct_py_function f, sct_str name, int64_t count, const sct_loc
     if (capsule != NULL) py.Py_DecRef(capsule);
     return give(r, lock, loc);
 }
+#endif
 
 /* ---- for sct_py_tensor.c ---- */
 
-void *sct_py_helper(const char *name, void *const *args, int n, const sct_loc *loc) {
+void *sct_py_helper(const char *name, void *const *args, int n, sct_py_lock lock, const sct_loc *loc) {
     PyObject *t = (PyObject *)sct_py_new_tuple(args, n);
     PyObject *r = py.PyObject_Call(py.PyDict_GetItemString(bridge, name), t, NULL);
     py.Py_DecRef(t);
-    if (r == NULL) fail(loc);
+    if (r == NULL) fail(lock, loc);
     return r;
 }
 
@@ -1191,13 +1298,22 @@ static void end_keeper(PyObject *capsule) {
     if (k->next != NULL) k->next->before = k->before;
     k->next = waiting;
     waiting = k;
-    if (home == &here) end_waiting();
+#ifdef SCT_MODULE
+    end_now();
+#else
+    if (at_home()) end_waiting();
+#endif
 }
 
 void *sct_py_keeper(void *what, void (*end)(void *what)) {
     keeper *k = (keeper *)sct_xrealloc(NULL, sizeof *k);
-    *k = (keeper){what, end, keepers, NULL};
+    *k = (keeper){NULL, what, end, keepers, NULL};
     if (keepers != NULL) keepers->before = k;
     keepers = k;
     return py.PyCapsule_New(k, KEEPER, end_keeper);
 }
+
+#ifdef SCT_MODULE
+#define SCT_PY_EXPORTS
+#include "sct_py_module.h"
+#endif

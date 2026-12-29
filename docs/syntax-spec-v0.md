@@ -788,6 +788,23 @@ part          = expr | [ expr ] ":" [ expr ] [ ":" [ expr ] ] ;
   `try`.
 - In a `par for` nothing may be done with a `py`, and nothing with one in it may be turned into text (E0415), and `grad` of a function that does is E0420.
 
+### Modules for Python (DQ-77)
+
+How to use them is in docs/python-modules.md. The rules:
+
+```
+item          = { decorator } ( function | struct_def ) | ... ;
+decorator     = "@" NAME [ "(" [ arg { "," arg } ] ")" ] NEWLINE ;
+```
+
+- The only decorator so far is `@export`, without arguments, once, above a function or a struct (also a `model`); anything else is E0310. In a program it has no effect.
+- `scepter build --python-module NAME file.scep` makes a module of what has `@export` in this file; imported files keep theirs for themselves. A file with one
+  needs no `main` (no E0304); `main` itself cannot be exported.
+- Parameters may have the types: integers, floats, `bool`, `str`, `py`, `list`, `dict` and `Option` of such, tensors of f32, f64, i32 and i64, and structs with `@export`. Results: these, `None` and
+  `set`. The same for the fields of such a struct and for its methods without `_` in front. Other types are E0310.
+- Arguments are not converted as by `int(x)`: only what is meant for the type is taken.
+- An error at run time does not end the process: it is an exception (docs/python-modules.md has the table), and so is `std.env.exit`.
+
 ## Known gaps
 
 What v0 deliberately does not have, or does only partly. Each item is either deferred on purpose
@@ -863,6 +880,7 @@ file (after the 20th it stops).
 | E0307 | import cycle | Modules import each other in a circle. |
 | E0308 | name not found in module | `from m import x` or `m.x` where `m` has no `x`. |
 | E0309 | old file extension | The file is called `.sct`. `scepter migrate` renames it to `.scep`. |
+| E0310 | `@export` | A line with `@` that is unknown or in the wrong place, or something for Python with a type that Python cannot get. |
 | E0401 | mismatched types | A value has a different type from the one required. |
 | E0402 | wrong number of arguments | A call has too many or too few arguments. |
 | E0403 | wrong return type | A `return` value does not match the declared return type. |

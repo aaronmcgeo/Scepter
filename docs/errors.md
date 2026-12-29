@@ -182,6 +182,12 @@ The file is called `.sct`. `scepter migrate` renames it to `.scep`.
 
 Run `scepter migrate` in the folder.
 
+### E0310: `@export`
+
+A line with `@` that is unknown or in the wrong place, or something for Python with a type that Python cannot get.
+
+Numbers, `bool`, `str`, tensors, lists, dicts, `Option` and structs that have `@export` themselves can go through. See [python-modules.md](python-modules.md).
+
 ## Types
 
 ### E0401: mismatched types

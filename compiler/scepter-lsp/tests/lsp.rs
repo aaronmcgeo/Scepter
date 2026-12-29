@@ -684,3 +684,16 @@ fn modules_of_python_are_names_like_all_others() {
     let offered = e.at("completion", "a.scep", find(PYTHON, "import |numpy"));
     assert!(offered.to_string().contains("\"pandas\""), "{offered}");
 }
+
+#[test]
+fn decorators_are_offered_and_documentation_goes_above_them() {
+    let text = "## Adds one.\n@export\ndef f(x: i64) -> i64:\n    return x + 1\n\n\n@\n";
+    let mut e = Editor::new("decorators", &[("a.scep", text)]);
+    e.open("a.scep", text);
+    let offered = e.at("completion", "a.scep", (6, 1));
+    assert!(offered.to_string().contains("\"export\""), "{offered}");
+    let good = "## Adds one.\n@export\ndef f(x: i64) -> i64:\n    return x + 1\n";
+    e.change("a.scep", 2, json!([{ "text": good }]));
+    assert!(e.diagnostics("a.scep").is_empty(), "no `main` is needed");
+    assert!(e.hover("a.scep", find(good, "|f(x")).contains("Adds one."));
+}

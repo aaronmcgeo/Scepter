@@ -1,0 +1,74 @@
+# The functions of python_modules.py in Scepter.
+#
+#     scepter build --python-module fastmath bench/phase6/fastmath.scep
+
+import orb
+
+
+@export
+def nothing():
+    pass
+
+
+@export
+def add(a: i64, b: i64) -> i64:
+    return a + b
+
+
+## How many steps each point of the picture needs, up to `limit`.
+@export
+def mandelbrot(width: i64, height: i64, limit: i64) -> list[i64]:
+    out = [0]
+    for i in range(width * height - 1):
+        out.append(0)
+    par for y in range(width * height):
+        out[y] = steps(y % width, y // width, width, height, limit)
+    return out
+
+
+def steps(px: i64, py_: i64, width: i64, height: i64, limit: i64) -> i64:
+    cx = f64(px) / f64(width) * 3.0 - 2.0
+    cy = f64(py_) / f64(height) * 2.0 - 1.0
+    x = 0.0
+    y = 0.0
+    n = 0
+    while n < limit and x * x + y * y <= 4.0:
+        t = x * x - y * y + cx
+        y = 2.0 * x * y + cy
+        x = t
+        n += 1
+    return n
+
+
+## The same with one thread.
+@export
+def mandelbrot_1(width: i64, height: i64, limit: i64) -> list[i64]:
+    out: list[i64] = []
+    for y in range(height):
+        for x in range(width):
+            out.append(steps(x, y, width, height, limit))
+    return out
+
+
+## The distances between all rows, written with loops.
+@export
+def distances(x: list[list[f64]]) -> list[list[f64]]:
+    out: list[list[f64]] = []
+    for a in x:
+        row: list[f64] = []
+        for b in x:
+            d = 0.0
+            for k in range(len(a)):
+                t = a[k] - b[k]
+                d += t * t
+            row.append(sqrt(d))
+        out.append(row)
+    return out
+
+
+## The same with tensors.
+@export
+def distances_of(x: Tensor[f32, N, D]) -> Tensor[f32, N, N]:
+    s = (x * x).sum(1).unsqueeze(1)
+    d = s + s.transpose(0, 1) - (x @ x.transpose(0, 1)) * 2.0
+    return orb.relu(d).sqrt()

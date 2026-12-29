@@ -36,6 +36,8 @@ Known in v0.5.0 (2026-12-27).
 - An exception of Python in a function of the program that Python has called ends the program. It does not go on through Python, where an `attempt` further out could catch it.
 - Only the main thread can call functions of the program: no `ThreadPoolExecutor` with them.
 - Free-threaded Pythons (3.13t) and PyPy are not supported.
+- A module for Python that has an error in a function keeps the memory that the function had at that moment (not that of its arguments).
+- In a module built without `--debug`, a recursion that never ends ends Python too: there the stack is smaller, and nobody counts.
 - Libraries that open windows of their own (`plt.show()`) were not tested on macOS.
 
 ## Windows, macOS and Linux around Scepter

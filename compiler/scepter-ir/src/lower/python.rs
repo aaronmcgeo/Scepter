@@ -6,13 +6,13 @@
 use super::*;
 use scepter_sema::Prim;
 
-const PY: Type = Type::Prim(Prim::Py);
-const STR: Type = Type::Prim(Prim::Str);
+pub(super) const PY: Type = Type::Prim(Prim::Py);
+pub(super) const STR: Type = Type::Prim(Prim::Str);
 const I64: Type = Type::Prim(Prim::I64);
 const U64: Type = Type::Prim(Prim::U64);
 const F64: Type = Type::Prim(Prim::F64);
 const BOOL: Type = Type::Prim(Prim::Bool);
-const NONE: Type = Type::Prim(Prim::None);
+pub(super) const NONE: Type = Type::Prim(Prim::None);
 
 fn operation(op: BinOp) -> &'static str {
     match op {
@@ -151,43 +151,44 @@ impl<'a> FnLower<'a> {
                 });
                 list
             }
-            Type::Set(k) | Type::Dict(k, _) => {
-                let is_dict = matches!(ty, Type::Dict(..));
-                let out = self.py(
-                    if is_dict { "new_dict" } else { "new_set" },
-                    PY,
-                    vec![],
-                    loc,
-                );
-                let keys = self.temp(Type::list((**k).clone()));
-                self.emit(Inst::MapMethod {
-                    dst: keys,
-                    method: if is_dict { "keys" } else { "items" }.to_string(),
-                    map: v,
-                    args: vec![],
+            Type::Set(k) => {
+                let out = self.py("new_set", PY, vec![], loc);
+                let items = self.parts(v, "items", k);
+                self.each(items, k, |f, item| {
+                    let object = f.make_object(item, loc);
+                    f.py("set_add", NONE, vec![out, object], loc);
                 });
-                let value = match &ty {
-                    Type::Dict(_, value) => Some((**value).clone()),
-                    _ => None,
-                };
+                out
+            }
+            Type::Dict(k, value) => {
+                // Both at once, before anything of Python runs.
+                let out = self.py("new_dict", PY, vec![], loc);
+                let keys = self.parts(v, "keys", k);
+                let values = self.parts(v, "values", value);
+                let (value, at) = ((**value).clone(), self.temp(I64));
+                self.emit(Inst::Const {
+                    dst: at,
+                    value: Const::Int(0),
+                });
                 self.each(keys, k, |f, key| {
+                    let dst = f.temp(value);
+                    f.emit(Inst::ListGetUnchecked {
+                        dst,
+                        list: values,
+                        index: at,
+                        buffer: None,
+                    });
+                    let one = f.konst(I64, Const::Int(1));
+                    f.emit(Inst::Binary {
+                        dst: at,
+                        op: BinOp::Add,
+                        lhs: at,
+                        rhs: one,
+                        loc: Span::default(),
+                    });
                     let object = f.make_object(key, loc);
-                    match value.clone() {
-                        Some(ty) => {
-                            let dst = f.temp(ty);
-                            f.emit(Inst::MapGet {
-                                dst,
-                                map: v,
-                                key,
-                                loc,
-                            });
-                            let item = f.make_object(dst, loc);
-                            f.py("set_item", NONE, vec![out, object, item], loc);
-                        }
-                        None => {
-                            f.py("set_add", NONE, vec![out, object], loc);
-                        }
-                    }
+                    let item = f.make_object(dst, loc);
+                    f.py("set_item", NONE, vec![out, object, item], loc);
                 });
                 out
             }
@@ -219,6 +220,10 @@ impl<'a> FnLower<'a> {
                 self.jump_to(end, end);
                 out
             }
+            Type::Struct(name) => {
+                let name = self.text(name);
+                self.py("from_struct", PY, vec![v, name], loc)
+            }
             _ => v, // the checker lets nothing else through
         }
     }
@@ -229,7 +234,10 @@ impl<'a> FnLower<'a> {
     }
 
     /// The object `v` as a value of type `ty`.
-    fn of_object(&mut self, v: LocalId, ty: &Type, loc: Span) -> LocalId {
+    pub(super) fn of_object(&mut self, v: LocalId, ty: &Type, loc: Span) -> LocalId {
+        if let Some(label) = self.label {
+            return self.of_argument(v, ty, label, loc);
+        }
         match ty {
             Type::Prim(p) => match p {
                 Prim::Py => v,
@@ -252,6 +260,13 @@ impl<'a> FnLower<'a> {
                     dst
                 }
             },
+            _ => self.items_of(v, ty, loc),
+        }
+    }
+
+    /// A list, a dict or an option, part by part.
+    fn items_of(&mut self, v: LocalId, ty: &Type, loc: Span) -> LocalId {
+        match ty {
             Type::List(e) => {
                 let list = self.temp(ty.clone());
                 self.emit(Inst::NewList {
@@ -300,6 +315,48 @@ impl<'a> FnLower<'a> {
         }
     }
 
+    /// The same for an argument of an exported function: only what is meant for it. `int("3")` is fine where somebody writes it,
+    /// and "3" for a number is a mistake.
+    fn of_argument(&mut self, v: LocalId, ty: &Type, label: LocalId, loc: Span) -> LocalId {
+        match ty {
+            Type::Prim(p) => {
+                let (op, wide) = match p {
+                    Prim::Py => return v,
+                    Prim::Bool => return self.py("arg_bool", BOOL, vec![v, label], loc),
+                    Prim::Str => return self.py("arg_str", STR, vec![v, label], loc),
+                    p if p.is_float() => ("arg_float", F64),
+                    Prim::U8 | Prim::U16 | Prim::U32 | Prim::U64 => ("arg_uint", U64),
+                    _ => ("arg_int", I64),
+                };
+                let mut args = vec![v, label];
+                if !p.is_float() {
+                    let bits = match p {
+                        Prim::I8 | Prim::U8 => 8,
+                        Prim::I16 | Prim::U16 => 16,
+                        Prim::I32 | Prim::U32 => 32,
+                        _ => 64,
+                    };
+                    args.push(self.konst(I64, Const::Int(bits)));
+                }
+                let v = self.py(op, wide, args, loc);
+                self.widened(v, ty.clone(), loc)
+            }
+            Type::Tensor { .. } => self.py("arg_tensor", ty.clone(), vec![v, label], loc),
+            Type::Struct(name) => {
+                let name = self.text(name);
+                self.py("arg_struct", ty.clone(), vec![v, label, name], loc)
+            }
+            Type::List(_) | Type::Dict(..) => {
+                // A text would go through a loop too, letter by letter.
+                let what = self.text(&ty.to_string());
+                let v = self.py("arg_items", PY, vec![v, label, what], loc);
+                self.items_of(v, ty, loc)
+            }
+            Type::Option(_) => self.items_of(v, ty, loc),
+            _ => self.temp(ty.clone()),
+        }
+    }
+
     fn widened(&mut self, v: LocalId, to: Type, loc: Span) -> LocalId {
         if self.local_ty(v) == to {
             return v;
@@ -330,9 +387,25 @@ impl<'a> FnLower<'a> {
         dst
     }
 
-    /// Run `body` for every item of a list.
+    /// The keys, the values or the items of a dict or a set, as a list.
+    fn parts(&mut self, map: LocalId, method: &str, of: &Type) -> LocalId {
+        let dst = self.temp(Type::list(of.clone()));
+        self.emit(Inst::MapMethod {
+            dst,
+            method: method.to_string(),
+            map,
+            args: vec![],
+        });
+        dst
+    }
+
+    /// Run `body` for every item of a list: of a copy, because Python can change the list meanwhile. (Vizier takes the copy out where that
+    /// cannot be.)
     fn each(&mut self, list: LocalId, elem: &Type, body: impl FnOnce(&mut Self, LocalId)) {
         let no_loc = Span::default();
+        let copy = self.temp(self.local_ty(list));
+        self.emit(Inst::ListCopy { dst: copy, list });
+        let list = copy;
         self.py("hold", NONE, vec![], no_loc);
         let n = self.temp(I64);
         self.emit(Inst::Builtin {
@@ -606,6 +679,17 @@ impl<'a> FnLower<'a> {
             _ => None,
         };
         let loc = self.sh.items.iter().find_map(of_name).unwrap_or_default();
+        if self.sh.is_module {
+            let func = self.sh.func_ids.get(name).copied().unwrap_or(0);
+            let names: Vec<String> = (1..=sig.params.len()).map(|i| i.to_string()).collect();
+            let (f, args) =
+                super::exports::wrapper(self.sh, name, func, &names, &sig.params, &sig.ret, loc);
+            let mut extra = self.sh.extra.borrow_mut();
+            let id = (self.sh.func_ids.len() + extra.len()) as FuncId;
+            extra.push(f.into_func(&key, vec![args], PY, loc));
+            self.sh.callbacks.borrow_mut().insert(key, id);
+            return id;
+        }
         let mut f = FnLower::new(self.sh);
         let tuple = f.temp(PY);
         let args = sig

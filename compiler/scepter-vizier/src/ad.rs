@@ -1316,6 +1316,7 @@ fn helper(name: String, params: LocalId, ret: Type, span: Span) -> Func {
         blocks: vec![],
         span,
         par_body: false,
+        guarded: false,
         fast_loops: vec![],
         grad_of: None,
     }

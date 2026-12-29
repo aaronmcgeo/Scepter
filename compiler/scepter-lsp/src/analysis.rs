@@ -520,9 +520,7 @@ impl Analysis {
             let all = (1..=source.line_count()).map(line);
             lines.extend(all.take_while(|l| l.starts_with('#')));
         } else {
-            let above = (1..def.span.line).rev().map(line);
-            lines.extend(above.take_while(|l| l.starts_with("##")));
-            lines.reverse();
+            return source.doc_above(def.span.line);
         }
         let text = |l: &String| l.trim_start_matches('#').trim().to_string();
         lines.iter().map(text).collect::<Vec<_>>().join("\n")

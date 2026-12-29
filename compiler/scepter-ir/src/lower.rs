@@ -29,14 +29,22 @@ use crate::sir::{
     Program, StructDef as SirStruct, Term,
 };
 
+mod exports;
 mod models;
 mod python;
 mod tensors;
 
 /// Lower a checked module to SIR.
 pub fn lower(module: &Module, checked: &Checked) -> Program {
-    Lowering::new(module, checked).run()
+    Lowering::new(module, checked).run(None)
 }
+
+/// The same for a module for Python: what has `@export`, and no `main`.
+pub fn lower_module(module: &Module, checked: &Checked, docs: Docs) -> Program {
+    Lowering::new(module, checked).run(Some(docs))
+}
+
+pub use exports::Docs;
 
 /// Everything the function lowerings share (read-only).
 struct Shared<'a> {
@@ -52,6 +60,8 @@ struct Shared<'a> {
     /// The functions that Python can call (`python.rs`).
     callbacks: std::cell::RefCell<HashMap<String, FuncId>>,
     items: &'a [Item],
+    /// Built for Python: nothing may end the process.
+    is_module: bool,
 }
 
 struct Lowering<'a> {
@@ -110,11 +120,13 @@ impl<'a> Lowering<'a> {
                 walks: std::cell::RefCell::default(),
                 callbacks: std::cell::RefCell::default(),
                 items: &module.items,
+                is_module: false,
             },
         }
     }
 
-    fn run(self) -> Program {
+    fn run(mut self, docs: Option<Docs>) -> Program {
+        self.shared.is_module = docs.is_some();
         let checked = self.shared.checked;
         let structs = checked
             .structs
@@ -213,6 +225,7 @@ impl<'a> Lowering<'a> {
                 _ => {}
             }
         }
+        let exports = docs.map(|docs| exports::exports(&self.shared, &self.module.items, docs));
         let mut funcs: Vec<Func> = funcs.into_iter().flatten().collect();
         funcs.append(&mut self.shared.extra.borrow_mut());
 
@@ -233,6 +246,7 @@ impl<'a> Lowering<'a> {
             funcs,
             init,
             main,
+            exports,
             kernels: vec![],
             counted: Vec::new(),
             profile: Vec::new(),
@@ -287,6 +301,8 @@ struct FnLower<'a> {
     /// there becomes a parameter of the body (a capture), recorded as (outer local, parameter).
     outer: Option<(Scopes, Vec<Type>)>,
     captures: Vec<(LocalId, LocalId)>,
+    /// The name of the argument of an exported function that is being converted.
+    label: Option<LocalId>,
 }
 
 impl<'a> FnLower<'a> {
@@ -300,6 +316,7 @@ impl<'a> FnLower<'a> {
             loops: Vec::new(),
             outer: None,
             captures: Vec::new(),
+            label: None,
         }
     }
 
@@ -376,6 +393,7 @@ impl<'a> FnLower<'a> {
             ret,
             locals: self.locals,
             par_body: self.outer.is_some(),
+            guarded: false,
             fast_loops: Vec::new(),
             grad_of: None,
             blocks: self

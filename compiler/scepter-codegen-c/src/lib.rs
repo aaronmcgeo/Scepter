@@ -86,6 +86,10 @@ pub const PYTHON_FILES: &[(&str, &str)] = &[
         "sct_py_tensor.c",
         include_str!("../../../runtime/python/sct_py_tensor.c"),
     ),
+    (
+        "sct_py_module.h",
+        include_str!("../../../runtime/python/sct_py_module.h"),
+    ),
 ];
 
 /// The Vulkan back end, linked into programs that ask for a device (`runtime/gpu/`).

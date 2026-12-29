@@ -7,6 +7,7 @@
 - A message when the compiler and the extension do not have the same version, with a button that corrects it, and once a day when there is a new release
   (`scepter.checkForUpdates`).
 - **Help that fits** for what people write who come from Python, C or JavaScript, and the code of every error is a link to its explanation.
+- Libraries of Python (`from python import numpy as np`) and `@export` have their colours, and the names of common libraries are offered.
 - `.sct` files are not Scepter files any more. `scepter migrate` renames them.
 
 ## 0.5.0

@@ -108,6 +108,8 @@ options:
   --portable         for other computers too: kernels for several processors, chosen when the program starts
   --cc <compiler>    the C compiler (default: SCEPTER_CC, clang, gcc, zig cc)
   -o <file>          where `build` writes the executable
+  --python-module <name>  `build`: a module for Python of what has `@export` (docs/python-modules.md);
+                     optimized, or with checks after --debug
   --keep-c           `build`: also write the generated C next to the executable
   --debug-lines      put #line directives in the C, so errors point into the .scep file
   --no-rc-opt        reference counting without the Atom Economy optimizations (for comparison)
@@ -142,6 +144,9 @@ struct Options {
     evolve: Option<String>,
     seconds: Option<String>,
     keep_c: bool,
+    /// `build --python-module NAME`, and with checks instead of speed.
+    python_module: Option<String>,
+    debug: bool,
     debug_lines: bool,
     no_rc_opt: bool,
     no_fuse: bool,
@@ -187,6 +192,7 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
             "--dump-types" => opts.dump_types = true,
             "--dump-sir" => opts.dump_sir = true,
             "--release" => opts.release = true,
+            "--debug" => opts.debug = true,
             "--unchecked" => opts.unchecked = true,
             "--portable" => opts.portable = true,
             "--profile" => opts.profile = true,
@@ -208,7 +214,8 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
                 }
                 opts.backend = Some(value.clone());
             }
-            "--cc" | "-o" | "--profile-file" | "--evolve" | "--seconds" | "--archive" => {
+            "--cc" | "-o" | "--profile-file" | "--evolve" | "--seconds" | "--archive"
+            | "--python-module" => {
                 i += 1;
                 let value = args
                     .get(i)
@@ -216,6 +223,7 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
                 match arg {
                     "-o" => opts.output = Some(value.clone()),
                     "--cc" => opts.cc = Some(value.clone()),
+                    "--python-module" => opts.python_module = Some(value.clone()),
                     "--evolve" => opts.evolve = Some(value.clone()),
                     "--seconds" => opts.seconds = Some(value.clone()),
                     "--archive" => opts.archive = Some(value.clone()),
@@ -227,6 +235,30 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
             _ => positional.push(args[i].clone()),
         }
         i += 1;
+    }
+    if let Some(name) = &opts.python_module {
+        let letter = |c: char| c.is_ascii_alphanumeric() || c == '_';
+        if !name.chars().all(letter) || name.starts_with(|c: char| c.is_ascii_digit()) {
+            return Err(format!(
+                "`{name}` cannot be the name of a module: use letters, digits and `_`"
+            ));
+        }
+        // With `check` too: for `--dump-sir`.
+        if positional
+            .first()
+            .is_none_or(|c| c != "build" && c != "check")
+        {
+            return Err("`--python-module` belongs to `build`".to_string());
+        }
+        if opts.profile || opts.use_profile {
+            return Err(
+                "`--profile` and `--use-profile` are for programs, not for modules".to_string(),
+            );
+        }
+        // A module is there for its speed.
+        opts.release = !opts.debug;
+    } else if opts.debug {
+        return Err("`--debug` belongs to `build --python-module`; programs are built like that without `--release`".to_string());
     }
     if opts.dry_run && positional.first().is_none_or(|c| c != "migrate") {
         return Err("`--dry-run` belongs to `migrate`".to_string());
@@ -509,7 +541,25 @@ fn run(opts: &Options) -> u8 {
         return EXIT_OK;
     }
 
-    let mut program = scepter_ir::lower(&module, &checked);
+    if opts.python_module.is_none() && !checked.has_main && opts.command != "check" {
+        eprintln!(
+            "error: {} has no `main`: with `@export` it is a module for Python\n  = help: `scepter build --python-module NAME \"{}\"` builds it",
+            opts.file, opts.file
+        );
+        return EXIT_COMPILE_ERROR;
+    }
+    let doc = |span: scepter_syntax::source::Span| smap.for_span(span).doc_above(span.line);
+    let mut program = match &opts.python_module {
+        None => scepter_ir::lower(&module, &checked),
+        Some(_) => scepter_ir::lower_module(&module, &checked, &doc),
+    };
+    if program.exports.as_ref().is_some_and(Vec::is_empty) {
+        eprintln!(
+            "error: nothing in {} is for Python\n  = help: write `@export` above a function or a struct (docs/python-modules.md)",
+            opts.file
+        );
+        return EXIT_COMPILE_ERROR;
+    }
     let profile_file = opts.profile_file.clone().unwrap_or_else(|| {
         let name = std::path::Path::new(&opts.file);
         name.with_extension("profile").display().to_string()
@@ -570,6 +620,7 @@ fn run(opts: &Options) -> u8 {
         debug_lines: opts.debug_lines,
         version: VERSION.to_string(),
         profile: counting.clone(),
+        module: python_module(opts, &smap),
     };
     let c_source = generate(&program, &smap, &c_options);
     if opts.command == "emit-c" {
@@ -602,6 +653,7 @@ fn run(opts: &Options) -> u8 {
         unchecked: opts.unchecked,
         // The variable is for tests, which then need no option of their own.
         portable: opts.portable || std::env::var("SCEPTER_PORTABLE").is_ok_and(|v| v == "1"),
+        module: opts.python_module.is_some(),
     };
     // LLVM is the default where it is fast: the C compiler is clang (it compiles the IR) and lld is
     // there for link-time optimization (without LTO the C helpers stay calls, slower than C).
@@ -766,12 +818,34 @@ fn llvm_output(
         triple: triple.filter(|t| !t.is_empty()),
         fn_attrs,
         profile,
+        module: python_module(opts, smap),
     };
     scepter_codegen_llvm::generate(program, smap, &lo)
 }
 
+/// The name of a module for Python, and the comment at the top of its file.
+fn python_module(opts: &Options, smap: &SourceMap) -> Option<(String, String)> {
+    let name = opts.python_module.clone()?;
+    let main = smap.main();
+    let line = |n: usize| main.line_text(n).trim().to_string();
+    let top: Vec<String> = (1..=main.line_count())
+        .map(line)
+        .take_while(|l| l.starts_with('#'))
+        .map(|l| l.trim_start_matches('#').trim().to_string())
+        .collect();
+    Some((name, top.join("\n")))
+}
+
 fn finish_build(opts: &Options, built: &build::Built, c_source: &str) -> Result<u8, String> {
+    let file = opts.python_module.as_ref().map(|name| {
+        // The name with `abi3` works in every version of Python; Windows has no such mark.
+        format!("{name}{}", if cfg!(windows) { ".pyd" } else { ".abi3.so" })
+    });
     let out: PathBuf = match &opts.output {
+        Some(o) if file.is_some() && std::path::Path::new(o).is_dir() => {
+            std::path::Path::new(o).join(file.unwrap_or_default())
+        }
+        None if file.is_some() => PathBuf::from(file.unwrap_or_default()),
         Some(o) => PathBuf::from(o),
         None => {
             let stem = std::path::Path::new(&opts.file)

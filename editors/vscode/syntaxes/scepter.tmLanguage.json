@@ -6,6 +6,7 @@
   "patterns": [
     { "include": "#comments" },
     { "include": "#import" },
+    { "include": "#decorator" },
     { "include": "#function" },
     { "include": "#type-definition" },
     { "include": "#expression" }
@@ -105,8 +106,22 @@
         }
       ]
     },
+    "decorator": {
+      "match": "^\\s*(@)\\s*([A-Za-z_]\\w*)",
+      "captures": {
+        "1": { "name": "punctuation.definition.decorator.scepter" },
+        "2": { "name": "entity.name.function.decorator.scepter" }
+      }
+    },
     "import": {
       "patterns": [
+        {
+          "match": "\\b(as)\\s+([A-Za-z_]\\w*)",
+          "captures": {
+            "1": { "name": "keyword.control.import.scepter" },
+            "2": { "name": "entity.name.namespace.scepter" }
+          }
+        },
         {
           "match": "^\\s*(from)\\s+([A-Za-z_][\\w.]*)(?:\\s+(import)\\b)?",
           "captures": {
@@ -229,7 +244,7 @@
       "patterns": [
         {
           "name": "support.type.primitive.scepter",
-          "match": "(?<!\\.)\\b(?:i8|i16|i32|i64|u8|u16|u32|u64|f32|f64|bool|str|int|float)\\b"
+          "match": "(?<!\\.)\\b(?:i8|i16|i32|i64|u8|u16|u32|u64|f32|f64|bool|str|int|float|py)\\b"
         },
         {
           "name": "support.type.builtin.scepter",

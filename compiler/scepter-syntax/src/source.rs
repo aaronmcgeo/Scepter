@@ -36,6 +36,17 @@ pub struct Source {
 }
 
 impl Source {
+    /// The `##` lines directly above a line, and above the decorators that stand there: the documentation of what is defined in it.
+    pub fn doc_above(&self, line: usize) -> String {
+        let text = |n: usize| self.line_text(n).trim().to_string();
+        let mut above = (1..line).rev().map(text).peekable();
+        while above.next_if(|l| l.starts_with('@')).is_some() {}
+        let mut lines: Vec<String> = above.take_while(|l| l.starts_with("##")).collect();
+        lines.reverse();
+        let text = |l: &String| l.trim_start_matches('#').trim().to_string();
+        lines.iter().map(text).collect::<Vec<_>>().join("\n")
+    }
+
     pub fn new(name: &str, text: &str) -> Source {
         let chars: Vec<char> = text.chars().collect();
         let mut line_starts = vec![0];

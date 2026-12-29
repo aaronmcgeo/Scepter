@@ -30,6 +30,8 @@ pub struct Options {
     pub fn_attrs: Option<String>,
     /// Count how often every block runs (`--profile`).
     pub profile: Option<Counting>,
+    /// A module for Python: its name, and what is written about it.
+    pub module: Option<(String, String)>,
 }
 
 pub struct Output {
@@ -44,6 +46,7 @@ pub fn generate(program: &Program, source: &SourceMap, opts: &Options) -> Output
         debug_lines: false,
         version: opts.version.clone(),
         profile: None, // the counters are in the IR
+        module: opts.module.clone(),
     };
     let mut e = Emitter {
         p: program,
@@ -66,7 +69,9 @@ pub fn generate(program: &Program, source: &SourceMap, opts: &Options) -> Output
         e.func(f);
         funcs.push_str(&std::mem::take(&mut e.body));
     }
-    e.main();
+    if program.exports.is_none() {
+        e.main();
+    }
     let main = std::mem::take(&mut e.body);
     e.profile_summary();
     e.assert_basics();
@@ -1340,7 +1345,12 @@ impl<'a> Emitter<'a> {
     /// A call of an outlined `par for` body: `sct_par_for(trampoline, env, lo, hi)`, where env
     /// holds a pointer to the slot of each captured local (`%parenv`, made in the entry block).
     fn par_call(&mut self, f: &Func, callee: &Func, args: &[LocalId]) {
-        self.declare("declare void @sct_par_for(ptr, ptr, i64, i64)");
+        let run = if callee.guarded {
+            "sct_py_run"
+        } else {
+            "sct_par_for"
+        };
+        self.declare(format!("declare void @{run}(ptr, ptr, i64, i64)"));
         for (k, a) in args[2..].iter().enumerate() {
             let at = self.t();
             self.line(format!(
@@ -1366,7 +1376,7 @@ impl<'a> Emitter<'a> {
         }
         let name = Helpers::func_name(callee);
         self.line(format!(
-            "call void @sct_par_for(ptr @sct_pt_{name}, ptr %parenv, i64 {}, i64 {})",
+            "call void @{run}(ptr @sct_pt_{name}, ptr %parenv, i64 {}, i64 {})",
             bounds[0], bounds[1]
         ));
     }

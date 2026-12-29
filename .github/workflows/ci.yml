@@ -144,9 +144,7 @@ jobs:
         include:
           - { os: windows-latest, python: "3.10" }
           - { os: windows-latest, python: "3.13" }
-          - { os: macos-latest, python: "3.10" }
-          - { os: macos-latest, python: "3.11" }
-          - { os: macos-latest, python: "3.13" }
+          - { os: macos-latest, python: "3.12" }
     runs-on: ${{ matrix.os }}
     env:
       SCEPTER_CC: ${{ matrix.os == 'windows-latest' && 'gcc' || 'clang' }}

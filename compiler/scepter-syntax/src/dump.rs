@@ -5,8 +5,8 @@
 //! which checks the lexer and the parser against the reference without a hand-written oracle.
 
 use crate::ast::{
-    Arg, Case, ConstDef, EnumDef, Expr, ExprKind, Field, FuncDef, Item, Module, Param, Pattern,
-    PatternKind, Stmt, StmtKind, StructDef, TypeArg, TypeRef, Variant,
+    Arg, Case, ConstDef, Decorator, EnumDef, Expr, ExprKind, Field, FuncDef, Item, Module, Param,
+    Pattern, PatternKind, Stmt, StmtKind, StructDef, TypeArg, TypeRef, Variant,
 };
 use crate::pyrepr::{repr_float, repr_str};
 use crate::tokens::Token;
@@ -229,15 +229,25 @@ fn type_v(t: &TypeRef) -> V {
 }
 
 fn func_v(f: &FuncDef) -> V {
-    V::Node(
-        "FuncDef",
-        vec![
-            ("name", s(&f.name)),
-            ("params", list(&f.params, param_v)),
-            ("ret", opt(&f.ret, type_v)),
-            ("body", list(&f.body, stmt_v)),
-        ],
-    )
+    let mut parts = vec![
+        ("name", s(&f.name)),
+        ("params", list(&f.params, param_v)),
+        ("ret", opt(&f.ret, type_v)),
+        ("body", list(&f.body, stmt_v)),
+    ];
+    parts.extend(decorators_v(&f.decorators));
+    V::Node("FuncDef", parts)
+}
+
+/// Only if there are any: the prototype does not know them.
+fn decorators_v(all: &[Decorator]) -> Option<(&'static str, V)> {
+    let one = |d: &Decorator| {
+        V::Node(
+            "Decorator",
+            vec![("name", s(&d.name)), ("args", list(&d.args, arg_v))],
+        )
+    };
+    (!all.is_empty()).then(|| ("decorators", list(all, one)))
 }
 
 fn param_v(p: &Param) -> V {
@@ -248,15 +258,14 @@ fn param_v(p: &Param) -> V {
 }
 
 fn struct_v(st: &StructDef) -> V {
-    V::Node(
-        "StructDef",
-        vec![
-            ("name", s(&st.name)),
-            ("fields", list(&st.fields, field_v)),
-            ("methods", list(&st.methods, func_v)),
-            ("is_model", boolean(st.is_model)),
-        ],
-    )
+    let mut parts = vec![
+        ("name", s(&st.name)),
+        ("fields", list(&st.fields, field_v)),
+        ("methods", list(&st.methods, func_v)),
+        ("is_model", boolean(st.is_model)),
+    ];
+    parts.extend(decorators_v(&st.decorators));
+    V::Node("StructDef", parts)
 }
 
 fn field_v(f: &Field) -> V {

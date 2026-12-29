@@ -563,3 +563,34 @@ fn slices_and_several_indexes() {
         "(Index (Name a) (Tuple [(IntLit 0) (Slice [(IntLit 1) _ _])]))"
     );
 }
+
+// ---- decorators (DQ-77) ----
+
+#[test]
+fn decorators_belong_to_the_definition_below() {
+    let m = module(
+        "@export\ndef f():\n    pass\n\n\n@export\n@other(1, x=2)\nstruct P:\n    x: i64\n\n\ndef g():\n    pass\n",
+    );
+    let Item::Func(f) = &m.items[0] else {
+        panic!("a function")
+    };
+    assert!(f.is_exported() && f.decorators.len() == 1);
+    assert!(sexp_item(&m.items[0]).contains("(Decorator export [])"));
+    let Item::Struct(p) = &m.items[1] else {
+        panic!("a struct")
+    };
+    assert_eq!(p.decorators[1].name, "other");
+    assert_eq!(p.decorators[1].args[1].name.as_deref(), Some("x"));
+    let Item::Func(g) = &m.items[2] else {
+        panic!("a function")
+    };
+    assert!(!g.is_exported());
+}
+
+#[test]
+fn decorators_that_are_not_complete() {
+    assert_eq!(codes("@export\nX: i64 = 1\n"), ["E0201"]);
+    assert_eq!(codes("@\ndef f():\n    pass\n")[0], "E0201");
+    assert_eq!(codes("@export def f():\n    pass\n")[0], "E0201");
+    assert_eq!(codes("@export\n"), ["E0201"]);
+}

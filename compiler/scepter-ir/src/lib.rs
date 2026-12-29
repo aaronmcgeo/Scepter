@@ -11,6 +11,6 @@ pub mod sir;
 pub mod validate;
 
 pub use heap::{erase, needs_rc, same_type};
-pub use lower::lower;
+pub use lower::{Docs, lower, lower_module};
 pub use sir::*;
 pub use validate::validate;
