@@ -1,0 +1,117 @@
+# Shows: functions that return all kinds of values stop when Python raises something, also in the middle of tensors and lists.
+# needs: numpy
+
+import orb
+from python import builtins, numpy as np
+
+
+struct Point:
+    x: f64
+    names: list[str]
+
+
+enum Shape:
+    Dot
+    Many(list[Shape])
+
+
+def tensor(bad: bool) -> Tensor[f32, ?]:
+    y = orb.ones(3)
+    x: Tensor[f32, ?] = orb.from_numpy(np.array(["a"]) if bad else np.array([1.0, 2.0]))
+    return x + 1.0 + y[0].item()
+
+
+def point(bad: bool) -> Point:
+    names = ["a", str(1)]
+    return Point(float(builtins.str("x" if bad else "1.5")), names)
+
+
+def shape(bad: bool) -> Shape:
+    return Shape.Many([Shape.Dot, Shape.Many([]) if fine(bad) else Shape.Dot])
+
+
+def fine(bad: bool) -> bool:
+    return bool(builtins.eval("1 / 0" if bad else "[1]"))
+
+
+def table(bad: bool) -> dict[str, Option[i64]]:
+    d: dict[str, Option[i64]] = dict()
+    d["a"] = Option[i64](builtins.None_ if bad else builtins.max([1, 5]))
+    return d
+
+
+def text(bad: bool) -> str:
+    return "text " + str(builtins.chr(-1 if bad else 65))
+
+
+def nothing(bad: bool):
+    if fine(bad):
+        print("nothing")
+
+
+def small(bad: bool) -> Result[u8, str]:
+    return Ok(u8(builtins.int("?" if bad else "200")))
+
+
+def all(bad: bool, i: i64) -> str:
+    match i:
+        case 0:
+            return str(tensor(bad))
+        case 1:
+            return str(point(bad))
+        case 2:
+            return str(shape(bad))
+        case 3:
+            return str(table(bad))
+        case 4:
+            return text(bad)
+        case 5:
+            nothing(bad)
+            return "after it"
+        case _:
+            return str(small(bad))
+
+
+for i in range(7):
+    for bad in [False, True]:
+        try:
+            print(i, all(bad, i))
+        except PyError as e:
+            print(i, e.kind)
+
+
+for n in range(3000):
+    for i in range(7):
+        try:
+            all(n % 2 == 0, i) if i != 5 else ""
+        except PyError:
+            pass
+
+
+xs = list[i64](builtins.range(5))
+try:
+    for x in xs:
+        for y in builtins.iter(builtins.range(3)):
+            z = int(y)
+            if z == 1 and x == 2:
+                print(builtins.int("in two loops"))
+except PyError as e:
+    print(e.message)
+
+
+# expect: 0 Tensor([3.0, 4.0], f32)
+# expect: 0 TypeError
+# expect: 1 Point(x=1.5, names=["a", "1"])
+# expect: 1 ValueError
+# expect: 2 Shape.Many([Shape.Dot, Shape.Many([])])
+# expect: 2 ZeroDivisionError
+# expect: 3 {"a": Some(5)}
+# expect: 3 AttributeError
+# expect: 4 text A
+# expect: 4 ValueError
+# expect: nothing
+# expect: 5 after it
+# expect: 5 ZeroDivisionError
+# expect: 6 Ok(200)
+# expect: 6 ValueError
+# expect: invalid literal for int() with base 10: 'in two loops'

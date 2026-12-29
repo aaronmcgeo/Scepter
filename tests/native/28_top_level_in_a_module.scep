@@ -1,0 +1,6 @@
+# Shows: importing a module does not run anything, so it cannot have statements at the top level.
+
+import top.loud
+
+top.loud.f()
+# expect error[E0208]

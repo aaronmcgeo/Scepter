@@ -1,0 +1,15 @@
+# Shows: `attempt` does not stop Ctrl+C either.
+
+from python import builtins
+from std.python import attempt
+
+match attempt(builtins.exec, "raise KeyboardInterrupt('stop')"):
+    case Ok(_):
+        print("wrong")
+    case Err(e):
+        print("wrong", e.kind)
+
+
+print("wrong")
+# expect runtime error[E0514]
+# expect stderr: KeyboardInterrupt

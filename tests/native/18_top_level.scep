@@ -1,0 +1,78 @@
+# Shows: a program without `main` (DQ-75): statements at the top level run in order, and functions read its variables.
+
+from std.string import join
+
+
+struct Point:
+    x: i64
+    y: i64 = 7
+
+
+LIMIT: i64 = 2 + 1
+
+
+def shout(s: str) -> str:
+    return s + end
+
+
+def report() -> str:
+    return name + " " + str(count) + " " + str(numbers) + " " + str(point.y) + " " + str(LIMIT)
+
+
+def own() -> i64:
+    # A name that the function assigns is its own.
+    count = 100
+    count += 1
+    return count
+
+
+name = "first"
+end = "!"
+count = 0
+numbers = [1, 2]
+point = Point(1)
+print(report())
+for i in range(LIMIT):
+    count += i
+    numbers.append(i)
+    if i == 1:
+        name = "in a loop"
+
+
+name += " and after"
+point.y = 8
+point = Point(2, point.y + 1)
+print(shout(report()), own())
+names: list[str] = []
+while len(names) < 3:
+    names.append(str(len(names)))
+
+
+print(join(names, "-"), count)
+total: f64 = 0.5
+total *= 3.0
+print(total)
+if total > 1.0:
+    hidden = "only here"
+    print(hidden)
+
+
+match numbers.pop():
+    case 2:
+        print("two")
+    case _:
+        print("something else")
+
+
+def later() -> str:
+    return join(names, "+")
+
+
+print(later())
+# expect: first 0 [1, 2] 7 3
+# expect: in a loop and after 3 [1, 2, 0, 1, 2] 9 3! 101
+# expect: 0-1-2 3
+# expect: 1.5
+# expect: only here
+# expect: two
+# expect: 0+1+2

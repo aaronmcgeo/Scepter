@@ -1,0 +1,174 @@
+# Tests that fail on purpose, for tools/property_test.py: how small does the case become?
+
+from std.string import strip
+from std.testing import integer, more
+
+
+struct Account:
+    name: str
+    cents: i64
+
+
+enum Shape:
+    Dot
+    Circle(f64)
+    Many(list[Shape])
+
+
+## Never more than 20 characters for a name.
+@generator
+def account() -> Account:
+    name = ""
+    while len(name) < 20 and more(len(name)):
+        name += "x"
+    return Account(name, integer(10, 5000))
+
+
+@property_test
+def small_numbers(x: i64) -> bool:
+    return x < 1000
+
+
+@property_test
+def negative_numbers(x: i32) -> bool:
+    return x > -57
+
+
+@property_test
+def short_lists(xs: list[i64]) -> bool:
+    return len(xs) < 4
+
+
+@property_test
+def no_index_out_of_range(xs: list[u8], i: u8) -> bool:
+    if len(xs) == 0:
+        return True
+    return xs[i64(i)] >= 0
+
+
+@property_test
+def sums(xs: list[i64]) -> bool:
+    t = 0
+    for x in xs:
+        if x > 1000 or x < -1000:
+            return True
+        t += x
+    return t < 100
+
+
+@property_test
+def texts(s: str) -> bool:
+    return len(s) < 3
+
+
+@property_test
+def equal_ones(xs: list[i32]) -> bool:
+    for i in range(len(xs)):
+        for k in range(i):
+            if xs[i] == xs[k] and xs[i] > 5:
+                return False
+    return True
+
+
+@property_test
+def rich(a: Account) -> bool:
+    return a.cents < 777
+
+
+def depth(s: Shape) -> i64:
+    most = 0
+    match s:
+        case Many(all):
+            for x in all:
+                d = depth(x)
+                if d > most:
+                    most = d
+            return most + 1
+        case _:
+            return 1
+
+
+@property_test(cases=1000)
+def flat(s: Shape) -> bool:
+    return depth(s) < 3
+
+
+@property_test
+def tensors(x: Tensor[f32, N, 2], y: Tensor[f32, N]) -> bool:
+    return x.sum().item() < 50.0
+
+
+@property_test
+def tables(d: dict[str, Option[i64]]) -> bool:
+    for k in d:
+        match d[k]:
+            case Some(v):
+                if v == -1:
+                    return False
+            case Nothing:
+                pass
+    return True
+
+
+@property_test
+def printing(x: i64) -> bool:
+    print("x is", x)
+    return x != 3
+
+
+@property_test(cases=5, seed=3)
+def fine(x: f64, y: f32) -> bool:
+    return x == x and y == y
+
+
+## The variant that ends is not the first one.
+enum Expr:
+    Neg(Expr)
+    Sum(Expr, Expr)
+    Num(i64)
+
+
+def height(e: Expr) -> i64:
+    match e:
+        case Neg(x):
+            return height(x) + 1
+        case Sum(x, y):
+            return max(height(x), height(y)) + 1
+        case Num(_):
+            return 1
+
+
+@property_test(cases=500)
+def trees(e: Expr) -> bool:
+    return height(e) < 3
+
+
+@property_test
+def blanks(s: str) -> bool:
+    return s == strip(s)
+
+
+@property_test
+def long_lists(xs: list[bool]) -> bool:
+    return len(xs) < 70
+
+
+struct Door:
+    n: i64
+
+    def __enter__(self):
+        pass
+
+    def __exit__(self):
+        print([1][self.n])
+
+
+@property_test
+def first_error(n: i64) -> bool:
+    with Door(3):
+        return 10 // (n - n) == 3
+
+
+@property_test
+def second_one(xs: list[Account], ys: list[Account]) -> bool:
+    return len(ys) < 2 or ys[1].cents < 100

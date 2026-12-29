@@ -1,0 +1,18 @@
+# Shows: files are read and written by one thread.
+
+from std import fs
+
+
+def lines(file: fs.File) -> list[str]:
+    out = ["", "", ""]
+    par for i in range(3):
+        match file.read_line():
+            case Some(line):
+                out[i] = line
+            case Nothing:
+                pass
+    return out
+
+
+print("not here")
+# expect error[E0415]

@@ -1,0 +1,42 @@
+# Shows: a variable at the top level hides an imported function with its name, and texts and tensors that functions read can
+# be changed again and again.
+
+import orb
+from std.string import count, join
+
+
+def shown() -> i64:
+    return count
+
+
+def size() -> i64:
+    return len(s)
+
+
+def last() -> f32:
+    return x[2].item()
+
+
+count = 5
+print(shown(), join(["a", "b"], "-"))
+s = "a"
+x = orb.zeros(3)
+for i in range(4):
+    s += "b"
+    x[2] = f32(i)
+    x[i % 2] += 1.0
+    x *= 2.0
+    print(size(), last(), s)
+
+
+t = s
+y = x
+s += "c"
+x[0] = 100.0
+print(t, y, s, x, size())
+# expect: 5 a-b
+# expect: 2 0.0 ab
+# expect: 3 2.0 abb
+# expect: 4 4.0 abbb
+# expect: 5 6.0 abbbb
+# expect: abbbb Tensor([20.0, 10.0, 6.0], f32) abbbbc Tensor([100.0, 10.0, 6.0], f32) 6

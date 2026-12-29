@@ -1,0 +1,33 @@
+# Shows: when an error ends the program inside of `with` blocks, they are closed first, the innermost one first.
+
+
+struct Door:
+    name: str
+
+    def __enter__(self) -> Door:
+        return self
+
+    def __exit__(self):
+        print("close", self.name)
+
+
+def fails(xs: list[i64]) -> i64:
+    with Door("inner"):
+        return xs[5]
+
+
+with Door("closed before"):
+    pass
+
+
+with Door("outer") as d:
+    print("in", d.name)
+    print(fails([1]))
+
+
+print("not here")
+# expect: close closed before
+# expect: in outer
+# expect: close inner
+# expect: close outer
+# expect runtime error[E0502]

@@ -368,6 +368,7 @@ def main() -> None:
     ap.add_argument("--exe", type=Path, default=ROOT / "target" / "debug" / f"scepter{EXE}")
     ap.add_argument("--only", choices=TESTS)
     args = ap.parse_args()
+    sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
     problems = []
     for name, test in TESTS.items():
         if args.only in (None, name):

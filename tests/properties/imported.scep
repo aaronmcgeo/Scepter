@@ -1,0 +1,32 @@
+# Generators of imported files are used too; those of the file itself come first.
+
+from parts.points import Even, Small
+from std.testing import integer
+
+
+@generator
+def even() -> Even:
+    return Even(2 * integer(-10, 10))
+
+
+@property_test
+def rules_of_both(a: list[Small], b: Even, c: Option[Small]) -> bool:
+    for x in a:
+        if x.v < 1 or x.v > 5:
+            return False
+    return b.v % 2 == 0
+
+
+## `Result` starts with the side that ends.
+enum Tree:
+    Leaf
+    Fork(Tree, Tree)
+
+
+struct Endless:
+    next: Result[Endless, Tree]
+
+
+@property_test
+def everything_ends(e: Endless, t: Tree) -> bool:
+    return str(e) == str(e) and str(t) == str(t)

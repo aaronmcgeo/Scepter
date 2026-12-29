@@ -1,0 +1,94 @@
+# Shows: what runs while an exception is on its way does not lose it, and does not stop because of it.
+
+from python import builtins, helper, weakref
+
+
+def note(n: i64):
+    print("gone", n)
+    builtins.print("really", n)
+
+
+def note_wrong(n: i64):
+    print("gone wrong", n)
+    number("not " + str(n))
+
+
+def number(text: str) -> i64:
+    return int(builtins.int(text))
+
+
+def load(text: str, wrong: bool) -> list[i64]:
+    t = builtins.set()
+    if wrong:
+        weakref.finalize(t, note_wrong, 2)
+    else:
+        weakref.finalize(t, note, 1)
+    n = number(text)
+    print(len(t))
+    return [n]
+
+
+try:
+    print(load("x", False)[0])
+except PyError as e:
+    print(e.message)
+
+
+try:
+    print(load("y", True)[0])
+except PyError as e:
+    print(e.message)
+
+
+struct F:
+    n: i64
+    text: str
+
+    def __enter__(self):
+        pass
+
+    def __exit__(self):
+        number(self.text)
+        print("closed", self.n)
+
+
+try:
+    with F(1, "1"), F(2, "x"), F(3, "3"), F(4, "z"):
+        number("body")
+except PyError as e:
+    print(e.message)
+
+
+try:
+    with F(5, "1"), F(6, "x"), F(7, "3"):
+        pass
+except PyError as e:
+    print(e.message)
+
+
+def early(n: i64) -> i64:
+    with F(8, "1"), F(9, "early"), F(10, "3"):
+        return n
+
+
+try:
+    print(early(1))
+except PyError as e:
+    print(e.message)
+
+
+# expect: gone 1
+# expect: really 1
+# expect: invalid literal for int() with base 10: 'x'
+# expect: gone wrong 2
+# expect stderr: invalid literal for int() with base 10: 'not 2'
+# expect: invalid literal for int() with base 10: 'y'
+# expect: closed 3
+# expect: closed 1
+# expect: invalid literal for int() with base 10: 'body'
+# expect: closed 7
+# expect: closed 5
+# expect: invalid literal for int() with base 10: 'x'
+# expect: closed 10
+# expect: closed 8
+# expect: invalid literal for int() with base 10: 'early'

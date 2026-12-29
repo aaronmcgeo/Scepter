@@ -1,0 +1,10 @@
+# Shows: statements at the top level and a `main` do not go together.
+
+print("first")
+
+
+def main():
+    print("second")
+
+
+# expect error[E0304]

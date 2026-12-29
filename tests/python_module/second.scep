@@ -1,4 +1,52 @@
-# Another module in the same process.
+# Another module in the same process, with statements at the top level: they run when it is imported.
+
+from python import builtins
+from std.env import exit
+from std.io import write
+from std.python import attempt
+
+
+struct Door:
+    log: list[str]
+
+    def __enter__(self) -> Door:
+        self.log.append("in")
+        return self
+
+    def __exit__(self):
+        self.log.append("out")
+
+
+print("importing second")
+log: list[str] = []
+count = 0
+for i in range(5):
+    count += i
+
+
+@export
+def counted() -> i64:
+    return count
+
+
+@export
+def through(i: i64) -> i64:
+    with Door(log), Door(log):
+        xs = [1, 2]
+        return xs[i]
+
+
+@export
+def through_python(f: py) -> i64:
+    with Door(log):
+        return int(f())
+
+
+@export
+def taken() -> list[str]:
+    all = log.copy()
+    log.clear()
+    return all
 
 
 @export
@@ -10,3 +58,129 @@ def greet(name: str) -> str:
 def pick(i: i64) -> i64:
     xs = [1, 2]
     return xs[i]
+
+
+struct Loud:
+    n: i64
+
+    def __enter__(self):
+        pass
+
+    def __exit__(self):
+        print([1][self.n])
+
+
+struct LoudInPython:
+    n: i64
+
+    def __enter__(self):
+        pass
+
+    def __exit__(self):
+        print(builtins.int("in exit"))
+
+
+## The error of the division is the first one, and so it is the one that Python sees.
+@export
+def first_error(n: i64) -> i64:
+    with Loud(7):
+        return 5 // n
+
+
+@export
+def endless(n: i64) -> i64:
+    i = 0
+    with Door(log):
+        while True:
+            i += [1, 1, n][i]
+    return i
+
+
+@export
+def python_second(n: i64) -> i64:
+    with LoudInPython(1):
+        return 5 // n
+
+
+## After `exit`, an error does count, as in a program.
+@export
+def exit_first(n: i64) -> i64:
+    with Loud(n), Leaving(3):
+        exit(9)
+    return 1
+
+
+struct Leaving:
+    n: i64
+
+    def __enter__(self):
+        pass
+
+    def __exit__(self):
+        exit(self.n)
+
+
+def number(x: py) -> i64:
+    with Door(log):
+        return int(builtins.int(x))
+
+
+## A `try` in a module: what it catches stays inside, everything else does not.
+@export
+def caught(x: py, f: py) -> str:
+    try:
+        n = number(x)
+        f(n)
+        return str([1, 2][n])
+    except PyError as e:
+        return e.kind + ": " + e.message
+
+
+## `print` is a call of Python here, and that can go wrong too.
+@export
+def printed(text: str, how: i64) -> str:
+    try:
+        match how:
+            case 0:
+                print(text)
+            case 1:
+                show(text)
+            case _:
+                write(text)
+        return "fine"
+    except PyError as e:
+        return e.kind
+
+
+def show(text: str):
+    print(text)
+
+
+@export
+def attempted(f: py) -> str:
+    match attempt(f):
+        case Ok(_):
+            return "fine"
+        case Err(e):
+            return e.kind
+
+
+struct PythonDoor:
+    n: i64
+
+    def __enter__(self):
+        pass
+
+    def __exit__(self):
+        log.append(str(builtins.str(self.n)))
+
+
+## An error of Scepter closes every block, also where exceptions are caught.
+@export
+def error_in_try(n: i64) -> i64:
+    try:
+        with PythonDoor(1), LoudInPython(2), PythonDoor(3):
+            return 5 // n
+    except PyError as e:
+        log.append(e.kind)
+    return 0

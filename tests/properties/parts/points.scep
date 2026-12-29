@@ -1,0 +1,26 @@
+# For ../imported.scep: a type with a generator, and one that the other file replaces.
+
+from std.testing import integer
+
+
+struct Small:
+    v: i64
+
+
+struct Even:
+    v: i64
+
+
+@generator
+def some_small() -> Small:
+    return Small(integer(1, 5))
+
+
+@generator
+def some_even() -> Even:
+    return Even(1)
+
+
+@property_test
+def not_run_from_outside(x: i64) -> bool:
+    return False

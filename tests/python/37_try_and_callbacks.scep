@@ -1,0 +1,48 @@
+# Shows: an exception in a function that Python calls goes on through Python, up to a `try` of the program.
+
+from python import builtins, helper
+
+
+def number(text: str) -> i64:
+    return int(builtins.int(text))
+
+
+def square(x: i64) -> i64:
+    return x * x
+
+
+def stored(text: str) -> i64:
+    return number(text) + 1
+
+
+try:
+    print(list[i64](builtins.map(number, ["1", "2"])))
+    print(list[i64](builtins.map(number, ["1", "b"])))
+except PyError as e:
+    print(e.kind, e.message)
+
+
+try:
+    helper.twice(number, "c")
+except PyError as e:
+    print("scepter:", e.message)
+
+
+# The argument does not fit. The function itself does nothing with Python.
+try:
+    print(list[i64](builtins.map(square, ["a"])))
+except PyError as e:
+    print(e.kind)
+
+
+# Not in a `try`: that ends the program, after everything else.
+f = builtins.map(stored, ["5", "d"])
+print(int(builtins.next(f)))
+print(int(builtins.next(f)))
+# expect: [1, 2]
+# expect: ValueError invalid literal for int() with base 10: 'b'
+# expect: python: invalid literal for int() with base 10: 'c'
+# expect: scepter: invalid literal for int() with base 10: 'c'
+# expect: ValueError
+# expect: 6
+# expect runtime error[E0514]

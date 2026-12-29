@@ -1,0 +1,13 @@
+# Shows: `except PyError` does not stop Ctrl+C.
+
+from python import builtins
+
+try:
+    builtins.exec("raise KeyboardInterrupt('stop')")
+except PyError as e:
+    print("wrong", e.kind)
+
+
+print("wrong")
+# expect runtime error[E0514]
+# expect stderr: KeyboardInterrupt

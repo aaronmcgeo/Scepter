@@ -40,6 +40,20 @@ class Info(ctypes.Structure):
     ]
 
 
+def end_together() -> None:
+    """When this program ends, however that happens, Windows ends those that it has started."""
+    k.CreateJobObjectW.restype = k.GetCurrentProcess.restype = wintypes.HANDLE
+    job = wintypes.HANDLE(k.CreateJobObjectW(None, None))
+    # JOBOBJECT_EXTENDED_LIMIT_INFORMATION on 64 bits: the flags are at 16. Nobody closes the
+    # handle before the end.
+    limits = bytearray(144)
+    limits[16:20] = (0x2000).to_bytes(4, "little")  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    buffer = (ctypes.c_char * 144).from_buffer(limits)
+    good = k.SetInformationJobObject(job, 9, buffer, 144)
+    if not good or not k.AssignProcessToJobObject(job, wintypes.HANDLE(k.GetCurrentProcess())):
+        raise ctypes.WinError(ctypes.get_last_error())
+
+
 def console(name: str) -> wintypes.HANDLE:
     # Reading and writing, for everybody, one that is there
     return wintypes.HANDLE(k.CreateFileW(name, 0xC0000000, 3, None, 3, 0, None))
@@ -137,4 +151,5 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    end_together()
     main()

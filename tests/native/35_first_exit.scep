@@ -1,0 +1,22 @@
+# Shows: of two `exit`s the first one counts.
+
+from std.env import exit
+
+
+struct Door:
+    code: i64
+
+    def __enter__(self):
+        pass
+
+    def __exit__(self):
+        print("close", self.code)
+        exit(self.code)
+
+
+with Door(3), Door(4):
+    exit(0)
+
+
+# expect: close 4
+# expect: close 3

@@ -1,0 +1,65 @@
+# Shows: `with` (DQ-78): `__exit__` runs on every way out of the block.
+
+
+struct Door:
+    name: str
+    log: list[str]
+
+    def __enter__(self) -> str:
+        self.log.append("open " + self.name)
+        return self.name + "!"
+
+    def __exit__(self):
+        self.log.append("close " + self.name)
+
+
+struct Quiet:
+    log: list[str]
+
+    def __enter__(self):
+        self.log.append("in")
+
+    def __exit__(self):
+        self.log.append("out")
+
+
+def leaves(log: list[str], n: i64) -> i64:
+    with Door("a", log) as a:
+        for i in range(5):
+            with Door(str(i), log), Quiet(log):
+                if i == n:
+                    continue
+                if i == n + 2:
+                    break
+                if n == 9:
+                    log.append("return " + a)
+                    return len(log)
+        log.append("end of a")
+    return -1
+
+
+def nested(log: list[str]):
+    d = Door("x", log)
+    with d as x, Door(x, log) as y:
+        d = Door("other", log)
+        log.append(y)
+    print(d.name)
+
+
+log: list[str] = []
+print(leaves(log, 0), log)
+log = []
+print(leaves(log, 9), log)
+log = []
+nested(log)
+print(log)
+with Quiet(log):
+    pass
+
+
+print(len(log))
+# expect: -1 ["open a", "open 0", "in", "out", "close 0", "open 1", "in", "out", "close 1", "open 2", "in", "out", "close 2", "end of a", "close a"]
+# expect: 4 ["open a", "open 0", "in", "return a!", "out", "close 0", "close a"]
+# expect: other
+# expect: ["open x", "open x!", "x!!", "close x!", "close x"]
+# expect: 7

@@ -1,0 +1,51 @@
+# Shows: an error of the program in a `try` closes every `with`, although exceptions are caught there.
+
+from python import builtins
+
+
+struct F:
+    n: i64
+    text: str
+
+    def __enter__(self):
+        pass
+
+    def __exit__(self):
+        print("closing", self.n)
+        builtins.int(self.text)
+        print("closed", self.n)
+
+
+def item(xs: list[i64], i: i64) -> i64:
+    with F(3, "x"), F(4, "4"):
+        return xs[i] + int(builtins.int("1"))
+
+
+try:
+    with F(1, "1"), F(2, "x"):
+        print(item([1, 2], 1))
+except PyError as e:
+    print(e.message)
+
+
+try:
+    with F(1, "1"), F(2, "x"):
+        print(item([1, 2], 2))
+except PyError as e:
+    print("wrong", e.message)
+
+
+# expect: closing 4
+# expect: closed 4
+# expect: closing 3
+# expect: closing 2
+# expect: closing 1
+# expect: closed 1
+# expect: invalid literal for int() with base 10: 'x'
+# expect: closing 4
+# expect: closed 4
+# expect: closing 3
+# expect: closing 2
+# expect: closing 1
+# expect: closed 1
+# expect runtime error[E0502]

@@ -102,6 +102,8 @@ def compare(name: str, text: str, tmp: Path) -> list[str]:
     problems = []
     for mode in ("tokens", "ast", "check"):
         want = proto(name, text, mode)
+        if "statement not allowed at the top level" in want[2]:
+            continue  # allowed since v0.6 (DQ-75)
         got = native(tmp / name, mode, name)
         if want != got:
             problems.append(f"{name} [{mode}]: prototype {want[0]}, native {got[0]}")

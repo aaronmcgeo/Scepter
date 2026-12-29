@@ -1,0 +1,42 @@
+# Shows: `with` for objects of Python, also when an error ends the program.
+
+from python import builtins, contextlib, helper, io, threading
+
+
+def first_line(text: str) -> str:
+    with io.StringIO(text) as f:
+        return str(f.readline())
+    return ""
+
+
+print(first_line("one\ntwo\n"))
+lock = threading.Lock()
+with lock:
+    print(lock.locked())
+
+
+print(lock.locked())
+out = io.StringIO()
+with contextlib.redirect_stdout(out), helper.Told("inner"):
+    builtins.print("not shown")
+
+
+print(out.getvalue())
+with helper.Told("outer") as told:
+    print(told.name)
+    xs = [1]
+    print(xs[7])
+
+
+# expect: one
+# expect:
+# expect: True
+# expect: False
+# expect: in inner
+# expect: not shown
+# expect: out inner
+# expect:
+# expect: in outer
+# expect: outer
+# expect: out outer
+# expect runtime error[E0502]

@@ -26,9 +26,45 @@ class Loud:
         return "loud"
 
 
+class Told:
+    """Says when it is entered and left."""
+
+    def __init__(self, name):
+        self.name = name
+
+    def __enter__(self):
+        print("in", self.name)
+        return self
+
+    def __exit__(self, kind, value, trace):
+        print("out", self.name)
+
+
 class Silent:
     def __str__(self):
         raise ValueError("no text")
 
 
 saved = {}
+
+
+class Broken:
+    """Nothing works with it."""
+
+    def __str__(self):
+        raise ValueError("no text")
+
+    def __enter__(self):
+        raise RuntimeError("no way in")
+
+    def __exit__(self, kind, value, trace):
+        print("wrong")
+
+
+def twice(f, x):
+    """Calls it two times. What goes wrong the first time does not matter."""
+    try:
+        f(x)
+    except ValueError as e:
+        print("python:", e)
+    return f(x)

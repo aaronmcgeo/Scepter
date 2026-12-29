@@ -1,4 +1,5 @@
 # Shows: structs as dicts, and that threads of Python cannot run code of the program.
+# needs: numpy
 
 from python import builtins, gc, threading, weakref
 from python.concurrent.futures import ThreadPoolExecutor

@@ -1,0 +1,15 @@
+# Shows: a function cannot read a variable of the program before the line that gives it a value.
+
+
+def inner() -> i64:
+    return x + 1
+
+
+def outer() -> i64:
+    return inner()
+
+
+print(outer())
+x = 1
+print(outer())
+# expect error[E0301]

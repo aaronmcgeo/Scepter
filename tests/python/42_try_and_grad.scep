@@ -1,0 +1,53 @@
+# Shows: gradients in a `try`, and shapes that depend on the exception.
+
+import orb
+from python import builtins
+
+
+struct Out:
+    h: Tensor[f32, ?]
+
+
+def scale(w: Tensor[f32, ?]) -> Tensor[f32, ?]:
+    return w * 2.0
+
+
+def layer(w: Tensor[f32, ?]) -> Out:
+    return Out(scale(w))
+
+
+def loss(w: Tensor[f32, ?]) -> Tensor[f32]:
+    return (layer(w).h * w).sum()
+
+
+def shape(text: str) -> Tensor[f32, ?]:
+    x = orb.ones(2)
+    try:
+        n = int(builtins.int(text))
+        x = orb.ones(3)
+    except PyError:
+        print("still", x)
+    return x
+
+
+try:
+    print(grad(loss)(orb.ones(3)))
+except PyError as e:
+    print(e.message)
+
+
+print(shape("1"), shape("a"))
+x = orb.ones(2)
+try:
+    n = int(builtins.int("a"))
+    x = orb.ones(3)
+except PyError:
+    pass
+
+
+y: Tensor[f32, 3] = x
+print("wrong", y)
+# expect: Tensor([4.0, 4.0, 4.0], f32)
+# expect: still Tensor([1.0, 1.0], f32)
+# expect: Tensor([1.0, 1.0, 1.0], f32) Tensor([1.0, 1.0], f32)
+# expect runtime error[E0511]

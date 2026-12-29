@@ -1,0 +1,44 @@
+# Shows: what a `with` has to close is there until then, also when the end of the block is never reached.
+
+
+struct Door:
+    name: str
+
+    def __enter__(self) -> Door:
+        return self
+
+    def __exit__(self):
+        print("close", self.name)
+
+
+def forever(xs: list[i64]):
+    i = 0
+    with Door("a" + str(len(xs))), Door("b" + str(len(xs))) as d:
+        print("in", d.name)
+        while True:
+            i += xs[i]
+
+
+def until(n: i64) -> i64:
+    i = 0
+    with Door("until" + str(n)):
+        while True:
+            i += 1
+            if i == n:
+                return i
+    return 0
+
+
+for k in range(2):
+    print(until(k + 3))
+
+
+forever([1, 1, 1])
+# expect: close until3
+# expect: 3
+# expect: close until4
+# expect: 4
+# expect: in b3
+# expect: close b3
+# expect: close a3
+# expect runtime error[E0502]

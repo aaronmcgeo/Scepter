@@ -1,0 +1,90 @@
+# What must be true for all tensors: products against loops, derivatives against small steps, weights in few bits.
+
+import orb
+from std.testing import integer
+
+
+def close(a: f64, b: f64, by: f64) -> bool:
+    return abs(a - b) <= by * (1.0 + abs(a) + abs(b))
+
+
+@property_test(cases=200)
+def products(a: Tensor[f32, N, K], b: Tensor[f32, K, M]) -> bool:
+    c = a @ b
+    for i in range(a.size(0)):
+        for j in range(b.size(1)):
+            t = 0.0
+            for k in range(a.size(1)):
+                t += f64(a[i][k].item()) * f64(b[k][j].item())
+            if not close(t, f64(c[i][j].item()), 1e-5):
+                return False
+    return True
+
+
+## Larger ones, for the kernels that work on several rows and columns at once, and the rest beside them.
+struct Sizes:
+    rows: i64
+    middle: i64
+    columns: i64
+
+
+@generator
+def some_sizes() -> Sizes:
+    return Sizes(integer(1, 40), integer(1, 70), integer(1, 40))
+
+
+@property_test(cases=60)
+def larger_products(s: Sizes) -> bool:
+    a = orb.randn(1, s.rows, s.middle)
+    b = orb.randn(2, s.middle, s.columns)
+    c = a @ b
+    for i in range(s.rows):
+        # One row after the other, as a sum of rows: another kernel, the same numbers.
+        row = orb.zeros(s.columns)
+        size = orb.zeros(s.columns)
+        for k in range(s.middle):
+            row = row + b[k] * a[i][k].item()
+            size = size + b[k].abs() * abs(a[i][k].item())
+        if (c[i] - row).abs().max().item() > 1e-5 * size.max().item():
+            return False
+    return True
+
+
+@property_test(cases=200)
+def turning_twice(a: Tensor[f64, N, M]) -> bool:
+    return (a.transpose(0, 1).transpose(0, 1) - a).abs().sum().item() == 0.0
+
+
+@property_test
+def sums_in_any_order(a: Tensor[i64, N, M]) -> bool:
+    rows = a.sum(0).sum().item()
+    return rows == a.sum(1).sum().item() and rows == a.sum().item()
+
+
+@property_test
+def broadcasting(a: Tensor[f32, N, M], b: Tensor[f32, M]) -> bool:
+    c = a + b
+    for i in range(a.size(0)):
+        for j in range(a.size(1)):
+            if c[i][j].item() != a[i][j].item() + b[j].item():
+                return False
+    return True
+
+
+def f(x: Tensor[f64, N], w: Tensor[f64, N]) -> Tensor[f64]:
+    return ((x * 0.01).tanh() * w + (x * x) * 0.001).sum()
+
+
+@property_test(cases=200)
+def derivatives(x: Tensor[f64, N], w: Tensor[f64, N]) -> bool:
+    g = grad(f)(x, w)
+    step = 0.0001
+    for i in range(x.size(0)):
+        up = x + 0.0
+        up[i] = x[i].item() + step
+        down = x + 0.0
+        down[i] = x[i].item() - step
+        slope = (f(up, w).item() - f(down, w).item()) / (2.0 * step)
+        if abs(slope - g[i].item()) > 1e-5 * (1.0 + abs(slope)):
+            return False
+    return True

@@ -326,9 +326,64 @@ def test_nothing_is_left() -> None:
     assert len(gc.get_objects()) - refs < 50
 
 
-def test_two_modules() -> None:
-    import second
+class Closed(io.StringIO):
+    def write(self, text: str) -> int:
+        raise OSError("closed")
 
+
+def interrupt(*args: object) -> None:
+    raise KeyboardInterrupt("stop")
+
+
+def test_two_modules() -> None:
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        import second
+    assert out.getvalue() == "importing second\n" and second.counted() == 10
+    assert second.through(1) == 2 and second.taken() == ["in", "in", "out", "out"]
+    fails(IndexError, "2 items", second.through, 5)
+    assert second.taken() == ["in", "in", "out", "out"]
+    assert type(fails(LookupError, "mine", second.through_python, raise_it)) is LookupError
+    assert second.taken() == ["in", "out"]
+
+    fails(ZeroDivisionError, "zero", second.first_error, 0)
+    fails(ZeroDivisionError, "zero", second.python_second, 0)
+    assert fails(SystemExit, "9", second.exit_first, 0).code == 9
+    fails(IndexError, "1 items", second.exit_first, 7)
+    for _ in range(100):
+        fails(IndexError, "3 items", second.endless, 5)
+    assert second.taken() == ["in", "out"] * 100
+    assert second.caught("1", print) == "2" and second.taken() == ["in", "out"]
+    assert second.caught("x", print).startswith("ValueError: invalid literal")
+    assert second.taken() == ["in", "out"]
+    # A function of the module that Python calls from there: its exception comes through Python.
+    assert second.caught("1", lambda n: second.pick("x")).startswith("TypeError")
+    assert (
+        second.caught("1", lambda n: second.caught("y", print) and raise_it())
+        == "LookupError: mine"
+    )
+    fails(IndexError, "the index is 7", second.caught, "7", print)
+    fails(SystemExit, "4", second.caught, "1", lambda n: sys.exit(4))
+    assert second.caught("x", print).startswith("ValueError") and second.caught(0, print) == "1"
+    second.taken()
+    # Nothing stops Ctrl+C, and the text of `sys.exit` belongs to whoever ends.
+    fails(KeyboardInterrupt, "stop", second.caught, "1", interrupt)
+    fails(KeyboardInterrupt, "stop", second.attempted, interrupt)
+    assert second.attempted(raise_it) == "LookupError"
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err):
+        fails(SystemExit, "bye", second.caught, "1", lambda n: sys.exit("bye"))
+        fails(SystemExit, "bye", second.attempted, lambda: sys.exit("bye"))
+    assert err.getvalue() == ""
+    # What cannot be printed is caught where it was printed, and not later.
+    with contextlib.redirect_stdout(Closed()):
+        for how in (0, 1, 2):
+            assert second.printed("x", how) == "OSError"
+        assert second.caught("1", lambda n: None) == "2"
+    second.taken()
+    fails(ZeroDivisionError, "zero", second.error_in_try, 0)
+    assert second.taken() == ["3", "1"]
+    assert second.error_in_try(1) == 0 and second.taken() == ["3", "1", "ValueError"]
     assert second.greet("you") == "hello, you"
     assert issubclass(second.Error, RuntimeError) and second.Error is shapes.Error
     fails(IndexError, "2 items", second.pick, 5)

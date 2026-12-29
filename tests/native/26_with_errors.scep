@@ -1,0 +1,31 @@
+# Shows: what `with` does not take.
+
+
+struct Half:
+    x: i64
+
+    def __enter__(self):
+        pass
+
+
+struct Silent:
+    x: i64
+
+    def __enter__(self):
+        pass
+
+    def __exit__(self):
+        pass
+
+
+def main():
+    with 5:
+        pass
+    with Half(1):
+        pass
+    with Silent(1) as s:
+        pass
+
+
+# expect error[E0407]
+# expect error[E0401]

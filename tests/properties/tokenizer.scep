@@ -1,0 +1,110 @@
+# What must be true for all texts and all vocabularies: decoding gives back what was encoded.
+
+from orb.text import bpe
+from std import fmt, string
+from std.testing import integer
+
+
+## Two tokens that become one. The numbers count the tokens that can be put together.
+struct Merge:
+    first: i64
+    second: i64
+
+
+@generator
+def some_merge() -> Merge:
+    return Merge(integer(0, 40), integer(0, 40))
+
+
+## A character as JSON can always write it.
+def escaped(c: i64) -> str:
+    digits = string.replace(fmt.hex(c), "0x", "")
+    return "\\u" + string.slice("0000", 0, 4 - len(digits)) + digits
+
+
+## A tokenizer of GPT-2 with every byte, and longer tokens made of a few letters.
+def tokenizer(merges: list[Merge]) -> bpe.Tokenizer:
+    words: list[str] = []
+    for c in bpe._byte_chars():
+        words.append(escaped(c))
+    parts = [words[32], words[97], words[98], words[99], words[49], words[195], words[164]]
+    pairs: list[str] = []
+    for m in merges:
+        a = parts[m.first % len(parts)]
+        b = parts[m.second % len(parts)]
+        if words.contains(a + b):
+            continue
+        words.append(a + b)
+        parts.append(a + b)
+        pairs.append("[\"" + a + "\", \"" + b + "\"]")
+    vocab: list[str] = []
+    for i in range(len(words)):
+        vocab.append("\"" + words[i] + "\": " + str(i))
+    rules = "{\"type\": \"BPE\", \"vocab\": {" + string.join(vocab, ", ") + "}, \"merges\": ["
+    rules = rules + string.join(pairs, ", ") + "]}"
+    before = "{\"type\": \"ByteLevel\", \"add_prefix_space\": false, \"use_regex\": true}"
+    match bpe.from_json("{\"pre_tokenizer\": " + before + ", \"model\": " + rules + "}"):
+        case Ok(t):
+            return t
+        case Err(e):
+            print(e)
+            return tokenizer(merges)
+
+
+@property_test(cases=300)
+def there_and_back(s: str, merges: list[Merge]) -> bool:
+    t = tokenizer(merges)
+    return t.decode(t.encode_plain(s)) == s
+
+
+## A text of the letters that the longer tokens are made of.
+def text_of(letters: list[u8]) -> str:
+    out: list[str] = []
+    for x in letters:
+        out.append([" ", "a", "b", "c", "1", "ä"][i64(x) % 6])
+    return string.join(out, "")
+
+
+@property_test(cases=300)
+def there_and_back_with_long_tokens(letters: list[u8], merges: list[Merge]) -> bool:
+    s = text_of(letters)
+    t = tokenizer(merges)
+    return t.decode(t.encode_plain(s)) == s
+
+
+## The same as the definition says it: again and again, the pair that was learned first becomes one token.
+def slowly(t: bpe.Tokenizer, bytes: list[i64]) -> list[i64]:
+    out = bytes.copy()  # the first 256 tokens are the bytes
+    best = 0
+    while best >= 0:
+        best = -1
+        for i in range(1, len(out)):
+            rank = t.merges.get_or(out[i - 1] << 20 | out[i], -1)
+            if rank >= 0 and (best < 0 or rank < best):
+                best = rank
+        next: list[i64] = []
+        for id in out:
+            n = len(next)
+            if n > 0 and best >= 0 and t.merges.get_or(next[n - 1] << 20 | id, -1) == best:
+                next[n - 1] = best & 1048575
+            else:
+                next.append(id)
+        out = next
+    return out
+
+
+@property_test(cases=300)
+def the_fast_way_and_the_slow_one(letters: list[u8], merges: list[Merge]) -> bool:
+    # One word: without blanks and digits.
+    word: list[u8] = []
+    bytes: list[i64] = []
+    for x in letters:
+        k = 1 + i64(x) % 4
+        k = 5 if k == 4 else k
+        word.append(u8(k))
+        if k == 5:
+            bytes.extend([195, 164])
+        else:
+            bytes.append(96 + k)
+    t = tokenizer(merges)
+    return str(t.encode_plain(text_of(word))) == str(slowly(t, bytes))

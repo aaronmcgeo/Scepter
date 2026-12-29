@@ -1,0 +1,22 @@
+# Shows: a function that Python calls after an error sees the variables at the top level as they are.
+
+import orb
+from python import contextlib
+
+
+def show():
+    print("at the end:", x, s)
+
+
+x = orb.ones(3)
+s = "text"
+stack = contextlib.ExitStack()
+stack.callback(show)
+with stack:
+    s += "!"
+    x[1] = 5.0
+    x[7] = 1.0
+
+
+# expect: at the end: Tensor([1.0, 5.0, 1.0], f32) text!
+# expect runtime error[E0502]

@@ -1,0 +1,24 @@
+# Shows: `exit(0)` in an `__exit__` does not hide the error that was there first.
+
+from std.env import exit
+
+
+struct Door:
+    name: str
+
+    def __enter__(self):
+        pass
+
+    def __exit__(self):
+        print("close", self.name)
+        exit(0)
+
+
+xs = [1]
+with Door("outer"), Door("inner"):
+    print(xs[4])
+
+
+# expect: close inner
+# expect: close outer
+# expect runtime error[E0502]

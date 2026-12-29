@@ -1,0 +1,8 @@
+# A module with a statement at the top level.
+
+
+def f():
+    pass
+
+
+print("no")

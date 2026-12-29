@@ -1,0 +1,12 @@
+# Shows: a function can read the variables of the program, and not change them.
+
+total = 0
+
+
+def add(n: i64):
+    total += n
+
+
+add(1)
+print(total)
+# expect error[E0301]

@@ -1,0 +1,26 @@
+# Shows: `exit` closes `with` blocks too, and an error in `__exit__` goes on with the next one.
+
+from std.env import exit
+
+
+struct Door:
+    name: str
+
+    def __enter__(self) -> Door:
+        return self
+
+    def __exit__(self):
+        print("close", self.name)
+        if self.name == "bad":
+            xs = [1]
+            print(xs[3])
+
+
+with Door("last"):
+    with Door("bad"):
+        exit(0)
+
+
+# expect: close bad
+# expect: close last
+# expect runtime error[E0502]

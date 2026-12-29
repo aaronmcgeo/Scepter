@@ -1,0 +1,21 @@
+# Counts the words of a text. A program can be just its statements; functions can stand between them.
+
+from std.string import lower, split_whitespace
+
+
+def count(words: list[str]) -> dict[str, i64]:
+    counts: dict[str, i64] = dict()
+    for w in words:
+        counts[w] = counts.get_or(w, 0) + 1
+    return counts
+
+
+text = "the cat and the dog and the bird"
+counts = count(split_whitespace(lower(text)))
+for word in counts:
+    if counts[word] > 1:
+        print(word, counts[word])
+
+
+# expect: the 3
+# expect: and 2

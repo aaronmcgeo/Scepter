@@ -145,7 +145,8 @@ def test_errors_beside_a_function() -> None:
         assert fails(SystemExit, "", m.leave_in_loop, 1000).code == 3
     fails(MemoryError, "out of memory", m.ones, 2**62 + 5)
     fails(MemoryError, "out of memory", m.ones, 2**50)
-    assert m.ones(3).tolist() == [1.0] * 3
+    if np is not None:
+        assert m.ones(3).tolist() == [1.0] * 3
     assert m.leave_in_loop(50) == 1
 
 

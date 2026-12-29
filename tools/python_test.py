@@ -335,6 +335,32 @@ class Finding:
         run = scepter("run", str(program), "--", "one", "zwei ü", env=env)
         return "" if run.stdout == "5 ['one', 'zwei ü']\n" else f"{run}"
 
+    def exit_with_a_text(self) -> str:
+        """`sys.exit("bye")` writes the text and gives 1, once, also in a `try`."""
+        program = self.work / "bye.scep"
+        program.write_text(
+            'from python import sys\n\ntry:\n    sys.exit("bye")\n'
+            "except PyError as e:\n    print(e.kind)\n",
+            encoding="utf-8",
+        )
+        run = scepter("run", str(program), env=environment(SCEPTER_PYTHON=self.python))
+        return "" if run == Run(1, "", "bye\n") else f"{run}"
+
+    def an_error_in_a_property_test(self) -> str:
+        """In a function that Python called: Python still ends in order afterwards."""
+        program = self.work / "test.scep"
+        program.write_text(
+            "from python import atexit, builtins\n\n\n"
+            "def wrong(n: i64) -> i64:\n    xs = [1]\n    return xs[n]\n\n\n"
+            "@property_test(cases=5)\ndef fails(n: i64) -> bool:\n"
+            '    atexit.register(builtins.print, "in order")\n'
+            "    all = builtins.list(builtins.map(wrong, [5]))\n    return len(all) == 1\n",
+            encoding="utf-8",
+        )
+        run = scepter("test", str(program), env=environment(SCEPTER_PYTHON=self.python))
+        good = run.code == 1 and "in order" in run.stdout and "error[E0502]" in run.stdout
+        return "" if good else f"{run}"
+
     def without_python(self) -> str:
         """A program that does not use Python has nothing of it in it."""
         program = self.work / "plain.scep"
@@ -366,6 +392,8 @@ def finding(python: str, work: Path) -> list[tuple[str, Callable[[], str]]]:
         ("a struct.py in the current folder", f.a_struct_py),
         ("a path that is too long", f.too_long),
         ("a module next to the program, and arguments", f.a_module_next_to_the_program),
+        ("sys.exit with a text", f.exit_with_a_text),
+        ("an error in a property test", f.an_error_in_a_property_test),
         ("a program without Python", f.without_python),
     ]
 

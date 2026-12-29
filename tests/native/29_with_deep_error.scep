@@ -1,0 +1,32 @@
+# Shows: after "recursion is too deep", `__exit__` can still call functions. An error in it does not hide the first one.
+
+
+struct Door:
+    name: str
+    items: list[i64]
+
+    def __enter__(self):
+        print("open", self.name)
+
+    def __exit__(self):
+        print("close", self.name, sum_to(20))
+        print(self.items[7])
+
+
+def sum_to(n: i64) -> i64:
+    return 0 if n == 0 else n + sum_to(n - 1)
+
+
+def deep(n: i64) -> i64:
+    return 1 + deep(n + 1)
+
+
+with Door("outer", []), Door("inner", [1]):
+    print(deep(1))
+
+
+# expect: open outer
+# expect: open inner
+# expect: close inner 210
+# expect: close outer 210
+# expect runtime error[E0504]

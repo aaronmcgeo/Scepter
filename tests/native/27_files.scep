@@ -1,0 +1,104 @@
+# Shows: files that stay open, and `with` for them.
+
+from std import env, fs
+
+
+def path() -> str:
+    match env.get("SCEPTER_CACHE"):
+        case Some(p):
+            return p + "/27_files ü.txt"
+        case Nothing:
+            return "target/27_files ü.txt"
+
+
+def write_lines(n: i64):
+    match fs.open(path(), "w"):
+        case Err(e):
+            print(e)
+        case Ok(f):
+            with f:
+                for i in range(n):
+                    if i == 3:
+                        return
+                    f.write("line " + str(i) + "\n")
+
+
+write_lines(10)
+match fs.open(path(), "a"):
+    case Ok(f):
+        with f as file:
+            file.write("\n")
+            file.write("grün, without an end")
+        match f.write("x"):
+            case Ok(_):
+                print("wrong")
+            case Err(e):
+                print("closed" if len(e) > 10 else e)
+    case Err(e):
+        print(e)
+
+
+match fs.open(path(), "r"):
+    case Ok(f):
+        with f:
+            reading = True
+            while reading:
+                match f.read_line():
+                    case Some(line):
+                        print("[" + line + "]")
+                    case Nothing:
+                        reading = False
+        print(f.close(), f.read_line())
+    case Err(e):
+        print(e)
+
+
+fs.remove(path())
+match fs.open(path(), "r"):
+    case Ok(_):
+        print("wrong")
+    case Err(e):
+        print("not there")
+
+
+match fs.open(path(), "x"):
+    case Ok(_):
+        print("wrong")
+    case Err(e):
+        print("no such mode")
+
+
+# The file is not damaged by reading from it while it is written.
+match fs.open(path(), "w"):
+    case Ok(f):
+        with f:
+            f.write("abc\n")
+            print(f.read_line())
+            f.write("de")
+    case Err(e):
+        print(e)
+
+
+print(fs.read_text(path()))
+match fs.open(path(), "r"):
+    case Ok(f):
+        with f:
+            print(f.read_line(), f.read_line(), f.read_line())
+    case Err(e):
+        print(e)
+
+
+fs.remove(path())
+
+# expect: closed
+# expect: [line 0]
+# expect: [line 1]
+# expect: [line 2]
+# expect: []
+# expect: [grün, without an end]
+# expect: Ok(True) Nothing
+# expect: not there
+# expect: no such mode
+# expect: Nothing
+# expect: Ok("abc\nde")
+# expect: Some("abc") Some("de") Nothing

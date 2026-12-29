@@ -1,0 +1,22 @@
+# Shows: `except PyError` catches exceptions, not `sys.exit()` and not the errors of the program.
+
+from python import sys
+
+
+def leave(n: i64):
+    try:
+        sys.exit(n)
+    except PyError as e:
+        print("wrong", e.kind)
+
+
+try:
+    xs = [1]
+    if len(xs) == 1:
+        leave(0)
+    print(xs[3])
+except PyError as e:
+    print("wrong", e.kind)
+
+
+print("wrong")

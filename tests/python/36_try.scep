@@ -1,0 +1,235 @@
+# Shows: `try` and `except PyError as e`, in one function and through several.
+
+from python import builtins, helper
+
+
+struct Door:
+    name: str
+
+    def __enter__(self) -> Door:
+        return self
+
+    def __exit__(self):
+        print("  close", self.name)
+
+    def inside(self, text: str) -> i64:
+        return number(text) + len(self.name)
+
+
+def number(text: str) -> i64:
+    return int(builtins.int(text))
+
+
+def deep(text: str, n: i64) -> list[i64]:
+    out = [n]
+    with Door("deep " + str(n)):
+        if n > 0:
+            out.extend(deep(text, n - 1))
+        else:
+            out.append(number(text))
+    return out
+
+
+def first_good(texts: list[str]) -> i64:
+    for t in texts:
+        try:
+            with Door(t):
+                if t == "skip":
+                    continue
+                n = number(t)
+                if n == 7:
+                    break
+                return n
+        except PyError as e:
+            print(" ", e.kind)
+    return -1
+
+
+def words(kind: i64) -> str:
+    try:
+        match kind:
+            case 0:
+                return str(builtins.int("x"))
+            case 1:
+                return str(builtins.None_)
+            case 2:
+                return str(builtins.dict()["k"])
+            case 3:
+                return str(builtins.object() + 1)
+            case 4:
+                xs = list[i64](builtins.eval("[1, 'a']"))
+                return str(xs)
+            case 5:
+                d = dict[str, i64](builtins.list([1, 2]))
+                return str(d)
+            case 6:
+                for x in builtins.int(5):
+                    print(x)
+            case 7:
+                if builtins.eval("1 < 'a'"):
+                    print("wrong")
+            case 8:
+                print(1, helper.Broken())
+            case 9:
+                return "n" + str(len(builtins.object()))
+            case 10:
+                o = builtins.object()
+                o.x = 1
+            case 11:
+                t = builtins.tuple([1])
+                t[0] = 2
+            case 12:
+                return str(float(builtins.str("1,5")))
+            case 13:
+                with helper.Broken():
+                    print("wrong")
+            case _:
+                return "all is well"
+        return "wrong"
+    except PyError as e:
+        return e.kind
+
+
+try:
+    print(number("12"))
+    print(number("12x"))
+    print("wrong")
+except PyError as e:
+    print(e.kind, "|", e.message, "|", len(e.traceback) > 0)
+
+
+try:
+    print(deep("1", 2))
+    print(deep("a", 2))
+except PyError:
+    print("caught")
+
+
+try:
+    print(Door("abc").inside("4"), Door("abc").inside("b"))
+except PyError as e:
+    print(e.message)
+
+
+print(first_good(["a", "skip", "5", "6"]), first_good(["7", "8"]))
+for kind in range(15):
+    print(kind, words(kind))
+
+
+# One in another, and one after another
+try:
+    try:
+        number("inner")
+    except PyError as e:
+        print("1:", e.message)
+        number("handler")
+    print("wrong")
+except PyError as e:
+    print("2:", e.message)
+
+
+# `__exit__` runs while the exception is on its way, and may use Python too.
+struct Nested:
+    text: str
+
+    def __enter__(self):
+        pass
+
+    def __exit__(self):
+        try:
+            number(self.text)
+        except PyError as e:
+            print("  in exit:", e.message)
+        number("3")
+
+
+struct Failing:
+    n: i64
+
+    def __enter__(self):
+        pass
+
+    def __exit__(self):
+        print("  leave", self.n)
+        number("exit " + str(self.n))
+
+
+try:
+    with Nested("y"), Failing(1), Failing(2):
+        number("body")
+except PyError as e:
+    print("first:", e.message)
+
+
+try:
+    with Failing(3), Door("d"), Failing(4):
+        pass
+except PyError as e:
+    print("first:", e.message)
+
+
+count = 0
+for i in range(20000):
+    try:
+        with Quiet(i):
+            count += number(str(i) if i % 3 == 0 else "z" + str(i))
+    except PyError as e:
+        count += len(e.kind)
+
+
+print(count)
+
+
+struct Quiet:
+    n: i64
+
+    def __enter__(self):
+        pass
+
+    def __exit__(self):
+        pass
+
+
+# expect: 12
+# expect: ValueError | invalid literal for int() with base 10: '12x' | True
+# expect:   close deep 0
+# expect:   close deep 1
+# expect:   close deep 2
+# expect: [2, 1, 0, 1]
+# expect:   close deep 0
+# expect:   close deep 1
+# expect:   close deep 2
+# expect: caught
+# expect: invalid literal for int() with base 10: 'b'
+# expect:   close a
+# expect:   ValueError
+# expect:   close skip
+# expect:   close 5
+# expect:   close 7
+# expect: 5 -1
+# expect: 0 ValueError
+# expect: 1 AttributeError
+# expect: 2 KeyError
+# expect: 3 TypeError
+# expect: 4 ValueError
+# expect: 5 IndexError
+# expect: 6 TypeError
+# expect: 7 TypeError
+# expect: 8 ValueError
+# expect: 9 TypeError
+# expect: 10 AttributeError
+# expect: 11 TypeError
+# expect: 12 ValueError
+# expect: 13 RuntimeError
+# expect: 14 all is well
+# expect: 1: invalid literal for int() with base 10: 'inner'
+# expect: 2: invalid literal for int() with base 10: 'handler'
+# expect:   leave 2
+# expect:   leave 1
+# expect:   in exit: invalid literal for int() with base 10: 'y'
+# expect: first: invalid literal for int() with base 10: 'body'
+# expect:   leave 4
+# expect:   close d
+# expect:   leave 3
+# expect: first: invalid literal for int() with base 10: 'exit 4'
+# expect: 66796663

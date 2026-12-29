@@ -1,0 +1,26 @@
+# Shows: tensors at the top level, which functions read after they have changed.
+
+import orb
+
+x = orb.zeros(3)
+
+
+def total() -> f32:
+    return x.sum().item()
+
+
+def grown(y: Tensor[f32, N]) -> Tensor[f32]:
+    return (y * x).sum()
+
+
+x[1] = 2.0
+print(total())
+x += 1.0
+print(total(), x)
+print(grad(grown)(orb.ones(3)))
+x = orb.ones(2)
+print(total())
+# expect: 2.0
+# expect: 5.0 Tensor([1.0, 3.0, 1.0], f32)
+# expect: Tensor([1.0, 3.0, 1.0], f32)
+# expect: 2.0
