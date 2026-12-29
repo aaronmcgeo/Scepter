@@ -36,7 +36,7 @@ static struct {
     char code[12], title[200], label[400];
     sct_loc loc;
 } end;
-static sct_jump way_out;
+static sct_jump *way_out = NULL; /* where an error goes: out of the case, or out of a function that Python has called */
 static bool can_jump = false, showing = false;
 static bool leaving = false; /* an error or `exit` is ending the case: what `__exit__` does now does not count */
 
@@ -161,8 +161,11 @@ sct_str sct_i_draw_str(void) {
 
 /* ---- running ---- */
 
+static bool passing = false; /* is an error on its way through functions of Python, as an exception? */
+
 static void on_error(const char *code, const char *title, const sct_loc *loc, const char *label) {
     if (!can_jump) return;
+    passing = false; /* the `__exit__` that are called now work as always */
     /* The first error counts, and an error more than an `exit`. */
     if (!leaving || (strcmp(end.code, "exit") == 0 && strcmp(code, "exit") != 0)) {
         leaving = end.failed = true;
@@ -172,7 +175,23 @@ static void on_error(const char *code, const char *title, const sct_loc *loc, co
         if (loc != NULL) end.loc = *loc;
     }
     sct_with_close(0);
-    SCT_LONGJMP(way_out);
+    SCT_LONGJMP(*way_out);
+}
+
+/* The program is called by Python: nobody may jump over the functions of Python in between (3.11 crashes afterwards). So an error ends
+ * the innermost call, Python gets an exception (`sct_test_passes`), and the next time that an operation of Python comes back to the
+ * program, `sct_test_go_on` goes on from there: also if somebody in Python has caught the exception. */
+sct_jump *sct_test_way(sct_jump *to) {
+    sct_jump *const before = way_out;
+    way_out = to;
+    return before;
+}
+void sct_test_passes(void) { passing = can_jump; }
+bool sct_test_over(void) { return passing; }
+void sct_test_go_on(void) {
+    passing = false;
+    sct_with_close(0); /* one that was opened since then: `__del__` hides an exception until the next operation */
+    SCT_LONGJMP(*way_out);
 }
 
 static void on_exit_(int code) {
@@ -214,7 +233,7 @@ static bool run(sct_par_body body, void *const *env) {
     const int64_t depth = sct_depth;
     at = 0;
     level = 0;
-    leaving = false;
+    leaving = passing = false;
     if (!given) {
         now.n = 0;
         /* Mostly short lists, sometimes a long one */
@@ -223,7 +242,9 @@ static bool run(sct_par_body body, void *const *env) {
         if (items > 1 + 2 * size) items = 1 + 2 * size;
     }
     memset(&end, 0, sizeof end);
-    if (SCT_SETJMP(way_out) == 0) {
+    sct_jump out;
+    way_out = &out;
+    if (SCT_SETJMP(out) == 0) {
         can_jump = true;
         body(env, 0, 1);
     } else {

@@ -1200,6 +1200,12 @@ typedef struct sct_jump {
 #define SCT_SETJMP(j) _setjmp((j).at)
 #define SCT_LONGJMP(j) _longjmp((j).at, 1)
 #endif
+#ifdef SCT_TEST /* for the bridge to Python (testing/sct_test.c) */
+sct_jump *sct_test_way(sct_jump *to);
+void sct_test_passes(void);
+bool sct_test_over(void);
+SCT_NORETURN void sct_test_go_on(void);
+#endif
 #endif
 
 /* exit(), or at once if the program is already ending: `sct_leaving` is set around what runs then and can fail itself. */

@@ -359,7 +359,65 @@ class Finding:
         )
         run = scepter("test", str(program), env=environment(SCEPTER_PYTHON=self.python))
         good = run.code == 1 and "in order" in run.stdout and "error[E0502]" in run.stdout
-        return "" if good else f"{run}"
+        if not good:
+            return f"{run}"
+        # Neither `except` in Python nor `try` in the program hides an error of the program itself,
+        # and a function of Python can be in between more than once.
+        program.write_text(
+            "from python import builtins, functools, helper\n\n\n"
+            "def wrong(n: i64) -> i64:\n    xs = [1]\n    return xs[n]\n\n\n"
+            "def outer(n: i64) -> i64:\n    return int(helper.quiet(wrong, n))\n\n\n"
+            "@property_test(cases=30)\ndef fails(n: i64) -> bool:\n    try:\n"
+            "        return int(helper.quiet(outer, 5)) >= -1\n"
+            "    except PyError as e:\n        return True\n",
+            encoding="utf-8",
+        )
+        (self.work / "helper.py").write_text(
+            "def quiet(f, n):\n    try:\n        return f(n)\n"
+            "    except Exception:\n        return -1\n",
+            encoding="utf-8",
+        )
+        run = scepter("test", str(program), env=environment(SCEPTER_PYTHON=self.python))
+        good = run.code == 1 and "error[E0502]" in run.stdout and "crash" not in run.stderr
+        if not good:
+            return f"{run}"
+        # Somebody in Python catches everything, and the program would try again for ever. And an
+        # exception in `__exit__`, on the way out, does not keep the blocks around it open.
+        program.write_text(
+            "from python import helper\n\n\n"
+            "def wrong(n: i64) -> i64:\n    xs = [1]\n    return xs[n]\n\n\n"
+            "@property_test(cases=1)\ndef again(n: i64) -> bool:\n    done = False\n"
+            "    while not done:\n        done = int(helper.silent(wrong, 5)) >= 0\n"
+            "    return done\n\n\n"
+            "@property_test(cases=1)\ndef later(n: i64) -> bool:\n    i = 0\n    while i >= 0:\n"
+            '        with helper.Told("D"):\n            helper.deletes(wrong, 5)\n'
+            "        i += 1\n    return True\n\n\n"
+            "@property_test(cases=1)\ndef exits(n: i64) -> bool:\n"
+            '    with helper.Told("A"):\n        with helper.Told("B", True):\n'
+            "            return wrong(5) == 0\n    return True\n\n\n"
+            "@property_test(cases=1)\ndef passes(n: i64) -> bool:\n"
+            '    with helper.Told("C"):\n        return int(helper.silent(abs_of, -5)) == 5\n'
+            "    return True\n\n\n"
+            "def abs_of(n: i64) -> i64:\n    return -n\n",
+            encoding="utf-8",
+        )
+        (self.work / "helper.py").write_text(
+            "def silent(f, n):\n    while True:\n        try:\n            return f(n)\n"
+            "        except BaseException:\n            return -1\n\n\n"
+            "class Last:\n    def __del__(self):\n        self.f(self.n)\n\n\n"
+            "def deletes(f, n):\n    last = Last()\n    last.f, last.n = f, n\n\n\n"
+            "class Told:\n    def __init__(self, name, wrong=False):\n"
+            "        self.name, self.wrong = name, wrong\n\n"
+            "    def __enter__(self):\n        return self\n\n"
+            "    def __exit__(self, kind, value, trace):\n"
+            '        print("out", self.name, flush=True)\n'
+            "        if self.wrong:\n            raise ValueError('no way out')\n",
+            encoding="utf-8",
+        )
+        run = scepter("test", str(program), env=environment(SCEPTER_PYTHON=self.python))
+        good = run.code == 1 and run.stdout.count("error[E0502]") == 3 and "1 passed" in run.stdout
+        good = good and all(f"out {name}" in run.stdout for name in "ABCD")
+        return "" if good and "crash" not in run.stderr else f"{run}"
 
     def without_python(self) -> str:
         """A program that does not use Python has nothing of it in it."""

@@ -688,6 +688,10 @@ sct_py_lock sct_py_hold(const sct_loc *loc) {
 void sct_py_let_go(sct_py_lock lock) {
     inside--;
     if (lock.state >= 0) py.PyGILState_Release(lock.state);
+#ifdef SCT_TEST
+    /* An error of the program itself, which `called_back` has given to Python: nothing stops that, no `except` and no `try`. */
+    if (sct_test_over()) sct_test_go_on();
+#endif
 }
 
 void sct_py_begin(const sct_loc *loc) {
@@ -758,6 +762,9 @@ static PyObject *fetch(void) {
 
 /* Is the exception that has just happened one that nothing stops: `sys.exit()`, or Ctrl+C? */
 static SCT_COLD bool ends_all(void) {
+#ifdef SCT_TEST
+    if (sct_test_over()) return true;
+#endif
     PyObject *kind = NULL, *value = NULL, *trace = NULL;
     py.PyErr_Fetch(&kind, &value, &trace);
     const bool ends = kind != NULL && py.PyErr_GivenExceptionMatches(kind, py.PyDict_GetItemString(bridge, "_ends")) != 0;
@@ -801,6 +808,12 @@ static void end_if_wanted(PyObject *said, sct_py_lock lock, const sct_loc *loc) 
 
 /* An exception. If nobody catches it, that is the end. */
 static SCT_COLD void fail(sct_py_lock lock, const sct_loc *loc) {
+#ifdef SCT_TEST
+    if (sct_test_over()) {
+        py.PyErr_Clear();
+        sct_py_let_go(lock); /* and that does not come back */
+    }
+#endif
     if (CATCHING > 0 && keep(&WAITS)) return;
     PyObject *said = fetch();
     end_if_wanted(said, lock, loc);
@@ -1333,6 +1346,16 @@ typedef struct {
 
 static const char FUNCTION[] = "scepter.function";
 
+#ifdef SCT_TEST
+/* The case has failed in a function that Python called. Not an `Exception`: Python code that catches those shall not go on. */
+static PyObject *passes(void) {
+    sct_test_passes();
+    PyObject *code = py.Py_CompileString("raise type('ScepterError', (BaseException,), {})('an error in a function of Scepter')", "<scepter>", 257);
+    if (code != NULL) py.PyEval_EvalCode(code, bridge, bridge);
+    return NULL;
+}
+#endif
+
 static PyObject *called_back(PyObject *self, PyObject *args) {
     const callback *c = (const callback *)py.PyCapsule_GetPointer(self, FUNCTION);
     if (c == NULL) return NULL;
@@ -1348,6 +1371,9 @@ static PyObject *called_back(PyObject *self, PyObject *args) {
         if (code != NULL) py.PyEval_EvalCode(code, bridge, bridge);
         return NULL;
     }
+#ifdef SCT_TEST
+    if (sct_test_over()) return passes(); /* nothing of the program runs any more */
+#endif
     py.Py_IncRef(args);
     held++; /* for as long as the function runs, unless Python calls something that lets go of it */
     const int64_t catching = CATCHING;
@@ -1355,7 +1381,28 @@ static PyObject *called_back(PyObject *self, PyObject *args) {
     PyObject *const before = WAITS;
     WAITS = NULL;
     if (!c->stops) CATCHING = 0; /* then an exception in it ends the program, as everywhere else */
+#ifdef SCT_TEST
+    sct_jump here;
+    sct_jump *const way = sct_test_way(&here);
+    const int held_here = held, inside_here = inside;
+    const int64_t depth = sct_depth;
+    if (SCT_SETJMP(here) != 0) {
+        /* The case has failed in there. It goes on through Python, as an exception. */
+        sct_test_way(way);
+        sct_recovered();
+        no_more_tries();
+        held = held_here - 1;
+        inside = inside_here;
+        sct_depth = depth;
+        CATCHING = catching;
+        WAITS = before;
+        return passes();
+    }
+#endif
     sct_py all = sct_py_wrap(args), result = c->f(all);
+#ifdef SCT_TEST
+    sct_test_way(way);
+#endif
     CATCHING = catching;
     held--;
     PyObject *const raised = WAITS;
