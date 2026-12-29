@@ -12,7 +12,7 @@
 #   --archive F    Scepter from a file that was downloaded already
 #   --toolchain F  the C compiler from a file (the zig archive named in docs/install.md)
 #   --dir D        another folder: a new one, an empty one, or one that has Scepter in it
-#   --no-path      leave the start files of the shell alone
+#   --no-path      leave the start files of the shell and the types of files alone
 set -eu
 
 say() { printf '%s\n' "$*"; }
@@ -86,6 +86,41 @@ add_line() { # start file: the line once. It does nothing when the folder is gon
         say "$1 cannot be changed. Add this line to it yourself:"
         say "    $line"
     fi
+}
+
+# Programs keep a list of the icons, if there is one, and look at the time of the folder otherwise.
+new_icons() {
+    if [ -f "$1/icon-theme.cache" ] && command -v gtk-update-icon-cache >/dev/null 2>&1; then
+        gtk-update-icon-cache -q -t -f "$1" 2>/dev/null || true
+    else
+        touch "$1" 2>/dev/null || true
+    fi
+}
+
+# What a .scep file is, for the desktop: a kind of text, so it opens in the editor. (No program that runs it with a double click:
+# the file can come from anywhere.)
+add_type() {
+    data=${HOME:+$HOME/.local/share}
+    case ${XDG_DATA_HOME:-} in /*) data=$XDG_DATA_HOME ;; esac
+    [ -n "$data" ] && [ -f "$dir/share/scepter.xml" ] || return 0
+    icons=$data/icons/hicolor
+    # A file of this name that somebody else has written stays.
+    if [ -f "$data/mime/packages/scepter.xml" ] && ! grep -q 'type="text/x-scepter"' "$data/mime/packages/scepter.xml"; then return 0; fi
+    mkdir -p "$data/mime/packages" "$icons" 2>/dev/null || return 0
+    cp "$dir/share/scepter.xml" "$data/mime/packages/scepter.xml" 2>/dev/null || return 0
+    # Small sizes have a drawing of their own, so each size is a picture.
+    for picture in "$dir"/share/icons/*; do
+        name=${picture##*/}
+        case $name in
+        *.svg) to=$icons/scalable/mimetypes/text-x-scepter.svg ;;
+        *) to=$icons/${name%.png}x${name%.png}/mimetypes/text-x-scepter.png ;;
+        esac
+        mkdir -p "${to%/*}" 2>/dev/null && cp "$picture" "$to" 2>/dev/null || return 0
+    done
+    if command -v update-mime-database >/dev/null 2>&1; then update-mime-database "$data/mime" >/dev/null 2>&1 || true; fi
+    new_icons "$icons"
+    # The uninstaller takes away only what this installation has added.
+    say "$data" >"$dir/share/registered"
 }
 
 main() {
@@ -218,6 +253,8 @@ $one
         esac
     fi
 
+    [ "$path" != yes ] || add_type
+
     # A C compiler, if there is none that works. Without internet that can wait until the first program. (The input of this script
     # may be the script itself, so nobody else reads it.)
     if [ -n "$toolchain" ]; then
@@ -232,9 +269,10 @@ $one
     say "Open a new terminal, or run this in the current one:"
     say "    . \"$dir/env\""
     say "Then try it:"
-    say "    printf 'def main():\\n    print(\"Hello, world!\")\\n' > hello.scep"
+    say "    echo 'print(\"Hello, world!\")' > hello.scep"
     say "    scepter run hello.scep"
     say ""
+    say "How does it go on?       scepter guide"
     say "Something does not work?  scepter doctor"
     say "Remove it again:         $dir/uninstall.sh"
 }

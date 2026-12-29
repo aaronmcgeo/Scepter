@@ -13,6 +13,7 @@ thrown away afterwards, in CI.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import platform
@@ -50,6 +51,9 @@ class Computer:
         self.env["SCEPTER_RELEASES"] = releases.as_uri()
         self.env["SCEPTER_ZIG_URL"] = zig.as_uri()
         if WINDOWS:
+            # The types of files of whoever runs this stay as they are.
+            self.classes = rf"Software\ScepterInstallTest{os.getpid()}"
+            self.env["SCEPTER_CLASSES"] = self.classes
             root = os.environ["SystemRoot"]
             shell = rf"{root}\System32\WindowsPowerShell\v1.0"
             self.env["PATH"] = rf"{root}\System32;{root};{shell}"
@@ -116,6 +120,105 @@ def user_path() -> str:
 
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as key:
         return str(winreg.QueryValueEx(key, "Path")[0])
+
+
+def class_value(c: Computer, name: str) -> str | None:
+    """The value of a key in the types of files."""
+    import winreg
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, rf"{c.classes}\{name}") as key:
+            return str(winreg.QueryValueEx(key, "")[0])
+    except FileNotFoundError:
+        return None
+
+
+def set_class(c: Computer, name: str, value: str | None) -> None:
+    import winreg
+
+    if value is None:
+        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, rf"{c.classes}\{name}")
+    else:
+        winreg.SetValue(winreg.HKEY_CURRENT_USER, rf"{c.classes}\{name}", winreg.REG_SZ, value)
+
+
+def test_file_type(c: Computer) -> None:
+    """After an installation: the Explorer, or the desktop on Linux, knows .scep files."""
+    if WINDOWS:
+        kind = "Scepter.SourceFile"
+        check("the Explorer knows .scep", class_value(c, ".scep") == kind)
+        check("under this name", class_value(c, kind) == "Scepter Source File")
+        icon = class_value(c, rf"{kind}\DefaultIcon")
+        check("with an icon", icon is not None and Path(icon).read_bytes()[:4] == b"\0\0\1\0", icon)
+        run = class_value(c, rf"{kind}\shell\run\command") or ""
+        check("it can be run with the right mouse button", "scepter.exe" in run, run)
+        double = class_value(c, rf"{kind}\shell") or ""
+        opens = class_value(c, rf"{kind}\shell\{double}\command") or ""
+        check("a double click runs nothing", double == "open" and "scepter.exe" not in opens, opens)
+        # What the Explorer does with this command, with a name that has a blank and an `&` in it
+        file = c.home / "temp" / "work" / "a & b.scep"
+        file.write_text('print("from the Explorer")\n', encoding="utf-8")
+        line = run.replace("%1", str(file))
+        r = subprocess.run(
+            line, env=c.env, stdin=subprocess.DEVNULL, capture_output=True, cwd=c.home
+        )
+        check("and that command works", b"from the Explorer" in r.stdout, (line, r))
+        file.unlink()
+    elif sys.platform == "linux":
+        data = c.home / ".local" / "share"
+        check("the desktop knows .scep", (data / "mime" / "packages" / "scepter.xml").is_file())
+        icons = data / "icons" / "hicolor"
+        found = {p.parent.parent.name for p in icons.glob("*/mimetypes/text-x-scepter.*")}
+        sizes = {f"{n}x{n}" for n in (16, 22, 24, 32, 48, 64, 128, 256)}
+        check("with an icon of every size", found == sizes | {"scalable"}, found)
+
+
+def test_foreign_type(c: Computer, archive: Path) -> None:
+    """Somebody else has .scep files: they keep them."""
+    option = ("-NoPath", "-Archive", str(archive))
+    set_class(c, ".scep", "Other.Program")
+    r = c.install(*option, SCEPTER_FETCH="0")
+    mine = class_value(c, ".scep") == "Other.Program" and "belong to another" in r.stdout
+    check("files of another program stay with it", mine, r.stdout)
+    c.uninstall("-KeepData")
+    check("also after removing Scepter", class_value(c, ".scep") == "Other.Program")
+    set_class(c, ".scep", None)
+
+    # Windows has made a type of its own, because somebody has chosen a program with "Open with".
+    auto, chosen = "scep_auto_file", str(Path(os.environ["SystemRoot"], "System32", "charmap.exe"))
+    set_class(c, ".scep", auto)
+    set_class(c, rf"{auto}\shell\open\command", f'"{chosen}" "%1"')
+    c.install(*option, SCEPTER_FETCH="0")
+    opens = class_value(c, r"Scepter.SourceFile\shell\open\command") or ""
+    ours = class_value(c, ".scep") == "Scepter.SourceFile"
+    check("the program chosen with `Open with` stays the editor", ours and chosen in opens, opens)
+    c.uninstall("-KeepData")
+    check("and comes back after removing Scepter", class_value(c, ".scep") == auto)
+    check("nothing else is left", class_value(c, "Scepter.SourceFile") is None)
+    for name in (r"\shell\open\command", r"\shell\open", r"\shell", ""):
+        set_class(c, auto + name, None)
+    set_class(c, ".scep", None)
+
+    # The extension of VS Code has set an editor and an icon: an update leaves them alone, and so
+    # does the uninstaller.
+    kind = "Scepter.SourceFile"
+    editor = str(Path(os.environ["SystemRoot"], "System32", "charmap.exe"))
+    icon = str(ROOT / "assets" / "brand" / "favicon.ico")
+    set_class(c, ".scep", kind)
+    set_class(c, rf"{kind}\DefaultIcon", icon)
+    set_class(c, rf"{kind}\shell\open\command", f'"{editor}" "%1"')
+    c.install(*option, SCEPTER_FETCH="0")
+    kept = class_value(c, rf"{kind}\DefaultIcon") == icon
+    kept = kept and editor in (class_value(c, rf"{kind}\shell\open\command") or "")
+    check("the choice of the extension stays", kept)
+    c.uninstall("-KeepData")
+    kept = class_value(c, rf"{kind}\DefaultIcon") == icon and class_value(c, ".scep") == kind
+    run = class_value(c, rf"{kind}\shell\run\command")
+    check("also after removing Scepter, without what would lead nowhere", kept and run is None, run)
+    for name in (r"shell\open\command", r"shell\open", "shell", "DefaultIcon"):
+        set_class(c, rf"{kind}\{name}", None)
+    set_class(c, kind, None)
+    set_class(c, ".scep", None)
 
 
 def short_name(folder: Path) -> str:
@@ -271,6 +374,8 @@ def test(c: Computer, version: str, archive: Path, zig: Path, settings: bool) ->
     test_other_files(c, archive)
     if not WINDOWS:
         test_start_files(c, archive)
+    else:
+        test_foreign_type(c, archive)
 
     before = user_path() if WINDOWS and settings else ""
     starts = [] if WINDOWS else [c.home / ".bashrc", c.home / ".bash_profile"]
@@ -281,6 +386,8 @@ def test(c: Computer, version: str, archive: Path, zig: Path, settings: bool) ->
     timed("installing, with the C compiler", lambda: c.install(*options, word, version, **short))
     r = c.scepter("--version")
     check("the program starts", r.stdout.startswith("scepter "), r.stdout)
+    if settings or WINDOWS:
+        test_file_type(c)
     timed("the first program", lambda: c.scepter("run", work / "hello.scep"))
     timed("the same again", lambda: c.scepter("run", work / "hello.scep"))
     r = c.scepter("run", work / "hello.scep", SCEPTER_FETCH="0")
@@ -354,6 +461,9 @@ def test(c: Computer, version: str, archive: Path, zig: Path, settings: bool) ->
 
     c.uninstall()
     check("it is gone", not c.dir.exists(), list(c.dir.rglob("*")) if c.dir.exists() else "")
+    if WINDOWS:
+        left_over = [n for n in (".scep", "Scepter.SourceFile") if class_value(c, n) is not None]
+        check("the Explorer has forgotten .scep", not left_over, left_over)
     if settings and WINDOWS:
         check("PATH is as before", user_path().strip(";") == before.strip(";"), user_path())
         check("it is not in Settings > Apps", not in_apps())
@@ -412,6 +522,13 @@ def main() -> None:
         zig = next(folder.resolve().glob("zig-*"))
         test(Computer(home, releases, zig.parent), version, archive, zig, args.settings)
         remove(home)
+        if WINDOWS:
+            import winreg
+
+            with contextlib.suppress(OSError):
+                winreg.DeleteKey(
+                    winreg.HKEY_CURRENT_USER, rf"Software\ScepterInstallTest{os.getpid()}"
+                )
     print("install_test: all passed")
 
 

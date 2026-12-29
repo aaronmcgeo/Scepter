@@ -32,10 +32,13 @@ In VS Code the extension offers the same with a button (*Scepter: Install or Upd
 | 3. Adds its folder `bin` to `PATH` | of your user | with one line in `~/.profile`, and in `~/.bash_profile`, `~/.bashrc` and `~/.zshrc` if they are there |
 | 4. Fetches a C compiler, if there is no clang or gcc that works | `%LOCALAPPDATA%\Scepter\toolchain` | `~/.local/share/scepter/toolchain`, on a Mac `~/Library/Application Support/Scepter/toolchain` |
 | 5. Adds an entry to *Settings > Apps* | yes | |
+| 6. Gives `.scep` files a name and an icon | "Scepter Source File"; a double click opens the editor, and the right mouse button has *Run with Scepter* | on Linux, as a kind of text (`text/x-scepter`, in `~/.local/share`) |
 
 Scepter turns your program into C and needs a compiler for that. If there is none, it uses [zig](https://ziglang.org), which has clang and everything that belongs to it in one
 download of 50 to 100 MB. That happens once, with a checksum that is part of Scepter. You never need Visual Studio. `SCEPTER_CC` chooses another compiler, and `SCEPTER_FETCH=0` forbids Scepter to
 fetch anything.
+
+A double click never runs a `.scep` file, because it could come from anywhere. If the files belong to another program already, they stay with it.
 
 Run the same line again to **update**.
 
@@ -87,7 +90,7 @@ somewhere and set `SCEPTER_ZIG_URL` to that address; the checksum stays the same
 powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\Programs\Scepter\uninstall.ps1"
 ```
 
-or *Settings > Apps > Scepter*. On Linux and macOS: `~/.scepter/uninstall.sh`. This removes the programs, the entry in `PATH`, the C compiler that was fetched, and the cache of finished
+or *Settings > Apps > Scepter*. On Linux and macOS: `~/.scepter/uninstall.sh`. This removes the programs, the entry in `PATH`, the type of `.scep` files, the C compiler that was fetched, and the cache of finished
 builds. With `-KeepData` (`--keep-data`) the last two stay. Only the files in the list of the package (`files.txt`) are deleted, so what you have put next to them stays, and your own programs too.
 
 ## From source

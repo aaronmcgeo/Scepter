@@ -1,7 +1,7 @@
 # Brand
 
-The mark is a scepter with a polished, hexagonal cut ruby. Beside or below it stands the plain name SCEPTER. The ruby alone
-is the icon of `.scep` files.
+The mark is a scepter with a polished, hexagonal cut ruby. Beside or below it stands the plain name SCEPTER. A `.scep` file is a
+page with the scepter on it, and in VS Code a small, tilted scepter. The ruby is always on the scepter, never alone.
 
 **The logos are copied, never redrawn.** The design is "Scepter logo concepts", revision of 23 December 2026. It is not in the
 repository, but every logo cut out of it is, unchanged, in [assets/brand/source](../assets/brand/source/MAPPING.md), with
@@ -17,13 +17,14 @@ a comparison of each shipped file with the design. `python tools/brand.py` makes
 | `scepter-mark.svg`, `scepter-mark-dark.svg` | The mark alone, for light and for dark backgrounds |
 | `scepter-mark-40.svg`, `-28.svg`, `-18.svg` | The mark at about 40, 28 and 18 px, with less detail; for light backgrounds |
 | `scepter-ruby.svg`, `scepter-ruby-dark.svg` | The ruby alone |
-| `scep-file.svg`, `scep-file-dark.svg` | The icon of `.scep` files, from 64 px up |
-| `scep-file-48.svg`, `-32.svg`, `-16.svg`, `-16-dark.svg` | The same for small sizes, with the flat ruby |
+| `scep-file.svg` | The icon of `.scep` files in the Explorer and on Linux, from 32 px up |
+| `scep-file-16.svg`, `scep-file-16-dark.svg` | The same for 16 to 24 px, with less detail, for light and for dark backgrounds |
 | `scep-file.ico`, `favicon.ico` | 16 to 256 px, and 16 to 48 px, in one file |
+| `editors/vscode/images/file-light.svg`, `file-dark.svg` | The icon of `.scep` files in VS Code, for light and for dark themes |
 | `png/` | The same as PNG, 16 to 1024 px |
 | `social/github-social-preview.png` | GitHub: Settings, General, Social preview (1280 x 640) |
 | `social/linkedin-banner.png` | LinkedIn background photo (1584 x 396) |
-| `archive/2026-12-21/` | The logos before this revision. Do not use them |
+| `archive/2026-12-21/`, `archive/2026-12-28/` | The logos before this revision, and the icons of `.scep` files before the present ones. Do not use them |
 
 The name in the SVGs is outlines, so no font is needed. The dark versions have a soft glow behind the ruby.
 

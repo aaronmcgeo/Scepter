@@ -38,18 +38,18 @@ Settings, commands and tasks: [editors/vscode/README.md](../editors/vscode/READM
 
 ### The icon in the Windows Explorer
 
-The command *Scepter: Register .scep File Icon in Windows* gives `.scep` files their icon in the Explorer and opens them with
+The [installer](install.md) gives `.scep` files their icon. If you have only the extension, its command *Scepter: Register .scep File Icon in Windows* gives them their icon in the Explorer and opens them with
 VS Code. It asks first, changes only your own user account and needs no administrator. If Windows asks which program to
 use the next time you open a file, choose VS Code.
 
-It writes two keys and copies the icon to the storage folder of the extension. To undo it, in PowerShell:
+It writes two keys and copies the icon to the storage folder of the extension. To undo it, in PowerShell (this also takes away *Run with Scepter* from the installer):
 
 ```powershell
 Remove-Item -Recurse "HKCU:\Software\Classes\.scep", "HKCU:\Software\Classes\Scepter.SourceFile"
 ```
 
 To do it by hand: right-click a `.scep` file, *Open with*, *Choose another app*, VS Code, *Always*. That sets the program, but
-not the icon. An installer for Scepter itself is planned for v1.0.
+not the icon.
 
 Visual Studio (not VS Code) is not supported. It has a client for language servers, so it could be.
 

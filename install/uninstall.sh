@@ -57,6 +57,19 @@ if [ "$keep" = no ]; then
     fi
 fi
 
+# The type of .scep files, if this installation has added it
+if [ -f "$dir/share/registered" ]; then
+    share=$(cat "$dir/share/registered")
+    if [ -n "$share" ] && cmp -s "$dir/share/scepter.xml" "$share/mime/packages/scepter.xml"; then
+        rm -f "$share/mime/packages/scepter.xml" "$share"/icons/hicolor/*/mimetypes/text-x-scepter.*
+        if command -v update-mime-database >/dev/null 2>&1; then update-mime-database "$share/mime" >/dev/null 2>&1 || true; fi
+        if [ -f "$share/icons/hicolor/icon-theme.cache" ] && command -v gtk-update-icon-cache >/dev/null 2>&1; then
+            gtk-update-icon-cache -q -t -f "$share/icons/hicolor" 2>/dev/null || true
+        fi
+    fi
+    rm -f "$dir/share/registered"
+fi
+
 # This script and the list are the last ones, so that everything can be done again until then.
 for one in $files; do
     case $one in

@@ -7,7 +7,7 @@ file is compared with the design, pixel by pixel: assets/brand/source/MAPPING.md
 The design is not in the repository, so this runs on Aaron's machine only. Needs Chrome,
 `cargo install resvg`, and Playwright, fonttools, NumPy and Pillow in the venv.
 
-Usage: python tools/brand.py
+Usage: python tools/brand.py [--icons]      (--icons: only the icons of .scep files)
 """
 
 from __future__ import annotations
@@ -39,6 +39,15 @@ EXTENSION = ROOT / "editors" / "vscode" / "images"
 SIZES = (16, 32, 48, 180, 192, 512, 1024)
 INK, BONE, CARD = "#121212", "#F5F1EA", "#F1EAE0"  # CARD: the light background in the design
 HOST = "http://brand.local/"
+# The icons of .scep files are files of the design already (chosen on 26 December 2026). They are
+# copied, byte for byte.
+ICONS = {
+    "explorer-B-page-scepter-large": OUT / "scep-file.svg",
+    "explorer-B-page-scepter-16px-light-bg": OUT / "scep-file-16.svg",
+    "explorer-B-page-scepter-16px-dark-bg": OUT / "scep-file-16-dark.svg",
+    "vscode-D-mini-scepter-for-light-theme": EXTENSION / "file-light.svg",
+    "vscode-D-mini-scepter-for-dark-theme": EXTENSION / "file-dark.svg",
+}
 
 # Every logo of the design that is used: (file, label, which one with that label) and its name here.
 LOGOS = {
@@ -301,28 +310,48 @@ def side_by_side(name: str, design: Image.Image, shipped: Image.Image) -> None:
 
 # ---- the icon of .scep files ----
 
-PAGE = "M22,3 H61 L83,25 V93 Q83,97 79,97 H22 Q18,97 18,93 V7 Q18,3 22,3 Z"
-FOLD = "M61,3 V21 Q61,25 65,25 H83"
+
+def ico(to: Path, pictures: list[tuple[str, int]], work: Path) -> None:
+    """One file with several sizes, each from its own drawing."""
+    images = [render(OUT / f"{n}.svg", work / f"ico-{n}-{s}.png", s) for n, s in pictures]
+    images[-1].save(
+        to, sizes=[(s, s) for _, s in pictures], append_images=images[:-1], bitmap_format="png"
+    )
 
 
-def file_icon(ruby: str, paper: str, line: str, width: float, box: tuple[float, ...]) -> str:
-    """The ruby of the design on a page. The page is the only thing that is drawn here."""
-    stroke = f'stroke="{line}" stroke-width="{width:g}" stroke-linejoin="round"'
-    page = f'<path d="{PAGE}" fill="{paper}" {stroke}/><path d="{FOLD}" fill="none" {stroke}/>'
-    return picture((0, 0, 100, 100), page + placed(ruby, *box))
+def file_icons(work: Path) -> None:
+    """The icons of .scep files: the Explorer, Linux, and the extension of VS Code."""
+    for name, to in ICONS.items():
+        shutil.copyfile(DESIGN / "icons-dec28" / f"{name}.svg", to)
+
+    def drawing(size: int) -> str:
+        return "scep-file-16" if size < 32 else "scep-file"
+
+    ico(
+        OUT / "scep-file.ico",
+        [(drawing(s), s) for s in (16, 20, 24, 32, 40, 48, 64, 128, 256)],
+        work,
+    )
+    shutil.copyfile(OUT / "scep-file.ico", EXTENSION / "scep-file.ico")
+    for size in (16, 22, 24, 32, 48, 64, 128, 256):  # the folders of the icon theme `hicolor`
+        svg = OUT / f"{drawing(size)}.svg"
+        render(svg, OUT / "png" / f"scep-file-{size}.png", size)
 
 
 def main() -> int:
     if not DESIGN.is_dir():
         sys.exit(f"error: the design is not there: {DESIGN}")
+    work = ROOT / "target" / "scepter" / "brand"
+    work.mkdir(parents=True, exist_ok=True)
+    if "--icons" in sys.argv:
+        file_icons(work)
+        return 0
     for old in (OUT / "png", OUT / "social", SOURCE):
         shutil.rmtree(old, ignore_errors=True)
     for old in OUT.glob("*.*"):
         old.unlink()
     for folder in (OUT / "png", OUT / "social", SOURCE / "compare"):
         folder.mkdir(parents=True)
-    work = ROOT / "target" / "scepter" / "brand"
-    work.mkdir(parents=True, exist_ok=True)
 
     logos = cut_out()
     for name, svg in logos.items():
@@ -341,13 +370,6 @@ def main() -> int:
         ),
         "scepter-ruby-dark": picture((-25, -25, 150, 150), placed(logos["ruby-on-ink"], 0, 0, 100)),
         "scepter-ruby": picture((-25, -25, 150, 150), placed(logos["ruby-on-bone"], 0, 0, 100)),
-        # On the light page of the design's own card; on a dark one the ruby keeps its glow.
-        "scep-file": file_icon(logos["ruby-on-bone"], "#FFFFFF", "#5C5650", 2, (25, 33, 50)),
-        "scep-file-dark": file_icon(logos["ruby-on-ink"], INK, "#BDB5AA", 2, (25, 33, 50)),
-        "scep-file-48": file_icon(logos["ruby-40"], "#FFFFFF", "#5C5650", 4, (24, 32, 52)),
-        "scep-file-32": file_icon(logos["ruby-28"], "#FFFFFF", "#5C5650", 5, (24, 32, 52)),
-        "scep-file-16": file_icon(logos["ruby-18"], "#FFFFFF", "#5C5650", 7, (23, 30, 55)),
-        "scep-file-16-dark": file_icon(logos["ruby-18"], "none", "#BDB5AA", 7, (23, 30, 55)),
     }
     # The tile of the app icon, as the design's CSS says: 130 px, radius 30, a line of 1 px inside.
     main_page = (DESIGN / "Main.dc.html").read_text(encoding="utf-8")
@@ -481,26 +503,14 @@ def main() -> int:
     for name in ("horizontal", "horizontal-dark", "stacked", "stacked-dark"):
         svg = f"scepter-lockup-{name}"
         render(OUT / f"{svg}.svg", OUT / "png" / f"{svg}-1024.png", 1024)
-    for name in ("scep-file", "scep-file-dark"):
-        render(OUT / f"{name}.svg", OUT / "png" / f"{name}-256.png", 256)
-
-    def ico(to: Path, pictures: list[tuple[str, int]]) -> None:
-        images = [render(OUT / f"{n}.svg", work / f"ico-{n}-{s}.png", s) for n, s in pictures]
-        images[-1].save(
-            to, sizes=[(s, s) for _, s in pictures], append_images=images[:-1], bitmap_format="png"
-        )
-
     ico(
         OUT / "favicon.ico",
         [("scepter-mark-18", 16), ("scepter-mark-28", 32), ("scepter-mark-40", 48)],
+        work,
     )
-    pages = [("scep-file-16", 16), ("scep-file-32", 32), ("scep-file-48", 48), ("scep-file", 256)]
-    ico(OUT / "scep-file.ico", pages)
+    file_icons(work)
 
     render(OUT / "scepter-app-icon.svg", EXTENSION / "icon.png", 128)
-    shutil.copyfile(OUT / "scep-file-16.svg", EXTENSION / "file-light.svg")
-    shutil.copyfile(OUT / "scep-file-16-dark.svg", EXTENSION / "file-dark.svg")
-    shutil.copyfile(OUT / "scep-file.ico", EXTENSION / "scep-file.ico")
 
     table = []
     for (file, label, nth), name in LOGOS.items():

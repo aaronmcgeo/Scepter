@@ -4,7 +4,8 @@
 
 The archive has one folder with `bin/scepter`, `bin/scepter-lsp`, the license files and the
 uninstaller, and for Windows `link/x86_64-windows-gnu` (tools/link_set.py). `files.txt` has the
-names of all of them: the installers and the uninstallers touch nothing else. The standard library,
+names of all of them: the installers and the uninstallers touch nothing else. `share` has the icon
+of .scep files, and for Linux their type. The standard library,
 Orb and the runtime are inside of the program itself. Next to the archive there is a file with its
 SHA-256. The programs are not compressed by UPX or the like: virus scanners do not trust that.
 """
@@ -47,6 +48,16 @@ def contents(
     for name in TEXTS:
         files[name] = ((ROOT / name).read_bytes(), False)
     files[script] = ((ROOT / "install" / script).read_bytes(), not windows)
+    # What a .scep file looks like
+    brand = ROOT / "assets" / "brand"
+    if windows:
+        files["share/scep-file.ico"] = ((brand / "scep-file.ico").read_bytes(), False)
+    elif system.startswith("linux"):
+        files["share/icons/scalable.svg"] = ((brand / "scep-file.svg").read_bytes(), False)
+        for size in (16, 22, 24, 32, 48, 64, 128, 256):
+            picture = brand / "png" / f"scep-file-{size}.png"
+            files[f"share/icons/{size}.png"] = (picture.read_bytes(), False)
+        files["share/scepter.xml"] = ((ROOT / "install" / "scepter.xml").read_bytes(), False)
     if windows:
         if link is None:
             raise SystemExit("for Windows, --link is needed (tools/link_set.py)")

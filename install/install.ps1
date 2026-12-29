@@ -3,7 +3,8 @@
 #     irm https://raw.githubusercontent.com/aaronmcgeo/Scepter/main/install/install.ps1 | iex
 #
 # What it does: downloads the newest release from GitHub, compares its SHA-256 with the published one, unpacks it to
-# %LOCALAPPDATA%\Programs\Scepter, adds the folder `bin` to PATH of this user, and fetches a C compiler if there is none.
+# %LOCALAPPDATA%\Programs\Scepter, adds the folder `bin` to PATH of this user, tells the Explorer what a .scep file is, and
+# fetches a C compiler if there is none.
 # Run it again to update. `uninstall.ps1` in the same folder removes all of it. docs/install.md has more.
 #
 # With options:  & ([scriptblock]::Create((irm <this address>))) -Version 0.6.0
@@ -11,7 +12,7 @@
 #   -Archive F    Scepter from a file that was downloaded already
 #   -Toolchain F  the C compiler from a file (the zig archive named in docs/install.md)
 #   -Dir D        another folder: a new one, an empty one, or one that has Scepter in it
-#   -NoPath       change no settings of Windows: neither PATH nor the list in Settings > Apps
+#   -NoPath       change no settings of Windows: neither PATH, nor the list in Settings > Apps, nor the type of .scep files
 
 # Everything is in one block, so that nothing stays in the session of whoever pastes the line above, and so that half a download
 # of this script does nothing.
@@ -108,6 +109,58 @@
         $key.Close()
     }
 
+    # The Explorer: a name and an icon for .scep files, and what the right mouse button offers. A double click opens the editor and
+    # never runs anything: the file can come from anywhere.
+    function Add-FileType([string]$folder) {
+        $classes = $env:SCEPTER_CLASSES # another place, for tests
+        if (-not $classes) { $classes = 'Software\Classes' }
+        $user = [Microsoft.Win32.Registry]::CurrentUser
+        function Get-Default([Microsoft.Win32.RegistryKey]$root, [string]$name) {
+            $key = $root.OpenSubKey($name)
+            if ($key) { [string]$key.GetValue(''); $key.Close() }
+        }
+        # Of this user, or of all users
+        $type = Get-Default $user "$classes\.scep"
+        if (-not $type -and -not $env:SCEPTER_CLASSES) { $type = Get-Default ([Microsoft.Win32.Registry]::ClassesRoot) '.scep' }
+        # Windows makes `scep_auto_file` by itself when somebody chooses a program with "Open with". That program stays the editor,
+        # and the uninstaller brings it back.
+        $auto = if ($type -like '*_auto_file') { $type } else { '' }
+        if ($type -and -not $auto -and $type -ne 'Scepter.SourceFile') {
+            Write-Host "The files .scep belong to another program ($type), and that stays so."
+            return
+        }
+        $key = $user.CreateSubKey("$classes\.scep")
+        $key.SetValue('', 'Scepter.SourceFile')
+        if ($auto) { $key.SetValue('Scepter.Before', $auto) }
+        if (-not $key.GetValue('PerceivedType')) { $key.SetValue('PerceivedType', 'text') }
+        if (-not $key.GetValue('Content Type')) { $key.SetValue('Content Type', 'text/x-scepter') }
+        $key.Close()
+        $places = @("$env:LOCALAPPDATA\Programs\Microsoft VS Code\Code.exe", "$env:ProgramFiles\Microsoft VS Code\Code.exe")
+        $code = $places | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+        $editor = if ($code) { @('Open with VS Code', "`"$code`" `"%1`"") } else { @('Open with Notepad', "`"$env:SystemRoot\System32\notepad.exe`" `"%1`"") }
+        if ($auto) {
+            $chosen = Get-Default $user "$classes\$auto\shell\open\command"
+            if ($chosen -match '^"([^"]+)"' -and (Test-Path -LiteralPath $Matches[1])) { $editor = @('Open', $chosen) }
+        }
+        # The window stays open after the program has ended.
+        $run = "`"$env:SystemRoot\System32\cmd.exe`" /d /v:off /c `"`"$folder\bin\scepter.exe`" run `"%1`" & pause`""
+        $ours = @(@('', 'Scepter Source File'), @('\shell', 'open'), @('\shell\run', 'Run with Scepter'), @('\shell\run\command', $run))
+        # The extension of VS Code may have set an editor and an icon before. They stay, as long as they are there.
+        $icon = Get-Default $user "$classes\Scepter.SourceFile\DefaultIcon"
+        if (-not $icon -or $icon -like '*\share\scep-file.ico' -or -not (Test-Path -LiteralPath $icon)) { $ours += , @('\DefaultIcon', "$folder\share\scep-file.ico") }
+        $opens = Get-Default $user "$classes\Scepter.SourceFile\shell\open\command"
+        $keep = $opens -match '^"([^"]+)"' -and (Test-Path -LiteralPath $Matches[1]) -and $opens -notlike '*\notepad.exe"*'
+        if (-not $keep) { $ours += , @('\shell\open', $editor[0]); $ours += , @('\shell\open\command', $editor[1]) }
+        foreach ($one in $ours) {
+            $key = $user.CreateSubKey("$classes\Scepter.SourceFile$($one[0])")
+            $key.SetValue('', $one[1])
+            $key.Close()
+        }
+        # Otherwise the icon appears after the next sign-in.
+        $show = Join-Path $env:SystemRoot 'System32\ie4uinit.exe'
+        if (Test-Path -LiteralPath $show) { & $show -show }
+    }
+
     $started = Get-Date
     if (-not [Environment]::Is64BitOperatingSystem) { throw 'Scepter needs a 64-bit Windows.' }
     $Dir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Dir).TrimEnd('\')
@@ -178,6 +231,9 @@
         Add-ToPath $bin @($known | Where-Object { $_ } | ForEach-Object { $_.TrimEnd('\') + '\bin' })
         Add-ToApps $Dir ($said -replace '^scepter ', '')
     }
+    if (-not $NoPath -or $env:SCEPTER_CLASSES) {
+        try { Add-FileType $Dir } catch { Write-Host "The type of .scep files could not be set: $_" }
+    }
 
     # A C compiler, if there is none that works. Without internet that can wait until the first program.
     $what = @('toolchain', 'install')
@@ -192,9 +248,10 @@
     Write-Host "$said is installed in $Dir ($seconds seconds)." -ForegroundColor Green
     Write-Host ''
     Write-Host 'Try it, in this window or in a new one:'
-    Write-Host '    Set-Content hello.scep "def main():`n    print(`"Hello, world!`")"'
+    Write-Host "    Set-Content hello.scep 'print(`"Hello, world!`")'"
     Write-Host '    scepter run hello.scep'
     Write-Host ''
+    Write-Host 'How does it go on?        scepter guide'
     Write-Host 'Something does not work?  scepter doctor'
     Write-Host "Remove it again:         powershell -ExecutionPolicy Bypass -File `"$(Join-Path $Dir 'uninstall.ps1')`""
 } @args

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="text/x-scepter">
+    <comment>Scepter source file</comment>
+    <sub-class-of type="text/plain"/>
+    <icon name="text-x-scepter"/>
+    <glob pattern="*.scep"/>
+  </mime-type>
+</mime-info>

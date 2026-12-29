@@ -1,5 +1,5 @@
-# Removes everything that install.ps1 added: the programs, the entry in PATH and in Settings > Apps, the C compiler that Scepter
-# fetched, and the cache of finished builds. Your own programs stay where they are, and so does every file that is not in the list
+# Removes everything that install.ps1 added: the programs, the entry in PATH and in Settings > Apps, the type of .scep files, the C
+# compiler that Scepter fetched, and the cache of finished builds. Your own programs stay where they are, and so does every file that is not in the list
 # of the package (files.txt).
 #
 #   -KeepData   leave the C compiler, the cache and the measurements of `scepter tune`
@@ -65,6 +65,35 @@ if ($key) {
     $where = [string]$key.GetValue('InstallLocation')
     $key.Close()
     if ($where -in $dirs) { [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree("$apps\Scepter", $false) }
+}
+
+# The type of .scep files, as far as it leads here. The extension of VS Code can have set it too, with an icon of its own.
+$classes = $env:SCEPTER_CLASSES
+if (-not $classes) { $classes = 'Software\Classes' }
+$user = [Microsoft.Win32.Registry]::CurrentUser
+function Get-Value([string]$name) {
+    $key = $user.OpenSubKey("$classes\$name")
+    if ($key) { [string]$key.GetValue(''); $key.Close() }
+}
+$type = 'Scepter.SourceFile'
+$icon = [string](Get-Value "$type\DefaultIcon")
+$run = [string](Get-Value "$type\shell\run\command")
+if (@($bins | Where-Object { $run -like "*$([WildcardPattern]::Escape($_))\scepter.exe*" }).Count -gt 0) { $user.DeleteSubKeyTree("$classes\$type\shell\run", $false) }
+if ($icon -in @($dirs | ForEach-Object { $_.TrimEnd('\') + '\share\scep-file.ico' })) {
+    $user.DeleteSubKeyTree("$classes\$type", $false)
+    if ((Get-Value '.scep') -eq $type) {
+        $key = $user.OpenSubKey("$classes\.scep", $true)
+        $old = [string]$key.GetValue('Scepter.Before')
+        if ($old) { $key.SetValue('', $old) } else { $key.DeleteValue('', $false) }
+        $key.DeleteValue('Scepter.Before', $false)
+        if ($key.GetValue('PerceivedType') -eq 'text') { $key.DeleteValue('PerceivedType', $false) }
+        if ($key.GetValue('Content Type') -eq 'text/x-scepter') { $key.DeleteValue('Content Type', $false) }
+        $empty = $key.ValueCount -eq 0 -and $key.SubKeyCount -eq 0
+        $key.Close()
+        if ($empty) { $user.DeleteSubKey("$classes\.scep", $false) }
+    }
+    $show = Join-Path $env:SystemRoot 'System32\ie4uinit.exe'
+    if (Test-Path -LiteralPath $show) { & $show -show }
 }
 
 # This script and the list are the last ones, so that everything can be done again until then.
