@@ -294,6 +294,46 @@ pub enum Inst {
         stop: LocalId,
         step: LocalId,
     },
+    /// `dst = lhs op rhs` on whole numbers without a check (scepter_vizier::overflow): it is known to fit, or `Suspect` watches it.
+    /// `small`: a product whose marks say that both numbers have half of the bits at most, or that nobody looks at.
+    Wrapping {
+        dst: LocalId,
+        op: BinOp,
+        lhs: LocalId,
+        rhs: LocalId,
+        small: bool,
+    },
+    /// Set bits in `marks` if `lhs op rhs` may not fit. Never the other way round: without a mark it fits.
+    Suspect {
+        marks: LocalId,
+        how: Suspicion,
+        lhs: LocalId,
+        rhs: LocalId,
+    },
+    /// `dst =` the numbers of `all` fit into an i64 for every value `cur..stop` of the loop variable.
+    IndexFits {
+        dst: LocalId,
+        cur: LocalId,
+        stop: LocalId,
+        all: Vec<Ix>,
+    },
+    /// `dst =` where the next piece of the loop ends: at `cur + most`, or at `stop`. `cur < stop` holds.
+    PieceEnd {
+        dst: LocalId,
+        cur: LocalId,
+        stop: LocalId,
+        most: i64,
+    },
+    /// `dst =` `start` and `to - from` numbers, none larger than `sizes` says, have a sum that fits, also on the way. `down`: they are
+    /// subtracted.
+    SumFits {
+        dst: LocalId,
+        start: LocalId,
+        sizes: LocalId,
+        from: LocalId,
+        to: LocalId,
+        down: bool,
+    },
     /// Add a reference to the heap value(s) held by `src` (Atom Economy, docs/memory-model.md).
     Dup { src: LocalId },
     /// Give up the reference held by `src` and set `src` to empty. On an empty local: nothing.
@@ -305,6 +345,19 @@ pub enum Inst {
     /// `dst = dst + rhs` on strings, giving up the old `dst`: appends in place when `dst` is the
     /// only reference to its buffer (P3-M3).
     StrAppend { dst: LocalId, rhs: LocalId },
+}
+
+/// How `Inst::Suspect` looks at two numbers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Suspicion {
+    /// The sign of the marks: the sum does not fit.
+    Add,
+    /// The sign of the marks: the difference does not fit.
+    Sub,
+    /// Any bit: the product does not fit; for 64 bits already if one of the numbers does not fit into 32.
+    Mul,
+    /// The bits of `lhs` without its sign, for `SumFits`.
+    Size,
 }
 
 /// The reduction at the end of a kernel, over one dimension or (None) all of them.
@@ -818,6 +871,38 @@ impl Program {
                     n(step)
                 )
             }
+            Inst::Wrapping {
+                dst, op, lhs, rhs, ..
+            } => format!(
+                "{} = {} {} {} (unchecked)",
+                n(dst),
+                n(lhs),
+                op.symbol(),
+                n(rhs)
+            ),
+            Inst::Suspect {
+                marks,
+                how,
+                lhs,
+                rhs,
+            } => format!("{} |= suspect {how:?}({}, {})", n(marks), n(lhs), n(rhs)),
+            Inst::IndexFits { dst, all, .. } => {
+                format!("{} = {} numbers fit for the whole loop", n(dst), all.len())
+            }
+            Inst::PieceEnd {
+                dst,
+                cur,
+                stop,
+                most,
+            } => format!("{} = min({} + {most}, {})", n(dst), n(cur), n(stop)),
+            Inst::SumFits {
+                dst, start, sizes, ..
+            } => format!(
+                "{} = the sum from {} with sizes {} fits",
+                n(dst),
+                n(start),
+                n(sizes)
+            ),
             Inst::RangeAdvance {
                 dst,
                 cur,

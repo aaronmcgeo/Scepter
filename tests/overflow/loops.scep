@@ -1,0 +1,423 @@
+# Loops for tools/overflow_test.py: with `--release --overflow-checks` each of them has to do exactly what it does without `--release`.
+# Arguments: which loop, how many numbers, a seed, and how large the numbers are (0 to 4).
+
+from std.env import args
+from std.string import to_int
+
+
+struct Random:
+    state: i64
+
+    def next(self) -> i64:
+        self.state = self.state * 48271 % 2147483647
+        return self.state
+
+    # From 0 to `most`, which can be nearly as large as an i64
+    def below(self, most: i64) -> i64:
+        bits = self.next() * 2147483648 + self.next()
+        return (bits * 2 + self.next() % 2) % (most + 1)
+
+
+# Numbers up to `most`, and sometimes one that is much larger, up to `limit`
+def numbers(r: Random, n: i64, most: i64, limit: i64, rare: i64) -> list[i64]:
+    out: list[i64] = []
+    for i in range(n):
+        x = r.below(limit if rare > 0 and r.below(rare) == 0 else most)
+        out.append(x if r.below(1) == 0 else -x)
+    return out
+
+
+def total(xs: list[i64]) -> i64:
+    t = 0
+    for x in xs:
+        t += x
+    return t
+
+
+def total_by_index(xs: list[i64], start: i64) -> i64:
+    t = start
+    for i in range(len(xs)):
+        t = t - xs[i]
+    return t
+
+
+def dot(xs: list[i64], ys: list[i64]) -> i64:
+    t = 0
+    for i in range(min(len(xs), len(ys))):
+        t += xs[i] * ys[i]
+    return t
+
+
+def add(xs: list[i64], ys: list[i64], out: list[i64]):
+    for i in range(len(out)):
+        out[i] = xs[i] + ys[i]
+
+
+def add_in_place(xs: list[i64], ys: list[i64], k: i64):
+    for i in range(len(xs)):
+        xs[i] += k * ys[i] - 3
+
+
+def running(xs: list[i64]):
+    for i in range(1, len(xs)):
+        xs[i] = xs[i - 1] + (xs[i] & 1152921504606846975)
+
+
+def next_ones(xs: list[i64]):
+    for i in range(len(xs) - 1):
+        xs[i] = xs[i] - xs[i + 1]
+
+
+def conditional(xs: list[i64]) -> i64:
+    t = 0
+    largest = 0
+    for x in xs:
+        if x > 0:
+            t += x * 3
+        largest = max(largest, x)
+    return t - largest
+
+
+def two_sums(xs: list[i64], ys: list[i64]) -> i64:
+    a = 5
+    b = 7
+    for i in range(len(xs)):
+        a += xs[i]
+        b -= ys[i]
+    return a // 2 + b // 2
+
+
+def small(xs: list[i64], n: i64) -> i32:
+    ys: list[i32] = []
+    for x in xs:
+        ys.append(i32(x % 2147483648) - 5)
+    t: i32 = 0
+    for i in range(n):
+        t += ys[i]
+    return t
+
+
+def small_products(xs: list[i64], n: i64) -> i32:
+    ys = to_i32(xs)
+    out: list[i32] = []
+    for i in range(n):
+        out.append(0)
+    for i in range(n):
+        out[i] = ys[i] * ys[i]
+    last: i32 = 0
+    for y in out:
+        last = last ^ y
+    return last
+
+
+def to_i32(xs: list[i64]) -> list[i32]:
+    out: list[i32] = []
+    for x in xs:
+        out.append(i32(x % 50000))
+    return out
+
+
+def bytes_up(xs: list[i64], n: i64) -> u8:
+    ys: list[u8] = []
+    zs: list[u8] = []
+    for x in xs:
+        ys.append(u8(x % 200))
+        zs.append(u8(x % 57))
+    for i in range(n):
+        ys[i] = ys[i] + zs[i]
+    last: u8 = 0
+    for y in ys:
+        last = last ^ y
+    return last
+
+
+def unsigned(xs: list[i64], n: i64) -> u64:
+    ys: list[u64] = []
+    for x in xs:
+        ys.append(u64(abs(x)) + 1)
+    t: u64 = 18446744073709551615
+    for i in range(n):
+        t -= ys[i]
+    return t
+
+
+def unsigned_items(xs: list[i64], n: i64) -> u64:
+    ys: list[u64] = []
+    out: list[u64] = []
+    for x in xs:
+        ys.append(u64(abs(x)))
+        out.append(0)
+    for i in range(n):
+        out[i] = ys[i] * 3 - ys[i] - 1
+    t: u64 = 0
+    for y in out:
+        t = t ^ y
+    return t
+
+
+def matmul(a: list[i64], b: list[i64], n: i64) -> list[i64]:
+    c: list[i64] = []
+    for i in range(n * n):
+        c.append(0)
+    for i in range(n):
+        for k in range(n):
+            x = a[i * n + k]
+            for j in range(n):
+                c[i * n + j] += x * b[k * n + j]
+    return c
+
+
+def matmul_by_sums(a: list[i64], b: list[i64], n: i64) -> i64:
+    last = 0
+    for i in range(n):
+        for j in range(n):
+            s = 0
+            for k in range(n):
+                s += a[i * n + k] * b[k * n + j]
+            last = last ^ s
+    return last
+
+
+def rows(xs: list[i64], n: i64) -> i64:
+    m: list[list[i64]] = []
+    for i in range(n):
+        row: list[i64] = []
+        for j in range(n):
+            row.append(xs[i * n + j])
+        m.append(row)
+    t = 0
+    for i in range(n):
+        for j in range(n):
+            m[i][j] = m[i][j] * 2 + i * j
+            t = t ^ m[i][j]
+    return t
+
+
+def far_index(n: i64, k: i64) -> i64:
+    t = 0
+    for i in range(n):
+        t = t ^ (i * k + 5)
+    return t
+
+
+def squares(n: i64, by: i64) -> i64:
+    t = 0
+    for i in range(n):
+        t += i * i * by
+    return t
+
+
+def remainders(xs: list[i64]) -> i64:
+    t = 0
+    for x in xs:
+        t += (x + 1) % 1000 + (x + 2) // 7
+    return t
+
+
+# The remainder can fail in its own way: which error comes first?
+def by_items(xs: list[i64], ys: list[i64]) -> i64:
+    t = 0
+    for i in range(len(xs)):
+        t += (xs[i] + ys[i]) % ys[i]
+    return t
+
+
+def fibonacci(n: i64) -> i64:
+    a = 0
+    b = 1
+    for i in range(n):
+        c = a + b
+        a = b
+        b = c
+    return a
+
+
+def stops_early(xs: list[i64]) -> i64:
+    t = 0
+    for i in range(len(xs)):
+        if xs[i] % 97 == 5:
+            break
+        t += xs[i] + i
+    return t
+
+
+def negative(xs: list[i64]) -> i64:
+    t = 0
+    for x in xs:
+        t += -x
+    return t
+
+
+struct Counter:
+    count: i64
+
+
+def field(xs: list[i64], c: Counter):
+    for x in xs:
+        c.count += x
+
+
+def mixed(xs: list[i64]) -> f64:
+    t = 0.0
+    n = 0
+    for x in xs:
+        t += f64(x)
+        n += x
+    return t - f64(n)
+
+
+def folded(xs: list[i64]) -> i64:
+    t = 0
+    for x in xs:
+        t = t ^ (x + 9000000000000000000)
+    return t
+
+
+def skewed(xs: list[i64], k: i64) -> i64:
+    t = 0
+    for i in range(len(xs)):
+        t = t ^ xs[i] ^ (i * k)
+    return t
+
+
+# What is written must not depend on a number that did not fit.
+def marked(xs: list[i64], k: i64, out: list[i64]):
+    for i in range(len(xs)):
+        if xs[i] * k < 0:
+            out[i] = i
+
+
+def other_side(xs: list[i64], ys: list[i64], out: list[i64]):
+    for i in range(len(xs)):
+        if xs[i] + ys[i] > 0:
+            out[i] = xs[i] - 1
+        else:
+            out[i] = ys[i]
+
+
+# Shows a list also after an error: nothing behind the place of the error may have been written.
+struct Shown:
+    xs: list[i64]
+
+    def __enter__(self):
+        pass
+
+    def __exit__(self):
+        print("at the end", check_sum(self.xs))
+
+
+def scaled(xs: list[i64], k: i64, out: list[i64]):
+    with Shown(out):
+        for i in range(len(xs)):
+            out[i] = xs[i] * k
+
+
+def check_sum(xs: list[i64]) -> i64:
+    t = 0
+    for i in range(len(xs)):
+        t = t * 31 % 1000003 + xs[i] % 1000
+    return t
+
+
+def main():
+    a = words()
+    which = a[0]
+    n = a[1]
+    r = Random(a[2] + 1)
+    size = a[3]
+    limit = 9223372036854775806
+    most = [1000, 2000000000, 4000000000000, limit, 300000000000000000][size]
+    rare = [0, n + 1, 2 * n + 1, 0, 0][size]
+    xs = numbers(r, n, most, limit, rare)
+    ys = numbers(r, n, most, limit, rare)
+    side = 0
+    while (side + 1) * (side + 1) <= n and side < 90:
+        side += 1
+    match which:
+        case 0:
+            print(total(xs))
+        case 1:
+            print(total_by_index(xs, ys[0] if n > 0 else 0))
+        case 2:
+            print(dot(xs, ys))
+        case 3:
+            out = xs.copy()
+            add(xs, ys, out)
+            print(check_sum(out))
+        case 4:
+            add_in_place(xs, ys, 7)
+            print(check_sum(xs))
+        case 5:
+            running(xs)
+            print(check_sum(xs))
+        case 6:
+            next_ones(xs)
+            print(check_sum(xs))
+        case 7:
+            print(conditional(xs))
+        case 8:
+            print(two_sums(xs, ys))
+        case 9:
+            print(small(xs, n))
+        case 10:
+            print(small_products(xs, n))
+        case 11:
+            print(bytes_up(xs, n))
+        case 12:
+            print(unsigned(xs, n))
+        case 13:
+            print(unsigned_items(xs, n))
+        case 14:
+            print(check_sum(matmul(xs, ys, side)))
+        case 15:
+            print(matmul_by_sums(xs, ys, side))
+        case 16:
+            print(rows(xs, side))
+        case 17:
+            print(far_index(n, most))
+        case 18:
+            print(squares(n, 1 + r.below(most)))
+        case 19:
+            print(remainders(xs))
+        case 20:
+            print(by_items(xs, ys))
+        case 21:
+            print(fibonacci(n % 120))
+        case 22:
+            print(stops_early(xs))
+        case 23:
+            print(negative(xs))
+        case 24:
+            c = Counter(1)
+            field(xs, c)
+            print(c.count)
+        case 25:
+            print(mixed(xs))
+        case 26:
+            print(folded(xs))
+        case 27:
+            print(skewed(xs, most))
+        case 28:
+            out = xs.copy()
+            marked(xs, 3, out)
+            print(check_sum(out))
+        case 29:
+            out = xs.copy()
+            other_side(xs, ys, out)
+            print(check_sum(out))
+        case 30:
+            out = ys.copy()
+            scaled(xs, 1 + r.below(5), out)
+        case _:
+            print("no such loop")
+
+
+def words() -> list[i64]:
+    out: list[i64] = []
+    for w in args():
+        match to_int(w):
+            case Ok(n):
+                out.append(n)
+            case Err(why):
+                print(why)
+    return out

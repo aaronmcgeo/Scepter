@@ -858,7 +858,12 @@ static inline uint64_t sct_hash_str(sct_str s) { /* eight bytes at a time, then 
 
 /* Debug builds check every operation and stop with E0503; release builds wrap around. The
  * division, shift and exponent checks are about the *operands*, so they stay in release builds. */
-#ifdef SCT_RELEASE
+#if defined(SCT_RELEASE) && !defined(SCT_OVERFLOW_CHECKS)
+#define SCT_WRAPS 1
+#else
+#define SCT_WRAPS 0
+#endif
+#if SCT_WRAPS
 #define SCT_ADD(SUF, T, a, b, loc, NAME) ((T)((a) + (b)))
 #define SCT_SUB(SUF, T, a, b, loc, NAME) ((T)((a) - (b)))
 #define SCT_MUL(SUF, T, a, b, loc, NAME) ((T)((a) * (b)))
@@ -916,7 +921,7 @@ static inline uint64_t sct_hash_str(sct_str s) { /* eight bytes at a time, then 
     SCT_DEFINE_INT_COMMON(SUF, T, NAME, MINV, MAXV, SCT_NEG_SIGNED)                       \
     static inline T sct_neg_##SUF(T a, const sct_loc *l) {                                \
         if (SCT_UNLIKELY(a == (T)(MINV))) {                                               \
-            if (!SCT_IS_RELEASE) sct_overflow(l, NAME);                                   \
+            if (!SCT_WRAPS) sct_overflow(l, NAME);                                        \
             return a;                                                                     \
         }                                                                                 \
         return (T)-a;                                                                     \
@@ -944,7 +949,7 @@ static inline uint64_t sct_hash_str(sct_str s) { /* eight bytes at a time, then 
 #define SCT_DEFINE_INT_UNSIGNED(SUF, T, NAME, MINV, MAXV)                                 \
     SCT_DEFINE_INT_COMMON(SUF, T, NAME, MINV, MAXV, SCT_NEG_UNSIGNED)                     \
     static inline T sct_neg_##SUF(T a, const sct_loc *l) {                                \
-        if (a != 0 && !SCT_IS_RELEASE) sct_overflow(l, NAME);                             \
+        if (a != 0 && !SCT_WRAPS) sct_overflow(l, NAME);                                  \
         return (T)(0u - a);                                                               \
     }                                                                                     \
     static inline T sct_abs_##SUF(T a, const sct_loc *l) {                                \
@@ -974,6 +979,98 @@ SCT_DEFINE_INT_UNSIGNED(u8, uint8_t, "u8", 0, UINT8_MAX)
 SCT_DEFINE_INT_UNSIGNED(u16, uint16_t, "u16", 0, UINT16_MAX)
 SCT_DEFINE_INT_UNSIGNED(u32, uint32_t, "u32", 0, UINT32_MAX)
 SCT_DEFINE_INT_UNSIGNED(u64, uint64_t, "u64", 0, UINT64_MAX)
+
+/* ---- loops that check many whole numbers at once (scepter build --release --overflow-checks) ----
+ *
+ * `sct_may_*` give bits when a result may not fit, without a branch, so that they work on every lane of a vector. For `add` and `sub`
+ * the sign counts, for `mul` any bit. A mark is only a suspicion: then the loop runs again with a check behind every operation
+ * (compiler/scepter-vizier/src/overflow.rs). Without a mark everything fits. */
+
+#define SCT_FITS_I64(x) ((x) >= INT64_MIN && (x) <= INT64_MAX)
+#define SCT_WRAP_ADD(SUF, a, b) ((sct_int_##SUF)((sct_bits_##SUF)(a) + (sct_bits_##SUF)(b)))
+#define SCT_WRAP_SUB(SUF, a, b) ((sct_int_##SUF)((sct_bits_##SUF)(a) - (sct_bits_##SUF)(b)))
+#define SCT_WRAP_MUL(SUF, a, b) ((sct_int_##SUF)((uint64_t)(sct_bits_##SUF)(a) * (sct_bits_##SUF)(b)))
+/* Processors multiply vectors with 32 bits much faster than with 64. */
+#define SCT_WRAP_MUL_SMALL(SUF, a, b) ((sct_int_##SUF)((sct_wide_##SUF)(sct_half_##SUF)(a) * (sct_half_##SUF)(b)))
+
+#define SCT_DEFINE_MAY_BASE(SUF, T, U, S, HALF, WIDE)                                     \
+    typedef T sct_int_##SUF;                                                              \
+    typedef U sct_bits_##SUF;                                                             \
+    typedef HALF sct_half_##SUF;                                                          \
+    typedef WIDE sct_wide_##SUF;
+
+#define SCT_DEFINE_MAY_SIGNED(SUF, T, U, S)                                               \
+    static inline S sct_may_size_##SUF(T a) { return (S)(a ^ (a < 0 ? -1 : 0)); }          \
+    static inline S sct_may_add_##SUF(T a, T b) {                                         \
+        const U r = (U)((U)a + (U)b);                                                     \
+        return (S)(((U)a ^ r) & ((U)b ^ r));                                              \
+    }                                                                                     \
+    static inline S sct_may_sub_##SUF(T a, T b) {                                         \
+        const U r = (U)((U)a - (U)b);                                                     \
+        return (S)(((U)a ^ (U)b) & ((U)a ^ r));                                           \
+    }
+
+#define SCT_DEFINE_MAY_UNSIGNED(SUF, T, U, S)                                             \
+    static inline T sct_may_size_##SUF(T a) { return a; }                                 \
+    static inline S sct_may_add_##SUF(T a, T b) {                                         \
+        const U r = (U)(a + b);                                                           \
+        return (S)((a & b) | ((a | b) & (U)~r));                                          \
+    }                                                                                     \
+    static inline S sct_may_sub_##SUF(T a, T b) {                                         \
+        const U r = (U)(a - b);                                                           \
+        return (S)(((U)~a & b) | (((U)~a | b) & r));                                      \
+    }
+
+/* A product with twice the bits */
+#define SCT_DEFINE_MAY_MUL(SUF, T, S, W)                                                  \
+    static inline S sct_may_mul_##SUF(T a, T b) {                                         \
+        const W p = (W)((W)a * (W)b);                                                     \
+        return (S)(p != (W)(T)p);                                                         \
+    }
+
+/* `count` numbers that are not larger than `sizes` says are added to `start`, or subtracted. */
+#define SCT_DEFINE_SUM_FITS(SUF, T, MINV, MAXV, ISSIGNED)                                 \
+    static inline bool sct_sum_fits_##SUF(T start, T sizes, int64_t from, int64_t to, bool down) { \
+        const sct_i128 count = (sct_i128)to - from;                                       \
+        /* -1 has the size 0, as 0 has; and `sizes` is an `or` of all of them, so it is at least as large as the largest. */ \
+        const sct_i128 most = (sct_i128)sizes + (ISSIGNED ? 1 : 0);                       \
+        if (most > ((sct_i128)1 << 62)) return false;                                     \
+        const sct_i128 all = count * most;                                                \
+        const bool low = (sct_i128)start - all >= (sct_i128)(MINV), high = (sct_i128)start + all <= (sct_i128)(MAXV); \
+        return ISSIGNED ? low && high : down ? low : high;                                \
+    }
+
+#define SCT_DEFINE_MAY(SUF, T, U, S, HALF, WIDE, MINV, MAXV, KIND, ISSIGNED)              \
+    SCT_DEFINE_MAY_BASE(SUF, T, U, S, HALF, WIDE)                                         \
+    SCT_DEFINE_MAY_##KIND(SUF, T, U, S)                                                   \
+    SCT_DEFINE_SUM_FITS(SUF, T, MINV, MAXV, ISSIGNED)
+
+SCT_DEFINE_MAY(i8, int8_t, uint8_t, int8_t, int8_t, int32_t, INT8_MIN, INT8_MAX, SIGNED, 1)
+SCT_DEFINE_MAY(i16, int16_t, uint16_t, int16_t, int16_t, int32_t, INT16_MIN, INT16_MAX, SIGNED, 1)
+SCT_DEFINE_MAY(i32, int32_t, uint32_t, int32_t, int32_t, int64_t, INT32_MIN, INT32_MAX, SIGNED, 1)
+SCT_DEFINE_MAY(i64, int64_t, uint64_t, int64_t, int32_t, int64_t, INT64_MIN, INT64_MAX, SIGNED, 1)
+SCT_DEFINE_MAY(u8, uint8_t, uint8_t, int8_t, uint8_t, uint32_t, 0, UINT8_MAX, UNSIGNED, 0)
+SCT_DEFINE_MAY(u16, uint16_t, uint16_t, int16_t, uint16_t, uint32_t, 0, UINT16_MAX, UNSIGNED, 0)
+SCT_DEFINE_MAY(u32, uint32_t, uint32_t, int32_t, uint32_t, uint64_t, 0, UINT32_MAX, UNSIGNED, 0)
+SCT_DEFINE_MAY(u64, uint64_t, uint64_t, int64_t, uint32_t, uint64_t, 0, UINT64_MAX, UNSIGNED, 0)
+SCT_DEFINE_MAY_MUL(i8, int8_t, int8_t, int32_t)
+SCT_DEFINE_MAY_MUL(i16, int16_t, int16_t, int32_t)
+SCT_DEFINE_MAY_MUL(i32, int32_t, int32_t, int64_t)
+SCT_DEFINE_MAY_MUL(u8, uint8_t, int8_t, uint32_t)
+SCT_DEFINE_MAY_MUL(u16, uint16_t, int16_t, uint32_t)
+SCT_DEFINE_MAY_MUL(u32, uint32_t, int32_t, uint64_t)
+
+/* For 64 bits already when one of the two numbers does not fit into 32. */
+static inline int64_t sct_may_mul_i64(int64_t a, int64_t b) {
+    const uint64_t half = (uint64_t)1 << 31;
+    return (int64_t)((((uint64_t)a + half) | ((uint64_t)b + half)) >> 32);
+}
+static inline int64_t sct_may_mul_u64(uint64_t a, uint64_t b) { return (int64_t)((a | b) >> 32); }
+
+/* Where the next piece of a loop from `cur` to `stop` ends. `cur < stop` holds. */
+static inline int64_t sct_piece_end(int64_t cur, int64_t stop, int64_t most) {
+    return (uint64_t)stop - (uint64_t)cur > (uint64_t)most ? cur + most : stop;
+}
 
 /* ---- floating point: division, floor division, modulo and power with Python's rules ---- */
 

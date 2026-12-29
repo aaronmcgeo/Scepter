@@ -22,6 +22,7 @@ pub mod fuse;
 pub mod gpu;
 pub mod inline;
 pub mod loops;
+pub mod overflow;
 pub mod profile;
 pub mod python;
 pub mod rc;
@@ -42,6 +43,8 @@ pub struct Options {
     pub memory: bool,
     /// Fuse tensor operations (off: `--no-fuse`, every operation runs the reference code).
     pub fuse: bool,
+    /// `--release --overflow-checks`: loops that check many numbers at once (overflow.rs).
+    pub overflow: bool,
     /// The text of a profile (`--use-profile`).
     pub profile: Option<String>,
 }
@@ -93,6 +96,10 @@ pub fn run(program: &mut Program, opts: &Options) -> Result<Report, Error> {
     let plain = report::plain_counts(program);
     atom_economy(program, opts.memory);
     check(program, "the memory passes")?;
+    if opts.overflow {
+        overflow::fast_checks(program);
+        check(program, "the checks for overflow")?;
+    }
     python::hold_together(program);
     check(program, "the locks of Python")?;
     let mut report = Report::of(program, plain);

@@ -265,6 +265,7 @@ fn python(text: &str) -> Vec<&'static str> {
     let opts = scepter_vizier::Options {
         memory: true,
         fuse: true,
+        overflow: false,
         profile: None,
     };
     assert!(scepter_vizier::run(&mut p, &opts).is_ok());

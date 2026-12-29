@@ -62,7 +62,23 @@ pub fn uses(inst: &Inst) -> Vec<LocalId> {
             std::iter::once(*dst).chain(args.iter().copied()).collect()
         }
         Inst::Kernel { args, scalars, .. } => [args.clone(), scalars.clone()].concat(),
-        Inst::Binary { lhs, rhs, .. } => vec![*lhs, *rhs],
+        Inst::Binary { lhs, rhs, .. } | Inst::Wrapping { lhs, rhs, .. } => vec![*lhs, *rhs],
+        Inst::Suspect {
+            marks, lhs, rhs, ..
+        } => vec![*marks, *lhs, *rhs],
+        Inst::IndexFits { cur, stop, all, .. } => {
+            let mut v = vec![*cur, *stop];
+            v.extend(all.iter().flat_map(|x| x.locals()));
+            v
+        }
+        Inst::PieceEnd { cur, stop, .. } => vec![*cur, *stop],
+        Inst::SumFits {
+            start,
+            sizes,
+            from,
+            to,
+            ..
+        } => vec![*start, *sizes, *from, *to],
         Inst::Builtin { args, .. }
         | Inst::Call { args, .. }
         | Inst::Vec { args, .. }
@@ -135,6 +151,11 @@ pub fn def(inst: &Inst) -> Option<LocalId> {
         | Inst::ListCopy { dst, .. }
         | Inst::ListGetUnchecked { dst, .. }
         | Inst::LoopGuard { dst, .. }
+        | Inst::Wrapping { dst, .. }
+        | Inst::Suspect { marks: dst, .. }
+        | Inst::IndexFits { dst, .. }
+        | Inst::PieceEnd { dst, .. }
+        | Inst::SumFits { dst, .. }
         | Inst::NewEnum { dst, .. }
         | Inst::EnumTag { dst, .. }
         | Inst::EnumPayload { dst, .. }
@@ -355,7 +376,39 @@ impl FuncValidator<'_> {
                     self.fail(bi, format!("vec {op} on the wrong types"));
                 }
             }
-            Inst::LoopGuard { cur, stop, .. } => {
+            Inst::Wrapping { dst, lhs, rhs, .. } => {
+                if !self.ty(*lhs).is_int()
+                    || self.ty(*lhs) != self.ty(*rhs)
+                    || self.ty(*dst) != self.ty(*lhs)
+                {
+                    self.fail(bi, "arithmetic without checks on different types");
+                }
+            }
+            Inst::Suspect {
+                marks, lhs, rhs, ..
+            } => {
+                let bits = |l: &LocalId| self.ty(*l).prim().filter(|p| p.is_int()).map(Prim::bits);
+                if bits(marks).is_none() || bits(marks) != bits(lhs) || bits(lhs) != bits(rhs) {
+                    self.fail(bi, "marks of another width than the numbers");
+                }
+            }
+            Inst::SumFits {
+                start,
+                sizes,
+                from,
+                to,
+                ..
+            } => {
+                let i64s = [from, to]
+                    .iter()
+                    .all(|l| *self.ty(**l) == Type::Prim(Prim::I64));
+                if self.ty(*start) != self.ty(*sizes) || !self.ty(*start).is_int() || !i64s {
+                    self.fail(bi, "a check of a sum on the wrong types");
+                }
+            }
+            Inst::LoopGuard { cur, stop, .. }
+            | Inst::IndexFits { cur, stop, .. }
+            | Inst::PieceEnd { cur, stop, .. } => {
                 for l in [cur, stop] {
                     if *self.ty(*l) != Type::Prim(Prim::I64) {
                         self.fail(bi, "a loop guard on something that is not an i64");

@@ -109,29 +109,8 @@ struct Plan {
     unchecked: HashMap<(BlockId, usize), Option<usize>>,
 }
 
-fn plan(f: &Func, header: BlockId, heap: &[bool], plain: &[bool], python: &Calls) -> Option<Plan> {
-    let h = &f.blocks[header as usize];
-    let Some(Inst::RangeContinues {
-        dst: go,
-        cur,
-        stop,
-        step,
-    }) = h.insts.last()
-    else {
-        return None;
-    };
-    let Term::Branch {
-        cond,
-        then_block: body,
-        ..
-    } = h.term
-    else {
-        return None;
-    };
-    if cond != *go || *f.ty(*cur) != Type::Prim(Prim::I64) || h.insts.len() != 1 {
-        return None;
-    }
-
+/// The blocks of the loop with this header, without it. None: there is another loop in it, or more than one way back.
+pub(crate) fn innermost(f: &Func, header: BlockId, body: BlockId) -> Option<Vec<BlockId>> {
     // The natural loop: what the body reaches without the header, and what gets back to it.
     let reach = |from: BlockId, next: &dyn Fn(BlockId) -> Vec<BlockId>| {
         let mut seen = HashSet::from([from]);
@@ -171,6 +150,33 @@ fn plan(f: &Func, header: BlockId, heap: &[bool], plain: &[bool], python: &Calls
             return None;
         }
     }
+    Some(blocks)
+}
+
+fn plan(f: &Func, header: BlockId, heap: &[bool], plain: &[bool], python: &Calls) -> Option<Plan> {
+    let h = &f.blocks[header as usize];
+    let Some(Inst::RangeContinues {
+        dst: go,
+        cur,
+        stop,
+        step,
+    }) = h.insts.last()
+    else {
+        return None;
+    };
+    let Term::Branch {
+        cond,
+        then_block: body,
+        ..
+    } = h.term
+    else {
+        return None;
+    };
+    if cond != *go || *f.ty(*cur) != Type::Prim(Prim::I64) || h.insts.len() != 1 {
+        return None;
+    }
+
+    let mut blocks = innermost(f, header, body)?;
     let insts = || {
         blocks.iter().flat_map(|b| {
             f.blocks[*b as usize]
@@ -325,16 +331,16 @@ fn plan(f: &Func, header: BlockId, heap: &[bool], plain: &[bool], python: &Calls
     })
 }
 
-struct Loop<'a> {
-    f: &'a Func,
-    defs: &'a HashMap<LocalId, Vec<(BlockId, usize)>>,
-    var: LocalId,
-    body: BlockId,
+pub(crate) struct Loop<'a> {
+    pub f: &'a Func,
+    pub defs: &'a HashMap<LocalId, Vec<(BlockId, usize)>>,
+    pub var: LocalId,
+    pub body: BlockId,
 }
 
 impl Loop<'_> {
     /// `x`, read at `at`, as an affine function of the loop variable, or None.
-    fn affine(&self, x: LocalId, at: (BlockId, usize)) -> Option<Ix> {
+    pub fn affine(&self, x: LocalId, at: (BlockId, usize)) -> Option<Ix> {
         if *self.f.ty(x) != Type::Prim(Prim::I64) {
             return None;
         }
@@ -468,7 +474,7 @@ fn apply(f: &mut Func, header: BlockId, plan: Plan) {
     });
 }
 
-fn redirect(term: &mut Term, map: &HashMap<BlockId, BlockId>) {
+pub(crate) fn redirect(term: &mut Term, map: &HashMap<BlockId, BlockId>) {
     let to = |b: &mut BlockId| {
         if let Some(n) = map.get(b) {
             *b = *n;

@@ -14,7 +14,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
 
 use scepter_ir::profile::Weights;
-use scepter_ir::{Block, Buffer, Builtin, Const, Func, FuncId, Inst, Ix, LocalId, Program, Term};
+use scepter_ir::{
+    Block, Buffer, Builtin, Const, Func, FuncId, Inst, Ix, LocalId, Program, Suspicion, Term,
+};
 use scepter_sema::{Prim, Type};
 use scepter_syntax::ast::{BinOp, UnOp};
 use scepter_syntax::modules::SourceMap;
@@ -1292,6 +1294,97 @@ impl<'a> Gen<'a> {
                 let e = self.binary_expr(f, *op, *lhs, *rhs, *loc);
                 vec![format!("{} = {e};", n(dst))]
             }
+            Inst::Wrapping {
+                dst,
+                op,
+                lhs,
+                rhs,
+                small,
+            } => {
+                let how = match op {
+                    BinOp::Add => "ADD",
+                    BinOp::Sub => "SUB",
+                    _ if *small => "MUL_SMALL",
+                    _ => "MUL",
+                };
+                let p = Types::mangle(f.ty(*dst));
+                vec![format!(
+                    "{} = SCT_WRAP_{how}({p}, {}, {});",
+                    n(dst),
+                    n(lhs),
+                    n(rhs)
+                )]
+            }
+            Inst::Suspect {
+                marks,
+                how,
+                lhs,
+                rhs,
+            } => {
+                let how = match how {
+                    Suspicion::Add => "add",
+                    Suspicion::Sub => "sub",
+                    Suspicion::Mul => "mul",
+                    Suspicion::Size => "size",
+                };
+                let (m, p) = (n(marks), Types::mangle(f.ty(*lhs)));
+                let other = if how == "size" {
+                    String::new()
+                } else {
+                    format!(", {}", n(rhs))
+                };
+                vec![format!("{m} |= sct_may_{how}_{p}({}{other});", n(lhs))]
+            }
+            Inst::IndexFits {
+                dst,
+                cur,
+                stop,
+                all,
+            } => {
+                let wide = |l: &LocalId| format!("(sct_i128){}", n(l));
+                let mut tests = Vec::new();
+                for x in all {
+                    for at in ["sct_lo", "sct_hi"] {
+                        tests.push(format!("SCT_FITS_I64({})", ix_expr(x, at, &wide)));
+                    }
+                }
+                vec![
+                    format!(
+                        "{{ sct_i128 sct_lo = {}, sct_hi = (sct_i128){} - 1; (void)sct_lo; (void)sct_hi;",
+                        n(cur),
+                        n(stop)
+                    ),
+                    format!("  {} = {}; }}", n(dst), tests.join(" && ")),
+                ]
+            }
+            Inst::PieceEnd {
+                dst,
+                cur,
+                stop,
+                most,
+            } => vec![format!(
+                "{} = sct_piece_end({}, {}, {most});",
+                n(dst),
+                n(cur),
+                n(stop)
+            )],
+            Inst::SumFits {
+                dst,
+                start,
+                sizes,
+                from,
+                to,
+                down,
+            } => vec![format!(
+                "{} = sct_sum_fits_{}({}, {}, {}, {}, {});",
+                n(dst),
+                Types::mangle(f.ty(*start)),
+                n(start),
+                n(sizes),
+                n(from),
+                n(to),
+                u8::from(*down)
+            )],
             Inst::Convert {
                 dst,
                 src,

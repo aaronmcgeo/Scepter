@@ -5,7 +5,9 @@ use std::fmt::Write as _;
 
 use scepter_codegen_c::Helpers;
 use scepter_ir::profile::{Counting, UNKNOWN, Weights, calls};
-use scepter_ir::{Access, Buffer, Builtin, Const, Func, Inst, Ix, LocalId, Program, Term};
+use scepter_ir::{
+    Access, Buffer, Builtin, Const, Func, Inst, Ix, LocalId, Program, Suspicion, Term,
+};
 use scepter_sema::Type;
 use scepter_syntax::ast::{BinOp, UnOp};
 use scepter_syntax::modules::SourceMap;
@@ -20,6 +22,8 @@ pub struct Options {
     pub version: String,
     /// `--release`: integer arithmetic wraps, calls are not counted, smaller object headers.
     pub release: bool,
+    /// `--overflow-checks`: arithmetic is checked in release builds too.
+    pub overflow: bool,
     /// `--unchecked`: also no bounds and division checks.
     pub unchecked: bool,
     /// The target triple clang reports (`clang -dumpmachine`), written into the module.
@@ -1016,6 +1020,101 @@ impl<'a> Emitter<'a> {
                 accesses,
                 distinct,
             } => self.loop_guard(f, *dst, *cur, *stop, accesses, distinct),
+            Inst::Wrapping {
+                dst,
+                op,
+                lhs,
+                rhs,
+                small,
+            } => {
+                let Kind::Int(bits, signed) = kind(f.ty(*lhs)) else {
+                    return;
+                };
+                let (a, b) = (self.load(f, *lhs), self.load(f, *rhs));
+                let r = match op {
+                    BinOp::Add => self.int_op("add", bits, &a, &b),
+                    BinOp::Sub => self.int_op("sub", bits, &a, &b),
+                    // Processors multiply vectors with 32 bits much faster than with 64.
+                    _ if *small && bits == 64 => {
+                        let (a, b) = (self.low_half(&a, signed), self.low_half(&b, signed));
+                        self.int_op("mul", 64, &a, &b)
+                    }
+                    _ => self.int_op("mul", bits, &a, &b),
+                };
+                self.store(f, *dst, &r);
+            }
+            Inst::Suspect {
+                marks,
+                how,
+                lhs,
+                rhs,
+            } => self.suspect(f, *marks, *how, *lhs, *rhs),
+            // Not with the C helpers: they get the addresses of the locals, and then LLVM does not know any more how often the loop
+            // runs, and makes no vectors.
+            Inst::IndexFits {
+                dst,
+                cur,
+                stop,
+                all,
+            } => {
+                let lo = self.wide(f, *cur);
+                let end = self.wide(f, *stop);
+                let hi = self.int_op("sub", 128, &end, "1");
+                let mut good = "true".to_string();
+                for x in all {
+                    for at in [&lo, &hi] {
+                        let v = self.ix(f, x, at);
+                        let ok = self.fits(&v, i128::from(i64::MIN), i128::from(i64::MAX));
+                        good = self.both(&good, &ok);
+                    }
+                }
+                self.store_bool(f, *dst, &good);
+            }
+            Inst::PieceEnd {
+                dst,
+                cur,
+                stop,
+                most,
+            } => {
+                let (c, s) = (self.load(f, *cur), self.load(f, *stop));
+                let left = self.int_op("sub", 64, &s, &c);
+                let end = self.int_op("add", 64, &c, &most.to_string());
+                let (more, r) = (self.t(), self.t());
+                self.line(format!("{more} = icmp ugt i64 {left}, {most}"));
+                self.line(format!("{r} = select i1 {more}, i64 {end}, i64 {s}"));
+                self.store(f, *dst, &r);
+            }
+            Inst::SumFits {
+                dst,
+                start,
+                sizes,
+                from,
+                to,
+                down,
+            } => {
+                let Some((low, high)) = f.ty(*start).prim().and_then(|p| p.int_range()) else {
+                    return;
+                };
+                let signed = low < 0;
+                let (a, size) = (self.wide_int(f, *start), self.wide_int(f, *sizes));
+                let (x, y) = (self.wide(f, *from), self.wide(f, *to));
+                let count = self.int_op("sub", 128, &y, &x);
+                let most = self.int_op("add", 128, &size, if signed { "1" } else { "0" });
+                let small = self.fits(&most, 0, 1 << 62);
+                let all = self.int_op("mul", 128, &count, &most);
+                let mut good = small;
+                if signed || *down {
+                    let v = self.int_op("sub", 128, &a, &all);
+                    let ok = self.fits(&v, low, i128::MAX);
+                    good = self.both(&good, &ok);
+                }
+                if signed || !*down {
+                    let v = self.int_op("add", 128, &a, &all);
+                    let ok = self.fits(&v, i128::MIN, high);
+                    good = self.both(&good, &ok);
+                }
+                self.store_bool(f, *dst, &good);
+            }
             Inst::EnumTag { dst, src } => {
                 let v = self.t();
                 self.line(format!("{v} = load i32, ptr {}, align 4", slot(*src)));
@@ -1182,9 +1281,10 @@ impl<'a> Emitter<'a> {
                 };
                 let (a, b) = (self.load(f, lhs), self.load(f, rhs));
                 let r = self.t();
-                let checked = matches!(op, BinOp::Add | BinOp::Sub | BinOp::Mul) && !self.o.release;
+                let checked = matches!(op, BinOp::Add | BinOp::Sub | BinOp::Mul)
+                    && (!self.o.release || self.o.overflow);
                 if checked {
-                    // Debug builds: E0503 on overflow (`sct_add_<T>` in the C runtime).
+                    // E0503 on overflow (`sct_add_<T>` in the C runtime).
                     let su = if signed { 's' } else { 'u' };
                     let name = format!("llvm.{su}{plain}.with.overflow.{it}");
                     self.declare(format!("declare {{{it}, i1}} @{name}({it}, {it})"));
@@ -1247,6 +1347,140 @@ impl<'a> Emitter<'a> {
             }
             _ => false,
         }
+    }
+
+    /// `r = op a, b`
+    fn int_op(&mut self, op: &str, bits: u32, a: &str, b: &str) -> String {
+        let r = self.t();
+        self.line(format!("{r} = {op} i{bits} {a}, {b}"));
+        r
+    }
+
+    /// `low <= v <= high` for an i128
+    fn fits(&mut self, v: &str, low: i128, high: i128) -> String {
+        let (a, b) = (self.t(), self.t());
+        self.line(format!("{a} = icmp sge i128 {v}, {low}"));
+        self.line(format!("{b} = icmp sle i128 {v}, {high}"));
+        self.both(&a, &b)
+    }
+
+    fn both(&mut self, a: &str, b: &str) -> String {
+        let r = self.t();
+        self.line(format!("{r} = and i1 {a}, {b}"));
+        r
+    }
+
+    fn store_bool(&mut self, f: &Func, dst: LocalId, v: &str) {
+        let r = self.t();
+        self.line(format!("{r} = zext i1 {v} to i8"));
+        self.store(f, dst, &r);
+    }
+
+    /// A whole number of any type as an i128.
+    fn wide_int(&mut self, f: &Func, l: LocalId) -> String {
+        let Kind::Int(bits, signed) = kind(f.ty(l)) else {
+            return "0".to_string();
+        };
+        let v = self.load(f, l);
+        let r = self.t();
+        let ext = if signed { "sext" } else { "zext" };
+        self.line(format!("{r} = {ext} i{bits} {v} to i128"));
+        r
+    }
+
+    /// The lower 32 bits as a number with 64.
+    fn low_half(&mut self, a: &str, signed: bool) -> String {
+        let (t, r) = (self.t(), self.t());
+        let ext = if signed { "sext" } else { "zext" };
+        self.line(format!("{t} = trunc i64 {a} to i32"));
+        self.line(format!("{r} = {ext} i32 {t} to i64"));
+        r
+    }
+
+    /// The same as `sct_may_*` in scepter_rt.h. Written out here, so that LLVM sees one simple loop and makes vectors of it.
+    fn suspect(&mut self, f: &Func, marks: LocalId, how: Suspicion, lhs: LocalId, rhs: LocalId) {
+        let Kind::Int(bits, signed) = kind(f.ty(lhs)) else {
+            return;
+        };
+        let (a, b) = (self.load(f, lhs), self.load(f, rhs));
+        let last = (bits - 1).to_string();
+        let new = match (how, signed) {
+            (Suspicion::Size, true) => {
+                let s = self.int_op("ashr", bits, &a, &last);
+                self.int_op("xor", bits, &a, &s)
+            }
+            (Suspicion::Size, false) => a,
+            (Suspicion::Add, true) => {
+                let r = self.int_op("add", bits, &a, &b);
+                let (x, y) = (
+                    self.int_op("xor", bits, &a, &r),
+                    self.int_op("xor", bits, &b, &r),
+                );
+                self.int_op("and", bits, &x, &y)
+            }
+            (Suspicion::Sub, true) => {
+                let r = self.int_op("sub", bits, &a, &b);
+                let (x, y) = (
+                    self.int_op("xor", bits, &a, &b),
+                    self.int_op("xor", bits, &a, &r),
+                );
+                self.int_op("and", bits, &x, &y)
+            }
+            // The carry out of the highest bit
+            (Suspicion::Add, false) => {
+                let r = self.int_op("add", bits, &a, &b);
+                let not = self.int_op("xor", bits, &r, "-1");
+                let (both, any) = (
+                    self.int_op("and", bits, &a, &b),
+                    self.int_op("or", bits, &a, &b),
+                );
+                let y = self.int_op("and", bits, &any, &not);
+                self.int_op("or", bits, &both, &y)
+            }
+            (Suspicion::Sub, false) => {
+                let r = self.int_op("sub", bits, &a, &b);
+                let not = self.int_op("xor", bits, &a, "-1");
+                let (both, any) = (
+                    self.int_op("and", bits, &not, &b),
+                    self.int_op("or", bits, &not, &b),
+                );
+                let y = self.int_op("and", bits, &any, &r);
+                self.int_op("or", bits, &both, &y)
+            }
+            (Suspicion::Mul, true) if bits == 64 => {
+                let half = "2147483648";
+                let (x, y) = (
+                    self.int_op("add", 64, &a, half),
+                    self.int_op("add", 64, &b, half),
+                );
+                let any = self.int_op("or", 64, &x, &y);
+                self.int_op("lshr", 64, &any, "32")
+            }
+            (Suspicion::Mul, false) if bits == 64 => {
+                let any = self.int_op("or", 64, &a, &b);
+                self.int_op("lshr", 64, &any, "32")
+            }
+            (Suspicion::Mul, _) => {
+                let (wide, ext) = (2 * bits, if signed { "sext" } else { "zext" });
+                let (x, y) = (self.t(), self.t());
+                self.line(format!("{x} = {ext} i{bits} {a} to i{wide}"));
+                self.line(format!("{y} = {ext} i{bits} {b} to i{wide}"));
+                let p = self.int_op("mul", wide, &x, &y);
+                let top = self.int_op("lshr", wide, &p, &bits.to_string());
+                let (high, low) = (self.t(), self.t());
+                self.line(format!("{high} = trunc i{wide} {top} to i{bits}"));
+                self.line(format!("{low} = trunc i{wide} {p} to i{bits}"));
+                if signed {
+                    let s = self.int_op("ashr", bits, &low, &last);
+                    self.int_op("xor", bits, &high, &s)
+                } else {
+                    high
+                }
+            }
+        };
+        let old = self.load(f, marks);
+        let r = self.int_op("or", bits, &old, &new);
+        self.store(f, marks, &r);
     }
 
     fn compare(&mut self, f: &Func, dst: LocalId, expr: &str) {

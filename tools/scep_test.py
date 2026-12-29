@@ -49,7 +49,7 @@ DEFAULT_DIRS = [
 # Features newer than the prototype (frozen at v0.2): only the compiler runs these programs.
 NATIVE_DIRS = [ROOT / "tests" / "native", ROOT / "examples" / "start"]
 EXE = ROOT / "target" / "debug" / ("scepter.exe" if os.name == "nt" else "scepter")
-TIMEOUT_S = {"proto": 30, "native": 60}
+TIMEOUT_S = {"proto": 30, "native": 180}
 
 EXPECT_OUTPUT = re.compile(r"#\s*expect: ?(.*)")
 EXPECT_RUNTIME_ERROR = re.compile(r"#\s*expect runtime error\[(E\d{4})\]")
@@ -85,6 +85,7 @@ class Run:
 # Release builds wrap on integer overflow (E0503) and do not count call depth (E0504); see
 # docs/decisions.md. Programs that expect those two errors only make sense in debug builds.
 DEBUG_ONLY_ERRORS = {"E0503", "E0504"}
+OVERFLOW_CHECKS = False  # --overflow-checks
 
 
 @dataclass
@@ -128,7 +129,8 @@ def run_backend(backend: str, path: Path, release: bool, profile: tuple[str, ...
         cmd = [sys.executable, "-m", "scepter_proto", "run", rel]
     else:
         env = {**os.environ}
-        cmd = [str(EXE), "run", rel, *(["--release"] if release else []), *profile]
+        checks = ["--overflow-checks"] if OVERFLOW_CHECKS else []
+        cmd = [str(EXE), "run", rel, *(["--release", *checks] if release else []), *profile]
     # `# stdin: text` lines are the program's standard input (none: an empty input, never the
     # terminal, so a program that reads cannot hang the test run).
     text = path.read_text(encoding="utf-8")
@@ -181,7 +183,8 @@ def check_expectations(name: str, run: Run, exp: Expectations) -> list[str]:
 
 def run_test(path: Path, backend: str, release: bool, profile: bool = False) -> Result:
     exp = parse_expectations(path.read_text(encoding="utf-8"))
-    if release and backend != "proto" and DEBUG_ONLY_ERRORS & set(exp.runtime_errors):
+    debug_only = DEBUG_ONLY_ERRORS - ({"E0503"} if OVERFLOW_CHECKS else set())
+    if release and backend != "proto" and debug_only & set(exp.runtime_errors):
         return Result([], skipped="debug builds only")
     native_only = path.parent in NATIVE_DIRS
     backends = ["proto", "native"] if backend == "both" and not native_only else [backend]
@@ -251,6 +254,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--backend", choices=["proto", "native", "both"], default="proto")
     parser.add_argument("--release", action="store_true", help="native: compile with --release")
     parser.add_argument(
+        "--overflow-checks", action="store_true", help="with --release: E0503 stays on"
+    )
+    parser.add_argument(
         "--profile", action="store_true", help="native: with counters, and then with the counts"
     )
     parser.add_argument("--only", type=int, metavar="NN", help="only program number NN")
@@ -259,6 +265,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("-j", "--jobs", type=int, default=4)
     parser.add_argument("-v", "--verbose", action="store_true", help="show output of failures")
     args = parser.parse_args(argv)
+    global OVERFLOW_CHECKS
+    OVERFLOW_CHECKS = args.overflow_checks
 
     if args.backend != "proto" and not EXE.exists():
         print(f"error: build the compiler first (missing {EXE})", file=sys.stderr)

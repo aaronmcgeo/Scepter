@@ -1,0 +1,172 @@
+# Whole numbers in loops: what does --overflow-checks cost? bench/phase6/overflow.py builds and runs it, docs/overflow.md has the numbers.
+# Prints one line for each loop: its name, a checksum, and the time of the fastest of 40 runs and the median, in microseconds.
+
+from std.time import now_ns
+
+N: i64 = 1000000
+SIDE: i64 = 200
+
+
+def total(xs: list[i64]) -> i64:
+    t = 0
+    for x in xs:
+        t += x
+    return t
+
+
+def dot(xs: list[i64], ys: list[i64]) -> i64:
+    t = 0
+    for i in range(len(xs)):
+        t += xs[i] * ys[i]
+    return t
+
+
+def scale_and_add(xs: list[i64], ys: list[i64], out: list[i64]):
+    for i in range(len(out)):
+        out[i] = xs[i] * 3 + ys[i]
+
+
+# The same with numbers that fit into the cache: here the arithmetic counts, not the memory.
+def total_in_cache(xs: list[i64]) -> i64:
+    t = 0
+    for k in range(N // len(xs)):
+        t = t ^ total(xs)
+    return t
+
+
+def dot_in_cache(xs: list[i64], ys: list[i64]) -> i64:
+    t = 0
+    for k in range(N // len(xs)):
+        t = t ^ dot(xs, ys)
+    return t
+
+
+def matmul(a: list[i64], b: list[i64], c: list[i64], n: i64):
+    for i in range(n):
+        for k in range(n):
+            x = a[i * n + k]
+            for j in range(n):
+                c[i * n + j] += x * b[k * n + j]
+
+
+def matmul_f64(a: list[f64], b: list[f64], c: list[f64], n: i64):
+    for i in range(n):
+        for k in range(n):
+            x = a[i * n + k]
+            for j in range(n):
+                c[i * n + j] += x * b[k * n + j]
+
+
+def collatz(limit: i64) -> i64:
+    most = 0
+    for start in range(1, limit):
+        n = start
+        steps = 0
+        while n != 1:
+            if n % 2 == 0:
+                n = n // 2
+            else:
+                n = 3 * n + 1
+            steps += 1
+        most = max(most, steps)
+    return most
+
+
+def numbers(n: i64, seed: i64, most: i64) -> list[i64]:
+    out: list[i64] = []
+    x = seed
+    for i in range(n):
+        x = x * 48271 % 2147483647
+        out.append(x % (2 * most) - most)
+    return out
+
+
+def show(name: str, check: i64, times: list[i64]):
+    times.sort()
+    print(name, check, f64(times[0]) / 1000.0, f64(times[len(times) // 2]) / 1000.0)
+
+
+def main():
+    xs = numbers(N, 1, 100000)
+    ys = numbers(N, 2, 100000)
+    out = numbers(N, 3, 10)
+    a = numbers(SIDE * SIDE, 4, 1000)
+    b = numbers(SIDE * SIDE, 5, 1000)
+    fa: list[f64] = []
+    fb: list[f64] = []
+    fc: list[f64] = []
+    for i in range(SIDE * SIDE):
+        fa.append(f64(a[i]))
+        fb.append(f64(b[i]))
+        fc.append(0.0)
+    few = numbers(2000, 7, 100000)
+    few_too = numbers(2000, 8, 100000)
+    # More than 32 bits, so every product is a false alarm
+    large = numbers(2000, 9, 100000)
+    for i in range(len(large)):
+        large[i] = large[i] * 1000000
+    huge = numbers(N, 6, 100000)
+    huge[N - 1] = 4611686018427387904
+    huge[N - 2] = -4611686018427387904
+    for round in range(2):
+        t1: list[i64] = []
+        t2: list[i64] = []
+        t3: list[i64] = []
+        t4: list[i64] = []
+        t5: list[i64] = []
+        t6: list[i64] = []
+        t7: list[i64] = []
+        t8: list[i64] = []
+        t9: list[i64] = []
+        t10: list[i64] = []
+        check = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        for k in range(40):
+            t = now_ns()
+            check[0] = total(xs)
+            t1.append(now_ns() - t)
+            t = now_ns()
+            check[1] = dot(xs, ys)
+            t2.append(now_ns() - t)
+            t = now_ns()
+            scale_and_add(xs, ys, out)
+            t3.append(now_ns() - t)
+            check[2] = out[N // 2]
+            c: list[i64] = []
+            for i in range(SIDE * SIDE):
+                c.append(0)
+            t = now_ns()
+            matmul(a, b, c, SIDE)
+            t4.append(now_ns() - t)
+            check[3] = c[SIDE + 1]
+            for i in range(SIDE * SIDE):
+                fc[i] = 0.0
+            t = now_ns()
+            matmul_f64(fa, fb, fc, SIDE)
+            t5.append(now_ns() - t)
+            check[4] = i64(fc[SIDE + 1])
+            t = now_ns()
+            check[5] = collatz(3000)
+            t6.append(now_ns() - t)
+            t = now_ns()
+            check[6] = total(huge)
+            t7.append(now_ns() - t)
+            t = now_ns()
+            check[7] = total_in_cache(few)
+            t8.append(now_ns() - t)
+            t = now_ns()
+            check[8] = dot_in_cache(few, few_too)
+            t9.append(now_ns() - t)
+            t = now_ns()
+            check[9] = dot_in_cache(large, few_too)
+            t10.append(now_ns() - t)
+        if round == 1:
+            show("sum", check[0], t1)
+            show("sum_in_cache", check[7], t8)
+            show("dot", check[1], t2)
+            show("dot_in_cache", check[8], t9)
+            show("dot_false_alarms", check[9], t10)
+            show("scale_and_add", check[2], t3)
+            show("matmul", check[3], t4)
+            show("matmul_f64", check[4], t5)
+            show("collatz", check[5], t6)
+            show("sum_with_two_huge", check[6], t7)

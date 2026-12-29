@@ -30,6 +30,13 @@ pub(crate) fn map_locals(inst: &mut Inst, f: &mut dyn FnMut(&mut LocalId)) {
             f(src);
         }
         Inst::Binary { dst, lhs, rhs, .. }
+        | Inst::Wrapping { dst, lhs, rhs, .. }
+        | Inst::Suspect {
+            marks: dst,
+            lhs,
+            rhs,
+            ..
+        }
         | Inst::MapGet {
             dst,
             map: lhs,
@@ -117,6 +124,20 @@ pub(crate) fn map_locals(inst: &mut Inst, f: &mut dyn FnMut(&mut LocalId)) {
         | Inst::Dup { src }
         | Inst::Drop { src }
         | Inst::Forget { src } => f(src),
+        // Made later (overflow.rs)
+        Inst::IndexFits { dst, cur, stop, .. } | Inst::PieceEnd { dst, cur, stop, .. } => {
+            f(dst);
+            f(cur);
+            f(stop);
+        }
+        Inst::SumFits {
+            dst,
+            start,
+            sizes,
+            from,
+            to,
+            ..
+        } => [dst, start, sizes, from, to].into_iter().for_each(f),
         Inst::RangeContinues {
             dst,
             cur,
