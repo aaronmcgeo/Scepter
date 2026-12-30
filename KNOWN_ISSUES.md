@@ -1,6 +1,6 @@
 # Known issues
 
-Known in v0.6.0 (2026-12-30).
+Known in v0.6.1 (2026-12-30).
 
 ## LayerNorm: the gradient for `x` with gcc, for rows of one number
 
@@ -78,8 +78,3 @@ A chain of structs (`next: Option[Node]`) of any length is freed without trouble
   request). Both failed inside the full `check`, right after the GPU and PyTorch tests.
 - **State:** the causes are not known and nothing is fixed. On its own the suite then passed 20 times out of 20, and it has not
   failed in CI for these reasons.
-
-## Debug builds with MinGW gcc 13.2 on Windows
-
-- gcc rejects the `%zu` in the message about memory leaks, so `scepter run` without `--release` does not compile with it. clang
-  works.

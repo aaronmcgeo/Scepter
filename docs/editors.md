@@ -25,7 +25,7 @@ To build it yourself, on any system (source: [editors/vscode](../editors/vscode)
 
 ```sh
 python tasks.py vsix
-code --install-extension editors/vscode/scepter-lang-win32-x64-0.6.0.vsix   # the name contains your system
+code --install-extension editors/vscode/scepter-lang-win32-x64-0.6.1.vsix   # the name contains your system
 ```
 
 This needs Rust and Node.js 22 or newer. The package contains the language server for the system it was made

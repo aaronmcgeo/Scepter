@@ -106,6 +106,8 @@ Every larger change was read by a second agent that had not written it and only 
 
 ## What went wrong in the work itself
 
+- **v0.6.0 did not build a single program for some people on Windows:** those with the clang of LLVM and Visual Studio. The CI had gcc there, and the test of the packages had no compiler at all, so nobody saw it until the release was public and
+  the line from the readme was tried. v0.6.1 corrects it on the same day, and now every supported compiler builds real programs on Windows, Linux (x64) and macOS (Apple silicon) before a release is published.
 - **CI found what the laptop could not.** Modules for Python did not build with gcc, because the full check here uses clang. `scepter test` crashed with Python 3.11 on Linux and macOS. Both came out after a push, and both are corrected.
 - **A gain of 8 to 22% that was 2 to 5%.** Two threads with cores of their own were compared with two free ones. But nobody wrote with two free threads before: it was four. And as people have it, each version with its own number of threads, it is between 1% slower and 7% faster.
 - **The tuner chose worse numbers.** After threads had cores of their own, it took 6 threads for reading in some runs, and whole texts were read 7 to 14% slower. Now a value has to win twice.

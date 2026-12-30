@@ -4,6 +4,25 @@ All notable changes to Scepter. Versions follow [Semantic Versioning](https://se
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-30
+
+Programs build on Windows with the clang of LLVM and Visual Studio. Nothing else is new; everything about 0.6.0 is [further down](CHANGELOG.md#060---2026-12-30).
+
+### Fixed
+
+- **On Windows with the clang of LLVM and Visual Studio, no program could be built in v0.6.0** ("the C compiler rejected scepter_rt.c"). The headers of Microsoft call `getenv`, `fopen` and others deprecated, and Scepter took that
+  warning for an error. Behind it were three more: a function for numbers of 128 bits that the libraries of Microsoft do not have,
+  another kind of `setjmp` (modules for Python, `scepter test`), and a header that gives the word `small` another meaning (programs that choose a device).
+- **A warning of the C compiler never stops a build any more.** The next version of a compiler will have new ones, and nobody who builds a program can do anything about them. Only the tests of Scepter itself still count warnings as errors.
+- `SCEPTER_CC=clang-cl` works. It did not know the options that Scepter gives it.
+- `scepter run` without `--release` works with gcc 13.2 of MinGW, which did not like the text of a message.
+- A Scepter that was built from its source made modules for Python with zig that Python could not load, on Windows. (The packages of the release did not have this mistake.)
+
+### Changed
+
+- The tests of every change build and run all programs on Windows with the clang of LLVM, with clang-cl and with zig too, not only with gcc. And a release is only published after its packages have built real programs with
+  every compiler that is supported, on Windows, Linux (x64) and macOS (Apple silicon) ([checklist](docs/release/checklist.md)).
+
 ## [0.6.0] - 2026-12-30
 
 Install it with one line, use the libraries of Python in it, and call it from Python.

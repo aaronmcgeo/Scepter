@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.1
+
+- For Scepter 0.6.1, which builds programs on Windows with the clang of LLVM and Visual Studio too. Nothing else has changed.
+
 ## 0.6.0
 
 - **The compiler with one click:** when there is none, the extension offers to download it. It takes about a minute and needs neither

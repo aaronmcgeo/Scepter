@@ -7,7 +7,7 @@
 # ~/.scepter, adds ~/.scepter/bin to PATH in the start files of your shell, and fetches a C compiler if there is none.
 # Run it again to update. ~/.scepter/uninstall.sh removes all of it. docs/install.md has more.
 #
-# With options:  curl -fsSL <this address> | sh -s -- --version 0.6.0
+# With options:  curl -fsSL <this address> | sh -s -- --version 0.6.1
 #   --version V    another release than the newest one (also: SCEPTER_VERSION)
 #   --archive F    Scepter from a file that was downloaded already
 #   --toolchain F  the C compiler from a file (the zig archive named in docs/install.md)

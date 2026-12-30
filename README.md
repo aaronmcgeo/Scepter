@@ -52,7 +52,7 @@ def distances(x: Tensor[f32, N, D]) -> Tensor[f32, N, N]:
     return s + s.transpose(0, 1) - (x @ x.transpose(0, 1)) * 2.0
 ```
 
-**Status: v0.6.0** ([known issues](KNOWN_ISSUES.md), [what is new](CHANGELOG.md)). Scepter is **statically typed with inference**: functions say what they take and give, and the compiler works out the types of everything in them.
+**Status: v0.6.1** ([known issues](KNOWN_ISSUES.md), [what is new](CHANGELOG.md)). Scepter is **statically typed with inference**: functions say what they take and give, and the compiler works out the types of everything in them.
 `scepter` compiles it to native programs through LLVM IR (with clang and lld) or C.
 The language has functions, structs, enums with `match`, lists, dicts, sets, modules, `with`, property tests, a standard library
 and `par for` loops with data races rejected at compile time. It has **tensors** whose shapes are checked at
@@ -79,7 +79,7 @@ orb.update(net, r.grad, opt)
 | Llama 3.2 1B, Q4_K_M | 25.3 | 23.4 | 215 | 199 | 864 | 1359 |
 | Llama 3.2 3B, Q4_K_M | 10.1 | 9.5 | 76.7 | 43.9 | 2102 | 3492 |
 
-**Where v0.6.0 is slower, or did not get where it should:**
+**Where v0.6 is slower, or did not get where it should:**
 
 - **Products of matrices on a server** (a Xeon at Kaggle), against PyTorch: level or slightly ahead with 4 threads from 256 x 256 up. With 2 threads level at 256 and 512, 3% slower at 1,024, and 10 to 12% slower at 1,536 and 2,048. Products of 128 x 128 are 10 to 15% slower with 2 and 4 threads.
 - **One of nine small programs, `fannkuch`, is 9% slower than in v0.5.0,** because of where its code stands in memory.

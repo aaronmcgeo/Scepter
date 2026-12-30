@@ -35,7 +35,7 @@ In VS Code the extension offers the same with a button (*Scepter: Install or Upd
 | 6. Gives `.scep` files a name and an icon | "Scepter Source File"; a double click opens the editor, and the right mouse button has *Run with Scepter* | on Linux, as a kind of text (`text/x-scepter`, in `~/.local/share`) |
 
 Scepter turns your program into C and needs a compiler for that. If there is none, it uses [zig](https://ziglang.org), which has clang and everything that belongs to it in one
-download of 50 to 100 MB. That happens once, with a checksum that is part of Scepter. You never need Visual Studio. `SCEPTER_CC` chooses another compiler, and `SCEPTER_FETCH=0` forbids Scepter to
+download of 50 to 100 MB. That happens once, with a checksum that is part of Scepter. You never need Visual Studio. On Windows, gcc, the clang of LLVM (with Visual Studio), clang-cl and zig are tested before every release. `SCEPTER_CC` chooses another compiler, and `SCEPTER_FETCH=0` forbids Scepter to
 fetch anything.
 
 A double click never runs a `.scep` file, because it could come from anywhere. If the files belong to another program already, they stay with it.
@@ -64,13 +64,13 @@ Both only do something in their last line, so half a download does nothing.
 
 | | Windows (`-File install.ps1 ...`) | Linux, macOS (`sh install.sh ...`) |
 | --- | --- | --- |
-| another version | `-Version 0.6.0` | `--version 0.6.0` |
-| from a file | `-Archive scepter-0.6.0-windows-x64.zip` | `--archive scepter-0.6.0-linux-x64.tar.gz` |
+| another version | `-Version 0.6.1` | `--version 0.6.1` |
+| from a file | `-Archive scepter-0.6.1-windows-x64.zip` | `--archive scepter-0.6.1-linux-x64.tar.gz` |
 | the C compiler from a file | `-Toolchain zig-x86_64-windows-0.17.1.zip` | `--toolchain zig-x86_64-linux-0.17.1.tar.xz` |
 | another folder: a new or an empty one | `-Dir D:\Scepter` | `--dir ~/tools/scepter` |
 | leave the settings alone | `-NoPath` | `--no-path` |
 
-With the one line, the version can be a variable: `$env:SCEPTER_VERSION = "0.6.0"` before it, or `SCEPTER_VERSION=0.6.0` in front of `sh`.
+With the one line, the version can be a variable: `$env:SCEPTER_VERSION = "0.6.1"` before it, or `SCEPTER_VERSION=0.6.1` in front of `sh`.
 
 ### Without internet
 

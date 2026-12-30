@@ -7,7 +7,7 @@
 # fetches a C compiler if there is none.
 # Run it again to update. `uninstall.ps1` in the same folder removes all of it. docs/install.md has more.
 #
-# With options:  & ([scriptblock]::Create((irm <this address>))) -Version 0.6.0
+# With options:  & ([scriptblock]::Create((irm <this address>))) -Version 0.6.1
 #   -Version V    another release than the newest one (also: $env:SCEPTER_VERSION)
 #   -Archive F    Scepter from a file that was downloaded already
 #   -Toolchain F  the C compiler from a file (the zig archive named in docs/install.md)

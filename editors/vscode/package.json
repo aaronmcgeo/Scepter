@@ -2,7 +2,7 @@
   "name": "scepter-lang",
   "displayName": "Scepter",
   "description": "Scepter language support: syntax highlighting, snippets, and a language server for live errors, tensor shapes on hover, go to definition and formatting.",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "publisher": "aaronmcgeo",
   "license": "Apache-2.0",
   "private": true,

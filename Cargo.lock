@@ -391,7 +391,7 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
 name = "scepter-codegen-c"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "insta",
  "scepter-ir",
@@ -402,7 +402,7 @@ dependencies = [
 
 [[package]]
 name = "scepter-codegen-llvm"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "scepter-codegen-c",
  "scepter-ir",
@@ -412,7 +412,7 @@ dependencies = [
 
 [[package]]
 name = "scepter-driver"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "lzma-rust2",
  "scepter-codegen-c",
@@ -430,7 +430,7 @@ dependencies = [
 
 [[package]]
 name = "scepter-ir"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "scepter-sema",
  "scepter-syntax",
@@ -438,7 +438,7 @@ dependencies = [
 
 [[package]]
 name = "scepter-lsp"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "lsp-server",
  "lsp-types",
@@ -450,21 +450,21 @@ dependencies = [
 
 [[package]]
 name = "scepter-sema"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "scepter-syntax",
 ]
 
 [[package]]
 name = "scepter-syntax"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "insta",
 ]
 
 [[package]]
 name = "scepter-vizier"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "insta",
  "rspirv",
