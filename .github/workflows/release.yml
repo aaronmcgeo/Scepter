@@ -15,6 +15,7 @@ on:
       - tools/package.py
       - tools/link_set.py
       - tools/install_test.py
+      - tools/compilers_test.py
       - compiler/scepter-driver/**
       - .github/workflows/release.yml
 
@@ -102,6 +103,40 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  # The package on a computer with compilers of its own, one after the other. The job above has none at all on PATH.
+  compilers:
+    name: every compiler on ${{ matrix.os }}
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, system: windows-x64, need: "llvm-clang,clang-cl,gcc,zig" }
+          - { os: ubuntu-latest, system: linux-x64, need: "clang,gcc,zig" }
+          - { os: macos-latest, system: macos-arm64, need: "clang,zig" }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v6
+        with:
+          name: scepter-${{ matrix.system }}
+          path: dist
+      - name: Unpack
+        run: |
+          python - <<'EOF'
+          import pathlib, shutil
+          [archive] = [p for p in pathlib.Path("dist").iterdir() if p.suffix in (".zip", ".gz")]
+          shutil.unpack_archive(archive, "package")
+          EOF
+      - name: Real programs with each of them
+        run: python tools/compilers_test.py --need "${{ matrix.need }}" --exe "$(echo package/*)/bin/scepter"
+
   extension:
     if: startsWith(github.ref, 'refs/tags/v')
     uses: ./.github/workflows/extension.yml
@@ -109,7 +144,7 @@ jobs:
   publish:
     name: publish
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [package, extension]
+    needs: [package, compilers, extension]
     runs-on: ubuntu-latest
     permissions:
       contents: write

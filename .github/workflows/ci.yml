@@ -7,6 +7,10 @@ on:
 permissions:
   contents: read
 
+env:
+  # Here, and only here, a warning of the C compiler is an error. Users never see one (build.rs, `warnings`).
+  SCEPTER_WERROR: "1"
+
 jobs:
   check:
     name: check (${{ matrix.os }})
@@ -79,8 +83,7 @@ jobs:
         run: python tasks.py memory --full
 
       # P3-M6: every program must print exactly the same on the C and the LLVM back end
-      # (debug and release). Linux has clang; the Windows runner's clang targets MSVC, so the
-      # LLVM back end is tested on Windows locally (MinGW clang) for now.
+      # (debug and release). On Windows the jobs `llvm-clang` and `clang-cl` run them on both.
       - name: Back-end differential test (C vs LLVM, Linux)
         if: matrix.os == 'ubuntu-latest'
         run: python tools/backend_diff.py
@@ -167,6 +170,57 @@ jobs:
           python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
           python -m pip install numpy pandas matplotlib requests tokenizers
       - run: python tasks.py python-test --all
+
+  # The compilers that a user of Windows may have, besides the gcc of the jobs above: the clang of LLVM with the headers and
+  # libraries of Visual Studio, its clang-cl, and zig, which Scepter fetches when there is none. v0.6.0 was released without
+  # this, and no program could be built with the first one.
+  windows-compilers:
+    name: ${{ matrix.cc }} (windows-latest)
+    strategy:
+      fail-fast: false
+      matrix:
+        cc: [llvm-clang, clang-cl, zig]
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: python -m pip install -r requirements-dev.txt
+      - run: cargo build -p scepter-driver
+      - name: As a user builds
+        run: python tools/compilers_test.py --need ${{ matrix.cc }}
+      - name: From here on, this compiler for everything
+        run: |
+          path=$(python tools/compilers_test.py --path ${{ matrix.cc }})
+          echo "SCEPTER_CC=$path" | tee -a "$GITHUB_ENV"
+      # Alone: zig builds the C library with its first program, which takes a minute.
+      - run: python tools/scep_test.py --backend native --only 1 --dir examples
+      - name: All programs
+        run: |
+          python tools/scep_test.py --backend native
+          python tools/scep_test.py --backend native --release
+        env:
+          SCEPTER_BACKEND: ${{ matrix.cc != 'zig' && 'llvm' || 'c' }}
+      - name: All programs, C back end
+        if: matrix.cc != 'zig' # which has no other one
+        run: python tools/scep_test.py --backend native
+        env:
+          SCEPTER_BACKEND: c
+      - name: Tensors, grad and Orb against PyTorch
+        run: |
+          python tests/orb_vs_torch/ops.py --release
+          python tests/orb_vs_torch/nn.py --release
+      - run: python tools/tune_test.py --only levels
+      - run: python tools/python_test.py
+      - run: python tools/property_test.py --quick
+      - run: python tools/ux_test.py
 
   # The Vulkan back end on lavapipe, Mesa's software driver: the runners have no GPU. Every shader that the
   # compiler can write goes through spirv-val.
