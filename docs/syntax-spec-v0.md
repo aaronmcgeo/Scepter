@@ -683,7 +683,7 @@ s = grad(loss, wrt=[0, 1])(w, x, y)  # s.g0, s.g1
 and lists of them have gradients. Inside `f`, input and output are E0420, and `par for` and other
 constructs without a derivative are E0421.
 
-## v0.4: outline (Phase 4.5, in progress)
+## v0.4: outline (Phase 4.5)
 
 Planned for this release. Nothing here is implemented until its row says so; the sections above describe
 what works today.
@@ -739,7 +739,7 @@ A file with a syntax error is reported (exit code 65) and left alone.
 Formatting never changes what a program means (the formatter compares the tokens and refuses otherwise),
 and running it twice gives the same text as running it once.
 
-## v0.5: outline (Phase 5, in progress)
+## v0.5: outline (Phase 5)
 
 Decisions DQ-67 to DQ-73. Each part gets its rules here when it is built.
 
@@ -755,7 +755,7 @@ tensors only, not a type of its own. Which format it is (`q4_k`, `f16` ...) is k
 `x.format() -> str`. Allowed are `x.to_f32()`, `x.format()`, `size`, `ndim` and `numel`; anything else is E0419. A packed
 tensor is usually a view of a file (docs/llm/files.md) and is never written to.
 
-## v0.6: outline (Phase 6, in progress)
+## v0.6: outline (Phase 6)
 
 Decisions DQ-75 to DQ-80. Each part gets its rules here when it is built.
 

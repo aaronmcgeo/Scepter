@@ -4,28 +4,40 @@ All notable changes to Scepter. Versions follow [Semantic Versioning](https://se
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-30
+
+Install it with one line, use the libraries of Python in it, and call it from Python.
+
+### Slower, or not reached
+
+- **`fannkuch`, one of nine small programs, is 9% slower than in v0.5.0** (1.07 to 1.11 times the time). The code of the function is the same, but it stands at another place in memory. Three more of 30 rows were 5 to 10% slower in the first race (`matmul2d`, and a small network with 6 threads), but not when they were raced again. Reading with Llama 3.2 1B was 9% slower in one of two races.
+- **Products of matrices on a server (a Xeon at Kaggle) are not always as fast as PyTorch's**, which was the goal. With 4 threads they are level or slightly ahead from 256 x 256 up. With 2 threads they are level at 256 and 512, 3% slower at 1,024, and 10 to 12% slower at 1,536 and 2,048.
+  Products of 128 x 128 are 10 to 15% slower with 2 and 4 threads.
+- **Threads of language models have cores of their own only on Windows**, on processors with fast and slow cores. On Linux and macOS the system decides, as before.
+- The speed of the AVX-512 kernels is not measured: there was no computer with it.
+
 ### Added
 
-- **Every library of Python**: `from python import numpy as np` (docs/python.md). Calls, attributes, slices, operators and loops work as in Python; what comes back is converted when you
+- **The libraries of Python**: `from python import numpy as np` (docs/python.md). Calls, attributes, slices, operators and loops work as in Python; what comes back is converted when you
   say so, `int(x)`, `list[str](x)`. Tensors, NumPy and PyTorch share their memory. An exception shows the traceback and the line of Scepter; `try: ... except PyError as e:` catches it, and `std.python.attempt` makes a `Result` of it. Python 3.10 or
   newer is looked for when the program runs; programs without it stay as they are.
 - **`main` is not needed any more**: a program can be one line, `print("Hello, world!")`. Functions read the variables at the top level.
 - **`with`** for structs with `__enter__` and `__exit__`, for objects of Python, and for files: `fs.open(path, "r")` in `std.fs` (docs/language/with.md). They are closed on every way out, also by an error.
 - **Property tests** (docs/testing.md): `@property_test` above a function that returns a `bool`, and `scepter test file.scep` looks for values for which it is not true, makes them as small as possible, and can repeat exactly
   that case with `--replay`. `@generator` for your own values, with `std.testing`.
-- **Language models write with half of the threads as fast as before or a little faster** (between 1% slower and 7% faster in three races with three models), on Windows on processors with fast and slow cores: every thread gets a core of its own when there are enough. Reading is as fast as before with 8 threads, and with 4 threads 30 to 41% faster when they are tied than when they are not (docs/tuning.md). `SCEPTER_PIN=off` turns it off.
+- **Language models write with half of the threads as fast as before or a little faster** (between 1% slower and 7% faster in three races with three models). **Only on Windows**, on processors with fast and slow cores: every thread gets a core of its own when there are enough. Reading is as fast as before with 8 threads, and with 4 threads 30 to 41% faster when they are tied than when they are not (docs/tuning.md). `SCEPTER_PIN=off` turns it off.
 - **A small GPT trains 8 to 12% faster than in v0.5.0, and its forward pass is 14 to 22% faster** (i3-1215U, 4 to 8 threads, bench/RESULTS-phase6.md).
-- **Products of matrices are two to three times as fast when gcc builds the program**, as on many Linux computers: gcc kept the sums of the innermost loop in memory (docs/perf/phase6.md). With clang nothing changes.
+- **Products of matrices are two to three times as fast when gcc builds the program**, as on many Linux computers: gcc kept the sums of the innermost loop in memory (measured with gcc 13.3 and 15.2, docs/perf/phase6.md). With clang nothing changes.
 - Products of matrices read the left matrix where it is, without a copy (except when it is transposed, or when its rows are more than 1,024 numbers apart on a processor with less than 512 KB of second-level cache for a core). With this and four smaller changes Scepter matches or slightly beats PyTorch from 256 up, at 4 threads, on Kaggle
-  (docs/perf/phase6.md; slower there: 128 x 128, and 1,024 to 2,048 with 2 threads).
+  (docs/perf/phase6.md; slower there: 128 x 128 by 10 to 15%, and 1,024 to 2,048 with 2 threads by 2 to 12%).
 - Products of matrices use larger pieces of work on processors with less than 512 KB of second-level cache for each thread: up to 7% faster on Kaggle's Xeon (docs/perf/phase6.md).
 - `orb.cpu.topology()`: how many fast and slow cores the processor has.
 - A call from Python into a module costs a quarter to a third of what it did: 38 ns instead of 169 for a function that does nothing, 69 instead of 213 for one that adds two numbers (alone on a fast core of an i3-1215U).
-- **Chats without an end** (docs/llm/endless.md): when the memory is full, the first tokens stay, the oldest quarter of the others goes, and the rest moves up without being read again. 50,000 tokens in a row used the same 323 MB. `Session.go_on` in programs.
+- **Chats without an end** (docs/llm/endless.md): when the memory is full, the first tokens stay, the oldest quarter of the others goes, and the rest moves up, in most cases without being read again. 50,000 tokens in a row used the same 323 MB. `Session.go_on` in programs.
 - **`--release --overflow-checks`** (docs/overflow.md): whole numbers that do not fit stop the program with E0503, as they do without `--release`. Loops still use vectors. On a fast core of an i3-1215U a sum of a million `i64`
   takes 1.12 times as long, `i64` matmul 1.42 times, `f64` matmul the same, a sum in the cache 2.16 times, and the worst case 3.9 times.
 - **Modules for Python, written in Scepter**: `@export` above a function or a struct, and `scepter build --python-module NAME file.scep` makes a `.pyd` or `.abi3.so` for Python 3.10 and newer
-  (docs/python-modules.md). Arrays of NumPy and PyTorch go in and out without a copy, errors are exceptions, structs are classes, and other threads of Python go on while Scepter works.
+  (docs/python-modules.md). Arrays of NumPy and PyTorch go in without a copy when their type and layout fit, and tensors come out as arrays of NumPy without one, errors are exceptions, structs are classes, and other threads of Python go on while Scepter works.
 - `examples/python`: a plot with matplotlib, a table of pandas, JSON with requests, a race of two tokenizers.
 - **`scepter guide`**: the manual in the program itself, without the internet. `scepter guide tensors` reads a page, `scepter guide errors E0401` explains an error, and `scepter guide sort` looks for a word on all pages.
 - **For coding agents**: `skills/scepter/SKILL.md` is all that Claude Code and others need to write Scepter. Copy the folder `skills/scepter` into `.claude/skills` of a project, or into `~/.claude/skills`.
@@ -36,7 +48,7 @@ All notable changes to Scepter. Versions follow [Semantic Versioning](https://se
 - **`scepter doctor`** looks at everything that Scepter needs and says how to correct what is wrong; `--json` for editors.
 - `scepter toolchain install` fetches that compiler now, `--archive <file>` takes it from a file, for computers without internet, and `--again` replaces it.
 - `--portable` with `zig cc`.
-- **Help that fits what was meant**, for 72 typical mistakes of people who come from Python, C or JavaScript: `input()`, `import numpy`, `class`, `i++`, `&&` ... All of them are in docs/mistakes.md. In VS Code too.
+- **Help that fits what was meant**, for 77 typical mistakes of people who come from Python, C or JavaScript: `input()`, `import numpy`, `class`, `i++`, `&&` ... All of them are in docs/mistakes.md. In VS Code too.
 - **`scepter explain E0401`**, and docs/errors.md: what every error means and what to do. docs/troubleshooting.md for everything else.
 - Built programs wait for Enter when they were started by a double click (`SCEPTER_PAUSE=0` turns it off), show umlauts and emoji in every console of Windows, and read them from the keyboard.
 - `std.env.free_memory()` and `orb.llm.memory(path, context)`. The chat says at the start when a model does not fit into the free memory.

@@ -2,7 +2,7 @@
 
 Intel i3-1215U (2 fast and 4 slow cores, 8 threads, AVX2 and AVX-VNNI), 8 GB of DDR4-3200 in one module, Windows 11, mains power. Measured in the
 night from 2026-12-26 to 2026-12-27 where a heading does not say something else, before the release. All results of that night, also against v0.4.0, are in
-[RESULTS-phase5.md](../../bench/RESULTS-phase5.md). llama.cpp is version b13683 (commit d5805a3), in two builds:
+[RESULTS-phase5.md](../../bench/RESULTS-phase5.md). The newer ones, of version 0.6, are in [RESULTS-phase6.md](../../bench/RESULTS-phase6.md). llama.cpp is version b13683 (commit d5805a3), in two builds:
 
 | | native | official |
 | --- | --- | --- |

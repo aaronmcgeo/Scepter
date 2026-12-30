@@ -1,6 +1,6 @@
 # Installing Scepter
 
-One line, for your user only. It needs neither Rust nor a C compiler nor an administrator. (There are packages from v0.6.0 on.)
+One line, for your user only. It needs neither Rust nor a C compiler nor an administrator.
 
 **Windows** (x64), in PowerShell:
 

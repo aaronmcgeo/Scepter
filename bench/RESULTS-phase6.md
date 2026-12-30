@@ -260,7 +260,7 @@ Against C (at least 20 timings each, whole programs, in random order):
 | `mlp_infer`, 6 threads | 0.96 (0.93 to 0.99) | 1.03 (0.99 to 1.11) | 0.92 to 1.01 |
 | `mlp_train`, 6 threads | 0.98 (0.95 to 1.04) | 1.01 (0.98 to 1.07) | 0.93 to 1.08 |
 
-**`fannkuch` is really slower, and the reason is where its code stands in memory.** The compiler gives LLVM the same code as in v0.5.0, but the runtime around it is longer. The same function, byte for byte, moved by 0, 16, 32 and 48 bytes takes 1.05, 1.00, 1.11 and 1.01 times as long as v0.5.0
+**`fannkuch` is really slower, and the reason is where its code stands in memory.** The compiler gives LLVM the same code, apart from a note that the main function is not to be put into another one; but the runtime around it is longer. The same function, byte for byte, moved by 0, 16, 32 and 48 bytes takes 1.05, 1.00, 1.11 and 1.01 times as long as v0.5.0
 (40 rounds). In a release build it stands at one of the slow places. Why the processor minds is not known. [KNOWN_ISSUES.md](../KNOWN_ISSUES.md)
 
 ## Not measured

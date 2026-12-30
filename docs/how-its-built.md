@@ -15,7 +15,7 @@ You do not have to believe either of us:
 
 - **Decisions:** every choice, with its reason and its date, is in [decisions.md](decisions.md).
 - **Tests:** they are in the repository, and [CI](https://github.com/aaronmcgeo/Scepter/actions) runs them for every push: most of them on Linux and Windows, those for language models, graphics processors and sanitizers on Linux only, the ones with Python also on macOS, with sanitizers and several C compilers. For the core of the language (as of v0.2) there is a second implementation in Python, the prototype: both have to give the same output, letter by letter.
-- **Review:** since phase 6, each larger change is read by a second agent that did not write it and only looks for mistakes. What it finds gets a test that fails without the correction, and the report of phase 6 will list it. The reports, for example [phase 5](phase5-report.md), also say what was not done.
+- **Review:** since phase 6, each larger change is read by a second agent that did not write it and only looks for mistakes. What it finds gets a test that fails without the correction, where a test is possible. The [report of phase 6](phase6-report.md) says how much it was, and the worst of it. The reports also say what was not done.
 - **Benchmarks:** the programs, the method and all results are in [bench/](../bench), also where Scepter is slower. Old numbers are never changed ([bench/history.md](../bench/history.md)).
 - **What does not work** is in [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 

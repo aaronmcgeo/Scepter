@@ -93,7 +93,7 @@ Five rounds on Kaggle tried the changes one at a time: [all of them, also what d
 | | First | Again | Why |
 | --- | --- | --- | --- |
 | `binary_trees` | 1.06 | 1.07 to 1.09 (60 runs), **now 1.01** (40 runs) | Real. Since this version, freeing a chain of a million objects does not need a million calls inside of each other, which ended in a crash. Every freed object counted how deep it was; now it compares its place on the stack, which is cheaper. (In a `par for` a chain that long still ends with "recursion is too deep") |
-| `fannkuch` | 1.08 | **1.09** (1.07 to 1.11, 80 runs, final version) | **Real, and not corrected.** The program is the same, instruction by instruction, in what the compiler gives to LLVM. The runtime around it is longer, so its function stands at another address. The same bytes moved by 16 or 48 take as long as in v0.5.0, moved by 0 or 32 they take 5 to 11% longer (on a fast core alone 2 to 6%). Why the processor minds is not known |
+| `fannkuch` | 1.08 | **1.09** (1.07 to 1.11, 80 runs, final version) | **Real, and not corrected.** The compiler gives LLVM the same code, apart from a note that the main function is not to be put into another one; the machine code of the function is the same, byte for byte. The runtime around it is longer, so its function stands at another address. The same bytes moved by 16 or 48 take as long as in v0.5.0, moved by 0 or 32 they take 5 to 11% longer (on a fast core alone 2 to 6%). Why the processor minds is not known |
 | training a small network, 4 threads | 1.13 | 0.99 (40 rounds; v0.5.0 against itself: 1.00, half of the single rounds between 0.91 and 1.14) | noise |
 | products of 1,024, 6 threads | 1.11 | 1.00 (24 rounds, paired) | noise |
 

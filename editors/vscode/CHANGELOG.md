@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.0 (not released yet)
+## 0.6.0
 
 - **The compiler with one click:** when there is none, the extension offers to download it. It takes about a minute and needs neither
   Rust nor an administrator. *Scepter: Install or Update the Compiler* does the same at any time.
