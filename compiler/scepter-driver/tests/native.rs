@@ -506,6 +506,36 @@ fn running_a_program_leaves_nothing_next_to_it() {
     );
 }
 
+/// The next version of a C compiler has new warnings, and nobody who builds a program can do anything about them. In the tests of
+/// Scepter they are errors.
+#[test]
+fn a_warning_of_the_c_compiler_stops_nobody() {
+    if !have_c_compiler() {
+        return;
+    }
+    let p = Place::new("warnings");
+    p.write("a.scep", &prints("hello"));
+    let run = |strict: bool| {
+        let mut c = p.command(&["run", "a.scep"]);
+        c.env("SCEPTER_CFLAGS", "-Wdeclaration-after-statement");
+        c.env_remove("SCEPTER_WERROR");
+        if strict {
+            c.env("SCEPTER_WERROR", "1");
+        }
+        c.output().unwrap()
+    };
+    // First as an error: what was built once is not built again.
+    let out = run(true);
+    let text = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        out.status.code() == Some(101) && text.contains("rejected"),
+        "{out:?}"
+    );
+    let out = run(false);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success() && text.trim() == "hello", "{out:?}");
+}
+
 /// Four compilers with the same program and an empty cache, first alone, then while somebody empties it: each of them
 /// starts again.
 #[test]

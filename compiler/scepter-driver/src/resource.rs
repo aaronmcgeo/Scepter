@@ -64,7 +64,7 @@ fn version_info(version: &str, texts: &[(&str, &str)]) -> Vec<u8> {
     piece("VS_VERSION_INFO", false, &fixed, &[texts, languages])
 }
 
-/// An object file for the linker, or None for a processor that Windows does not run on.
+/// An object file for the linkers of gcc and zig, or None for a processor that Windows does not run on.
 pub fn object(arch: &str, version: &str, texts: &[(&str, &str)]) -> Option<Vec<u8>> {
     // The kind of machine, and of an address that counts from the start of the program
     let (machine, relative): (u16, u16) = match arch {
@@ -126,7 +126,6 @@ pub fn object(arch: &str, version: &str, texts: &[(&str, &str)]) -> Option<Vec<u
 }
 
 /// The same as a `.res` file, which the linker of Microsoft takes.
-#[allow(dead_code)] // only build.rs needs it
 pub fn res(version: &str, texts: &[(&str, &str)]) -> Vec<u8> {
     let info = version_info(version, texts);
     let mut out = Vec::new();

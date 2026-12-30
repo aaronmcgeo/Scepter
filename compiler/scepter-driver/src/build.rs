@@ -62,6 +62,11 @@ impl Mode {
     /// The C compiler flags that depend on the mode.
     fn flags(&self, cc: &CCompiler) -> Vec<String> {
         let mut f: Vec<String> = Vec::new();
+        if cc.target().contains("msvc") {
+            // The headers of Microsoft call `getenv`, `fopen` and others deprecated, for functions that only they have.
+            // And all of windows.h makes `small` and other words mean something else.
+            f.extend(["-D_CRT_SECURE_NO_WARNINGS", "-DWIN32_LEAN_AND_MEAN"].map(String::from));
+        }
         if self.release {
             f.extend(["-O3", "-fwrapv", "-DSCT_RELEASE"].map(String::from));
             if !self.portable {
@@ -192,6 +197,17 @@ fn processor() -> String {
     String::new()
 }
 
+/// What is said about warnings of the C compiler. Whoever builds a program can do nothing about them, and the next version of a
+/// compiler has new ones: they must never stop a build. Only the tests of Scepter itself (`SCEPTER_WERROR=1`, set by tasks.py and
+/// in the CI) want to see them, as errors.
+fn warnings() -> &'static [&'static str] {
+    if std::env::var("SCEPTER_WERROR").is_ok_and(|v| v == "1") {
+        &["-Wall", "-Wextra", "-Werror"]
+    } else {
+        &["-w"]
+    }
+}
+
 pub fn exe_suffix() -> &'static str {
     if cfg!(windows) { ".exe" } else { "" }
 }
@@ -313,13 +329,15 @@ fn build_once(
         flags.extend(extra.split_whitespace().map(String::from));
     }
     // `-flto` changes what the objects contain, so it belongs to both steps; choosing the linker is
-    // only about the last one, and clang rejects it as unused when it just compiles (-Werror).
+    // only about the last one, and clang warns that it is unused when it just compiles.
     let mut link_flags: Vec<String> = Vec::new();
     if mode.module {
         link_flags.push("-shared".to_string());
     }
     let target = cc.target();
-    if target.contains("mingw") || target.contains("windows-gnu") {
+    let gnu = target.contains("mingw") || target.contains("windows-gnu");
+    // zig needs no DLLs of its own, and with both flags it makes a library for linking, which Python cannot load.
+    if gnu && !(mode.module && cc.kind == CcKind::ZigCc) {
         // Otherwise a program can need the DLLs of the C compiler, which nobody else has.
         link_flags.push("-static".to_string());
     }
@@ -380,7 +398,7 @@ fn build_once(
         version.as_bytes(),
         cc_id.as_bytes(),
     ]);
-    let flag_text = [flags.join(" "), link_flags.join(" ")].join(" ");
+    let flag_text = [warnings().join(" "), flags.join(" "), link_flags.join(" ")].join(" ");
     parts.push(flag_text.as_bytes());
     let hash = fnv1a(&parts);
     let root = cache::root();
@@ -411,9 +429,6 @@ fn build_once(
     let own_exe = own.join(format!("prog{suffix}"));
     let common = [
         "-std=c11",
-        "-Wall",
-        "-Wextra",
-        "-Werror",
         "-ffp-contract=off",
         // A user function that calls itself forever is a valid program (it ends in E0504 at run
         // time); the C compiler's warning about it is about the user's code.
@@ -425,8 +440,10 @@ fn build_once(
     ];
     // clang on a Mac names the system in another way than `clang -v` does (macosx26.0.0 and darwin25), and warns about that.
     let names = (cc.kind != CcKind::Gcc).then_some("-Wno-override-module");
-    let args: Vec<&str> = common
-        .into_iter()
+    let args: Vec<&str> = warnings()
+        .iter()
+        .copied()
+        .chain(common)
         .chain(names)
         .chain(flags.iter().map(String::as_str))
         .collect();
@@ -536,7 +553,8 @@ fn build_once(
     }
     // Link flags depend on what the C compiler targets, not on the system the compiler runs on.
     let target = cc.target();
-    if target.contains("mingw") || target.contains("windows-gnu") || cc.link_set().is_some() {
+    let msvc = target.contains("msvc");
+    if gnu || msvc || cc.link_set().is_some() {
         let texts = [
             match mode.module {
                 true => ("FileDescription", "A module for Python made with Scepter"),
@@ -547,9 +565,14 @@ fn build_once(
             ("FileVersion", version), // PowerShell shows nothing without this one
         ];
         let arch = target.split('-').next().unwrap_or("");
-        let about = own.join("about.o");
+        let (about, bytes) = if msvc {
+            (own.join("about.res"), Some(resource::res(version, &texts)))
+        } else {
+            let object = resource::object(arch, version, &texts);
+            (own.join("about.o"), object)
+        };
         // Without it the program works too.
-        if let Some(bytes) = resource::object(arch, version, &texts)
+        if let Some(bytes) = bytes
             && fs::write(&about, bytes).is_ok()
         {
             objects.push(about);

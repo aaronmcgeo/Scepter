@@ -130,6 +130,12 @@ impl CCompiler {
     pub fn command(&self) -> Command {
         match self.kind {
             CcKind::ZigCc => self.zig("cc"),
+            // The clang that takes the options of Microsoft's compiler takes the usual ones too, when it is asked to.
+            CcKind::Clang if is_clang_cl(&self.path) => {
+                let mut cmd = Command::new(&self.path);
+                cmd.arg("--driver-mode=gcc");
+                cmd
+            }
             _ => Command::new(&self.path),
         }
     }
@@ -248,6 +254,12 @@ pub fn is_door(path: &Path) -> bool {
             .is_ok_and(|o| o.status.success())
 }
 
+/// `clang-cl`, also with a version behind it.
+fn is_clang_cl(path: &Path) -> bool {
+    let stem = path.file_stem().map(|s| s.to_string_lossy().to_lowercase());
+    stem.is_some_and(|s| s.starts_with("clang-cl"))
+}
+
 /// Guess the family from a program name such as `clang`, `gcc-13`, `cl.exe`, `zig`.
 pub fn kind_of(name: &str) -> CcKind {
     let stem = Path::new(name)
@@ -342,6 +354,9 @@ mod tests {
     fn kinds_are_guessed_from_the_name() {
         assert_eq!(kind_of("clang"), CcKind::Clang);
         assert_eq!(kind_of("C:/MinGW/bin/clang.exe"), CcKind::Clang);
+        assert_eq!(kind_of("clang-cl.exe"), CcKind::Clang);
+        assert!(is_clang_cl(Path::new("C:/LLVM/bin/clang-cl.exe")));
+        assert!(!is_clang_cl(Path::new("C:/clang-cl/bin/clang.exe")));
         assert_eq!(kind_of("gcc-13"), CcKind::Gcc);
         assert_eq!(kind_of("zig.exe"), CcKind::ZigCc);
         assert_eq!(kind_of("cl.exe"), CcKind::Msvc);

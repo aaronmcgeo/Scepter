@@ -17,6 +17,8 @@ ROOT = Path(__file__).resolve().parent
 # Programs that are built here stay here, not in the cache of the user.
 os.environ.setdefault("SCEPTER_CACHE", str(ROOT / "target" / "scepter" / "cache"))
 os.environ.setdefault("SCEPTER_CACHE_MB", "4000")
+# A warning of the C compiler is an error here, and only here: never for users.
+os.environ.setdefault("SCEPTER_WERROR", "1")
 VENV = ROOT / ".venv"
 VENV_PY = VENV / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 

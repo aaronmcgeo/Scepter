@@ -1115,7 +1115,8 @@ static inline sct_i128 sct_float_to_int(double x, double lo, double hi_excl, con
     if (SCT_UNLIKELY(!isfinite(x))) sct_convert_nonfinite(loc, name, x);
     double t = trunc(x);
     if (SCT_UNLIKELY(t < lo || t >= hi_excl)) sct_convert_toobig(loc, name, t);
-    return (sct_i128)t;
+    /* Not at once to 128 bits: compilers call a function for that, which the libraries of Microsoft do not have. */
+    return t < 0x1p63 ? (sct_i128)(int64_t)t : (sct_i128)(uint64_t)t;
 }
 
 
@@ -1197,7 +1198,10 @@ void sct_recovered(void); /* after an error has left a function in the middle */
 typedef struct sct_jump {
     jmp_buf at;
 } sct_jump;
-#ifdef _WIN32
+#if defined(_MSC_VER) /* clang with the headers of Microsoft, which put the frame in themselves: so it is taken out before the jump */
+#define SCT_SETJMP(j) _setjmp((j).at)
+#define SCT_LONGJMP(j) (((_JUMP_BUFFER *)(j).at)->Frame = 0, longjmp((j).at, 1))
+#elif defined(_WIN32)
 #define SCT_SETJMP(j) _setjmp((j).at, NULL)
 #define SCT_LONGJMP(j) longjmp((j).at, 1)
 #else

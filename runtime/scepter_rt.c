@@ -1068,8 +1068,16 @@ static void digits_of(char *out, size_t cap, sct_i128 v) {
     int neg = v < 0;
     unsigned __int128 u = neg ? (unsigned __int128)0 - (unsigned __int128)v : (unsigned __int128)v;
     do {
-        tmp[n++] = (char)('0' + (int)(u % 10));
-        u /= 10;
+        /* Divided by hand, 32 bits at a time: a division of 128 bits is a function that the libraries of Microsoft do not have. */
+        uint64_t rest = 0;
+        unsigned __int128 q = 0;
+        for (int shift = 96; shift >= 0; shift -= 32) {
+            const uint64_t part = rest << 32 | (uint32_t)(u >> shift);
+            q |= (unsigned __int128)(part / 10) << shift;
+            rest = part % 10;
+        }
+        tmp[n++] = (char)('0' + (int)rest);
+        u = q;
     } while (u != 0 && n < sizeof tmp);
     size_t k = 0;
     if (neg && k + 1 < cap) out[k++] = '-';
@@ -1206,7 +1214,11 @@ void sct_convert_nonfinite(const sct_loc *loc, const char *type_name, double val
 void sct_convert_toobig(const sct_loc *loc, const char *type_name, double value) {
     char num[400];
     if (fabs(value) < 1.0e38) {
-        digits_of(num, sizeof num, (sct_i128)value);
+        /* A whole number of 53 bits and a power of two: see sct_float_to_int. */
+        int power = 0;
+        sct_i128 whole = (int64_t)ldexp(frexp(fabs(value), &power), 53);
+        whole = power >= 53 ? whole << (power - 53) : whole >> (53 - power);
+        digits_of(num, sizeof num, value < 0 ? -whole : whole);
     } else {
         snprintf(num, sizeof num, "%.0f", value);
     }
