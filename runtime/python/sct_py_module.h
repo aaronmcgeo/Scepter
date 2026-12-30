@@ -13,27 +13,37 @@
 
 /* A call from Python into the module, as long as it lasts. Calls can be inside of each other. */
 typedef struct session {
-    sct_jump at;   /* where an error in the function goes */
     bool can_jump; /* the function runs */
     int withs;     /* `with` blocks that were open before */
-    sct_jump out;  /* where an error of Scepter goes that comes before or after it */
-    void *thread; /* what Python knows about this thread, while its lock is given back */
-    bool gil;     /* do we have the lock of Python? */
+    void *thread;  /* what Python knows about this thread, while its lock is given back */
+    bool gil;      /* do we have the lock of Python? */
     int held;     /* sct_py_begin */
     bool took;    /* did that take the lock? */
     int64_t depth;
+    void *frees;  /* what is being freed, while somebody else has `own` */
     keeper *over; /* what Python does not need any more */
     PyObject *kind, *value, *trace; /* the first exception, or NULL */
     int64_t catching; /* how many `try` blocks we are in */
     PyObject *waits;  /* the exception that has not been caught yet */
+    PyObject *const *args; /* the arguments, if they came one after the other */
+    int64_t whole;         /* the result, if it is a number */
+    double real;
     struct {
-        bool there;
-        char code[12], title[200], label[400];
-        sct_loc loc;
-        bool is_exit;
+        bool there, is_exit;
         int exit; /* its code */
-    } error; /* the error of Scepter that ended the function */
+        sct_loc loc;
+        char code[12], title[200], label[400];
+    } error;      /* the error of Scepter that ended the function */
+    /* From `error.code` on, nothing is cleared at the beginning (`begin`): most calls need none of it. */
+    sct_jump at;  /* where an error in the function goes */
+    sct_jump out; /* where an error of Scepter goes that comes before or after it */
 } session;
+
+static void begin(session *s, int64_t depth) {
+    memset(s, 0, offsetof(session, error.code));
+    s->gil = true;
+    s->depth = depth;
+}
 
 static session *now = NULL; /* that of whoever has `own` */
 
@@ -62,6 +72,7 @@ static void own_both(void) {
 static session *leave(void) {
     session *s = now;
     s->depth = sct_depth;
+    s->frees = sct_other_frees(NULL);
     now = NULL;
     own_unlock();
     return s;
@@ -70,6 +81,7 @@ static session *leave(void) {
 static void enter(session *s) {
     now = s;
     sct_depth = s->depth;
+    sct_other_frees(s->frees);
 }
 
 /* Tensors that Python had, and which nobody there needs now. */
@@ -215,9 +227,7 @@ static void on_exit_(int code) {
 static void end_now(void) {
     if (!own_try()) return;
     session s;
-    memset(&s, 0, sizeof s);
-    s.gil = true;
-    s.depth = 1;
+    begin(&s, 1);
     enter(&s);
     s.over = waiting;
     waiting = NULL;
@@ -368,9 +378,14 @@ static const char BRIDGE_MODULE[] =
 
 /* ---- arguments ---- */
 
+/* `arguments` is a tuple, and it is not needed when the arguments of the call are just what the function takes. */
+static PyObject *argument(sct_py arguments, int64_t i) {
+    return now->args != NULL ? now->args[i] : py.PyTuple_GetItem(ref(arguments), (ptrdiff_t)i);
+}
+
 sct_py sct_py_argument(sct_py arguments, int64_t i, const sct_loc *loc) {
     (void)loc;
-    PyObject *o = py.PyTuple_GetItem(ref(arguments), (ptrdiff_t)i);
+    PyObject *o = argument(arguments, i);
     if (o == NULL) o = none;
     py.Py_IncRef(o);
     return sct_py_wrap(o);
@@ -381,7 +396,7 @@ static const sct_type borrowed_type = {"py", NULL, NULL};
 
 sct_py sct_py_peek(sct_py arguments, int64_t i, const sct_loc *loc) {
     (void)loc;
-    PyObject *o = py.PyTuple_GetItem(ref(arguments), (ptrdiff_t)i);
+    PyObject *o = argument(arguments, i);
     sct_py r = sct_py_wrap(o != NULL ? o : none);
     r->hdr.type = &borrowed_type;
     return r;
@@ -389,7 +404,25 @@ sct_py sct_py_peek(sct_py arguments, int64_t i, const sct_loc *loc) {
 
 bool sct_py_given(sct_py arguments, int64_t i, const sct_loc *loc) {
     (void)loc;
-    return py.PyTuple_GetItem(ref(arguments), (ptrdiff_t)i) != NULL;
+    return argument(arguments, i) != NULL;
+}
+
+/* A result that is a number goes from the function to its wrapper like this. */
+void sct_py_keep_int(int64_t v, const sct_loc *loc) {
+    (void)loc;
+    now->whole = v;
+}
+int64_t sct_py_kept_int(const sct_loc *loc) {
+    (void)loc;
+    return now->whole;
+}
+void sct_py_keep_float(double v, const sct_loc *loc) {
+    (void)loc;
+    now->real = v;
+}
+double sct_py_kept_float(const sct_loc *loc) {
+    (void)loc;
+    return now->real;
 }
 
 bool sct_py_wrong(const sct_loc *loc) {
@@ -614,11 +647,15 @@ static void take_error(session *s) {
     sct_py_let_go(lock);
 }
 
+/* lo = 1: the function is over in no time (scepter_vizier::short). Then it keeps the lock of Python: to give it back and to take it
+ * again costs more than such a function. */
 void sct_py_run(sct_par_body body, void *const *env, int64_t lo, int64_t hi) {
     session *const s = now;
     const int64_t depth = sct_depth;
-    s->thread = py.PyEval_SaveThread();
-    s->gil = false;
+    if (lo == 0) {
+        s->thread = py.PyEval_SaveThread();
+        s->gil = false;
+    }
     volatile bool failed = true;
     if (SCT_SETJMP(s->at) == 0) {
         s->can_jump = true;
@@ -632,7 +669,7 @@ void sct_py_run(sct_par_body body, void *const *env, int64_t lo, int64_t hi) {
         s->catching = 0;
         sct_depth = depth;
         take_error(s);
-    } else {
+    } else if (!s->gil) {
         leave();
         py.PyEval_RestoreThread(s->thread);
         s->gil = true;
@@ -741,12 +778,12 @@ static PyObject *arrange(const function *f, PyObject *const *args, ptrdiff_t n, 
 
 static PyObject *called(PyObject *self, PyObject *const *args, ptrdiff_t n, PyObject *names) {
     const function *f = *(function **)py.PyModule_GetState(self);
-    PyObject *all = arrange(f, args, n, names);
-    if (all == NULL) return NULL;
+    const bool simple = n == f->of.count && names == NULL;
+    PyObject *all = simple ? NULL : arrange(f, args, n, names);
+    if (all == NULL && !simple) return NULL;
     session s;
-    memset(&s, 0, sizeof s);
-    s.gil = true;
-    s.depth = first_depth();
+    begin(&s, first_depth());
+    if (simple) s.args = args; /* whoever calls keeps them alive */
     own_both();
     enter(&s);
     PyObject *volatile r = NULL;
@@ -764,7 +801,7 @@ static PyObject *called(PyObject *self, PyObject *const *args, ptrdiff_t n, PyOb
     }
     end_waiting();
     leave();
-    py.Py_DecRef(all);
+    if (all != NULL) py.Py_DecRef(all);
     if (s.waits != NULL) py.Py_DecRef(s.waits); /* an error has ended a `try` */
     if (s.kind == NULL) return r;
     if (r != NULL) py.Py_DecRef(r);
@@ -943,9 +980,7 @@ void *sct_py_module(const char *name, const char *doc, const sct_py_export *all,
     if (m == NULL) return NULL;
     if (!ready && init != NULL) {
         session s;
-        memset(&s, 0, sizeof s);
-        s.gil = true;
-        s.depth = first_depth();
+        begin(&s, first_depth());
         own_both();
         enter(&s);
         void *const env[1] = {&init};

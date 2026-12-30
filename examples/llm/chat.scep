@@ -18,7 +18,8 @@ HELP: list[str] = [
     "  --prompt TEXT           answer this and end, instead of a conversation",
     "  --system TEXT           what the model is told first",
     "  --max-tokens N          the longest answer (512)",
-    "  --ctx N                 how many tokens the model remembers (2048)",
+    "  --ctx N                 how many tokens the model remembers (2048); a longer conversation loses its oldest part",
+    "  --sink-window N         the same as --ctx N: the beginning and the last N tokens (docs/llm/endless.md)",
     "  --threads N             how many threads it uses (what was measured: docs/tuning.md)",
     "  --draft FILE            a much smaller model with the same vocabulary, which guesses ahead: faster",
     "  --no-lookup             do not guess what follows from where the same words were before (docs/llm/speculative.md)",
@@ -79,6 +80,7 @@ def arguments() -> Arguments:
         "--system",
         "--max-tokens",
         "--ctx",
+        "--sink-window",
         "--threads",
         "--temperature",
         "--top-k",
@@ -150,11 +152,26 @@ def stats(s: llm.Session):
         print("exits  ", s.exits, "tokens after layer", s.exit_layer)
     print("kernels", env.kernels(), "on", env.processor())
     print("threads", s.llm.read_threads, "for reading,", s.llm.write_threads, "for writing")
-    print("context", s.cache.filled, "of", s.cache.room, "tokens")
+    print("context", s.cache.filled, "of", s.cache.room, "tokens,", len(s.gone), "forgotten")
     print("memory ", env.peak_memory() // 1000000, "MB at most")
 
 
-## Forgets the oldest question and its answer until the conversation leaves room for the next answer.
+## How many tokens stand at the beginning of every conversation: they stay when the memory is full.
+def beginning(m: llm.Llm, system: str) -> i64:
+    a = start(system)
+    a.append(Message("user", "a"))
+    b = start(system)
+    b.append(Message("user", "b"))
+    x = m.conversation(a)
+    y = m.conversation(b)
+    n = 0
+    while n < min(len(x), len(y)) and x[n] == y[n]:
+        n += 1
+    return max(4, n)
+
+
+## Forgets the oldest question and its answer until the conversation leaves room for the next answer. Only needed when the system
+## prompt fills more than half of the memory: then the session cannot go on without an end.
 def shorten(m: llm.Llm, messages: list[Message], room: i64) -> list[i64]:
     tokens = m.conversation(messages)
     first = 1 if len(messages) > 0 and messages[0].role == "system" else 0
@@ -168,15 +185,17 @@ def shorten(m: llm.Llm, messages: list[Message], room: i64) -> list[i64]:
 
 
 def answer(s: llm.Session, messages: list[Message], options: sample.Options):
-    s.read(
-        shorten(s.llm, messages, max(1, s.cache.room - min(options.max_tokens, s.cache.room // 2)))
-    )
+    if s.keep > 0:
+        s.read(s.llm.conversation(messages))
+    else:
+        room = s.cache.room - min(options.max_tokens, s.cache.room // 2)
+        s.read(shorten(s.llm, messages, max(1, room)))
     w = s.writer(options)
     while w.next():
         io.write(w.text)
     print()
     if w.end == "context":
-        print("(the context is full: --ctx makes it larger)")
+        print("(the context is full: --ctx makes it larger)")  # only with a context that is too small to go on
     messages.append(Message("assistant", w.answer))
 
 
@@ -219,7 +238,7 @@ def main():
         seed=a.int("seed", 0),
         max_tokens=a.int("max-tokens", 512),
     )
-    context = a.int("ctx", 2048)
+    context = a.int("sink-window", a.int("ctx", 2048))
     threads = a.int("threads", 0)
     exit_layer = a.int("exit-layer", 0)
     exit_sure = a.float("exit-sure", 0.9)
@@ -227,6 +246,8 @@ def main():
         a.error = "--model is missing"
     if a.error == "":
         a.error = sample.check(options)
+    if a.error == "" and context < 64:
+        a.error = "--ctx must be 64 or more"  # less is not enough for one question
     if a.error != "":
         io.eprint(a.error + "\n`--help` lists the options")
         env.exit(2)
@@ -263,6 +284,18 @@ def main():
                 env.exit(1)
             system = a.text("system", "")
             prompt = a.text("prompt", "")
+            # When the memory is full, the oldest part goes. If the system prompt is too long for that, whole questions go (`shorten`).
+            stay = beginning(m, system)
+            if stay > s.cache.room // 2:
+                io.eprint(
+                    "The system prompt fills more than half of the context. When that is full, whole questions are forgotten and the rest is read again: --ctx makes it larger.",
+                )
+            else:
+                problem = s.go_on(stay)
+                if problem != "":
+                    io.eprint(problem)
+            if s.cache.room < context and a.text("sink-window", a.text("ctx", "")) != "":
+                io.eprint("This model takes at most " + str(s.cache.room) + " tokens of context.")
             if prompt == "":
                 talk(s, system, options)
             else:

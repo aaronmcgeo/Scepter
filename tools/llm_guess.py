@@ -107,6 +107,24 @@ def small(exe: Path, tmp: Path) -> None:
                 else:
                     enough = guessed > 50 and 0 < right < guessed or who == other / file
                 check(enough, f"guess: {arch} by {who}: {right} of {guessed} right")
+        # One conversation of all these texts, three times, with a memory for 120 tokens.
+        short = tmp / "short.txt"
+        short.write_text("".join(rows[:-1]), encoding="utf-8", newline="\n")
+        for who in ("self", "thin:2:0", "text", "text+self"):
+            out = run(exe, "endless", big / "model.gguf", who, short, 30, 120).split()
+            turns = str(3 * len(rows[:-1]))
+            ok = out[:4] == ["endless", turns, "of", turns] and int(out[5]) > 50
+            ok = ok and int(out[9]) > 1000
+            check(ok, f"guess: endless, {arch} by {who}: {' '.join(out)[:400]}")
+        # Early exit that is never sure writes the same text; if it is always sure, another one.
+        turns = str(3 * len(rows[:-1]))
+        out = run(exe, "endless", big / "model.gguf", "exit:1:2.0", short, 30, 120).split()
+        ok = out[:4] == ["endless", turns, "of", turns] and int(out[9]) > 1000
+        check(ok, f"guess: endless, {arch}, never sure: {' '.join(out)[:400]}")
+        out = run(exe, "endless", big / "model.gguf", "exit:1:0.0", short, 30, 120).split()
+        ok = out[:4] == ["endless", turns, "of", turns] and min(int(out[5]), int(out[7])) > 500
+        ok = ok and float(out[9]) < 1e-3  # what it expects next, against the whole network
+        check(ok, f"guess: endless, {arch}, always sure: {' '.join(out)[:400]}")
         # Half of the network draws what the whole one sometimes takes, and sometimes does not. For
         # the text as a guesser: a text that repeats itself, because the network wrote it.
         again = tmp / "again.txt"

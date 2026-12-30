@@ -118,6 +118,9 @@ def talk(model: Path, name: str) -> None:
         (["--model", model, "--top-p", "2"], "top-p must be"),
         (["--model", model, "--seed", "x"], "--seed needs a whole number"),
         (["--model"], "--model needs a value"),
+        (["--model", model, "--ctx", "0"], "--ctx must be 64 or more"),
+        (["--model", model, "--sink-window", "-5"], "--ctx must be 64 or more"),
+        (["--model", model, "--max-tokens", "0"], "max-tokens must be 1 or more"),
         (["--modle", "x"], "unknown option --modle"),
         (["--model", "nothing.gguf"], "E0601"),
     ):
@@ -132,11 +135,31 @@ def talk(model: Path, name: str) -> None:
     # The context is far smaller than the conversation: the oldest questions are forgotten.
     ask = "Tell me a long story about a lighthouse, a cat and number {}."
     lines = [ask.format(i) for i in range(1, 13)]
-    said = run(chat, *fixed, "--ctx", 700, "--max-tokens", 200, typed="\n".join([*lines, "/stats"]))
+    window = ["--sink-window", 700, "--max-tokens", 200]
+    said = run(chat, *fixed, *window, typed="\n".join([*lines, "/stats"]))
     found = re.search(r"written (\d+) tokens", said)
     count = int(found[1]) if found else 0
     check(count >= 2000 and "leak" not in said, f"chat: {count} tokens; {said[-500:]}")
+    found = re.search(r"context \d+ of 700 tokens, (\d+) forgotten", said)
+    check(bool(found) and int(found[1]) > 1000, f"chat: --sink-window 700: {said[-500:]}")
     print(f"{name}: a conversation of {count} written tokens in a context of 700: nothing leaks")
+    # A system prompt that fills more than half of the context: whole questions are forgotten then.
+    system = "You are a guide in a museum of old ships. " * 6
+    small = ["--ctx", 120, "--max-tokens", 24, "--system", system]
+    said = run(chat, *fixed, *small, typed="\n".join([*lines[:6], "/stats"]))
+    found = re.search(r"written (\d+) tokens", said)
+    count = int(found[1]) if found else 0
+    good = count > 100 and "the context is full" not in said and "leak" not in said
+    check(good, f"chat, long system prompt: {count} tokens; {said[-500:]}")
+    print(f"{name}: a system prompt of more than half the context: {count} tokens in 6 answers")
+    # Nobody has to wonder why: the chat says what it cannot do.
+    for more, words in (
+        (small, "more than half of the context"),
+        (["--ctx", 10_000_000], "This model takes at most"),
+    ):
+        call = [chat, *fixed, *more, "--max-tokens", 2, "--prompt", "Hi"]
+        r = subprocess.run([str(x) for x in call], capture_output=True, encoding="utf-8")
+        check(r.returncode == 0 and words in r.stderr, f"chat {more[:2]}: {r}")
     said = run(build("run", False), model, "long", 2000)
     check("the network alone: 0 times" in said, f"{name}: 2,000 tokens in a row: {said}")
     check("bytes of tensors 0" in said and "leak" not in said, f"{name}: 2,000 tokens: {said}")

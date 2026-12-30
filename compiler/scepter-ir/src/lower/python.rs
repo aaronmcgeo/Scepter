@@ -10,7 +10,7 @@ pub(super) const PY: Type = Type::Prim(Prim::Py);
 pub(super) const STR: Type = Type::Prim(Prim::Str);
 const I64: Type = Type::Prim(Prim::I64);
 const U64: Type = Type::Prim(Prim::U64);
-const F64: Type = Type::Prim(Prim::F64);
+pub(super) const F64: Type = Type::Prim(Prim::F64);
 const BOOL: Type = Type::Prim(Prim::Bool);
 pub(super) const NONE: Type = Type::Prim(Prim::None);
 
@@ -360,7 +360,7 @@ impl<'a> FnLower<'a> {
         }
     }
 
-    fn widened(&mut self, v: LocalId, to: Type, loc: Span) -> LocalId {
+    pub(super) fn widened(&mut self, v: LocalId, to: Type, loc: Span) -> LocalId {
         if self.local_ty(v) == to {
             return v;
         }

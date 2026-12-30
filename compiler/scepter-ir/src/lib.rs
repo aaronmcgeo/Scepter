@@ -13,4 +13,4 @@ pub mod validate;
 pub use heap::{erase, needs_rc, same_type};
 pub use lower::{Docs, lower, lower_module, lower_tests};
 pub use sir::*;
-pub use validate::validate;
+pub use validate::{successors, validate};

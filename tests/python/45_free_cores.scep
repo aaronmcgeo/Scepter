@@ -1,0 +1,42 @@
+# While a language model works, its threads have a core each. Afterwards the main thread must be free again: PyTorch asks how many cores
+# it may use when it is loaded, and stays with the answer.
+
+from orb import cpu
+from python import helper
+from std import env
+
+
+def loop(n: i64) -> i64:
+    env.set_threads(n)
+    out: list[i64] = []
+    for i in range(1000):
+        out.append(0)
+    par for i in range(1000):
+        out[i] = i
+    t = 0
+    for x in out:
+        t += x
+    return t
+
+
+def main():
+    slow = len(cpu.topology().kinds) > 1
+    for n in [2, 8, 1, 3, 2]:
+        a = 0
+        fits = False
+        for turn in range(50):  # another program may do the same between two of our questions
+            if not fits:
+                __own_cores(2)
+                a = loop(n)
+                fits = n == 1 or bool(helper.free_to_go()) != bool(helper.can_be_tied(n, slow))
+                __own_cores(0)
+        if not fits:
+            print("tied, or not tied:", n)
+        print(a, bool(helper.free_to_go()), loop(2), bool(helper.free_to_go()))
+
+
+# expect: 499500 True 499500 True
+# expect: 499500 True 499500 True
+# expect: 499500 True 499500 True
+# expect: 499500 True 499500 True
+# expect: 499500 True 499500 True

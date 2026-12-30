@@ -1,12 +1,14 @@
 # Guessing ahead (docs/llm/speculative.md) and early exit, for tools/llm_guess.py.
 #
 #     guess same <model> <small> <prompts> <count>     with and without guesses: the same tokens after every prompt?
+#     guess endless <model> <small> <prompts> <count> <room>    the same with one conversation of all prompts, for which
+#                                                      the memory is far too small
 #     guess speed <model> <small> <prompts> <count> <temperature>    a line for every prompt: how long, how often right
 #     guess rule <draws>                               the rule for sampled text: how often each token comes
 #     guess drawn <model> <small> <prompts> <draws>    the same with two models: the third token of a text
 #     guess exit <model> <prompts> <count> <layer> <sure>    early exit against the whole model
 #
-# <small> is a model, `self` for the same one, or `thin:<step>:<ends>` for it with fewer layers; or `text`, where the text
+# <small> is a model, `exit:<layer>:<sure>` for nobody who guesses and early exit instead (for `endless`), `self` for the same one, or `thin:<step>:<ends>` for it with fewer layers; or `text`, where the text
 # itself guesses; or `text+` and one of the others.
 
 import orb
@@ -85,6 +87,13 @@ def write(s: llm.Session, prompt: list[i64], o: sample.Options) -> list[i64]:
 def guessing(m: llm.Llm, who: str, room: i64) -> llm.Session:
     s = m.session(room)
     problem = ""
+    if starts_with(who, "exit:"):
+        parts = split(who, ":")
+        problem = s.exit_early(number(parts[1]), decimal(parts[2]))
+        if problem != "":
+            print(problem)
+            env.exit(1)
+        return s
     if starts_with(who, "text"):
         problem = s.guess_from_text()
     if problem == "" and who != "text":
@@ -150,6 +159,101 @@ def same(m: llm.Llm, who: str, all: list[list[i64]], count: i64):
             print("different:", a, b)
     n = counts(s)
     print("same", good, "of", len(all), "guessed", n[0], "right", n[1], "from-text", n[2])
+
+
+## Is everything there: what is in the cache, and what has gone?
+def whole(s: llm.Session, text: list[i64]) -> bool:
+    good = s.cache.filled == len(s.tokens) and len(s.tokens) + len(s.gone) == len(text)
+    for i in range(len(text) if good else 0):
+        good = good and s._token_at(i) == text[i]
+    return good
+
+
+## Lets `s` read the text too, and compares what both expect next.
+def difference(plain: llm.Session, s: llm.Session, text: list[i64]) -> f64:
+    s.read(text)
+    s._catch_up()  # a single token may have left early here too
+    return f64((plain.logits - s.logits).abs().max().item())
+
+
+def endless(m: llm.Llm, who: str, all: list[list[i64]], count: i64, room: i64):
+    good = 0
+    turns = 0
+    plain = m.session(room)
+    s = guessing(m, who, room)
+    for problem in [plain.go_on(4), s.go_on(4)]:
+        if problem != "":
+            print(problem)
+    text: list[i64] = []
+    if s.exit_layer > 0 and s.exit_sure <= 1.0:
+        # It writes another text than the whole network. But it has to know what it has read and written, also when tokens go that
+        # have not been through the last layers yet.
+        # `plain` reads the same tokens, one by one where they were written, and never leaves early: afterwards both must think the same.
+        apart = 0.0
+        for k in range(3 * len(all)):
+            text.extend(all[k % len(all)])
+            plain.read(text)
+            apart = max(apart, difference(plain, s, text))
+            written = write(s, text, sample.greedy(count))
+            text.extend(written)
+            last = text.pop()
+            for i in range(count - 1):
+                plain.make_room(8)  # as a writer does, so that both forget at the same token
+                plain._step([written[i]], True)
+            if whole(s, text) and whole(plain, text):
+                good += 1
+            text.append(last)
+        print(
+            "endless",
+            good,
+            "of",
+            3 * len(all),
+            "exits",
+            s.exits,
+            "gone",
+            len(s.gone),
+            "apart",
+            apart,
+        )
+        return
+    for k in range(3 * len(all)):
+        text.extend(all[k % len(all)])
+        if k == 2 * len(all):
+            text[len(text) // 3] += 1  # another text from a place on that has gone long ago
+        if k == 2 * len(all) + 3:
+            text.pop()  # and from one that is still there
+        a = write(plain, text, sample.greedy(count))
+        force(s)
+        b = write(s, text, sample.greedy(count))
+        text.extend(a)
+        turns += 1
+        if str(a) == str(b) and len(a) == count:
+            # The last token was written and not read.
+            last = text.pop()
+            if whole(plain, text) and whole(s, text):
+                good += 1
+            else:
+                print("not whole:", len(text), len(s.tokens), len(s.gone), len(plain.tokens))
+            text.append(last)
+        else:
+            print("different:", a, b)
+    n = counts(s)
+    print(
+        "endless",
+        good,
+        "of",
+        turns,
+        "guessed",
+        n[0],
+        "right",
+        n[1],
+        "gone",
+        len(s.gone),
+        "read",
+        plain.read_tokens,
+        "of",
+        len(text),
+    )
 
 
 def speed(m: llm.Llm, who: str, all: list[list[i64]], count: i64, temperature: f64):
@@ -249,5 +353,7 @@ def main():
         same(m, a[2], all, number(a[4]))
     elif a[0] == "speed":
         speed(m, a[2], all, number(a[4]), decimal(a[5]))
+    elif a[0] == "endless":
+        endless(m, a[2], all, number(a[4]), number(a[5]))
     else:
         drawn(m, a[2], all[0], number(a[4]))

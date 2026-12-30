@@ -70,9 +70,11 @@ ignored. You can edit it; impossible values are corrected. Delete it to go back.
 | `ahead` | how many bytes early memory is asked for |
 | `serial` | for fewer items than this one thread works alone |
 | `read_threads`, `write_threads` | of a language model |
+| `in_place` | not measured and not written, only for tests: the left matrix of a product is copied when its rows are further apart than this |
+| `tied` | 1: those numbers were measured with a core for each thread, and do not count where threads have none (a module for Python, `SCEPTER_PIN=off`) |
 | `memory`, `peak` | what this processor can do at most, in GB/s and GFLOP/s, for `/stats` |
 
-A value is only changed when another one is at least 3% faster.
+A value is only changed when another one is at least 3% faster (10% for `read_threads` and `write_threads` where threads can have a fast core each, see below).
 
 ### Does measuring help?
 
@@ -100,8 +102,35 @@ this made training a small GPT 5% faster, and changed nothing for language model
 work won that back and lost a part of the training. `SCEPTER_THREADS` sets the number of threads,
 `std.env.set_threads` changes it.
 
-**Which cores they run on is left to the system.** On a laptop where another program kept a core busy, reading a prompt with 4 threads was 18 to 34% faster when they
-were held on the fast cores. On a quiet one it was 2 to 8% slower, because two threads on one fast core get in each other's way.
+`orb.cpu.topology()` says which cores there are, the fastest first:
+
+```python
+from orb import cpu
+
+
+def main():
+    for k in cpu.topology().kinds:
+        print(k.level, k.count, k.threads)  # i3-1215U: 0 2 4, and 1 4 4
+```
+
+**Which cores they run on** is left to the system, with one exception. While a language model works, on Windows and on a processor with fast and slow cores, every thread gets a core of
+its own: when it writes, if there are enough fast ones; when it reads, if there are enough at all. i3-1215U, 2026-12-29, taking turns:
+
+| | |
+| --- | --- |
+| writing, against v0.5.0, each version with the number of threads that its `scepter tune` finds (now 2, before 4), three races on 2026-12-29 and 30, 40 rounds each (Llama: 20) | SmolLM2-135M 3% faster, equal, equal; Qwen2.5-0.5B 7% and 3% faster, 1% slower; Llama-3.2-1B 3%, 7% and 4% faster |
+| the same for reading (8 threads, more than cores, so not tied), the first and the last race | 5% faster and 1% slower; 1% faster and 2% slower; 1% and 10% slower, and raced again, 16 rounds with longer pauses, 2% faster right after writing and 1% slower alone |
+| writing with 2 tied threads against 4 free ones, the same three models, 12 rounds | 5%, 2% and 3% faster |
+| against 3 free ones | 5%, 9% and 5% faster |
+| against 2 free ones | 10%, 21% and 16% faster |
+| reading with 4 threads, tied against free, SmolLM2-135M and Qwen2.5-0.5B, 20 rounds | 30% and 41% faster |
+| writing with 2 threads next to another program that keeps a core busy, tied against free, Qwen2.5-0.5B, 10 rounds | 38% faster |
+
+So `scepter tune` begins with as many threads for writing as there are fast cores, and with all of them for reading; another number has to be 10% faster to win: its short measurement does not see how the system moves the threads around in a longer text.
+For reading it found now 6 and now 8 threads before that, and with 6 whole texts were read 7 to 14% slower. And whatever wins has to win a second time, alone against the value from the beginning.
+
+Only one program at a time ties its threads, while its model works: four programs on the same two fast cores were 35% slower. `SCEPTER_PIN=off` leaves everything to the system. So do models in a module for Python, whose
+main thread belongs to Python. On Linux nothing could be measured, and macOS does not let a program choose.
 
 ## Tests
 

@@ -8,6 +8,7 @@
 #     run <model> say <prompt> <count>         `generate`, with the likeliest tokens
 #     run <model> perplexity <text> <count>    how well it predicts a text: `count` pieces of 512 tokens
 #     run <model> long <count>                 writes `count` tokens: memory must stay as it is
+#     run <model> endless <prompts> <room> <keep>    like `greedy`, with a memory that is too small for the text
 #
 # <prompts> has a line for every prompt: its tokens, `|`, and the tokens that the reference writes after them.
 
@@ -69,6 +70,38 @@ def greedy(m: llm.Llm, all: list[Prompt]):
         out: list[i64] = [x[len(p.tokens) - 1].argmax(0).item()]
         while len(out) < len(p.after):
             out.append(step(s, [out[len(out) - 1]])[0].argmax(0).item())
+        print(out)
+
+
+## A context that is too small to go on says so, and a text shorter than what stays loses nothing.
+def edges(m: llm.Llm) -> bool:
+    good = m.session(8).go_on(4) != "" and m.session(40).go_on(21) != ""
+    s = m.session(24)
+    good = good and s.go_on(8) == ""
+    s.read([1, 2, 3])
+    s.make_room(23)
+    good = good and s.cache.filled == 3 and len(s.gone) == 0
+    w = s.writer(sample.greedy(50))
+    while w.next():
+        pass
+    return good and w.count == 50 and s.tokens[0] == 1 and s.tokens[2] == 3
+
+
+def endless(m: llm.Llm, all: list[Prompt], room: i64, keep: i64):
+    m.ends.clear()
+    if not edges(m):
+        print("the edges are wrong")
+    for p in all:
+        s = m.session(room)
+        problem = s.go_on(keep)
+        if problem != "":
+            print(problem)
+        s.read(p.tokens)
+        w = s.writer(sample.greedy(len(p.after)))
+        out: list[i64] = []
+        while w.next():
+            if len(out) < w.count:
+                out.append(w.last)
         print(out)
 
 
@@ -280,5 +313,7 @@ def main():
                 perplexity(m, args[2], number(args[3]))
             elif args[1] == "cuts":
                 cuts(m, prompts(args[2]))
+            elif args[1] == "endless":
+                endless(m, prompts(args[2]), number(args[3]), number(args[4]))
             else:
                 long(m, number(args[2]))

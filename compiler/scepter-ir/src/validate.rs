@@ -675,13 +675,21 @@ impl FuncValidator<'_> {
                     "from_int" | "from_uint" | "from_float" | "from_bool" | "from_str"
                     | "numpy" | "torch" | "import" => args.iter().all(|a| *self.ty(*a) != PY),
                     "hold" | "let_go" | "wrong" | "try" | "end_try" | "raised" | "caught"
-                    | "set_aside" => args.is_empty(),
+                    | "set_aside" | "kept_int" | "kept_float" => args.is_empty(),
                     "from_struct" | "give_numpy" => args.iter().all(|a| *self.ty(*a) != PY),
                     // The object, and then numbers and texts
                     op if op.starts_with("arg_") => args
                         .iter()
                         .enumerate()
                         .all(|(i, a)| (*self.ty(*a) == PY) == (i == 0)),
+                    "keep_int" | "keep_float" => {
+                        let want = if *op == "keep_int" {
+                            Prim::I64
+                        } else {
+                            Prim::F64
+                        };
+                        args.len() == 1 && *self.ty(args[0]) == Type::Prim(want)
+                    }
                     "argument" | "peek" | "given" => args.len() == 2 && *self.ty(args[0]) == PY,
                     "func" => func.is_some(),
                     "attr" | "set_attr" | "call" | "try_call" => {
@@ -713,6 +721,10 @@ impl FuncValidator<'_> {
                         | "end_try"
                         | "raised"
                         | "put_back"
+                        | "keep_int"
+                        | "kept_int"
+                        | "keep_float"
+                        | "kept_float"
                 ) && !op.starts_with("to_")
                     && (!op.starts_with("arg_") || *op == "arg_items")
                     && !op.starts_with("error_");

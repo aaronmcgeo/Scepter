@@ -5,14 +5,15 @@
 //! conversions here never fail: they give something harmless, the runtime remembers what was wrong, and `wrong` asks for it.
 //! The call itself goes through a function of its own that is `guarded`: an error in there comes back too.
 
+use scepter_sema::Prim;
 use scepter_syntax::ast::Param;
 
-use super::python::{NONE, PY, STR};
+use super::python::{F64, NONE, PY, STR};
 use super::*;
 use crate::sir::{Export, ExportKind, ExportParam};
 
-const I64: Type = Type::Prim(scepter_sema::Prim::I64);
-const BOOL: Type = Type::Prim(scepter_sema::Prim::Bool);
+const I64: Type = Type::Prim(Prim::I64);
+const BOOL: Type = Type::Prim(Prim::Bool);
 
 /// The text above a definition: `doc(where it is)`.
 pub type Docs<'d> = &'d dyn Fn(Span) -> String;
@@ -281,15 +282,18 @@ pub(super) fn wrapper<'a>(
     let end = f.new_block();
     f.stop_if_wrong(end, span);
     let ret = erase(ret);
-    let out = f.temp(Type::list(ret.clone()));
-    f.emit(Inst::NewList {
-        dst: out,
-        elems: vec![],
-    });
+    let way = Way::of(&ret);
     let (from, to) = (f.konst(I64, Const::Int(0)), f.konst(I64, Const::Int(1)));
     let mut all = vec![from, to];
     all.append(&mut values);
-    all.push(out);
+    let out = f.temp(Type::list(ret.clone()));
+    if way == Way::List {
+        f.emit(Inst::NewList {
+            dst: out,
+            elems: vec![],
+        });
+        all.push(out);
+    }
     f.emit(Inst::Call {
         dst: None,
         func: body,
@@ -297,15 +301,23 @@ pub(super) fn wrapper<'a>(
         loc: span,
     });
     f.stop_if_wrong(end, span);
-    // Taken out of the list, so that nobody else holds it: a tensor can be given away then.
-    let result = f.temp(ret);
-    f.emit(Inst::ListMethod {
-        dst: result,
-        method: "pop".to_string(),
-        list: out,
-        args: vec![],
-        loc: span,
-    });
+    let result = match way {
+        Way::Nothing => f.konst(NONE, Const::None),
+        Way::Int => f.py("kept_int", I64, vec![], span),
+        Way::Float => f.py("kept_float", F64, vec![], span),
+        Way::List => {
+            // Taken out of the list, so that nobody else holds it: a tensor can be given away then.
+            let result = f.temp(ret);
+            f.emit(Inst::ListMethod {
+                dst: result,
+                method: "pop".to_string(),
+                list: out,
+                args: vec![],
+                loc: span,
+            });
+            result
+        }
+    };
     let object = f.give(result, span);
     f.terminate(Term::Return(Some(object)));
     f.cur = end;
@@ -314,8 +326,31 @@ pub(super) fn wrapper<'a>(
     (f, args)
 }
 
-/// `fn(lo, hi, arguments..., out)`: calls `func` and puts the result into the list `out`. The runtime gives the lock of Python
-/// back around it, and comes back from it even when an error ends it.
+/// How the result comes from the guarded function to its wrapper.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Way {
+    /// There is none.
+    Nothing,
+    /// A number: the runtime keeps it, which costs nothing.
+    Int,
+    Float,
+    /// In a list of one, which can hold everything.
+    List,
+}
+
+impl Way {
+    fn of(ret: &Type) -> Way {
+        match ret {
+            Type::Prim(Prim::None) => Way::Nothing,
+            Type::Prim(p) if p.is_float() => Way::Float,
+            Type::Prim(p) if p.is_int() && *p != Prim::U64 => Way::Int,
+            _ => Way::List,
+        }
+    }
+}
+
+/// `fn(lo, hi, arguments..., out)`: calls `func` and gives the result to the runtime, or puts it into the list `out`. The runtime
+/// gives the lock of Python back around it if `lo` is 0 (scepter_vizier::short), and comes back from it even when an error ends it.
 fn guarded<'a>(
     sh: &'a Shared<'a>,
     name: &str,
@@ -328,8 +363,11 @@ fn guarded<'a>(
     let mut params = vec![f.temp(I64), f.temp(I64)];
     let args: Vec<LocalId> = types.iter().map(|t| f.temp(erase(t))).collect();
     params.extend(&args);
+    let way = Way::of(&erase(ret));
     let out = f.temp(Type::list(erase(ret)));
-    params.push(out);
+    if way == Way::List {
+        params.push(out);
+    }
     let value = f.temp(erase(ret));
     f.emit(Inst::Call {
         dst: Some(value),
@@ -337,7 +375,18 @@ fn guarded<'a>(
         args,
         loc: span,
     });
-    f.emit(Inst::ListAppend { list: out, value });
+    match way {
+        Way::Nothing => {}
+        Way::Int => {
+            let value = f.widened(value, I64, span);
+            f.py("keep_int", NONE, vec![value], span);
+        }
+        Way::Float => {
+            let value = f.widened(value, F64, span);
+            f.py("keep_float", NONE, vec![value], span);
+        }
+        Way::List => f.emit(Inst::ListAppend { list: out, value }),
+    }
     f.terminate(Term::Return(None));
     let mut extra = sh.extra.borrow_mut();
     let id = (sh.func_ids.len() + extra.len()) as FuncId;

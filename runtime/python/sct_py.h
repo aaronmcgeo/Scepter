@@ -93,6 +93,10 @@ sct_py sct_py_argument(sct_py arguments, int64_t i, const sct_loc *loc);
 sct_py sct_py_peek(sct_py arguments, int64_t i, const sct_loc *loc); /* only as long as `arguments` is there */
 bool sct_py_given(sct_py arguments, int64_t i, const sct_loc *loc);
 bool sct_py_wrong(const sct_loc *loc);
+void sct_py_keep_int(int64_t v, const sct_loc *loc);
+int64_t sct_py_kept_int(const sct_loc *loc);
+void sct_py_keep_float(double v, const sct_loc *loc);
+double sct_py_kept_float(const sct_loc *loc);
 int64_t sct_py_arg_int(sct_py o, sct_str name, int64_t bits, const sct_loc *loc);
 uint64_t sct_py_arg_uint(sct_py o, sct_str name, int64_t bits, const sct_loc *loc);
 double sct_py_arg_float(sct_py o, sct_str name, const sct_loc *loc);

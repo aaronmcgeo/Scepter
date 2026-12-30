@@ -135,8 +135,12 @@ class Tiny:
         out = [apply("experts.down", downs[e])[e] for e in best]
         return sum(s * o for s, o in zip(share, out, strict=True))
 
-    def answer(self, tokens: list[int], count: int) -> list[int]:
-        """The likeliest tokens after these."""
+    def answer(self, tokens: list[int], count: int, room: int = 0, keep: int = 4) -> list[int]:
+        """The likeliest tokens after these. `room`: with a memory for so many tokens. When full,
+        the first `keep` stay, and a quarter of the others goes (docs/llm/endless.md)."""
+        if room and len(tokens) > room - keep:  # then only its beginning and its last part are read
+            start = len(tokens) - (room - keep) * 3 // 4
+            tokens = tokens[:keep] + tokens[max(keep, start) :]
         embedding, residual, attention, logit = self.scales
         w = {k: v.astype(np.float64) for k, v in self.w.items()}
         past: list[tuple[list, list]] = [([], []) for _ in range(self.layers)]
@@ -144,6 +148,15 @@ class Tiny:
         todo = list(tokens)
         position = 0
         while len(out) < count:
+            if (
+                room and out and position + 8 > room
+            ):  # what was read has room; what is written may not
+                gone = max((room - keep) // 4, 8)
+                for keys, values in past:
+                    for i in range(keep + gone, position):
+                        keys[i] = self.turn(keys[i], -gone)
+                    del keys[keep : keep + gone], values[keep : keep + gone]
+                position -= gone
             x = w["model.embed_tokens.weight"][todo.pop(0)] * embedding
             for i, (keys, values) in enumerate(past):
 
@@ -295,6 +308,12 @@ def test(tmp: Path, count: int, seed: int, damage: Callable[[bytes, random.Rando
             rows = run(exe, folder / file, "greedy", tmp / "prompts.txt").splitlines()
             os.environ.pop(setting, None)
             check([json.loads(r) for r in rows] == want, f"tiny {arch}, {file}: {rows} not {want}")
+        # With a memory of 40 tokens the older ones go, several times in the longest of these.
+        want = [m.answer(p, 60, 40, 4) for p in prompts]
+        lines = (" ".join(map(str, p)) + "|" + " ".join(["0"] * 60) + "\n" for p in prompts)
+        (tmp / "prompts.txt").write_text("".join(lines), encoding="utf-8", newline="\n")
+        rows = run(exe, folder / "model.gguf", "endless", tmp / "prompts.txt", 40, 4).splitlines()
+        check([json.loads(r) for r in rows] == want, f"endless {arch}: {rows} not {want}")
         if arch in SCALED:
             try:
                 said = run(exe, folder / "model.safetensors", "say", "a", 1)

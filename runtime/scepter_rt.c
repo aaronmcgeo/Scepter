@@ -526,7 +526,7 @@ static int64_t smaller(int64_t a, int64_t b) { return a == 0 || (b > 0 && b < a)
 
 #if defined(_WIN32)
 sct_caches sct_cpu_caches(void) {
-    sct_caches r = {0, 0, 0};
+    sct_caches r = {0, 0, 0, 0};
     DWORD bytes = 0;
     GetLogicalProcessorInformation(NULL, &bytes);
     SYSTEM_LOGICAL_PROCESSOR_INFORMATION *all = (SYSTEM_LOGICAL_PROCESSOR_INFORMATION *)malloc(bytes + 1);
@@ -536,7 +536,13 @@ sct_caches sct_cpu_caches(void) {
             const int64_t size = (int64_t)all[i].Cache.Size;
             const int threads = __builtin_popcountll((unsigned long long)all[i].ProcessorMask);
             if (all[i].Cache.Level == 1) r.l1 = smaller(r.l1, size);
-            if (all[i].Cache.Level == 2) r.l2 = smaller(r.l2, size / (threads > 0 ? threads : 1));
+            if (all[i].Cache.Level == 2) {
+                int cores = 0;
+                for (size_t k = 0; k < bytes / sizeof *all; k++)
+                    cores += all[k].Relationship == RelationProcessorCore && (all[k].ProcessorMask & all[i].ProcessorMask) != 0;
+                r.l2 = smaller(r.l2, size / (threads > 0 ? threads : 1));
+                r.l2_core = smaller(r.l2_core, size / (cores > 0 ? cores : 1));
+            }
             if (all[i].Cache.Level == 3 && size > r.l3) r.l3 = size;
         }
     }
@@ -554,7 +560,8 @@ sct_caches sct_cpu_caches(void) {
     const int64_t share = ask_system("hw.perflevel1.cpusperl2");
     const int64_t l1 = smaller(ask_system("hw.perflevel0.l1dcachesize"), ask_system("hw.perflevel1.l1dcachesize"));
     const int64_t l2 = ask_system("hw.perflevel1.l2cachesize") / (share > 0 ? share : 1);
-    return (sct_caches){l1 > 0 ? l1 : ask_system("hw.l1dcachesize"), l2 > 0 ? l2 : ask_system("hw.l2cachesize"), 0};
+    const int64_t core = l2 > 0 ? l2 : ask_system("hw.l2cachesize"); /* no core of Apple runs two threads, and on Intel it is the size for a core */
+    return (sct_caches){l1 > 0 ? l1 : ask_system("hw.l1dcachesize"), core, 0, core};
 }
 #else
 /* The first number in a small file of the system, and what stands behind it; -1: no such file. */
@@ -571,10 +578,11 @@ static int64_t number_in(int cpu, int index, const char *what, char *after) {
     return end == text ? 0 : v;
 }
 
-/* How many threads share a cache: the size of a list like "0-1" or "0,8". */
+/* How many threads share a cache, or (index -1) a core: the size of a list like "0-1" or "0,8". */
 static int64_t sharing(int cpu, int index) {
     char path[128], text[512];
-    snprintf(path, sizeof path, "/sys/devices/system/cpu/cpu%d/cache/index%d/shared_cpu_list", cpu, index);
+    if (index < 0) snprintf(path, sizeof path, "/sys/devices/system/cpu/cpu%d/topology/thread_siblings_list", cpu);
+    else snprintf(path, sizeof path, "/sys/devices/system/cpu/cpu%d/cache/index%d/shared_cpu_list", cpu, index);
     FILE *f = fopen(path, "r");
     if (f == NULL) return 1;
     int64_t n = 0;
@@ -590,7 +598,7 @@ static int64_t sharing(int cpu, int index) {
 }
 
 sct_caches sct_cpu_caches(void) {
-    sct_caches r = {0, 0, 0};
+    sct_caches r = {0, 0, 0, 0};
     const long last = sysconf(_SC_NPROCESSORS_CONF) - 1;
     /* Fast cores have the first numbers, slow ones the last. */
     for (int k = 0; k < 2; k++) {
@@ -604,7 +612,11 @@ sct_caches sct_cpu_caches(void) {
             if (kind == 'I' || size <= 0) continue;
             size *= unit == 'K' ? 1024 : unit == 'M' ? 1048576 : 1;
             if (level == 1) r.l1 = smaller(r.l1, size);
-            if (level == 2) r.l2 = smaller(r.l2, size / sharing(cpu, i));
+            if (level == 2) {
+                const int64_t threads = sharing(cpu, i), core = sharing(cpu, -1);
+                r.l2 = smaller(r.l2, size / threads);
+                r.l2_core = smaller(r.l2_core, threads > core ? size / (threads / core) : size);
+            }
             if (level == 3 && size > r.l3) r.l3 = size;
         }
     }
@@ -626,7 +638,7 @@ static int sct_argc_ = 0;
 static char **sct_argv_ = NULL; /* UTF-8; argv[0] is the program */
 static void load_args(int argc, char **argv);
 
-void sct_rt_init(int argc, char **argv) {
+SCT_COLD void sct_rt_init(int argc, char **argv) { /* not a part of `main`: its loops get other places in memory then */
     load_args(argc, argv);
 #ifdef _WIN32
     /* Write "\n", not "\r\n", so a program prints the same bytes on every platform. */
@@ -757,34 +769,53 @@ static void vec_push(objvec *s, sct_obj *o) {
 
 static void free_one(sct_obj *o) {
     if (o->type->drop_children != NULL) o->type->drop_children(o);
-    if (o->flags & SCT_FLAG_STACK) return; /* the memory belongs to a C local */
-    if (o->flags & SCT_FLAG_BUFFERED) {
-        o->flags |= SCT_FLAG_ZOMBIE; /* the cycle collector's root list still points here */
+    if (__builtin_expect((o->flags & (SCT_FLAG_STACK | SCT_FLAG_BUFFERED)) != 0, 0)) {
+        /* On the stack: the memory belongs to a C local. Buffered: the cycle collector's root list still points here. */
+        if (!(o->flags & SCT_FLAG_STACK)) o->flags |= SCT_FLAG_ZOMBIE;
         return;
     }
     release(o);
 }
 
-/* A list of a million nodes must not need a million calls inside of each other: from a certain depth on, objects wait until the outer
- * ones are done. */
-#define SCT_FREE_DEPTH 200
-static int free_depth = 0;
-static objvec free_later;
+/* A list of a million nodes must not need a million calls inside of each other: when they have used so much of the stack, objects wait
+ * until the outer ones are done. `freeing` is their list, on the stack of the outermost call; NULL: nothing is being freed. */
+#define SCT_FREE_STACK 65536
+static objvec *freeing = NULL;
 
-void sct_free_obj(sct_obj *o) {
-    /* Not in a loop on several threads (the list is not made for that), and not for what is gone when a function returns. */
-    if (sct_par_active || (o->flags & SCT_FLAG_STACK) || o->type->drop_children == NULL) {
+static __attribute__((noinline)) void free_first(sct_obj *o) {
+    /* In a loop on several threads, nobody can share a list. */
+    if (sct_par_active || o->type->drop_children == NULL) {
         free_one(o);
         return;
     }
-    if (free_depth >= SCT_FREE_DEPTH) {
-        vec_push(&free_later, o);
-        return;
-    }
-    free_depth++;
+    objvec later = {NULL, 0, 0};
+    freeing = &later;
     free_one(o);
-    while (free_depth == 1 && free_later.n > 0) free_one(free_later.v[--free_later.n]);
-    free_depth--;
+    while (later.n > 0) free_one(later.v[--later.n]);
+    freeing = NULL;
+    free(later.v);
+}
+
+static SCT_COLD void free_deep(sct_obj *o) {
+    /* What is on the stack is gone when its function returns, so it cannot wait. */
+    if (sct_par_active || (o->flags & SCT_FLAG_STACK)) free_one(o);
+    else vec_push(freeing, o);
+}
+
+void sct_free_obj(sct_obj *o) {
+    const uintptr_t here = (uintptr_t)__builtin_frame_address(0);
+    /* Most objects are freed inside of others. Without a list the difference is large. */
+    if (__builtin_expect((uintptr_t)freeing - here <= SCT_FREE_STACK, 1)) free_one(o);
+    else if (freeing == NULL) free_first(o);
+    else free_deep(o);
+}
+
+/* Python can call the program while something is being freed (`__del__`), also in another thread. What is freed there has a list of its
+ * own: `sct_other_frees(NULL)` before it, and with the result afterwards. */
+void *sct_other_frees(void *list) {
+    void *const before = freeing;
+    freeing = (objvec *)list;
+    return before;
 }
 
 /* Give the memory of a dead object back (its children are already dropped). */
@@ -914,7 +945,7 @@ void sct_collect_cycles(void) {
         if (r->flags & SCT_FLAG_ZOMBIE) {
             r->flags &= (uint16_t)~SCT_FLAG_ZOMBIE;
             release(r);
-        } else {
+        } else if (r->rc > 0) { /* otherwise it is being freed right now, further up, or waits for that */
             roots.v[live++] = r;
         }
     }
@@ -926,19 +957,24 @@ void sct_collect_cycles(void) {
     roots.n = 0; /* drops below may queue new roots */
     /* 3. Free the garbage: give back the counts along its own edges, hold each object so none is
      * freed early, drop everything they hold (untracked children are freed normally), then
-     * release the memory. */
-    for (size_t i = 0; i < garbage.n; i++) garbage.v[i]->type->each_child(garbage.v[i], inc_child);
-    for (size_t i = 0; i < garbage.n; i++) garbage.v[i]->rc++;
-    for (size_t i = 0; i < garbage.n; i++) garbage.v[i]->type->drop_children(garbage.v[i]);
-    for (size_t i = 0; i < garbage.n; i++) {
-        sct_obj *g = garbage.v[i];
+     * release the memory. A `__del__` of Python can run in there, and with it the program and this
+     * function: that one gets a list of its own. */
+    objvec found = garbage;
+    garbage = (objvec){NULL, 0, 0};
+    for (size_t i = 0; i < found.n; i++) found.v[i]->type->each_child(found.v[i], inc_child);
+    for (size_t i = 0; i < found.n; i++) found.v[i]->rc++;
+    for (size_t i = 0; i < found.n; i++) found.v[i]->type->drop_children(found.v[i]);
+    for (size_t i = 0; i < found.n; i++) {
+        sct_obj *g = found.v[i];
         if (g->rc != 1) sct_internal("the cycle collector found a wrong reference count");
         SET_COLOR(g, BLACK);
         g->flags &= (uint16_t)~SCT_FLAG_GARBAGE;
         release(g);
     }
-    sct_stat_cycles_freed += garbage.n;
-    garbage.n = 0;
+    sct_stat_cycles_freed += found.n;
+    found.n = 0;
+    if (garbage.v == NULL) garbage = found; /* its room is used again */
+    else free(found.v);
 }
 
 bool sct_leaving = false;
@@ -957,7 +993,7 @@ void sct_leave(int code) {
     _Exit(code);
 }
 
-void sct_rt_exit(void) {
+SCT_COLD void sct_rt_exit(void) {
     if (roots.n > 0) sct_collect_cycles();
     if (sct_before_end != NULL) {
         sct_before_end();
@@ -2557,7 +2593,7 @@ void sct_recovered(void) {
     free(sct_print_buf.data);
     sct_print_buf = (sct_buf){NULL, 0, 0};
     sct_fmt_depth = 0;
-    free_depth = 0;
+    freeing = NULL;
 }
 
 static __attribute__((noinline)) void run_chunk(int me, int64_t lo, int64_t hi) {
@@ -2606,6 +2642,82 @@ static struct {
     _Alignas(64) uint64_t left;
 } place[SCT_MOST_THREADS];
 
+/* From `sct_i_own_cores(1)` on, loops with at most one thread for each fast core give every thread a core of its own; after `(2)`, loops
+ * with at most one for each core, the fast ones first. A language model does that while it writes and reads (docs/tuning.md). After
+ * `(0)` the main thread is free again: what runs then, a library of Python for example, may look at how many cores it has.
+ * Only on Windows, and only if some cores are slower than others: there it was measured. In a module for Python the caller is a
+ * thread of somebody else. */
+#if defined(_WIN32) && !defined(SCT_RECOVER)
+#define SCT_TIES
+static void prepare_ties(void);
+static DWORD_PTR tie_masks[64]; /* the threads of each core */
+static int tie_cores = -1;      /* 0: the system decides */
+static int tie_fast = 0, tie_most = 0;
+static struct {
+    bool tied;
+    DWORD_PTR before;
+} tie_of[SCT_MOST_THREADS]; /* everybody has only their own one, and number 0 is always the main thread */
+
+static void tie(int me, bool on) {
+    if (tie_cores <= 0 || on == tie_of[me].tied) return;
+    tie_of[me].tied = on;
+    if (on) {
+        tie_of[me].before = SetThreadAffinityMask(GetCurrentThread(), tie_masks[me]);
+    } else if (tie_of[me].before != 0 && SetThreadAffinityMask(GetCurrentThread(), tie_of[me].before) == 0) {
+        DWORD_PTR mine = 0, all = 0; /* somebody has changed the cores of the program meanwhile */
+        if (GetProcessAffinityMask(GetCurrentProcess(), &mine, &all) && mine != 0) SetThreadAffinityMask(GetCurrentThread(), mine);
+    }
+}
+#endif
+
+#ifdef SCT_TIES
+static int64_t tie_which = 0; /* what the program has asked for */
+
+/* What is asked for, or the number of threads, is another one now. */
+static void ties_changed(void) {
+    if (sct_par_active) return;
+    if (tie_cores < 0 && tie_which > 0) prepare_ties();
+    /* Only one program at a time: four that share two fast cores are slower than four that the system deals out. The one that has the
+     * name does it, and gives it back afterwards. */
+    static HANDLE name = NULL;
+    const int most = tie_which <= 0 || tie_cores <= 0 ? 0 : tie_which == 1 ? tie_fast : tie_cores;
+    if (most > 0 && sct_par_threads() <= most) {
+        if (name == NULL) {
+            name = CreateMutexA(NULL, FALSE, "Scepter-own-cores");
+            if (name != NULL && GetLastError() == ERROR_ALREADY_EXISTS) {
+                CloseHandle(name);
+                name = NULL;
+            }
+        }
+        tie_most = name != NULL ? most : 0;
+        return;
+    }
+    tie_most = 0;
+    tie(0, false);
+    if (name != NULL) CloseHandle(name);
+    name = NULL;
+}
+#endif
+
+/* How many fast cores there are, if threads can have them for themselves; otherwise 0. */
+int64_t sct_fast_cores(void) {
+#ifdef SCT_TIES
+    if (tie_cores < 0 && !sct_par_active) prepare_ties();
+    return tie_cores > 0 ? tie_fast : 0;
+#else
+    return 0;
+#endif
+}
+
+void sct_i_own_cores(int64_t which) {
+#ifdef SCT_TIES
+    tie_which = which;
+    ties_changed();
+#else
+    (void)which;
+#endif
+}
+
 static void run_chunks(int me) {
 #ifdef SCT_RECOVER
 #ifdef _WIN32
@@ -2615,6 +2727,9 @@ static void run_chunks(int me) {
 #endif
 #endif
     const int threads = THREADS_OF(__atomic_load_n(&job.round, __ATOMIC_RELAXED));
+#ifdef SCT_TIES
+    tie(me, threads <= tie_most);
+#endif
     for (;;) {
         uint64_t mine = __atomic_load_n(&place[me].left, __ATOMIC_ACQUIRE);
         const uint32_t a = (uint32_t)(mine >> 32), b = (uint32_t)mine;
@@ -2746,6 +2861,178 @@ static int logical_cores(void) {
 #endif
 }
 
+/* ---- fast and slow cores ----
+ *
+ * `level` 0 are the fastest cores. The system says how many levels there are; a processor with equal cores has one. */
+typedef struct {
+    int cpu;     /* the number of the logical processor */
+    int core;    /* the same for all threads of a core */
+    int level;
+    int speed;   /* what the system says about it; only for making the levels */
+    int sibling; /* the how-manieth thread of its core it is */
+} sct_cpu;
+static sct_cpu *cpus = NULL;
+static int cpus_known = -1, cpus_room = 0;
+
+static void add_cpu(int cpu, int core, int speed, int sibling) {
+    if (cpus_known == cpus_room) {
+        cpus_room = cpus_room * 2 + 64;
+        cpus = (sct_cpu *)sct_xrealloc(cpus, (size_t)cpus_room * sizeof *cpus);
+    }
+    cpus[cpus_known++] = (sct_cpu){cpu, core, 0, speed, sibling};
+}
+
+#ifdef __linux__
+static int64_t first_number(const char *path) {
+    char text[32];
+    FILE *f = fopen(path, "r");
+    if (f == NULL) return -1;
+    const bool good = fgets(text, sizeof text, f) != NULL;
+    fclose(f);
+    return good ? atoll(text) : -1;
+}
+
+/* Is `cpu` in a list like "0-3,8"? */
+static bool listed(const char *path, int cpu) {
+    char text[1024];
+    FILE *f = fopen(path, "r");
+    if (f == NULL) return false;
+    const bool good = fgets(text, sizeof text, f) != NULL;
+    fclose(f);
+    for (const char *p = text; good && *p >= '0' && *p <= '9';) {
+        char *end;
+        const long a = strtol(p, &end, 10), b = *end == '-' ? strtol(end + 1, &end, 10) : a;
+        if (cpu >= a && cpu <= b) return true;
+        p = *end == ',' ? end + 1 : end;
+    }
+    return false;
+}
+#endif
+
+static void find_cores(void) {
+    cpus_known = 0;
+#ifdef _WIN32
+    DWORD size = 0;
+    GetLogicalProcessorInformationEx(RelationProcessorCore, NULL, &size);
+    char *all = (char *)sct_xrealloc(NULL, size + 1);
+    if (!GetLogicalProcessorInformationEx(RelationProcessorCore, (SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX *)all, &size)) size = 0;
+    int core = 0, base = 0;
+    WORD group = 0;
+    DWORD_PTR mine = 0, every = 0;
+    /* With more than 64 of them the mask is that of some group, as in `logical_cores`. */
+    if (GetActiveProcessorGroupCount() > 1 || !GetProcessAffinityMask(GetCurrentProcess(), &mine, &every)) mine = 0;
+    for (DWORD at = 0; at < size; core++) {
+        const SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX *one = (SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX *)(all + at);
+        at += one->Size;
+        const GROUP_AFFINITY *a = &one->Processor.GroupMask[0];
+        const int class_ = ((const BYTE *)&one->Processor)[1]; /* `EfficiencyClass`, which old headers do not have */
+        if (a->Group != group) base += (int)GetActiveProcessorCount(group), group = a->Group;
+        int sibling = 0;
+        for (int bit = 0; bit < 64; bit++)
+            if ((a->Mask >> bit & 1) != 0 && (mine == 0 || (mine >> bit & 1) != 0)) add_cpu(base + bit, core, class_, sibling++);
+    }
+    free(all);
+#elif defined(__APPLE__)
+    /* A program cannot choose a core there; how many there are of each kind is all that can be known. */
+    int levels = 0;
+    size_t size = sizeof levels;
+    if (sysctlbyname("hw.nperflevels", &levels, &size, NULL, 0) != 0 || levels < 1) levels = 0;
+    int core = 0;
+    for (int l = 0; l < (levels > 0 ? levels : 1); l++) {
+        char name[64];
+        int cores = 0, threads = 0;
+        snprintf(name, sizeof name, levels > 0 ? "hw.perflevel%d.physicalcpu" : "hw.physicalcpu", l);
+        size = sizeof cores;
+        if (sysctlbyname(name, &cores, &size, NULL, 0) != 0) cores = 0;
+        snprintf(name, sizeof name, levels > 0 ? "hw.perflevel%d.logicalcpu" : "hw.logicalcpu", l);
+        size = sizeof threads;
+        if (sysctlbyname(name, &threads, &size, NULL, 0) != 0) threads = cores;
+        for (int c = 0; c < cores; c++, core++)
+            for (int t = 0; t < threads / cores; t++) add_cpu(cpus_known, core, levels - l, t);
+    }
+#elif defined(__linux__)
+    cpu_set_t mine;
+    const bool known = sched_getaffinity(0, sizeof mine, &mine) == 0; /* not with more than 1,024 of them */
+    const long there = known ? CPU_SETSIZE : sysconf(_SC_NPROCESSORS_CONF);
+    for (int i = 0; i < there; i++) {
+        if (known && !CPU_ISSET(i, &mine)) continue;
+        char path[128];
+        const char *const cpu = "/sys/devices/system/cpu/cpu%d/%s";
+        /* The first thread of its core. (`core_id` begins at 0 again in every cluster of an ARM processor.) */
+        snprintf(path, sizeof path, cpu, i, "topology/thread_siblings_list");
+        const int64_t first = first_number(path);
+        if (first < 0 && !known) continue; /* switched off */
+        /* What kind of core Intel calls it; then the kernel's own idea of its speed. */
+        snprintf(path, sizeof path, cpu, i, "cpu_capacity");
+        const int64_t speed = listed("/sys/devices/cpu_core/cpus", i)   ? 2
+                              : listed("/sys/devices/cpu_atom/cpus", i) ? 1
+                                                                        : first_number(path);
+        int sibling = 0;
+        for (int j = 0; j < cpus_known; j++) sibling += cpus[j].core == (first < 0 ? i : (int)first);
+        add_cpu(i, first < 0 ? i : (int)first, speed < 0 ? 0 : (int)speed, sibling);
+    }
+#endif
+    const int n = cpus_known;
+    /* Cores of one kind that differ by less than a tenth are the same (the "favored" ones of a turbo). */
+    int last = 1 << 30;
+    for (int level = -1, done = 0; done < n;) {
+        int best = -1;
+        for (int i = 0; i < n; i++)
+            if (cpus[i].speed < last && cpus[i].speed > best) best = cpus[i].speed;
+        if (best < 0) break;
+        level++;
+        const int from = best > 16 ? best - best / 10 : best;
+        for (int i = 0; i < n; i++)
+            if (cpus[i].speed < last && cpus[i].speed >= from) cpus[i].level = level, done++;
+        last = from;
+    }
+}
+
+static void look_at_cores(void) {
+    rt_lock();
+    if (cpus_known < 0) find_cores();
+    rt_unlock();
+}
+
+#ifdef SCT_TIES
+/* The first time that somebody wants it, in the main thread. */
+static void prepare_ties(void) {
+    look_at_cores();
+    tie_cores = 0;
+    const char *env = getenv("SCEPTER_PIN");
+    if (GetActiveProcessorGroupCount() > 1 || (env != NULL && strcmp(env, "off") == 0)) return;
+    int cores = 0;
+    for (int level = 0, seen = 0; seen < cpus_known; level++)
+        for (int i = 0; i < cpus_known; i++) {
+            if (cpus[i].level != level) continue;
+            seen++;
+            if (cpus[i].sibling != 0) continue;
+            tie_masks[cores] = 0;
+            for (int j = 0; j < cpus_known; j++)
+                if (cpus[j].core == cpus[i].core) tie_masks[cores] |= (DWORD_PTR)1 << cpus[j].cpu;
+            cores++;
+            tie_fast += level == 0;
+        }
+    if (cores > tie_fast) tie_cores = cores;
+}
+#endif
+
+/* One line for each level: how many cores, and how many threads they run at once. */
+sct_str sct_i_topology(void) {
+    look_at_cores();
+    char text[512];
+    size_t at = 0;
+    for (int level = 0; at + 40 < sizeof text; level++) {
+        int cores = 0, threads = 0;
+        for (int i = 0; i < cpus_known; i++)
+            if (cpus[i].level == level) threads++, cores += cpus[i].sibling == 0;
+        if (threads == 0) break;
+        at += (size_t)snprintf(text + at, sizeof text - at, "%d %d\n", cores, threads);
+    }
+    if (at == 0) at = (size_t)snprintf(text, sizeof text, "%d %d\n", logical_cores(), logical_cores());
+    return sct_str_repair(text, (int64_t)at);
+}
+
 int64_t sct_i_cores(void) { return logical_cores(); }
 sct_str sct_i_processor(void) { return sct_str_repair(sct_cpu_name(), (int64_t)strlen(sct_cpu_name())); }
 sct_str sct_i_tune(bool again) { return sct_tune_run != NULL ? sct_tune_run(again) : SCT_STR("", 0); }
@@ -2755,7 +3042,12 @@ sct_str sct_i_kernels(void) { return SCT_STR(sct_cpu_kernels, (int64_t)strlen(sc
 /* 0: SCEPTER_THREADS, or one for each logical core. */
 static int pool_wanted = 0;
 int64_t sct_threads_wanted(void) { return pool_wanted; }
-void sct_i_set_threads(int64_t n) { pool_wanted = n < 1 ? 0 : n > SCT_MOST_THREADS ? SCT_MOST_THREADS : (int)n; }
+void sct_i_set_threads(int64_t n) {
+    pool_wanted = n < 1 ? 0 : n > SCT_MOST_THREADS ? SCT_MOST_THREADS : (int)n;
+#ifdef SCT_TIES
+    ties_changed();
+#endif
+}
 
 static int threads_by_default(void) {
     static int known = 0;
@@ -2770,7 +3062,9 @@ static int threads_by_default(void) {
 
 /* Make the pool as large as `n` threads; when the system gives no more, it stays smaller. */
 static void grow_pool(int n) {
-    if (pool_size == 0) pool_size = 1;
+    if (pool_size == 0) {
+        pool_size = 1;
+    }
     while (pool_size < n) {
         worker_from[pool_size] = job.round;
 #ifdef _WIN32

@@ -434,8 +434,9 @@ A tensor of a model is missing or has another shape than its configuration says.
 
 Large models are in several files. All of them have to be in the folder, with `model.safetensors.index.json`.
 
-### E0609: cannot guess
+### E0609: the session cannot do that
 
-The model that guesses ahead has another vocabulary or remembers too little, or early exit has no such layer.
+The model that guesses ahead has another vocabulary or remembers too little, or early exit has no such layer. Or the context is too small
+for a text without an end (`go_on`).
 
-Use a small model of the same family, or leave guessing out.
+Use a small model of the same family, or leave guessing out. For `go_on`, make the context larger, or keep fewer tokens.

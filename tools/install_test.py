@@ -315,6 +315,33 @@ def test_start_files(c: Computer, archive: Path) -> None:
     shutil.rmtree(home)
 
 
+def test_foreign_mime(c: Computer, archive: Path) -> None:
+    """Linux: the type of files of somebody else stays, and a half installation is taken away."""
+    home = c.home / "temp" / "type"
+    data = home / ".local" / "share"
+    package = data / "mime" / "packages" / "scepter.xml"
+    package.parent.mkdir(parents=True)
+    package.write_text("<somebody-else/>\n", encoding="ascii")
+    env = {"HOME": str(home), "XDG_DATA_HOME": str(data), "SCEPTER_FETCH": "0"}
+    folder = home / "one"
+    options = ("--archive", str(archive), "--dir", str(folder))  # with --no-path there is no type
+    c.install(*options, **env)
+    c.uninstall(folder=folder, **env)
+    kept = package.read_text(encoding="ascii") == "<somebody-else/>\n"
+    check("a type file of somebody else stays", kept)
+    package.unlink()
+    # A file stands where the folder of the icons should be.
+    icons = data / "icons" / "hicolor"
+    icons.mkdir(parents=True, exist_ok=True)
+    (icons / "scalable").write_text("", encoding="ascii")
+    c.install(*options, **env)
+    check("the type is there without all of its icons", package.exists())
+    c.uninstall(folder=folder, **env)
+    left = [p for p in data.rglob("*scepter*") if p.is_file()]
+    check("and goes with the program", not left, left)
+    shutil.rmtree(home)
+
+
 def test_other_files(c: Computer, archive: Path) -> None:
     """What is not of Scepter stays, whatever folder somebody names."""
     quiet = "-NoPath" if WINDOWS else "--no-path"
@@ -375,6 +402,8 @@ def test(c: Computer, version: str, archive: Path, zig: Path, settings: bool) ->
     test_other_files(c, archive)
     if not WINDOWS:
         test_start_files(c, archive)
+        if sys.platform == "linux":
+            test_foreign_mime(c, archive)
     else:
         test_foreign_type(c, archive)
 

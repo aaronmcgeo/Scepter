@@ -108,6 +108,8 @@ add_type() {
     if [ -f "$data/mime/packages/scepter.xml" ] && ! grep -q 'type="text/x-scepter"' "$data/mime/packages/scepter.xml"; then return 0; fi
     mkdir -p "$data/mime/packages" "$icons" 2>/dev/null || return 0
     cp "$dir/share/scepter.xml" "$data/mime/packages/scepter.xml" 2>/dev/null || return 0
+    # The uninstaller takes away only what this installation has added, also if something below goes wrong.
+    say "$data" >"$dir/share/registered"
     # Small sizes have a drawing of their own, so each size is a picture.
     for picture in "$dir"/share/icons/*; do
         name=${picture##*/}
@@ -115,12 +117,10 @@ add_type() {
         *.svg) to=$icons/scalable/mimetypes/text-x-scepter.svg ;;
         *) to=$icons/${name%.png}x${name%.png}/mimetypes/text-x-scepter.png ;;
         esac
-        mkdir -p "${to%/*}" 2>/dev/null && cp "$picture" "$to" 2>/dev/null || return 0
+        mkdir -p "${to%/*}" 2>/dev/null && cp "$picture" "$to" 2>/dev/null || continue
     done
     if command -v update-mime-database >/dev/null 2>&1; then update-mime-database "$data/mime" >/dev/null 2>&1 || true; fi
     new_icons "$icons"
-    # The uninstaller takes away only what this installation has added.
-    say "$data" >"$dir/share/registered"
 }
 
 main() {

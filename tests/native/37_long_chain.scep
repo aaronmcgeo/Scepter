@@ -1,0 +1,49 @@
+# A chain of a million structs is freed without a million calls inside of each other: at the top, and deep in the stack. In threads only short ones.
+
+
+struct Node:
+    value: i64
+    next: Option[Node]
+    more: list[Node]
+
+
+def chain(n: i64) -> Option[Node]:
+    head: Option[Node] = Nothing
+    for i in range(n):
+        head = Some(Node(i, head, [Node(i, Nothing, [])]))
+    return head
+
+
+## Freed from far down the stack.
+def below(n: i64) -> i64:
+    if n > 0:
+        return below(n - 1) + 1
+    x = chain(300000)
+    match x:
+        case Some(v):
+            return v.value
+        case Nothing:
+            return 0
+
+
+def main():
+    x = chain(1000000)
+    x = Nothing
+    print("gone")
+    print(below(1000))
+    out: list[i64] = []
+    for i in range(8):
+        out.append(0)
+    par for i in range(8):
+        y = chain(1500)
+        match y:
+            case Some(v):
+                out[i] = v.value
+            case Nothing:
+                pass
+    print(out)
+
+
+# expect: gone
+# expect: 300999
+# expect: [1499, 1499, 1499, 1499, 1499, 1499, 1499, 1499]

@@ -786,7 +786,8 @@ impl<'a> Emitter<'a> {
             self.line(format!("call void @{name}()"));
         }
         let name = Helpers::func_name(&self.p.funcs[self.p.main as usize]);
-        self.line(format!("call void @{name}()"));
+        // Not inlined: which registers its loops get must not depend on what the runtime does before and after it.
+        self.line(format!("call void @{name}() noinline"));
         self.line("call void @sct_h_drop_globals()");
         self.line("call void @sct_rt_exit()");
         self.line("ret i32 0");

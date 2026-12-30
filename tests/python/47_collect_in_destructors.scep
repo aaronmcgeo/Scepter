@@ -1,0 +1,51 @@
+# The collector frees two structs that point at each other, and with them an object of Python. Its `__del__` calls the program, which
+# makes so many objects that the collector runs again, in the middle of the first time.
+
+from python import helper
+
+
+struct Node:
+    value: i64
+    next: Option[Node]
+
+
+struct Ring:
+    value: i64
+    next: Option[Ring]
+    name: str
+    held: py
+
+
+def many(x: i64) -> i64:
+    t = 0
+    keep = Node(0, Nothing)
+    for i in range(30000):
+        a = Node(i, Nothing)
+        b = a
+        b.value += 1
+        b = keep
+        t += a.value
+    print("many", t)
+    return t
+
+
+def ring(i: i64):
+    a = Ring(i, Nothing, "name " + str(i), helper.Last(many))
+    b = Ring(i, Some(a), "other " + str(i), None)
+    a.next = Some(b)
+
+
+def main():
+    for i in range(3):
+        ring(i)
+    print("made")
+    many(1)
+    print("end")
+
+
+# expect: made
+# expect: many 450015000
+# expect: many 450015000
+# expect: many 450015000
+# expect: many 450015000
+# expect: end

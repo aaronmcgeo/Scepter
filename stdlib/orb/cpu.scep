@@ -1,0 +1,47 @@
+# orb.cpu: the cores of this processor. docs/tuning.md
+
+from std import string
+
+
+## Cores of one kind.
+struct Cores:
+    ## 0: the fastest ones of this processor.
+    level: i64
+    count: i64
+    ## How many threads all of them together run at once.
+    threads: i64
+
+
+struct Topology:
+    ## The fastest cores come first. A processor whose cores are all the same has one kind.
+    kinds: list[Cores]
+
+    def cores(self) -> i64:
+        n = 0
+        for k in self.kinds:
+            n += k.count
+        return n
+
+    def threads(self) -> i64:
+        n = 0
+        for k in self.kinds:
+            n += k.threads
+        return n
+
+
+## Which cores there are, as the system tells it. Only those that this program may use.
+def topology() -> Topology:
+    kinds: list[Cores] = []
+    for line in string.split(__topology(), "\n"):
+        parts = string.split(line, " ")
+        if len(parts) == 2:
+            kinds.append(Cores(len(kinds), _number(parts[0]), _number(parts[1])))
+    return Topology(kinds)
+
+
+def _number(s: str) -> i64:
+    match string.to_int(s):
+        case Ok(v):
+            return v
+        case Err(_):
+            return 0

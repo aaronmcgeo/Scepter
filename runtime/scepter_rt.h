@@ -96,6 +96,7 @@ struct sct_py_obj {
  * that allocated it, for the leak report. */
 void *sct_new(size_t size, const sct_type *type, const char *site);
 void sct_free_obj(sct_obj *o);
+void *sct_other_frees(void *list);
 
 /* The object lives in a C local of the function that made it (escape analysis proved that no
  * reference outlives the function): when its count reaches 0 its children are dropped, nothing is
@@ -193,9 +194,9 @@ unsigned sct_cpu_has(void);
 /* Its name, as it gives it itself. */
 const char *sct_cpu_name(void);
 /* In bytes, 0 if unknown. On a chip with fast and slow cores: the smaller first-level cache, and the smaller part of a
- * second-level cache for each thread that shares it. */
+ * second-level cache for each thread that shares it; `l2_core`: for each core. */
 typedef struct sct_caches {
-    int64_t l1, l2, l3;
+    int64_t l1, l2, l3, l2_core;
 } sct_caches;
 sct_caches sct_cpu_caches(void);
 /* Ends the program with a message when this processor does not have all of these. */
@@ -1138,6 +1139,9 @@ void sct_i_set_threads(int64_t n);
 int64_t sct_i_peak_memory(void);
 int64_t sct_i_free_memory(void);
 int64_t sct_i_cores(void);
+sct_str sct_i_topology(void);
+void sct_i_own_cores(int64_t which);
+int64_t sct_fast_cores(void);
 sct_str sct_i_processor(void);
 sct_str sct_i_kernels(void);
 sct_str sct_i_tune(bool again);

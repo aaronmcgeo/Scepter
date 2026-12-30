@@ -241,8 +241,8 @@ lo..hi; the loop becomes a call to it, so the RC passes and escape analysis see 
 that call into `sct_par_for(trampoline, env, lo, hi)`: env holds a pointer to each captured local of
 the caller, which waits until the loop is done. The pool (Win32 threads on Windows, pthreads
 elsewhere, 64 MB stacks) starts on the first `par for` with one thread per logical core
-(`SCEPTER_THREADS` overrides); the range is cut into about 8 chunks per thread, taken from a shared
-counter, so uneven iterations still balance.
+(`SCEPTER_THREADS` overrides); the range is cut into about 8 chunks per thread; every thread begins with
+a part of its own, and whoever is ready takes half of what the slowest one has left.
 
 **Tests.** `tests/par/`: correctness programs (shared structs, strings, nested lists, dicts and
 sets, reference cycles made inside the body, edge cases, a run-time error) whose output must equal

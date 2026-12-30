@@ -404,7 +404,8 @@ sct_tensor sct_t_accumulate(sct_tensor a, sct_tensor b, const sct_loc *loc) {
 /* ---- the matrix product ----
  *
  * The method of GotoBLAS and BLIS: copy blocks of both matrices into the order in which the innermost
- * kernel reads them, so that it always finds its data in the caches. The kernel computes MR x NR items
+ * kernel reads them, so that it always finds its data in the caches. Only the left one is not copied when its rows are in
+ * one piece and not too far apart (sct_tune.in_place): the kernel reads MR of them at once, from left to right, which the processor foresees. The kernel computes MR x NR items
  * of the result; vectors of the compiler's own kind become AVX-512, AVX2 with FMA, NEON or whatever the machine
  * has. */
 
@@ -441,51 +442,117 @@ sct_tensor sct_t_accumulate(sct_tensor a, sct_tensor b, const sct_loc *loc) {
 #define MC (MR * sct_tune.rows) /* rows and columns of the result that one task computes */
 #define NC (sct_tune.columns < NR_F32 ? NR_F32 : sct_tune.columns / NR_F32 * NR_F32) /* whole strips */
 
+#define STRIPS_AT_ONCE 4 /* of b, when it is packed: then more than one line of each row is read */
+#define LATE 64          /* so many steps before its end, the kernel asks for the next piece of c */
+
+#if defined(__AVX__) && MR == 6
+#include <immintrin.h>
+#define PACK_SIX 1
+/* 8 numbers of each of 6 rows, `row` apart, as 8 groups of 6. */
+static inline void six_by_eight(const float *x, int64_t row, float *o) {
+    const __m256 a = _mm256_loadu_ps(x), b = _mm256_loadu_ps(x + row), c = _mm256_loadu_ps(x + 2 * row);
+    const __m256 d = _mm256_loadu_ps(x + 3 * row), e = _mm256_loadu_ps(x + 4 * row), f = _mm256_loadu_ps(x + 5 * row);
+    const __m256 t0 = _mm256_unpacklo_ps(a, b), t1 = _mm256_unpackhi_ps(a, b), t2 = _mm256_unpacklo_ps(c, d), t3 = _mm256_unpackhi_ps(c, d);
+    const __m256 u0 = _mm256_unpacklo_ps(e, f), u1 = _mm256_unpackhi_ps(e, f);
+    const __m256 v0 = _mm256_shuffle_ps(t0, t2, 0x44), v1 = _mm256_shuffle_ps(t0, t2, 0xee);
+    const __m256 v2 = _mm256_shuffle_ps(t1, t3, 0x44), v3 = _mm256_shuffle_ps(t1, t3, 0xee);
+#define SIX(at, v, w, half, high) \
+    _mm_storeu_ps(o + 6 * (at), _mm256_extractf128_ps(v, half)); \
+    if (high) _mm_storeh_pi((__m64 *)(void *)(o + 6 * (at) + 4), _mm256_extractf128_ps(w, half)); \
+    else _mm_storel_pi((__m64 *)(void *)(o + 6 * (at) + 4), _mm256_extractf128_ps(w, half));
+    SIX(0, v0, u0, 0, 0) SIX(1, v1, u0, 0, 1) SIX(2, v2, u1, 0, 0) SIX(3, v3, u1, 0, 1)
+    SIX(4, v0, u0, 1, 0) SIX(5, v1, u0, 1, 1) SIX(6, v2, u1, 1, 0) SIX(7, v3, u1, 1, 1)
+#undef SIX
+}
+#else
+#define PACK_SIX 0
+static inline void six_by_eight(const float *x, int64_t row, float *o) { (void)x, (void)row, (void)o; }
+#endif
+
+#define EACH_SUM \
+    _Pragma("GCC unroll 16") for (int i = 0; i < MR; i++) _Pragma("GCC unroll 4") for (int j = 0; j < SCT_WIDE; j++)
+
 /* One row of b times one column of a, added to all of the result. */
 #define GEMM_STEP(NAME) { \
     wide_##NAME y[SCT_WIDE]; \
-    memcpy(y, b, sizeof y); \
+    _Pragma("GCC unroll 4") for (int j = 0; j < SCT_WIDE; j++) y[j] = ((const wide_##NAME *)(const void *)b)[j]; \
     _Pragma("GCC unroll 16") for (int i = 0; i < MR; i++) { \
-        const wide_##NAME x = a[i] - (wide_##NAME){0}; \
+        const wide_##NAME x = at[i / 3][i % 3 * across] - (wide_##NAME){0}; \
         _Pragma("GCC unroll 4") for (int j = 0; j < SCT_WIDE; j++) r[i][j] += x * y[j]; \
     } \
+    _Pragma("GCC unroll 8") for (int i = 0; i < TRIPLES; i++) at[i] += along; \
+    b += SCT_WIDE * (VEC / sizeof *b); \
 }
+#define TRIPLES ((MR + 2) / 3)
 
 #define DEFINE_GEMM(T, NAME, NR) \
     typedef T wide_##NAME __attribute__((vector_size(VEC), aligned(sizeof(T)))); \
-    /* The kernel: MR x NR items of c, from k columns and rows. `add`: to what is there already. */ \
-    static void micro_##NAME(int64_t k, const T *restrict a, const T *restrict b, T *restrict c, int64_t ldc, \
-                             int64_t mr, int64_t nr, bool add) { \
+    /* The kernel: MR x NR items of c, from k columns and rows. `add`: to what is there already. `next`: the piece of c that \
+     * comes afterwards, or NULL. Its rows are far apart, so the processor does not guess that they are needed. \
+     * Row i of a is at a + i * across, and its next column `along` further: 1 and MR in a packed strip. */ \
+    static inline __attribute__((always_inline)) void core_##NAME(int64_t k, const T *restrict a, const T *restrict b, T *restrict c, int64_t ldc, \
+                             int64_t mr, int64_t nr, bool add, const T *next, const int64_t across, const int64_t along) { \
         wide_##NAME r[MR][SCT_WIDE]; \
         T tmp[MR][NR]; \
         const bool all = mr == MR && nr == NR; \
-        if (!add) memset(r, 0, sizeof r); \
-        else if (all) for (int i = 0; i < MR; i++) memcpy(r[i], c + i * ldc, sizeof r[i]); \
+        /* One vector after the other: when `r` is copied as a whole, gcc keeps it in memory and stores all of it in every step. */ \
+        if (!add) EACH_SUM r[i][j] = (wide_##NAME){0}; \
+        else if (all) EACH_SUM r[i][j] = ((const wide_##NAME *)(const void *)(c + i * ldc))[j]; \
         else { \
             memset(tmp, 0, sizeof tmp); \
             for (int64_t i = 0; i < mr; i++) \
                 for (int64_t j = 0; j < nr; j++) tmp[i][j] = c[i * ldc + j]; \
-            memcpy(r, tmp, sizeof r); \
+            EACH_SUM r[i][j] = ((const wide_##NAME *)(const void *)tmp[i])[j]; \
+        } \
+        /* Three rows can be reached from one pointer without computing an address. With one pointer for all, clang computed three in \
+         * every step, and an old Xeon was 12 to 15% slower. The empty instruction keeps it from putting them together again. */ \
+        const T *at[TRIPLES]; \
+        _Pragma("GCC unroll 8") for (int i = 0; i < TRIPLES; i++) { \
+            at[i] = a + 3 * i * across; \
+            if (across != 1) __asm__("" : "+r"(at[i])); \
         } \
         int64_t p = 0; \
         for (; SCT_STEPS > 1 && p + SCT_STEPS <= k; p += SCT_STEPS) \
-            _Pragma("GCC unroll 8") for (int s = 0; s < SCT_STEPS; s++, a += MR, b += NR) GEMM_STEP(NAME) \
-        for (; p < k; p++, a += MR, b += NR) GEMM_STEP(NAME) \
+            _Pragma("GCC unroll 8") for (int s = 0; s < SCT_STEPS; s++) GEMM_STEP(NAME) \
+        if (next != NULL) { \
+            for (; p < k - LATE; p++) GEMM_STEP(NAME) \
+            for (int i = 0; i < MR; i++) { \
+                __builtin_prefetch(next + i * ldc, 1); \
+                __builtin_prefetch((const void *)((uintptr_t)(next + i * ldc) + (NR - 1) * sizeof(T)), 1); /* maybe behind the end */ \
+            } \
+        } \
+        for (; p < k; p++) GEMM_STEP(NAME) \
         if (all) { \
-            for (int i = 0; i < MR; i++) memcpy(c + i * ldc, r[i], sizeof r[i]); \
+            EACH_SUM ((wide_##NAME *)(void *)(c + i * ldc))[j] = r[i][j]; \
             return; \
         } \
-        memcpy(tmp, r, sizeof tmp); \
+        EACH_SUM ((wide_##NAME *)(void *)tmp[i])[j] = r[i][j]; \
         for (int64_t i = 0; i < mr; i++) \
             for (int64_t j = 0; j < nr; j++) c[i * ldc + j] = tmp[i][j]; \
+    } \
+    static __attribute__((noinline)) void micro_##NAME(int64_t k, const T *restrict a, const T *restrict b, T *restrict c, int64_t ldc, \
+                             int64_t mr, int64_t nr, bool add, const T *next) { \
+        core_##NAME(k, a, b, c, ldc, mr, nr, add, next, 1, MR); \
+    } \
+    /* MR rows of a where they are, `row` apart. */ \
+    static __attribute__((noinline)) void micro_there_##NAME(int64_t k, const T *restrict a, const T *restrict b, T *restrict c, int64_t ldc, \
+                             int64_t nr, bool add, const T *next, int64_t row) { \
+        core_##NAME(k, a, b, c, ldc, MR, nr, add, next, row, 1); \
     } \
     typedef struct job_##NAME { \
         const T *a, *b; \
         T *c, *pa, *pb; \
         int64_t m, k, n, a_row, a_col, b_row, b_col, a_blocks; \
         const T *bias; /* added to every row of c, once its last block is there; or NULL */ \
-        bool add; \
+        bool add, there; /* `there`: whole strips of a are read where they are */ \
     } job_##NAME; \
+    /* `strips` whole strips of b from strip q on, whose rows are in one piece. */ \
+    static void pack_strips_##NAME(const job_##NAME *g, int64_t q, int64_t strips) { \
+        for (int64_t p = 0; p < g->k; p++) { \
+            const T *x = g->b + p * g->b_row + q * NR; \
+            for (int64_t i = 0; i < strips; i++) memcpy(g->pb + (q + i) * NR * g->k + p * NR, x + i * NR, sizeof(T) * NR); \
+        } \
+    } \
     /* Columns q * NR ... of b, row by row. */ \
     static void pack_b_##NAME(const job_##NAME *g, int64_t q) { \
         T *o = g->pb + q * NR * g->k; \
@@ -503,7 +570,11 @@ sct_tensor sct_t_accumulate(sct_tensor a, sct_tensor b, const sct_loc *loc) {
     static void pack_a_##NAME(const job_##NAME *g, int64_t q) { \
         T *o = g->pa + q * MR * g->k; \
         const int64_t row = g->a_row, h = g->m - q * MR < MR ? g->m - q * MR : MR; \
-        for (int64_t p = 0; p < g->k; p++, o += MR) { \
+        int64_t p = 0; \
+        if (PACK_SIX && sizeof(T) == 4 && g->a_col == 1 && h == MR) \
+            for (; p + 8 <= g->k; p += 8, o += 8 * MR) \
+                six_by_eight((const float *)(const void *)(g->a + q * MR * row + p), row, (float *)(void *)o); \
+        for (; p < g->k; p++, o += MR) { \
             const T *x = g->a + q * MR * row + p * g->a_col; \
             for (int64_t j = 0; j < h; j++) o[j] = x[j * row]; \
             for (int64_t j = h; j < MR; j++) o[j] = 0; \
@@ -512,8 +583,15 @@ sct_tensor sct_t_accumulate(sct_tensor a, sct_tensor b, const sct_loc *loc) {
     static void pack_##NAME(void *const *env, int64_t lo, int64_t hi) { \
         const job_##NAME *g = (const job_##NAME *)env[0]; \
         for (int64_t i = lo; i < hi; i++) { \
-            if (i < g->a_blocks) pack_a_##NAME(g, i); \
-            else pack_b_##NAME(g, i - g->a_blocks); \
+            const int64_t q = i - g->a_blocks, whole = g->n / NR - q; \
+            if (q < 0) pack_a_##NAME(g, i); \
+            else if (g->b_col != 1 || whole < 1) pack_b_##NAME(g, q); \
+            else { \
+                int64_t strips = hi - i < STRIPS_AT_ONCE ? hi - i : STRIPS_AT_ONCE; \
+                if (strips > whole) strips = whole; \
+                pack_strips_##NAME(g, q, strips); \
+                i += strips - 1; \
+            } \
         } \
     } \
     static void part_##NAME(void *const *env, int64_t lo, int64_t hi) { \
@@ -523,8 +601,14 @@ sct_tensor sct_t_accumulate(sct_tensor a, sct_tensor b, const sct_loc *loc) {
             int64_t i0 = t / wide * mc, j0 = t % wide * nc; \
             for (int64_t j = j0; j < j0 + nc && j < n; j += NR) \
                 for (int64_t i = i0; i < i0 + mc && i < g->m; i += MR) \
-                    micro_##NAME(g->k, g->pa + i * g->k, g->pb + j * g->k, g->c + i * n + j, n, \
-                                 g->m - i < MR ? g->m - i : MR, n - j < NR ? n - j : NR, g->add); \
+                    if (g->there && i + MR <= g->m) \
+                        micro_there_##NAME(g->k, g->a + i * g->a_row, g->pb + j * g->k, g->c + i * n + j, n, n - j < NR ? n - j : NR, g->add, \
+                                           i + MR < i0 + mc && i + 2 * MR <= g->m ? g->c + (i + MR) * n + j \
+                                           : j + 2 * NR <= n && i0 + MR <= g->m ? g->c + i0 * n + j + NR : NULL, g->a_row); \
+                    else micro_##NAME(g->k, g->pa + i * g->k, g->pb + j * g->k, g->c + i * n + j, n, \
+                                 g->m - i < MR ? g->m - i : MR, n - j < NR ? n - j : NR, g->add, \
+                                 i + MR < i0 + mc && i + 2 * MR <= g->m ? g->c + (i + MR) * n + j \
+                                 : j + 2 * NR <= n && i0 + MR <= g->m ? g->c + i0 * n + j + NR : NULL); \
             if (g->bias == NULL) continue; \
             const int64_t j1 = j0 + nc < n ? j0 + nc : n; \
             for (int64_t i = i0; i < i0 + mc && i < g->m; i++) \
@@ -547,14 +631,21 @@ sct_tensor sct_t_accumulate(sct_tensor a, sct_tensor b, const sct_loc *loc) {
                 } \
             return; \
         } \
-        int64_t rows = (m + MR - 1) / MR, strips = (n + NR - 1) / NR, most = KC, deep = k < most ? k : most; \
+        int64_t rows = (m + MR - 1) / MR, strips = (n + NR - 1) / NR; \
+        /* Blocks of equal depth. With many rows up to a third deeper than the setting: 512 are one block and not 384 and 128, and the \
+         * result is read and written less often. A result of few rows stays in the cache anyway. */ \
+        const int64_t limit = m < 256 ? KC : KC * 4 / 3, blocks = (k + limit - 1) / limit, most = (k + blocks - 1) / blocks, deep = most; \
         T *pa = (T *)sct_buffer_new((size_t)((rows * MR + strips * NR) * deep) * sizeof(T)); \
         for (int64_t p = 0; p < k; p += most) { \
             int64_t kc = k - p < most ? k - p : most; \
             job_##NAME g = {a + p * a_col, b + p * b_row, c, pa, pa + rows * MR * deep, m, kc, n, \
-                            a_row, a_col, b_row, b_col, rows, p + most < k ? NULL : bias, p > 0}; \
+                            a_row, a_col, b_row, b_col, rows, p + most < k ? NULL : bias, p > 0, a_col == 1 && a_row <= sct_tune.in_place && m >= MR}; \
             void *env[] = {&g}; \
-            run_tasks(pack_##NAME, env, rows + strips, (m + n) * kc); \
+            if (g.there) { \
+                if (m % MR != 0) pack_a_##NAME(&g, rows - 1); \
+                g.a_blocks = 0; \
+                run_tasks(pack_##NAME, env, strips, (m + n) * kc); \
+            } else run_tasks(pack_##NAME, env, rows + strips, (m + n) * kc); \
             run_tasks(part_##NAME, env, (m + MC - 1) / MC * ((n + NC - 1) / NC), m * n * kc / 8); \
         } \
         sct_buffer_free(pa); \
@@ -956,7 +1047,7 @@ static void product_packed(int64_t m, int64_t k, int64_t n, const float *a, cons
         for (int64_t j = 0; j < n; j += NR_F32)
             for (int64_t i = 0; i < m; i += MR)
                 micro_f32(deep, a + i * k + p * MR, b + j * kb + p * NR_F32, c + i * ldc + j, ldc,
-                          m - i < MR ? m - i : MR, n - j < NR_F32 ? n - j : NR_F32, add || p > 0);
+                          m - i < MR ? m - i : MR, n - j < NR_F32 ? n - j : NR_F32, add || p > 0, NULL);
     }
 }
 
@@ -2030,8 +2121,8 @@ int64_t sct_limit(int kind, const void *p, int64_t bytes) {
     typedef uint64_t bits __attribute__((vector_size(VEC), aligned(1)));
     static SCT_UNUSED volatile float keep; /* so that the compiler cannot leave the work out */
     if (kind == SCT_LIMIT_MEMORY) {
-        bits s[4];
-        memset(s, 0, sizeof s);
+        bits s[4]; /* no memset: see `micro_f32` */
+        _Pragma("GCC unroll 4") for (int k = 0; k < 4; k++) s[k] = (bits){0};
         for (int64_t i = 0; i < bytes; i += 4 * VEC) {
             const char *q = (const char *)p + i;
             for (int k = 0; k < 4 * VEC; k += 64) __builtin_prefetch(q + 1024 + k);
@@ -2043,12 +2134,13 @@ int64_t sct_limit(int kind, const void *p, int64_t bytes) {
     }
     enum { STEPS = 200000, EACH = VEC / sizeof(float) };
     wide_f32 s[12], a = (wide_f32){0} + 1e-9f, b = (wide_f32){0} + 0.5f;
-    memset(s, 0, sizeof s);
+    /* Each begins with another number: a compiler computes equal sums only once. */
+    _Pragma("GCC unroll 12") for (int k = 0; k < 12; k++) s[k] = (wide_f32){0} + (float)k;
     for (int64_t i = 0; i < STEPS; i++) {
         __asm__ volatile("" ::: "memory");
         _Pragma("GCC unroll 12") for (int k = 0; k < 12; k++) s[k] = s[k] * b + a;
     }
-    for (int k = 1; k < 12; k++) s[0] += s[k];
+    _Pragma("GCC unroll 12") for (int k = 1; k < 12; k++) s[0] += s[k];
     keep = s[0][0];
     return (int64_t)STEPS * 12 * EACH * 2;
 }

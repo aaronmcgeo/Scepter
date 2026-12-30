@@ -5,6 +5,7 @@
 - `mistakes`: docs/mistakes.md. Every example there must give the help that stands below it, and
   the corrected program must compile.
 - `run`: how programs end, and what they write (tests/ux/).
+- `guide`: `scepter guide`, the manual in the program.
 """
 
 from __future__ import annotations
@@ -360,7 +361,35 @@ def test_run(exe: Path, folder: Path) -> list[str]:
     return t.problems
 
 
-TESTS = {"mistakes": test_mistakes, "run": test_run}
+def test_guide(exe: Path, folder: Path) -> list[str]:
+    """Pages, other words for them, errors, looking for a word, and a word that is nowhere."""
+    problems = []
+    for words, code, says in (
+        ([], 0, "tensors"),
+        (["tensors"], 0, "Tensor"),
+        (["TENSORS"], 0, "Tensor"),
+        (["numpy"], 0, "(This is `scepter guide "),
+        (["errors"], 0, "E0401"),
+        (["errors", "E0401"], 0, "E0401"),
+        (["e0401"], 0, "E0401"),
+        (["errors", "E9999"], 2, "E9999"),
+        (["sort"], 0, "scepter guide collections"),
+        (["par", "for"], 0, "scepter guide parallel"),
+        (["qqqq"], 2, "nothing in the manual has `qqqq` in it"),
+    ):
+        # In an empty folder, and without the internet: everything is in the program.
+        env = {**os.environ, "HTTPS_PROXY": "http://127.0.0.1:9"}
+        r = subprocess.run(
+            [exe, "guide", *words], capture_output=True, encoding="utf-8", cwd=folder, env=env
+        )
+        said = r.stdout if code == 0 else r.stderr
+        if r.returncode != code or says not in said:
+            problems.append(f"guide {words}: {r.returncode}, {(r.stdout + r.stderr)[:300]}")
+    print(f"guide: 11 questions, {len(problems)} problems", flush=True)
+    return problems
+
+
+TESTS = {"mistakes": test_mistakes, "run": test_run, "guide": test_guide}
 
 
 def main() -> None:

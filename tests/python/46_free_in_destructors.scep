@@ -1,0 +1,121 @@
+# `__del__` calls the program while something is being freed there: what it frees itself has nothing to do with that. In a loop on
+# several threads, far down the stack, and with so many objects that cycles are collected.
+
+from python import helper
+
+
+struct Node:
+    value: i64
+    next: Option[Node]
+
+
+struct Box:
+    held: py
+    n: i64
+
+
+def chain(n: i64) -> Option[Node]:
+    head: Option[Node] = Nothing
+    for i in range(n):
+        head = Some(Node(i, head))
+    return head
+
+
+def in_threads(x: i64) -> i64:
+    out: list[i64] = []
+    for i in range(64):
+        out.append(0)
+    par for i in range(64):
+        t = 0
+        for k in range(300):
+            y = chain(5)
+            match y:
+                case Some(v):
+                    t += v.value
+                case Nothing:
+                    pass
+        out[i] = t
+    s = 0
+    for v in out:
+        s += v
+    print("in threads", s)
+    return s
+
+
+def many() -> i64:
+    t = 0
+    keep = Node(0, Nothing)
+    for i in range(30000):
+        a = Node(i, Nothing)
+        b = a
+        b.value += 1
+        b = keep
+        t += a.value
+    return t
+
+
+def below(n: i64) -> i64:
+    if n > 0:
+        return below(n - 1) + 1
+    return many()
+
+
+def far_down(x: i64) -> i64:
+    s = below(2000)
+    print("far down", s)
+    return s
+
+
+struct Tied:
+    value: i64
+    next: Option[Tied]
+    held: py
+
+
+def made(i: i64) -> Tied:
+    return Tied(i, Nothing, helper.Last(far_down))
+
+
+## `a` could be in a cycle, so the collector knows it. It runs while `a` is being freed, and must not free it too: two objects
+## would get the same memory after that.
+def known(i: i64, keep: Tied) -> i64:
+    a = made(i)
+    b = a
+    b.value += 1
+    b = keep
+    return a.value
+
+
+def main():
+    keep = Tied(0, Nothing, None)
+    print(known(1, keep))
+    all: list[Tied] = []
+    for i in range(1000):
+        all.append(Tied(i, Nothing, None))
+    good = 0
+    for i in range(1000):
+        if all[i].value == i:
+            good += 1
+    print(good, "of 1000 objects have a place of their own")
+    print(below(2000))
+    for i in range(3):
+        b = Box(helper.Last(in_threads), i)
+        c = Box(helper.Last(far_down), i)
+        print(b.n + c.n)
+    print("end")
+
+
+# expect: far down 450017000
+# expect: 2
+# expect: 1000 of 1000 objects have a place of their own
+# expect: 450017000
+# expect: in threads 76800
+# expect: far down 450017000
+# expect: 0
+# expect: in threads 76800
+# expect: far down 450017000
+# expect: 2
+# expect: in threads 76800
+# expect: far down 450017000
+# expect: 4
+# expect: end

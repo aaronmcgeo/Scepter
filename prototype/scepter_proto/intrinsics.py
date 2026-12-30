@@ -213,6 +213,8 @@ IMPLEMENTATIONS: dict[str, Callable[..., Any]] = {
     "__peak_memory": lambda: 0,
     "__free_memory": lambda: 0,
     "__cores": lambda: os.cpu_count() or 1,
+    "__topology": lambda: f"{os.cpu_count() or 1} {os.cpu_count() or 1}\n",
+    "__own_cores": lambda on: None,
     "__processor": lambda: platform.processor() or "unknown",
     "__kernels": lambda: "",
     "__tune": lambda again: "",

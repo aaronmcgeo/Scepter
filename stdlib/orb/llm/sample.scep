@@ -36,6 +36,8 @@ def check(o: Options) -> str:
         return "the repeat penalty must be above 0"
     if o.seed < 0:
         return "the seed must be 0 or more"
+    if o.max_tokens < 1:
+        return "max-tokens must be 1 or more"
     return ""
 
 

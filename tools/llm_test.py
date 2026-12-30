@@ -582,6 +582,29 @@ def real(exe: Path, tmp: Path) -> None:
         check(more < 30, f"{path.name}: {more:.0f} MB more memory")
 
 
+def endless(exe: Path) -> None:
+    """A text that is longer than the memory: how well it is predicted, and its memory."""
+    path = MODELS / "smollm2-135m-gguf" / "SmolLM2-135M-Instruct-Q8_0.gguf"
+    text = MODELS / "texts" / "wikitext-2-raw" / "wiki.test.raw"
+    if not (path.is_file() and text.is_file()):
+        print("endless: skipped, the model or the text is not there (tools/llm_perplexity.py)")
+        return
+    values: dict[int, list[float]] = {}
+    memory: list[int] = []
+    for room in (8192, 1024):
+        rows = [r.split() for r in run(exe, path, text, 7200, room, 4).splitlines()]
+        values[room] = [float(r[1]) for r in rows if r[0].isdigit()]
+        memory = [int(v) for r in rows if r[0] == "memory" for v in r[1:]]
+        gone = next(int(r[1]) for r in rows if r[0] == "gone")
+        check((gone > 5000) == (room == 1024), f"endless: {gone} tokens have gone")
+    ratio = np.exp(np.mean(np.log(values[1024])) - np.mean(np.log(values[8192])))
+    print(f"endless: with room for 1,024 tokens, {ratio:.2f} times the perplexity of 8,192;")
+    print(f"         memory {memory[0]} MB when tokens begin to go, {memory[1]} MB at the end")
+    # 1.08 on an i3-1215U, and 8 without turning the keys back.
+    check(1.0 <= ratio < 1.15, f"endless: {ratio:.2f} times the perplexity")
+    check(memory[1] <= memory[0] + 4, f"endless: the memory grows: {memory}")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--fuzz", type=int, default=1000)
@@ -616,6 +639,7 @@ def main() -> int:
             real(exe, tmp)
         if args.only in (None, "model"):
             llm_logits.test(["smollm2-135m"] if args.quick else [], args.release)
+            endless(build("endless", True))
     print("llm_test:", f"{len(failed)} failed" if failed else "all passed")
     return 1 if failed else 0
 

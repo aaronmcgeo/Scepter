@@ -246,7 +246,7 @@ pub fn run(args: &[String]) -> u8 {
             "An error has a number, and `scepter guide errors E0401` explains it:\n\n{}",
             explain::all()
         )),
-        [e, code] if is_error(e) => return explain::run(std::slice::from_ref(code)),
+        [e, _] if is_error(e) => return explain::run(&args[1..]),
         [word] => {
             if let Some(t) = topics().find(|t| t.name == word) {
                 say(&plain(t.text, WIDTH));

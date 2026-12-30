@@ -20,10 +20,12 @@
 #define SCT_VERSION "dev"
 #endif
 
-sct_settings sct_tune = {384, 4, 96, 65536, 1024, 32768, 0, 0, 0, 0};
+#define ANY_DISTANCE ((int64_t)1 << 40)
+sct_settings sct_tune = {384, 4, 96, 65536, 1024, 32768, 0, 0, ANY_DISTANCE, 0, 0};
 static const char *source = "the sizes of the caches";
 static bool known = false; /* measured, now or before */
 static unsigned kernels = 0; /* what they are made for */
+static bool tied = false;    /* had the threads of a language model cores of their own when their number was measured? */
 
 static int64_t between(int64_t x, int64_t low, int64_t high) { return x < low ? low : x > high ? high : x; }
 
@@ -39,10 +41,16 @@ static void from_caches(unsigned built) {
 #endif
     /* A strip of the right matrix takes three quarters of the first-level cache; the strips of one task together less than
      * half of a thread's part of the second, and few rows, so that there are enough tasks for all threads. On an
-     * i3-1215U these are the sizes that were fastest. */
+     * i3-1215U these are the sizes that were fastest. With a small second level (256 KB on a Xeon of 2016) that would be only
+     * 32 columns, and 96 were up to 7% faster (bench/phase6/kaggle-matmul-cause.md). */
     sct_tune.depth = between(l1 * 3 / 4 / (strip * 4) / 32 * 32, 128, 1024);
     sct_tune.rows = between(l2 / 14 / (sct_tune.depth * high * 4), 2, 32);
-    sct_tune.columns = between(l2 * 2 / 7 / (sct_tune.depth * 4) / 32 * 32, 32, 512);
+    sct_tune.columns = between(l2 * 2 / 7 / (sct_tune.depth * 4) / 32 * 32, 96, 512);
+    /* Where rows are far apart, copying the left matrix first can pay off. Measured on two processors only, and the reason is not
+     * known: with 256 KB for a core (that Xeon) products of 2,048 x 2,048 were 2% faster with the copy, with 512 KB and more (i3-1215U: 1.25 MB
+     * for a fast core, 2 MB for four slow ones) 2 to 3% slower, and those of 1,536 6% (bench/phase6/kaggle-matmul-rounds.md). Up to 1,024 both
+     * were as fast or faster without it. */
+    sct_tune.in_place = c.l2_core > 0 && c.l2_core < 524288 ? 1024 : ANY_DISTANCE;
     sct_tune.block = 16384; /* one strip in most cases: larger blocks made reading with bf16 weights 5 to 11% slower */
 }
 
@@ -164,6 +172,8 @@ static bool from_file(void) {
     s->serial = between((int64_t)number(text, "serial", (double)s->serial), 0, 1 << 24);
     s->read_threads = between((int64_t)number(text, "read_threads", 0), 0, 256);
     s->write_threads = between((int64_t)number(text, "write_threads", 0), 0, 256);
+    s->in_place = between((int64_t)number(text, "in_place", (double)s->in_place), 0, ANY_DISTANCE); /* not measured; for tests */
+    tied = number(text, "tied", 0) != 0;
     s->memory = number(text, "memory", 0);
     s->peak = number(text, "peak", 0);
     source = "tune.json";
@@ -188,8 +198,8 @@ static bool to_file(void) {
     const sct_settings *s = &sct_tune;
     fprintf(f, "%s  \"depth\": %lld,\n  \"rows\": %lld,\n  \"columns\": %lld,\n  \"block\": %lld,\n  \"ahead\": %lld,\n", who,
             (long long)s->depth, (long long)s->rows, (long long)s->columns, (long long)s->block, (long long)s->ahead);
-    fprintf(f, "  \"serial\": %lld,\n  \"read_threads\": %lld,\n  \"write_threads\": %lld,\n  \"memory\": %.1f,\n  \"peak\": %.0f\n}\n",
-            (long long)s->serial, (long long)s->read_threads, (long long)s->write_threads, s->memory, s->peak);
+    fprintf(f, "  \"serial\": %lld,\n  \"read_threads\": %lld,\n  \"write_threads\": %lld,\n  \"tied\": %d,\n  \"memory\": %.1f,\n  \"peak\": %.0f\n}\n",
+            (long long)s->serial, (long long)s->read_threads, (long long)s->write_threads, tied, s->memory, s->peak);
     bool ok = !ferror(f);
     if (fclose(f) != 0) ok = false;
 #ifdef _WIN32
@@ -257,12 +267,15 @@ typedef struct choice {
 } choice;
 
 /* Runs `work` 0 .. kinds with every value, taking turns, so that whatever else the computer does hits all of them. The
- * first value is what is used without measuring; another one has to be 3% faster, on average over the kinds. Other
+ * first value is what is used without measuring; another one has to be 3% faster (`enough`), on average over the kinds. Other
  * programs only ever make a run slower, so the faster quarter of the runs says more than the middle. */
-static int64_t fastest(choice *c, void (*work)(int), int kinds, int rounds) {
+static double enough = 0.97;
+
+static int race(choice *c, void (*work)(int), int kinds, int rounds) {
     enum { ROUNDS = 64 };
     double t[MOST][ROUNDS];
     if (rounds > ROUNDS) rounds = ROUNDS;
+    for (int i = 0; i < c->count; i++) c->seconds[i] = 0;
     for (int k = 0; k < kinds; k++) {
         for (int r = -1; r < rounds; r++) {
             for (int i = 0; i < c->count; i++) {
@@ -279,7 +292,16 @@ static int64_t fastest(choice *c, void (*work)(int), int kinds, int rounds) {
     int best = 0;
     for (int i = 0; i < c->count; i++)
         if (c->seconds[i] < c->seconds[best]) best = i;
-    if (c->seconds[best] > 0.97) best = 0;
+    return c->seconds[best] > enough ? 0 : best;
+}
+
+static int64_t fastest(choice *c, void (*work)(int), int kinds, int rounds) {
+    int best = race(c, work, kinds, rounds);
+    if (best != 0) {
+        /* Once more, only against the first one: among many values one can win by luck, or because something disturbed the first. */
+        choice two = {.what = c->what, .count = 2, .values = {c->values[0], c->values[best]}};
+        if (race(&two, work, kinds, rounds) == 0) best = 0;
+    }
     if (c->what != NULL) *c->what = c->values[best];
     return c->values[best];
 }
@@ -406,17 +428,31 @@ static void measure(sct_buf *b, bool thorough) {
     snprintf(line, sizeof line, "%-34s %8lld   %s\n", "one thread for less items than", (long long)woken, woken == serial ? "as before" : "measured");
     sct_buf_puts(b, line);
 
+    sct_i_own_cores(2); /* as in a language model */
+    tied = sct_fast_cores() > 1;
     choice read = {.what = NULL}, write = {.what = NULL};
-    add(&read, between(cores * 3 / 4, 1, cores)), add(&write, between(cores / 2, 1, cores));
+    /* With up to one thread for each core, all of them tied, reading looks nearly as fast here as with all threads, and this measurement
+     * found now one and now the other. In whole texts all threads were 7 to 14% faster (three models on an i3-1215U). So also here
+     * another number has to win clearly. */
+    if (sct_fast_cores() > 1) add(&read, cores);
+    add(&read, between(cores * 3 / 4, 1, cores));
+    /* Writing with a fast core for each thread was the fastest with three models on an i3-1215U, by 2 to 5%. This measurement does not
+     * see that: it is too short for the threads to end up on the wrong cores by themselves. So another number has to win clearly. */
+    if (sct_fast_cores() > 1) add(&write, between(sct_fast_cores(), 1, cores));
+    add(&write, between(cores / 2, 1, cores));
     for (int64_t i = 1; i <= 8; i++) add(&read, between(cores * i / 8, 1, cores)), add(&write, between(cores * i / 8, 1, cores));
+    enough = sct_fast_cores() > 1 ? 0.9 : 0.97;
     sct_tune.read_threads = fastest(&read, run_read, 1, rounds);
     say(b, "threads that read a text", &read, sct_tune.read_threads);
+    sct_i_own_cores(1);
     sct_tune.write_threads = fastest(&write, run_write, 1, rounds);
+    enough = 0.97;
     say(b, "threads that write", &write, sct_tune.write_threads);
     sct_i_set_threads(sct_tune.write_threads);
     choice ahead = {.what = &sct_tune.ahead};
     add(&ahead, sct_tune.ahead), add(&ahead, 256), add(&ahead, 512), add(&ahead, 2048), add(&ahead, 4096);
     say(b, "bytes that memory is asked for early", &ahead, fastest(&ahead, run_write, 1, rounds));
+    sct_i_own_cores(0);
     sct_i_set_threads(threads);
 
     sct_buffer_free(m.room);
@@ -445,10 +481,14 @@ static sct_str tune(bool again) {
 }
 
 static double setting(sct_str name) {
+    /* Two threads with a fast core each write faster than four that move around, but slower without that: in a module for Python, or with
+     * SCEPTER_PIN=off. Then the program takes what is best without a measurement. All threads are as good in both cases. */
+    const bool fits = tied == (sct_fast_cores() > 1);
+    const int64_t read = fits || sct_tune.read_threads >= sct_i_cores() ? sct_tune.read_threads : 0, write = fits ? sct_tune.write_threads : 0;
     const struct {
         const char *name;
         double value;
-    } all[] = {{"read_threads", (double)sct_tune.read_threads}, {"write_threads", (double)sct_tune.write_threads},
+    } all[] = {{"read_threads", (double)read}, {"write_threads", (double)write},
                {"memory", sct_tune.memory},  {"peak", sct_tune.peak}};
     for (size_t i = 0; i < sizeof all / sizeof *all; i++)
         if (sct_str_eq(name, SCT_STR(all[i].name, (int64_t)strlen(all[i].name)))) return all[i].value;
@@ -473,8 +513,10 @@ static const char *name_of(unsigned built) {
 #endif
 
 static void say_what_is_used(void) {
-    fprintf(stderr, "scepter: %s kernels on %s; settings from %s: blocks of %lld x (%lld x %lld)\n", sct_cpu_kernels,
+    fprintf(stderr, "scepter: %s kernels on %s; settings from %s: blocks of %lld x (%lld x %lld)", sct_cpu_kernels,
             sct_cpu_name(), source, (long long)sct_tune.depth, (long long)sct_tune.rows, (long long)sct_tune.columns);
+    if (sct_tune.in_place < ANY_DISTANCE) fprintf(stderr, ", rows further apart than %lld are copied", (long long)sct_tune.in_place);
+    fputc('\n', stderr);
 }
 
 SCT_BASELINE __attribute__((constructor)) static void start(void) {

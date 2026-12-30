@@ -22,6 +22,12 @@ struct Rope:
     def turn(self, x: Tensor[f32, T, H, D], at: i64) -> Tensor[f32, T, H, D]:
         return orb._turn(x, self.cos, self.sin, at, self.next)
 
+    ## `x` as if all its rows stood `by` positions earlier. Angles add up, so nobody has to know where they stood.
+    def back(self, x: Tensor[f32, T, H, D], by: i64) -> Tensor[f32, T, H, D]:
+        cos = self.cos.slice(0, by, by + 1)
+        sin = self.sin.slice(0, by, by + 1) * -1.0
+        return orb._turn(x, cos.expand(T, cos.size(1)), sin.expand(T, sin.size(1)), 0, self.next)
+
 
 ## The speed of every pair.
 def speeds(c: config.LlmConfig) -> list[f64]:
@@ -64,6 +70,14 @@ struct Cache:
     rope: Rope
     room: i64  # the most positions
     filled: i64  # the positions that are there; making it smaller forgets the last ones
+
+    ## Forgets `drop` positions after the first `keep` ones. What stood behind them moves up, and so do its keys: a model
+    ## compares distances, and these stay the same between all that is left behind the gap.
+    def forget(self, keep: i64, drop: i64):
+        for l in self.layers:
+            keys = self.rope.back(l.keys.slice(0, keep + drop, self.filled), drop)
+            l.put(keep, keys, l.values.slice(0, keep + drop, self.filled) * 1.0)
+        self.filled -= drop
 
 
 ## Room for `positions` tokens of text in a network of `count` layers.

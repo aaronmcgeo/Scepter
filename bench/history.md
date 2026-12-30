@@ -3,6 +3,81 @@
 One set of rows per release. New sets go on top; old rows are never changed. A ratio above 1 means Scepter is
 slower. Times are medians, with the fastest and slowest tenth in brackets.
 
+## v0.6.0 (measured 2026-12-29, before the release)
+
+i3-1215U (2 fast and 4 slow cores, 8 GB), Windows 11, on mains power. `python tasks.py bench-compare`: v0.5.0 built from its tag, the working tree, v0.5.0 once more and PyTorch
+2.16.0+cpu (or hand-written C) in random order. Medians, with the fastest and slowest tenth. Below 1 in "Ratio": Scepter is faster. "Against v0.5.0": below 1 is faster than before. More tables, and where Scepter
+loses, are in [RESULTS-phase6.md](RESULTS-phase6.md).
+
+**`bench-compare` failed for three of 30 rows**, which were more than 5% slower than v0.5.0, and by more than v0.5.0 differs from itself. Raced again, `mlp_infer` with 6 threads was 0.96 and `matmul2d` 1.00. `fannkuch` stayed slower, 1.09 (1.07 to 1.11): the same code at a worse place in memory.
+The 21 rows with tensors are 1.07 times as fast as v0.5.0 (geometric mean of old time / new time; v0.5.0 against itself 0.99).
+
+4 threads:
+
+|  | Scepter, ms | PyTorch, ms | Ratio | Against v0.5.0 | v0.5.0 against itself | Timings |
+| --- | --- | --- | --- | --- | --- | --- |
+| matmul_256 | 0.17 (0.14 to 0.31) | 0.24 (0.21 to 0.37) | 0.74 | 0.96 | 0.94 | 180 |
+| matmul_512 | 1.33 (0.94 to 1.57) | 1.81 (1.74 to 1.92) | 0.74 | 0.88 | 0.97 | 180 |
+| matmul_1024 | 10.82 (9.98 to 15.29) | 14.74 (14.39 to 15.34) | 0.73 | 0.93 | 0.99 | 180 |
+| mlp_train | 4.87 (4.17 to 5.63) | 7.66 (6.99 to 8.80) | 0.64 | 0.99 | 1.03 | 180 |
+| mlp_infer | 1.02 (0.92 to 1.38) | 1.44 (1.35 to 1.55) | 0.71 | 0.88 | 1.04 | 180 |
+| gpt_train | 188.34 (173.86 to 206.86) | 283.03 (274.40 to 298.10) | 0.67 | 0.89 | 0.99 | 60 |
+| gpt_infer | 56.95 (50.09 to 66.43) | 84.45 (81.61 to 89.18) | 0.67 | 0.88 | 1.00 | 60 |
+
+6 threads:
+
+|  | Scepter, ms | PyTorch, ms | Ratio | Against v0.5.0 | v0.5.0 against itself | Timings |
+| --- | --- | --- | --- | --- | --- | --- |
+| matmul_256 | 0.13 (0.11 to 0.22) | 0.17 (0.15 to 0.29) | 0.74 | 0.93 | 0.96 | 180 |
+| matmul_512 | 0.89 (0.79 to 1.05) | 1.22 (1.09 to 1.25) | 0.73 | 1.00 | 1.09 | 180 |
+| matmul_1024 | 8.23 (6.75 to 9.10) | 9.93 (9.06 to 10.26) | 0.83 | 0.97 | 0.96 | 180 |
+| mlp_train | 4.23 (3.65 to 7.55) | 6.35 (5.90 to 7.27) | 0.67 | 1.09 | 1.04 | 60 |
+| mlp_infer | 0.79 (0.69 to 1.73) | 1.12 (1.07 to 1.14) | 0.71 | 1.05 **slower** | 0.96 | 60 |
+| gpt_train | 130.27 (111.73 to 157.60) | 212.95 (183.79 to 287.60) | 0.61 | 0.92 | 1.01 | 180 |
+| gpt_infer | 37.43 (31.11 to 50.95) | 69.53 (58.02 to 114.81) | 0.54 | 0.88 | 1.11 | 180 |
+
+8 threads:
+
+|  | Scepter, ms | PyTorch, ms | Ratio | Against v0.5.0 | v0.5.0 against itself | Timings |
+| --- | --- | --- | --- | --- | --- | --- |
+| matmul_256 | 0.14 (0.11 to 0.19) | 0.14 (0.11 to 0.22) | 1.00 | 0.89 | 1.06 | 180 |
+| matmul_512 | 0.77 (0.73 to 1.06) | 0.93 (0.85 to 1.11) | 0.83 | 0.96 | 1.00 | 180 |
+| matmul_1024 | 6.41 (6.11 to 8.32) | 7.50 (6.80 to 9.45) | 0.85 | 0.90 | 1.00 | 180 |
+| mlp_train | 3.55 (3.15 to 5.13) | 5.93 (5.14 to 7.38) | 0.60 | 0.90 | 1.03 | 60 |
+| mlp_infer | 0.79 (0.64 to 1.15) | 0.89 (0.86 to 1.17) | 0.89 | 1.01 | 0.96 | 60 |
+| gpt_train | 127.72 (107.47 to 218.57) | 224.29 (170.32 to 301.22) | 0.57 | 0.93 | 1.01 | 180 |
+| gpt_infer | 40.13 (28.52 to 68.02) | 71.22 (62.63 to 105.41) | 0.56 | 0.82 | 1.02 | 180 |
+
+Against C (at least 20 timings each, whole programs, in random order):
+
+|  | Scepter, ms | C, ms | Ratio | Against v0.5.0 | v0.5.0 against itself | Timings |
+| --- | --- | --- | --- | --- | --- | --- |
+| nbody | 55.97 (54.41 to 59.17) | 46.56 (44.71 to 48.99) | 1.20 | 1.01 | 1.01 | 20 |
+| spectral_norm | 50.15 (47.73 to 57.67) | 46.80 (44.81 to 48.79) | 1.07 | 1.01 | 0.99 | 20 |
+| binary_trees | 227.52 (215.11 to 270.95) | 497.86 (487.17 to 509.84) | 0.46 | 1.01 | 1.00 | 20 |
+| fannkuch | 217.85 (212.09 to 226.94) | 179.60 (174.23 to 186.62) | 1.21 | 1.05 **slower** | 1.00 | 20 |
+| mandelbrot | 93.39 (89.11 to 95.96) | 86.71 (84.72 to 90.06) | 1.08 | 1.01 | 0.98 | 20 |
+| word_freq | 46.70 (45.03 to 49.84) | 27.26 (25.89 to 29.33) | 1.71 | 1.00 | 1.01 | 20 |
+| fib | 30.88 (29.40 to 32.15) | 26.64 (25.72 to 28.70) | 1.16 | 1.01 | 0.98 | 20 |
+| matmul | 102.32 (97.04 to 111.09) | 98.75 (93.92 to 104.65) | 1.04 | 1.02 | 1.00 | 20 |
+| matmul2d | 145.52 (140.93 to 152.98) | 100.07 (96.85 to 108.20) | 1.45 | 1.10 **slower** | 1.01 | 20 |
+| **geometric mean** | | | **1.10** | | | |
+
+Language models, 4 threads, a prompt of 38 tokens, tokens per second, against the better build of llama.cpp b13683. 42 timed runs each:
+
+| Model | Format | Writing: Scepter | llama.cpp | | Reading: Scepter | llama.cpp | | Memory, MB: Scepter | llama.cpp |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| SmolLM2-135M | Q4_K_M | 166 | 166 | +0% | 1725 | 460 | 3.8x | 132 | 151 |
+| SmolLM2-135M | Q8_0 | 133 | 136 | -2% | 1744 | 538 | 3.2x | 171 | 181 |
+| SmolLM2-135M | Q4_0 | 193 | 202 | -4% | 1799 | 1196 | +50% | 118 | 192 |
+| SmolLM2-135M | bf16 | 75.3 | 75.2 | +0% | 878 | 702 | +25% | 294 | 307 |
+| Qwen2.5-0.5B | Q4_K_M | 45.2 | 44.8 | +1% | 515 | 149 | 3.5x | 444 | 493 |
+| Qwen2.5-0.5B | Q8_0 | 37.5 | 39.2 | -4% | 470 | 171 | 2.7x | 578 | 596 |
+| Qwen2.5-0.5B | bf16 | 21.1 | 21.1 | +0% | 240 | 223 | +8% | 1032 | 1057 |
+| Llama-3.2-1B | Q4_K_M | 25.3 | 23.4 | +8% | 215 | 199 | +8% | 864 | 1359 |
+| Granite-3.1-1B-A400M | Q4_K_M | 68.9 | 63.2 | +9% | 406 | 189 | 2.1x | 860 | 1470 |
+| Llama-3.2-3B | Q4_K_M | 10.1 | 9.5 | +6% | 76.7 | 43.9 | +75% | 2102 | 3492 |
+
 ## v0.5.0 (measured 2026-12-27, before the release)
 
 i3-1215U (2 fast and 4 slow cores, 8 GB), Windows 11, on mains power. `python tasks.py bench-compare`: v0.4.0 built from its tag, the working tree, v0.4.0 once more and PyTorch

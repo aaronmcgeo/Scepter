@@ -59,6 +59,36 @@ def small(a: i8, b: u8, c: f32, d: u64) -> str:
     return str(a) + " " + str(b) + " " + str(c) + " " + str(d)
 
 
+# A result that is a number has a way of its own.
+@export
+def to_i8(x: i64) -> i8:
+    return i8(x)
+
+
+@export
+def to_u32(x: i64) -> u32:
+    return u32(x)
+
+
+@export
+def to_u64(x: i64) -> u64:
+    return u64(x) * 2
+
+
+@export
+def to_f32(x: f64) -> f32:
+    return f32(x)
+
+
+## Not over in no time, because of its loop.
+@export
+def slow_half(n: i64) -> f64:
+    t = 0.0
+    for i in range(n):
+        t += 0.5
+    return t
+
+
 @export
 def flip(x: bool) -> bool:
     return not x
@@ -232,6 +262,54 @@ def say(text: str):
 @export
 def leave(code: i64):
     env.exit(code)
+
+
+struct Chain:
+    value: i64
+    next: Option[Chain]
+
+
+struct Held:
+    object: py
+    n: i64
+
+
+## Something of Python that ends together with a struct.
+@export
+def end_inside(make: py) -> i64:
+    h = [Held(make(), 3)]
+    return h[0].n
+
+
+## Many small objects, also such that could be in a cycle.
+@export
+def churn(n: i64) -> i64:
+    t = 0
+    keep = Chain(0, Nothing)
+    for i in range(n):
+        a = Chain(i, Nothing)
+        b = a
+        b.value += 1
+        b = keep
+        t += a.value
+    return t
+
+
+@export
+def churn_in_threads(n: i64) -> i64:
+    out: list[i64] = []
+    for i in range(n):
+        out.append(0)
+    par for i in range(n):
+        for k in range(300):
+            head: Option[Chain] = Nothing
+            for j in range(5):
+                head = Some(Chain(j, head))
+            out[i] += k
+    s = 0
+    for v in out:
+        s += v
+    return s
 
 
 ## Not for Python.

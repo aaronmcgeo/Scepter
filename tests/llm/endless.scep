@@ -1,0 +1,76 @@
+# How well a model predicts a long text that does not fit into its memory (docs/llm/endless.md).
+#
+#     endless MODEL TEXT_FILE TOKENS CONTEXT KEEP
+#
+# KEEP: how many of the first tokens stay. Prints for every 1,024 tokens the perplexity, then `memory` in MB at
+# the first and at the last piece, how many tokens have gone, and the milliseconds.
+
+import orb
+from orb import llm
+from std import env, fs, time
+from std.fmt import fixed
+from std.math import exp, log
+from std.string import slice, to_int
+
+
+def number(text: str) -> i64:
+    match to_int(text):
+        case Ok(n):
+            return n
+        case Err(_):
+            return 0
+
+
+## -log of how likely the model found each token of `tokens`, added up. The model reads them on the way.
+def surprise(s: llm.Session, tokens: list[i64]) -> f64:
+    total = -f64(orb.log_softmax(s.logits)[tokens[0]].item())
+    s.make_room(len(tokens))
+    net = s.llm.network
+    rows = orb.log_softmax(net.logits(net.forward(orb.tensor(tokens), s.cache)))
+    s.tokens.extend(tokens)
+    for i in range(1, len(tokens)):
+        total -= f64(rows[i - 1][tokens[i]].item())
+    s.logits = rows[len(tokens) - 1]
+    return total
+
+
+def main():
+    a = env.args()
+    match llm.load(a[0]):
+        case Err(e):
+            print(e)
+            env.exit(1)
+        case Ok(m):
+            text = ""
+            match fs.read_text(a[1]):
+                case Ok(t):
+                    text = slice(t, 0, 6 * number(a[2]))
+                case Err(e):
+                    print(e)
+                    env.exit(1)
+            tokens = m.tokenizer.encode_prompt(text)
+            s = m.session(number(a[3]))
+            keep = number(a[4])
+            problem = s.go_on(keep)
+            if problem != "":
+                print(problem)
+                env.exit(1)
+            count = min(number(a[2]), len(tokens))
+            s.read([tokens[0]])
+            watch = time.stopwatch()
+            first = 0
+            at = 1
+            while at + 1024 <= count:
+                total = 0.0
+                for k in range(16):
+                    piece: list[i64] = []
+                    for i in range(64):
+                        piece.append(tokens[at + k * 64 + i])
+                    total += surprise(s, piece)
+                at += 1024
+                print(at - 1, fixed(exp(total / 1024.0), 2))
+                if first == 0 and (len(s.gone) > 0 or at + 1024 > count):
+                    first = env.peak_memory() // 1000000
+            print("memory", first, env.peak_memory() // 1000000)
+            print("gone", len(s.gone), "kept", s.cache.filled)
+            print("ms", i64(watch.elapsed_ms()))

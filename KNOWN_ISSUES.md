@@ -1,6 +1,6 @@
 # Known issues
 
-Known in v0.5.0 (2026-12-27).
+Known in v0.6.0 (2026-12-30).
 
 ## LayerNorm: the gradient for `x` with gcc, for rows of one number
 
@@ -14,18 +14,18 @@ Known in v0.5.0 (2026-12-27).
 - **State:** the code is unchanged. The test allows 0.00004 for this one gradient: two roundings of f32 numbers around 1,
   times 316.
 
-## Two benchmarks that are slower than in v0.4.0
+## A benchmark that is slower than in v0.5.0
 
-`python tasks.py bench-compare` of 2026-12-27 failed for 2 of 30 rows, because they were more than 5% slower than v0.4.0 (`bench/history.md`):
+`fannkuch` takes 1.09 times as long as in v0.5.0 (1.07 to 1.11, 80 rounds). It is an effect of where the code stands in memory: the compiler gives LLVM the same code, but the runtime around it has grown, so the function stands at another address. Moved by 16 or 48 bytes, the same bytes are as fast as in v0.5.0, by 32 bytes 11% slower. Why the processor minds is not known. Aligning the
+loops of all programs was tried for v0.5.0: it helps `fib` and makes `fannkuch` 7 to 40% slower, so nothing was changed. Any version can move a program to a better or a worse place.
 
-- **The product of 512 x 512 matrices on 8 threads: 5 to 6% slower that night**, and between 2% faster and 2% slower in four more sessions the next morning, with the same program. 2 to 3% are the price of the way in
-  which threads share the work of a loop since v0.4.0; in return training a small GPT is faster (1.5% in the same race). A choice by the amount of work was tried: it won this product and lost GPT training, so it was
-  not kept. What the rest was is not known.
-- **`fib`: 15% slower in that race, 3 to 7% in 150 more runs.** The machine code of the function is identical, byte for byte; only its address in the program is another one, and moving
-  the same code changes its time by up to 15% on a fast core. Aligning loops in all programs was tried: it helps `fib` and makes `fannkuch` 7 to 40% slower, so nothing was changed.
+This is accepted for v0.6.0 only. `python tasks.py bench-compare` goes on comparing `fannkuch` with v0.5.0, also after this release, so the slower time does not become the new measure.
 
 ## Language models
 
+- With small models in 8-bit and Q4_0 files, llama.cpp writes 2 to 5% faster (`bench/RESULTS-phase6.md`).
+- When two programs with language models run at the same time on Windows with fast and slow cores, only one of them has its threads tied to cores. The other one writes with the same number of threads, which is too few for it: about 10 to 20% slower than
+  with 4 (computed from other measurements, not measured itself). `--threads 4` or `SCEPTER_PIN=off` helps.
 - They run on the CPU only: the back end for GPUs has no kernels for packed weights.
 - Guesses from the text itself, which are on in the chat, can make a single answer slower: at worst 0.77 times the speed in 288 questions. `--no-lookup` turns them off.
 - With a temperature, the same seed can give another text on another computer, because the number of guesses depends on the processor. At temperature 0 the text is the same.
@@ -44,6 +44,10 @@ Known in v0.5.0 (2026-12-27).
 - In a module built without `--debug`, a recursion that never ends ends Python too: there the stack is smaller, and nobody counts.
 - Libraries that open windows of their own (`plt.show()`) were not tested on macOS.
 
+## Long chains in `par for`
+
+A chain of structs (`next: Option[Node]`) of any length is freed without trouble, but not in a `par for`: there a chain of hundreds of thousands ends with E0504, "recursion is too deep".
+
 ## `with` and property tests
 
 - An error in a `par for` ends the program without `__exit__` of the `with` blocks around it. A crash (E0513) does not close anything either, and neither does a recursion that is too deep in a `--release` build.
@@ -59,7 +63,10 @@ Known in v0.5.0 (2026-12-27).
 ## Benchmarks
 
 - With 8 threads, products of 256 x 256 and 512 x 512 are not reliably faster than PyTorch's.
-- On a Xeon at Kaggle, single products of matrices are 5 to 20% slower than PyTorch's (`bench/phase5/kaggle-2bf6ea4.md`). Training is faster there too.
+- On a Xeon at Kaggle (2 cores with 2 threads each), Scepter matches or slightly beats PyTorch from 256 up, at 4 threads. Two things are slower there (`bench/phase6/kaggle-matmul-rounds.md`): products of **128 x 128**, by 14 to 15% with 4 threads
+  and 10 to 11% with 2 (threads tied to cores: 16 and 17%) (with one thread they are 9% faster), and products of **1,024 to 2,048 with 2 threads**, by 2 to 12%.
+- Whether a product copies its left matrix first depends on the second-level cache (less than 512 KB for a core, and rows more than 1,024 numbers apart). That was measured on two processors only, an i3-1215U and a Xeon at Kaggle, and the cause is
+  not proven: on other processors the other way may be faster, by a few percent.
 - `torch.compile` is measured only in Linux CI, in two runs (`bench/RESULTS-phase4_5.md`): the laptop lacks the compiler it
   needs.
 

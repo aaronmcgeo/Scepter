@@ -28,6 +28,7 @@ pub mod python;
 pub mod rc;
 pub mod rc_opt;
 pub mod report;
+mod short;
 pub mod simplify;
 
 use scepter_ir::{Program, validate};
@@ -100,6 +101,7 @@ pub fn run(program: &mut Program, opts: &Options) -> Result<Report, Error> {
         overflow::fast_checks(program);
         check(program, "the checks for overflow")?;
     }
+    short::keep_the_lock(program);
     python::hold_together(program);
     check(program, "the locks of Python")?;
     let mut report = Report::of(program, plain);

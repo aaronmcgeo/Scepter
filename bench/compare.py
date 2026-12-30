@@ -16,6 +16,9 @@ rounds. Exit code 1 if any row fails, or if a program printed something unexpect
 While the base differs from itself by more than 5%, a program gets more rounds, up to three times as
 many. That rule does not look at the working tree, and every timing counts.
 
+A row in PINNED is raced against the release named there, not against the last one, so that a slower
+release does not become its base. --base TAG is for all rows.
+
 --record NAME: put the results as a new set on top of bench/history.md, unless something failed.
 """
 
@@ -46,6 +49,9 @@ SUFFIX = ".exe" if os.name == "nt" else ""
 WORK = ROOT / "target" / "scepter" / "compare"
 ORB = ("matmul", "mlp", "gpt")
 LIMIT = 1.05
+# 9% slower in v0.6.0, because of where its code stands in memory (KNOWN_ISSUES.md). Take it out
+# when it is as fast as in v0.5.0 again.
+PINNED = {"fannkuch": "v0.5.0"}
 MORE = 3  # times as many rounds, at most, while the base differs from itself
 odd: list[str] = []  # runs that printed something unexpected
 Rounds = dict[str, dict[str, list[list[float]]]]  # row -> who -> one list per round
@@ -229,6 +235,7 @@ def main() -> int:
     call(["cargo", "build", "-q", "-p", "scepter-driver"])
     compilers = {"base": compiler_of(base), "now": ROOT / "target" / "debug" / f"scepter{SUFFIX}"}
     homes = {"base": compilers["base"].parents[2], "now": ROOT}
+    pinned = {} if args.base else {w: tag for w, tag in PINNED.items() if tag != base}
     exes: dict[str, Path] = {}
     for who, compiler in compilers.items():
         for what in ORB if args.only != "c" else ():
@@ -239,8 +246,11 @@ def main() -> int:
                 f"orb-{what}-{who}",
             )
         for what in BENCHMARKS if args.only != "orb" else ():
+            old = who == "base" and what in pinned
+            exe = compiler_of(pinned[what]) if old else compiler
+            home = exe.parents[2] if old else homes[who]
             exes[f"{what} {who}"] = build(
-                compiler, homes[who], program(homes[who], f"bench/{what}"), f"{what}-{who}"
+                exe, home, program(home, f"bench/{what}"), f"{what}-{who}"
             )
     if args.only != "orb":
         for what in BENCHMARKS:
@@ -268,7 +278,9 @@ def main() -> int:
             slow += [f"{threads} threads, {s}" for s in found]
             print("\n".join(text[-len(part) - 3 :]), flush=True)
     if args.only != "orb":
-        part = table(c_rows(exes, args), "C", base, slow)
+        rows = c_rows(exes, args)
+        named = {f"{w} (against {pinned[w]})" if w in pinned else w: by for w, by in rows.items()}
+        part = table(named, "C", base, slow)
         text += [
             f"Against C (at least {args.runs} timings each, whole programs, in random order):",
             "",

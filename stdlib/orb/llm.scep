@@ -156,47 +156,149 @@ struct Session:
     rows: Tensor[f32, ?, ?] = orb.zeros(0, 0)  # the logits of all tokens of the last round of guesses
     reads: i64 = 0  # how many texts were read
     written_steps: i64 = 0  # how often the network ran for a token that was written
+    # A text without an end (docs/llm/endless.md): when the memory is full, the first `keep` tokens stay and the oldest ones
+    # after them go. 0: the text ends when the memory is full.
+    keep: i64 = 0
+    gone: list[i64] = []  # the tokens that went; they stood after the first `keep`
 
     ## Makes `tokens` the text so far. What it has in common with the text before is not read again. Of a text that is
-    ## too long, only the last part is read.
+    ## too long, only the last part is read; with `go_on` also the first tokens.
     def read(self, tokens: list[i64]):
         watch = time.stopwatch()
         self._catch_up()
         match self.guesser:
             case Some(g):
-                g.session.read(tokens)
+                if self.keep == 0:
+                    g.session.read(tokens)
             case Nothing:
                 pass
-        first = max(0, len(tokens) - self.cache.room)
+        n = len(tokens)
+        room = self.cache.room
+        at = max(0, n - room) if self.keep == 0 else 0  # the next token to read
         same = 0
         while (
-            first == 0
-            and same < len(tokens) - 1
-            and same < len(self.tokens)
-            and self.tokens[same] == tokens[same]
+            at == 0
+            and same < n - 1
+            and same < len(self.tokens) + len(self.gone)
+            and self._token_at(same) == tokens[same]
         ):
             same += 1
-        while len(self.tokens) > same:
-            self.tokens.pop()
-        self.cache.filled = same
+        at += same
+        there = same - len(self.gone)  # how many tokens stay in the cache
+        lost = len(self.gone) > 0 and same < self.keep + len(self.gone)
+        if self.keep > 0 and (lost or n - same > room - self.keep):
+            # What is new is more than there is room for, or the text is another one from a place on that has gone. So nothing
+            # of the old text would stay but the first tokens.
+            self.gone = []
+            there = min(same, self.keep)
+            at = there
+            start = n - (room - self.keep) * 3 // 4
+            if start > self.keep:
+                self._cut(there)
+                self._read_part(tokens, there, self.keep)
+                there = self.keep
+                at = start
+                for i in range(self.keep, start):
+                    self.gone.append(tokens[i])
+        self._cut(there)
         match self.lookup:
             case Some(l):
-                if l.known > same:  # another text: what was found in the old one would hide places in the new one
+                if l.known > there:  # another text: what was found in the old one would hide places in the new one
                     l.places = dict()
                     l.known = 0
             case Nothing:
                 pass
-        at = first + same
-        while at < len(tokens):
-            end = min(len(tokens), at + _AT_ONCE)
-            part: list[i64] = []
-            for i in range(at, end):
-                part.append(tokens[i])
-            self._step(part, end == len(tokens))
-            at = end
-        self.read_tokens += len(tokens) - first - same
+        match self.guesser:
+            case Some(g):
+                if self.keep > 0:
+                    # It follows this session (Guesser.run); of what is not the same any more it knows the beginning.
+                    g.session._cut(min(self._common(g.session.tokens), len(g.session.tokens)))
+            case Nothing:
+                pass
+        self._read_part(tokens, at, n)
         self.reads += 1
         self.read_ms += watch.elapsed_ms()
+
+    ## How many tokens at the beginning are the same as those in the cache.
+    def _common(self, tokens: list[i64]) -> i64:
+        n = 0
+        while n < len(tokens) and n < len(self.tokens) and tokens[n] == self.tokens[n]:
+            n += 1
+        return n
+
+    ## Reads the tokens `at` .. `end`.
+    def _read_part(self, tokens: list[i64], at: i64, end: i64):
+        size = _AT_ONCE if self.keep == 0 else min(_AT_ONCE, self._drop())
+        while at < end:
+            to = min(end, at + size)
+            part: list[i64] = []
+            for i in range(at, to):
+                part.append(tokens[i])
+            self._step(part, to == len(tokens))
+            self.read_tokens += to - at
+            at = to
+
+    ## Token `i` of the whole text, also of the part that is not in the cache any more.
+    def _token_at(self, i: i64) -> i64:
+        if i < self.keep or len(self.gone) == 0:
+            return self.tokens[i]
+        i -= self.keep
+        return (self.gone[i] if i < len(self.gone) else self.tokens[self.keep + i - len(self.gone)])
+
+    ## From now on the text can go on for ever with the same memory. When that is full, the first `keep` tokens stay, because a
+    ## model leans on them whatever they are (four are enough; a system prompt is worth keeping too), and a quarter of the
+    ## others goes, the oldest first. The model does not know any more what stood there. Returns "", or why it cannot be.
+    def go_on(self, keep: i64) -> str:
+        if keep < 1 or keep > self.cache.room // 2:
+            return "E0609: at least one token has to stay, and at most half of the context"
+        if self.cache.room - keep < 2 * _EXACT:
+            return "E0609: the context is too small: it needs room for 16 tokens after those that stay"
+        if len(self.gone) > 0:
+            return "E0609: this text has lost its beginning already"
+        self.keep = keep
+        return ""
+
+    ## How many tokens go at once.
+    def _drop(self) -> i64:
+        return max(1, (self.cache.room - self.keep) // 4)
+
+    ## Room for `n` more tokens, if the text can go on for ever, or for as many as there can be without the first ones.
+    def make_room(self, n: i64):
+        if self.keep == 0 or self.cache.filled + n <= self.cache.room:
+            return
+        self._catch_up()
+        if self.cache.filled <= self.keep:
+            return
+        drop = min(max(self._drop(), n), self.cache.filled - self.keep)
+        self._forget(drop)
+        match self.guesser:
+            case Some(g):
+                s = g.session
+                s.keep = self.keep
+                if len(s.tokens) >= self.keep + drop:
+                    s._forget(drop)
+                else:
+                    s._cut(min(len(s.tokens), self.keep))  # it reads the rest again
+                s.keep = 0  # this session says when
+                s.gone = []
+            case Nothing:
+                pass
+        match self.lookup:
+            case Some(l):
+                l.places = dict()  # the places are others now
+                l.known = 0
+            case Nothing:
+                pass
+
+    def _forget(self, drop: i64):
+        self.cache.forget(self.keep, drop)
+        rest: list[i64] = []
+        for i in range(len(self.tokens)):
+            if i < self.keep or i >= self.keep + drop:
+                rest.append(self.tokens[i])
+            else:
+                self.gone.append(self.tokens[i])
+        self.tokens = rest
 
     ## From now on `small` guesses the next tokens, and this model checks several at once, which takes little longer than
     ## one. The text stays the same with temperature 0, and as likely as before with any other. Returns "", or why it
@@ -296,16 +398,20 @@ struct Session:
     ## `last`: what follows is asked for; between the parts of a long text nobody looks at it.
     def _step(self, tokens: list[i64], last: bool):
         n = len(tokens)
+        self.make_room(n)
         threads = self.llm.write_threads if n == 1 else self.llm.read_threads
         if threads > 0:
             env.set_threads(threads)
+        __own_cores(1 if n == 1 else 2)
         if n == 1 and last and self.exit_layer > 0:
             self._short_step(tokens[0])
+            __own_cores(0)
             self.tokens.extend(tokens)
             return
         x = self.llm.network.forward(orb.tensor(tokens), self.cache)
         if last:
             self.logits = self.llm.network.logits(x.slice(0, n - 1, n))[0]
+        __own_cores(0)
         self.tokens.extend(tokens)
 
     ## A token and guesses of what follows, with the logits of each of them.
@@ -315,9 +421,11 @@ struct Session:
         threads = self.llm.write_threads if len(tokens) == 1 else self.llm.read_threads
         if threads > 0:
             env.set_threads(threads)
+        __own_cores(1 if len(tokens) == 1 else 2)
         self.rows = self.llm.network.logits(
             self.llm.network.forward(orb.tensor(tokens), self.cache)
         )
+        __own_cores(0)
         self.tokens.extend(tokens)
 
     ## Forgets everything after the first `n` tokens.
@@ -327,7 +435,7 @@ struct Session:
         self.cache.filled = len(self.tokens)
 
     def full(self) -> bool:
-        return self.cache.filled >= self.cache.room
+        return self.keep == 0 and self.cache.filled >= self.cache.room
 
     ## How fast weights were read from memory while writing, in GB a second. That is what limits writing; compare it
     ## with orb.tuning.memory_speed().
@@ -532,6 +640,7 @@ struct Writer:
             if s._guesses():
                 self._round()
             else:
+                s.make_room(_EXACT)
                 s._step([self.last], True)
                 s.written_steps += 1
         if self.at < len(self.ready):
@@ -542,6 +651,7 @@ struct Writer:
     ## Several guesses, checked at once. The tokens that are certain then go into `ready`; there is at least one.
     def _round(self):
         s = self.session
+        s.make_room(_EXACT)  # here, because all that follows counts places in the text
         before: list[i64] = []
         before.extend(s.tokens)
         before.append(self.last)
@@ -549,7 +659,8 @@ struct Writer:
         most = min(_EXACT - 1, self.sampler.options.max_tokens - self.count - 1)
         guesses: list[i64] = []
         drawn: list[sample.Choice] = []
-        most = min(most, s.cache.room - known)
+        # Without guesses, tokens go when there is no room for _EXACT more. A round ends there too, so that the text stays the same.
+        most = min(most, s.cache.room - known - (0 if s.keep == 0 else _EXACT - 1))
         match s.lookup:
             case Some(l):
                 l.run(s.llm.ends, before, most, guesses, drawn)

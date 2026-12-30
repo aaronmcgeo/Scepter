@@ -33,7 +33,18 @@ fn locks(f: &Func, i: &Inst) -> bool {
     match i {
         Inst::Py { op, .. } => !matches!(
             *op,
-            "there" | "is_none" | "failed" | "wrong" | "given" | "raised" | "try" | "end_try"
+            "there"
+                | "is_none"
+                | "failed"
+                | "wrong"
+                | "given"
+                | "raised"
+                | "try"
+                | "end_try"
+                | "keep_int"
+                | "kept_int"
+                | "keep_float"
+                | "kept_float"
         ),
         Inst::Drop { src } => *f.ty(*src) == Type::Prim(Prim::Py),
         _ => false,

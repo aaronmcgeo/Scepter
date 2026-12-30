@@ -13,6 +13,15 @@ All notable changes to Scepter. Versions follow [Semantic Versioning](https://se
 - **`with`** for structs with `__enter__` and `__exit__`, for objects of Python, and for files: `fs.open(path, "r")` in `std.fs` (docs/language/with.md). They are closed on every way out, also by an error.
 - **Property tests** (docs/testing.md): `@property_test` above a function that returns a `bool`, and `scepter test file.scep` looks for values for which it is not true, makes them as small as possible, and can repeat exactly
   that case with `--replay`. `@generator` for your own values, with `std.testing`.
+- **Language models write with half of the threads as fast as before or a little faster** (between 1% slower and 7% faster in three races with three models), on Windows on processors with fast and slow cores: every thread gets a core of its own when there are enough. Reading is as fast as before with 8 threads, and with 4 threads 30 to 41% faster when they are tied than when they are not (docs/tuning.md). `SCEPTER_PIN=off` turns it off.
+- **A small GPT trains 8 to 12% faster than in v0.5.0, and its forward pass is 14 to 22% faster** (i3-1215U, 4 to 8 threads, bench/RESULTS-phase6.md).
+- **Products of matrices are two to three times as fast when gcc builds the program**, as on many Linux computers: gcc kept the sums of the innermost loop in memory (docs/perf/phase6.md). With clang nothing changes.
+- Products of matrices read the left matrix where it is, without a copy (except when it is transposed, or when its rows are more than 1,024 numbers apart on a processor with less than 512 KB of second-level cache for a core). With this and four smaller changes Scepter matches or slightly beats PyTorch from 256 up, at 4 threads, on Kaggle
+  (docs/perf/phase6.md; slower there: 128 x 128, and 1,024 to 2,048 with 2 threads).
+- Products of matrices use larger pieces of work on processors with less than 512 KB of second-level cache for each thread: up to 7% faster on Kaggle's Xeon (docs/perf/phase6.md).
+- `orb.cpu.topology()`: how many fast and slow cores the processor has.
+- A call from Python into a module costs a quarter to a third of what it did: 38 ns instead of 169 for a function that does nothing, 69 instead of 213 for one that adds two numbers (alone on a fast core of an i3-1215U).
+- **Chats without an end** (docs/llm/endless.md): when the memory is full, the first tokens stay, the oldest quarter of the others goes, and the rest moves up without being read again. 50,000 tokens in a row used the same 323 MB. `Session.go_on` in programs.
 - **`--release --overflow-checks`** (docs/overflow.md): whole numbers that do not fit stop the program with E0503, as they do without `--release`. Loops still use vectors. On a fast core of an i3-1215U a sum of a million `i64`
   takes 1.12 times as long, `i64` matmul 1.42 times, `f64` matmul the same, a sum in the cache 2.16 times, and the worst case 3.9 times.
 - **Modules for Python, written in Scepter**: `@export` above a function or a struct, and `scepter build --python-module NAME file.scep` makes a `.pyd` or `.abi3.so` for Python 3.10 and newer
@@ -46,11 +55,12 @@ All notable changes to Scepter. Versions follow [Semantic Versioning](https://se
 - When a virus scanner or Smart App Control stops a program that was just built, Scepter says so, and what helps.
 - The build cache may have 2 GB before the oldest builds go (it was 500 MB). On a Mac it is in `~/Library/Caches/Scepter`; the old one in
   `~/.cache/scepter` can be deleted.
-- A program that is built already starts faster: `scepter run` of "Hello, world!" takes 130 ms instead of 176 (i3-1215U, 40 runs each).
+- A program that is built already starts faster: `scepter run` of "Hello, world!" took 130 ms instead of 176, taking turns (i3-1215U, 40 runs each).
 - Another version of the C compiler, or another processor, no longer uses builds that were made for the old one.
 
 ### Fixed
 
+- A chain of a million structs is freed without a crash (not in a `par for`, see KNOWN_ISSUES.md).
 - After a `break` or `continue` in a branch that had given a tensor another shape, the compiler took the old shape for granted: it refused programs that were right, and
   left out a check in others.
 - `scepter fmt` puts no empty lines above an `else` at the top level.

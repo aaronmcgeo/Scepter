@@ -1,0 +1,19 @@
+# The cores of the processor, as the system tells it. What they are is different everywhere, but some things always hold.
+
+from orb import cpu
+from std import env
+
+
+def main():
+    t = cpu.topology()
+    good = len(t.kinds) > 0
+    for i in range(len(t.kinds)):
+        k = t.kinds[i]
+        good = good and k.level == i and k.count > 0 and k.threads >= k.count
+    print("kinds", good)
+    # A container may have only a part of the time of all processors.
+    print("threads", t.threads() >= env.cores(), t.cores() <= t.threads())
+
+
+# expect: kinds True
+# expect: threads True True

@@ -419,6 +419,15 @@ class Finding:
         good = good and all(f"out {name}" in run.stdout for name in "ABCD")
         return "" if good and "crash" not in run.stderr else f"{run}"
 
+    def cores_left_to_the_system(self) -> str:
+        """`SCEPTER_PIN=off`: the same program, and no thread has a core of its own."""
+        program = PROGRAMS / "45_free_cores.scep"
+        env = environment(SCEPTER_PYTHON=self.python, SCEPTER_PIN="off")
+        run = scepter("run", str(program), env=env)
+        lines = program.read_text(encoding="utf-8").splitlines()
+        want = "".join(x.removeprefix("# expect: ") + "\n" for x in lines if "# expect: " in x)
+        return "" if run == Run(0, want, "") else f"{run}"
+
     def without_python(self) -> str:
         """A program that does not use Python has nothing of it in it."""
         program = self.work / "plain.scep"
@@ -452,6 +461,7 @@ def finding(python: str, work: Path) -> list[tuple[str, Callable[[], str]]]:
         ("a module next to the program, and arguments", f.a_module_next_to_the_program),
         ("sys.exit with a text", f.exit_with_a_text),
         ("an error in a property test", f.an_error_in_a_property_test),
+        ("SCEPTER_PIN=off", f.cores_left_to_the_system),
         ("a program without Python", f.without_python),
     ]
 

@@ -79,7 +79,15 @@ def bits(exe: Path, weights: Path, tmp: Path) -> None:
     head = who(tmp)
     rng = random.Random(4)
     sets: list[dict[str, int]] = [
-        {"depth": 32, "rows": 1, "columns": 32, "block": 1024, "ahead": 0, "serial": 0},
+        {
+            "depth": 32,
+            "rows": 1,
+            "columns": 32,
+            "block": 1024,
+            "ahead": 0,
+            "serial": 0,
+            "in_place": 0,
+        },
         {"depth": 8192, "rows": 1000, "columns": 8192, "block": 1 << 24, "serial": 1 << 24},
     ]
     for _ in range(8):
@@ -91,6 +99,7 @@ def bits(exe: Path, weights: Path, tmp: Path) -> None:
                 "block": rng.randrange(1024, 200000),
                 "ahead": 64 * rng.randrange(0, 80),
                 "serial": rng.randrange(0, 200000),
+                "in_place": rng.choice([0, 40, 100, 1 << 30]),
             }
         )
     path = tmp / "settings.json"
@@ -104,6 +113,64 @@ def bits(exe: Path, weights: Path, tmp: Path) -> None:
         check(r.stdout == first.stdout, f"bits: {s} with {threads} threads gives other numbers")
     size = len(first.stdout) >> 20
     print(f"bits: {len(sets)} settings and 1 to 13 threads: {size} MB of numbers, all the same")
+
+
+def copies(exe: Path, weights: Path) -> None:
+    """A processor with less than 512 KB of second-level cache for a core copies the left matrix of
+    a product when its rows are far apart. Linux says itself how large the cache is."""
+    r = start([exe, weights], SCEPTER_TUNE="off", SCEPTER_VERBOSE="1")
+    found = re.search(r"rows further apart than (\d+) are copied", r.stderr)
+    limit = int(found[1]) if found else None
+    check(limit in (None, 1024), f"copies: {r.stderr[:300]}")
+    cpus = Path("/sys/devices/system/cpu")
+    sizes = []
+    for index in cpus.glob("cpu[0-9]*/cache/index[0-9]*"):
+        # Some virtual machines do not say everything.
+        if not all((index / x).is_file() for x in ("level", "size", "shared_cpu_list")):
+            continue
+        if (index / "level").read_text().strip() != "2":
+            continue
+        size = (index / "size").read_text().strip()
+        kilobytes = int(size.rstrip("KM")) * (1024 if size.endswith("M") else 1)
+
+        def count(text: str) -> int:
+            parts = [p.split("-") for p in text.strip().split(",")]
+            return sum(int(p[-1]) - int(p[0]) + 1 for p in parts)
+
+        sharing = count((index / "shared_cpu_list").read_text())
+        core = count((index.parent.parent / "topology" / "thread_siblings_list").read_text())
+        sizes.append(kilobytes // max(1, sharing // core))
+    if not sizes:
+        print(f"copies: nothing to compare with here; the limit is {limit}")
+        return
+    want = 1024 if min(sizes) < 512 else None
+    check(limit == want, f"copies: {min(sizes)} KB for a core, and the limit is {limit}")
+    print(f"copies: {min(sizes)} KB of second-level cache for a core: the limit is {limit}")
+
+
+def begins(tmp: Path) -> None:
+    """From how many threads the tuner starts, whatever it measures then. With tied
+    threads (Windows, fast and slow cores) it must be all of them for reading: 6 of 8 were 7 to 14%
+    slower in whole texts."""
+    program = tmp / "kinds.scep"
+    lines = ["from orb import cpu", "", "for k in cpu.topology().kinds:", "    print(k.count)", ""]
+    program.write_text("\n".join(lines), encoding="utf-8", newline="\n")
+    compiler = ROOT / "target" / "debug" / f"scepter{EXE}"
+    kinds = [int(x) for x in start([compiler, "run", program]).stdout.split()]
+    r = start([compiler, "tune"], SCEPTER_TUNE=str(tmp / "begins.json"), SCEPTER_PIN="")
+    threads = re.search(r"kernels, (\d+) threads", r.stdout)
+    line = r"threads that (read|write)\D+(\d+) +(?:as before|\d+% faster than (\d+))"
+    found = re.findall(line, r.stdout)
+    check(bool(threads) and len(found) == 2, f"begins: {r.stdout} {r.stderr[-300:]}")
+    cores = int(threads[1]) if threads else 0
+    got = {what: int(before or picked) for what, picked, before in found}
+    tied = sys.platform == "win32" and len(kinds) > 1 and kinds[0] > 1
+    want = {
+        "read": cores if tied else max(1, cores * 3 // 4),
+        "write": kinds[0] if tied else max(1, cores // 2),
+    }
+    check(got == want, f"begins: with {got}, not {want}; {kinds} cores")
+    print(f"begins: {kinds} cores, {cores} threads: the tuner starts with {got}")
 
 
 def who(tmp: Path) -> dict[str, object]:
@@ -134,6 +201,19 @@ def file(tmp: Path) -> None:
     good = path.read_text(encoding="utf-8")
     values = json.loads(good)
     check(values["memory"] > 0 and values["peak"] > 0, f"file: {values}")
+    # Numbers of threads that were measured with a core for each do not count without that.
+    chat = build("chat", False, "examples/llm")
+    ask = [chat, "--model", folder / "model.gguf", "--prompt", "a", "--max-tokens", 1]
+    cores = int(head["threads"])  # type: ignore[call-overload]
+    settings = {**values, "read_threads": cores, "write_threads": 3, "tied": 1}
+    path.write_text(json.dumps(settings, indent=2), encoding="utf-8")
+    r = start(ask, SCEPTER_TUNE=str(path), SCEPTER_PIN="off")
+    want_threads = f"threads {cores} for reading, {max(1, cores // 2)} for writing"
+    check(want_threads in r.stdout, f"file: tied and not tied: {r.stdout[-400:]} {r.stderr[-300:]}")
+    settings["tied"] = 0
+    path.write_text(json.dumps(settings, indent=2), encoding="utf-8")
+    r = start(ask, SCEPTER_TUNE=str(path), SCEPTER_PIN="off")
+    check("reading, 3 for writing" in r.stdout, f"file: not tied: {r.stdout[-400:]}")
     # Of another version or processor: measured again. Nonsense: the sizes stay possible.
     path.write_text(good.replace(str(head["scepter"]), "0.0.1"), encoding="utf-8")
     again = start(call, SCEPTER_TUNE=str(path))
@@ -293,7 +373,10 @@ def main() -> int:
         weights = tmp / "products.gguf"
         llm_test.product_file(weights)
         if args.only in (None, "bits"):
-            bits(build("same_bits", True), weights, tmp)
+            exe = build("same_bits", True)
+            copies(exe, weights)
+            bits(exe, weights, tmp)
+            begins(tmp)
         if args.only in (None, "file"):
             file(tmp)
         if args.only in (None, "levels"):

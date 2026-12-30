@@ -2,7 +2,7 @@
 
 1. **Build with `--release`.** Without it every check is on and nothing is optimized.
 2. **Measure.** `stopwatch()` from `std.time`, or the whole program. Take turns with what you compare against, at least 15 times, and look at the median.
-3. **Write plain loops.** They are compiled, and the compiler works on several numbers at a time where it can. Loops over lists with `for i in range(len(xs))` are as fast as in C in most cases.
+3. **Write plain loops.** They are compiled, and the compiler works on several numbers at a time where it can. Loops over lists with `for i in range(len(xs))` are nearly as fast as in C: whole programs take 5 to 20% longer in most cases.
 
 ```python
 from std.time import stopwatch

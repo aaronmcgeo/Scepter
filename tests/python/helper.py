@@ -1,5 +1,7 @@
 """Things that are easier to write in Python, for the programs next to it."""
 
+import sys
+
 
 class Last:
     """Calls a function when it is deleted.
@@ -68,3 +70,49 @@ def twice(f, x):
     except ValueError as e:
         print("python:", e)
     return f(x)
+
+
+def free_to_go() -> bool:
+    """May this thread run on every core that the program may use?"""
+    if sys.platform != "win32":
+        return True
+    import ctypes
+
+    k = ctypes.WinDLL("kernel32")
+    word = ctypes.c_size_t
+    k.GetCurrentProcess.restype = k.GetCurrentThread.restype = ctypes.c_void_p
+    k.GetProcessAffinityMask.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(word),
+        ctypes.POINTER(word),
+    ]
+    k.SetThreadAffinityMask.argtypes, k.SetThreadAffinityMask.restype = (
+        [ctypes.c_void_p, word],
+        word,
+    )
+    mine, all_ = word(), word()
+    k.GetProcessAffinityMask(k.GetCurrentProcess(), ctypes.byref(mine), ctypes.byref(all_))
+    before = k.SetThreadAffinityMask(k.GetCurrentThread(), mine.value)
+    k.SetThreadAffinityMask(k.GetCurrentThread(), before)
+    return before == mine.value
+
+
+def can_be_tied(threads: int, slow_cores: bool) -> bool:
+    """Should the main thread have a core of its own now? Only one program at a time does that."""
+    import os
+
+    if sys.platform != "win32" or os.environ.get("SCEPTER_PIN") == "off" or not slow_cores:
+        return False
+    return threads <= 4 and (not free_to_go() or not _others_do_it())
+
+
+def _others_do_it() -> bool:
+    import ctypes
+
+    k = ctypes.WinDLL("kernel32")
+    k.OpenMutexW.restype = ctypes.c_void_p
+    k.CloseHandle.argtypes = [ctypes.c_void_p]
+    h = k.OpenMutexW(0x100000, False, "Scepter-own-cores")
+    if h:
+        k.CloseHandle(h)
+    return bool(h)

@@ -61,6 +61,11 @@ __py_import(str, str) -> py  # `from python import ...`
 __cores() -> i64
 # the name of the processor; which kernels tensors use on it ("" without tensors)
 __processor() -> str
+# how many cores there are of each kind, the fastest first: "2 4\n4 4\n" are two cores with four threads and four with four
+__topology() -> str
+# from now on every thread of a loop has a core of its own, if there are enough fast ones (1) or enough at all (2);
+# 0: as the system likes it (docs/tuning.md)
+__own_cores(i64) -> None
 __kernels() -> str
 # measures what is fastest on this processor and keeps it in a file, if that was never done or when asked
 # for; says what it found. And one of the settings: read_threads, write_threads, memory (GB/s), peak

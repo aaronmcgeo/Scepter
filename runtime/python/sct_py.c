@@ -1381,6 +1381,7 @@ static PyObject *called_back(PyObject *self, PyObject *args) {
     PyObject *const before = WAITS;
     WAITS = NULL;
     if (!c->stops) CATCHING = 0; /* then an exception in it ends the program, as everywhere else */
+    void *const frees = sct_other_frees(NULL); /* `__del__` runs while something is being freed */
 #ifdef SCT_TEST
     sct_jump here;
     sct_jump *const way = sct_test_way(&here);
@@ -1396,6 +1397,7 @@ static PyObject *called_back(PyObject *self, PyObject *args) {
         sct_depth = depth;
         CATCHING = catching;
         WAITS = before;
+        sct_other_frees(frees);
         return passes();
     }
 #endif
@@ -1418,6 +1420,7 @@ static PyObject *called_back(PyObject *self, PyObject *args) {
         py.Py_DecRef(raised);
         sct_drop((sct_obj *)result);
         sct_drop((sct_obj *)all);
+        sct_other_frees(frees);
         py.PyErr_Restore(parts[0], parts[1], parts[2]);
         return NULL;
     }
@@ -1425,6 +1428,7 @@ static PyObject *called_back(PyObject *self, PyObject *args) {
     py.Py_IncRef(r);
     sct_drop((sct_obj *)result);
     sct_drop((sct_obj *)all);
+    sct_other_frees(frees);
     return r;
 }
 

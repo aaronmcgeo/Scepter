@@ -74,6 +74,12 @@ To write text one token at a time, `CausalSelfAttention.extend(x, cache)` comput
 An optimizer of your own is a struct with a method `step(self, params, grads)` that returns the new
 parameters; all three are `list[Tensor[f32, *S]]`.
 
+## orb.cpu
+
+| | |
+| --- | --- |
+| `cpu.topology()` | the cores that the program may use: `kinds`, the fastest first, each with `level` (0 is the fastest), `count` and `threads`; `cores()` and `threads()` count all of them |
+
 ## orb.data
 
 `shuffled(n, seed)`, `batch(order, k, size)`, `chars(text)` with `encode` and `decode`, and

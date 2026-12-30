@@ -28,6 +28,7 @@ typedef struct sct_settings {
     int64_t ahead;         /* how many bytes early memory is asked for */
     int64_t serial;        /* below this many items one thread is faster than waking the others */
     int64_t read_threads, write_threads; /* of a language model; 0: not measured */
+    int64_t in_place;      /* the left matrix of a product is copied when its rows are further apart than this, in numbers */
     double memory, peak;   /* what the processor can do at most, in GB/s and GFLOP/s; 0: not measured */
 } sct_settings;
 extern sct_settings sct_tune;

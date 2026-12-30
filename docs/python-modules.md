@@ -93,7 +93,7 @@ What a function had in memory when an error ended it is not given back (its argu
 
 ## Threads
 
-While a function runs, Python can do something else: its lock (the GIL) is free. The function itself uses all cores in a `par for` and in tensors. Two threads of Python can call the
+While a function runs, Python can do something else: its lock (the GIL) is free. Only a function that is over in no time keeps it, because giving it back would take longer than the function: one without loops that does nothing but compute with a few numbers. The compiler finds that out by itself. The function itself uses all cores in a `par for` and in tensors. Two threads of Python can call the
 same module; one of them waits until the other is done, or until that one calls Python.
 
 A module works in the main interpreter only, and not in a free-threaded Python (3.13t).

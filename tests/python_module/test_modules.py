@@ -45,6 +45,11 @@ def test_numbers() -> None:
     assert shapes.small(-128, 255, 0.5, 2**64 - 1) == "-128 255 0.5 18446744073709551615"
     assert shapes.flip(True) is False
     assert shapes.nothing() is None
+    assert shapes.to_i8(-128) == -128 and shapes.to_u32(2**32 - 1) == 2**32 - 1
+    assert shapes.to_u64(2**63 - 1) == 2**64 - 2 and shapes.add(-1, 0) == -1
+    third = shapes.to_f32(1 / 3)
+    assert type(third) is float and third != 1 / 3 and abs(third - 1 / 3) < 1e-7
+    assert shapes.slow_half(5) == 2.5 and str(shapes.to_f32(-0.0)) == "-0.0"
     fails(TypeError, "argument 'a': needed int, found str", shapes.add, "1", 2)
     fails(TypeError, "argument 'b': needed int, found float", shapes.add, 1, 2.0)
     fails(OverflowError, "argument 'a': 128 does not fit into i8", shapes.small, 128, 0, 0, 0)
@@ -286,6 +291,30 @@ def run_in_thread(f):
     t.start()
     t.join(120)
     return out[0]
+
+
+def test_destructor_that_waits() -> None:
+    """One thread waits in `__del__` while something is being freed, and others use the module."""
+    inside, go = threading.Event(), threading.Event()
+
+    class Slow:
+        def __del__(self) -> None:
+            inside.set()
+            go.wait(60)
+
+    live = shapes.__scepter_live__()
+    t = threading.Thread(target=lambda: shapes.end_inside(Slow))
+    t.start()
+    assert inside.wait(60)
+    before = shapes.__scepter_live__()
+    for _ in range(3):
+        assert shapes.churn(30_000) == 450_015_000
+        assert shapes.churn_in_threads(64) == 64 * 44_850
+    after = shapes.__scepter_live__()
+    go.set()
+    t.join(60)
+    assert after == before, f"{after - before} objects wait for the other thread"
+    assert not t.is_alive() and shapes.__scepter_live__() == live
 
 
 def test_nothing_is_left() -> None:
