@@ -389,7 +389,26 @@ def test_guide(exe: Path, folder: Path) -> list[str]:
     return problems
 
 
-TESTS = {"mistakes": test_mistakes, "run": test_run, "guide": test_guide}
+def test_notes(exe: Path, folder: Path) -> list[str]:
+    """The text of a release: links lead to the repository, and code stays as it is."""
+    from release_notes import with_links
+
+    said = "`list[str](x)`, [a](docs/a.md), [b](https://b.c), [`d`](e.md) (docs/f.md) `(docs/g.md)`"
+    want = (
+        "`list[str](x)`, [a](R/docs/a.md), [b](https://b.c), [`d`](R/e.md) "
+        "([docs/f.md](R/docs/f.md)) `(docs/g.md)`"
+    )
+    got = with_links(said, "R")
+    print(f"notes: {'fine' if got == want else got}")
+    return [] if got == want else [f"notes: {got}"]
+
+
+TESTS = {
+    "mistakes": test_mistakes,
+    "run": test_run,
+    "guide": test_guide,
+    "notes": test_notes,
+}
 
 
 def main() -> None:
