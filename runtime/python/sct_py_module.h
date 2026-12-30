@@ -779,7 +779,7 @@ static PyObject *arrange(const function *f, PyObject *const *args, ptrdiff_t n, 
 static PyObject *called(PyObject *self, PyObject *const *args, ptrdiff_t n, PyObject *names) {
     const function *f = *(function **)py.PyModule_GetState(self);
     const bool simple = n == f->of.count && names == NULL;
-    PyObject *all = simple ? NULL : arrange(f, args, n, names);
+    PyObject *volatile all = simple ? NULL : arrange(f, args, n, names);
     if (all == NULL && !simple) return NULL;
     session s;
     begin(&s, first_depth());
