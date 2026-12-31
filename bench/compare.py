@@ -11,7 +11,9 @@ against itself shows the noise.
 
 A row fails when the working tree is more than 5% slower than the base, beyond what the base differs
 from itself: ratio / max(1, ratio of the base to itself) > 1.05. The ratios are medians over the
-rounds. Exit code 1 if any row fails, or if a program printed something unexpected.
+rounds. Exit code 1 if any row fails, or if a program printed something unexpected. A row cannot
+fail when the base and the working tree made the same program, byte for byte without the time of the
+build: then every difference is noise, and the table says so.
 
 While the base differs from itself by more than 5%, a program gets more rounds, up to three times as
 many. That rule does not look at the working tree, and every timing counts.
@@ -35,13 +37,14 @@ import sys
 import time
 import zipfile
 from collections import defaultdict
+from functools import partial
 from pathlib import Path
 
 BENCH = Path(__file__).resolve().parent
 ROOT = BENCH.parent
 os.environ.setdefault("SCEPTER_TUNE", "off")  # the settings that everybody starts with
 sys.path[:0] = [str(BENCH), str(BENCH / "phase4")]
-from ab import alone  # noqa: E402
+from ab import alone, code, on_mains, stay_awake  # noqa: E402
 from run import compile_works, compiled, pytorch, show  # noqa: E402
 from run_bench import BENCHMARKS, find_cc  # noqa: E402
 
@@ -122,6 +125,26 @@ def calm(rounds: Rounds, rows: list[str]) -> bool:
     return all(1 / LIMIT <= n <= LIMIT for n in noise)
 
 
+def orb_once(
+    exes: dict[str, Path], what: str, name: str, threads: int, steps: int
+) -> dict[str, list[float]]:
+    ms: dict[str, list[float]] = defaultdict(list)
+    if name == "PyTorch":
+        pytorch(what, threads, steps, ms)
+    elif name == "torch.compile":
+        compiled(what, threads, steps, ms)
+    else:
+        exe = exes[f"orb {what} {name.split()[0]}"]  # `matmul` is in both suites
+        ms = timings([str(exe), "cpu", "x" * steps], threads)
+    return ms
+
+
+def c_once(exe: str) -> float:
+    start = time.perf_counter()
+    subprocess.run([exe], cwd=ROOT, stdout=subprocess.DEVNULL, check=True)
+    return (time.perf_counter() - start) * 1000
+
+
 def orb_rows(
     exes: dict[str, Path], args: argparse.Namespace, threads: int, compile_: bool
 ) -> Rounds:
@@ -140,14 +163,7 @@ def orb_rows(
             )  # in a fixed order one would always run on the chip another one heated
             for name in who:
                 time.sleep(args.rest)
-                ms: dict[str, list[float]] = defaultdict(list)
-                if name == "PyTorch":
-                    pytorch(what, threads, args.steps, ms)
-                elif name == "torch.compile":
-                    compiled(what, threads, args.steps, ms)
-                else:
-                    exe = exes[f"orb {what} {name.split()[0]}"]  # `matmul` is in both suites
-                    ms = timings([str(exe), "cpu", "x" * args.steps], threads)
+                ms = on_mains(partial(orb_once, exes, what, name, threads, args.steps))
                 for row, values in ms.items():
                     rounds[row][name].append(values)
                     rows.add(row)
@@ -166,9 +182,7 @@ def c_rows(exes: dict[str, Path], args: argparse.Namespace) -> Rounds:
             order.shuffle(who)
             for name in who:
                 exe = str(exes[f"{what} {name.split()[0]}"])
-                start = time.perf_counter()
-                subprocess.run([exe], cwd=ROOT, stdout=subprocess.DEVNULL, check=True)
-                ms = (time.perf_counter() - start) * 1000
+                ms = on_mains(partial(c_once, exe))
                 if turn > 0:  # the first one warms up
                     rounds[what][name].append([ms])
     return rounds
@@ -179,7 +193,7 @@ def against(by: dict[str, list[list[float]]], a: str, b: str) -> float:
     return st.median(st.median(x) / st.median(y) for x, y in zip(by[a], by[b], strict=True))
 
 
-def table(rounds: Rounds, other: str, base: str, slow: list[str]) -> list[str]:
+def table(rounds: Rounds, other: str, base: str, slow: list[str], same: set[str]) -> list[str]:
     head = ["", "Scepter, ms", f"{other}, ms", "Ratio", f"Against {base}", f"{base} against itself"]
     head.append("Timings")
     if other == "PyTorch":
@@ -192,7 +206,9 @@ def table(rounds: Rounds, other: str, base: str, slow: list[str]) -> list[str]:
         change, noise = against(by, "now", "base"), against(by, "base again", "base")
         logs.append(math.log(ratio))
         mark = ""
-        if change / max(1.0, noise) > LIMIT:
+        if row in same:
+            mark = " (same program)"
+        elif change / max(1.0, noise) > LIMIT:
             slow.append(f"{row}: {change:.2f} (the base against itself: {noise:.2f})")
             mark = " **slower**"
         cells = [row, show(every["now"]), show(every[other]), f"{ratio:.2f}", f"{change:.2f}{mark}"]
@@ -230,6 +246,7 @@ def main() -> int:
     ap.add_argument("--only", choices=["orb", "c"])
     ap.add_argument("--record", metavar="NAME")
     args = ap.parse_args()
+    stay_awake()  # the programs are built first, for minutes
     base = args.base or call(["git", "describe", "--tags", "--abbrev=0"]).strip()
     WORK.mkdir(parents=True, exist_ok=True)
     call(["cargo", "build", "-q", "-p", "scepter-driver"])
@@ -260,6 +277,11 @@ def main() -> int:
             source = str(BENCH / f"{what}.c")
             call([find_cc(), *flags, source, "-o", str(exes[f"{what} C"]), *libs])
 
+    same = {
+        w.removesuffix(" now")
+        for w, exe in exes.items()
+        if w.endswith(" now") and code(exe) == code(exes[f"{w.removesuffix(' now')} base"])
+    }
     lock = alone()
     slow: list[str] = []
     text: list[str] = []
@@ -273,14 +295,17 @@ def main() -> int:
         ]
         for threads in map(int, args.threads.split(",")):
             found: list[str] = []
-            part = table(orb_rows(exes, args, threads, compile_), "PyTorch", base, found)
+            rows = orb_rows(exes, args, threads, compile_)
+            alike = {row for row in rows if f"orb {row.split('_')[0]}" in same}
+            part = table(rows, "PyTorch", base, found, alike)
             text += [f"{threads} threads:", "", *part, ""]
             slow += [f"{threads} threads, {s}" for s in found]
             print("\n".join(text[-len(part) - 3 :]), flush=True)
     if args.only != "orb":
         rows = c_rows(exes, args)
-        named = {f"{w} (against {pinned[w]})" if w in pinned else w: by for w, by in rows.items()}
-        part = table(named, "C", base, slow)
+        names = {w: f"{w} (against {pinned[w]})" if w in pinned else w for w in rows}
+        named = {names[w]: by for w, by in rows.items()}
+        part = table(named, "C", base, slow, {names[w] for w in rows if w in same})
         text += [
             f"Against C (at least {args.runs} timings each, whole programs, in random order):",
             "",
@@ -297,7 +322,7 @@ def main() -> int:
         return 1
     if odd:
         return 1
-    print(f"no row is more than 5% slower than {base}")
+    print(f"no row with a changed program is more than 5% slower than {base}")
     if args.record:
         day = datetime.date.today().isoformat()
         intro = "Times are medians, with the fastest and slowest tenth."

@@ -14,6 +14,10 @@ from collections.abc import Callable
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
+# Not `from tools.awake`: another package with the name `tools` would be taken instead.
+sys.path.insert(0, str(ROOT / "tools"))
+from awake import stay_awake  # noqa: E402
+
 # Programs that are built here stay here, not in the cache of the user.
 os.environ.setdefault("SCEPTER_CACHE", str(ROOT / "target" / "scepter" / "cache"))
 os.environ.setdefault("SCEPTER_CACHE_MB", "4000")
@@ -418,6 +422,7 @@ def main() -> None:
         print(f"unknown task: {name}\n", file=sys.stderr)
         help_([])
         sys.exit(2)
+    stay_awake()
     TASKS[name][0](sys.argv[2:])
 
 

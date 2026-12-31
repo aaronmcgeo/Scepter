@@ -18,6 +18,8 @@ import subprocess
 import sys
 import time
 from collections import defaultdict
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import IO
 
@@ -25,6 +27,9 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 SUFFIX = ".exe" if os.name == "nt" else ""
 EXE = ROOT / "target" / "debug" / f"scepter{SUFFIX}"
+sys.path.insert(0, str(ROOT / "tools"))
+from awake import stay_awake  # noqa: E402
+
 BUSY = ("cargo", "rustc", "clang", "gcc", "cc1", "scepter", "prog")
 
 
@@ -38,9 +43,41 @@ def on_battery() -> bool:
     return status[0] == 0  # 1: mains, -1: unknown
 
 
+def on_mains[T](measure: Callable[[], T]) -> T:
+    """One measurement, on mains power. Somebody can pull the plug in the middle of a race of hours:
+    then what was just measured is thrown away, whatever it says, and measured again a minute after
+    the plug is back. It looks before and after: a short gap in the middle of one is not seen."""
+    while True:
+        if not on_battery():
+            result = measure()
+            if not on_battery():
+                return result
+        print("the laptop runs on battery: waiting for the plug", file=sys.stderr, flush=True)
+        while on_battery():
+            time.sleep(10)
+        time.sleep(60)
+
+
+def code(exe: Path) -> bytes:
+    """The file without what is different in every build of the same program for Windows: the time,
+    which is in there twice, and the checksum. The second time is in front of the name of the
+    file with debug information (`RSDS`)."""
+    data = bytearray(exe.read_bytes())
+    if data[:2] == b"MZ":
+        head = int.from_bytes(data[60:64], "little")
+        places = [head + 8, head + 88]
+        debug = data.rfind(b"RSDS")
+        if debug >= 28 and data[debug - 28 + 12 : debug - 28 + 16] == b"\2\0\0\0":
+            places.append(debug - 28 + 4)
+        for at in places:
+            data[at : at + 4] = bytes(4)
+    return bytes(data)
+
+
 def alone() -> IO[str]:
     """Hold this for as long as something is timed. A second measurement stops here instead of
-    disturbing the first; the system unlocks the file when the process ends, however it ends."""
+    disturbing the first; the system unlocks the file when the process ends, however it ends. The
+    laptop stays awake until then."""
     if on_battery():
         sys.exit("the laptop runs on battery, where it is up to three times slower: plug it in")
     path = ROOT / "target" / "scepter" / "bench.lock"
@@ -68,6 +105,7 @@ def alone() -> IO[str]:
         }
         if found := sorted(running & set(BUSY)):
             sys.exit(f"the machine is busy with {', '.join(found)}: wait for it, then measure")
+    stay_awake()
     return lock
 
 
@@ -96,7 +134,8 @@ def main() -> None:
             time.sleep(args.rest)
             env = os.environ | {"SCEPTER_THREADS": threads}
             cmd = [str(exe), "cpu", "x" * args.steps]
-            r = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT, env=env, check=True)
+            once = partial(subprocess.run, cmd, capture_output=True, text=True, cwd=ROOT, env=env)
+            r = on_mains(partial(once, check=True))
             ms = defaultdict(list)
             for line in r.stdout.splitlines():
                 what, value = line.split()

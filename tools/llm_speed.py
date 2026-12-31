@@ -46,6 +46,7 @@ from pathlib import Path
 
 import numpy as np
 import psutil
+from awake import stay_awake
 from gguf import GGUFReader
 from llm_common import EXE, MODELS, ROOT, build
 
@@ -86,14 +87,6 @@ def prompt(turn: int) -> list[int]:
 def on_battery() -> bool:
     battery = psutil.sensors_battery()
     return battery is not None and not battery.power_plugged
-
-
-def stay_awake() -> None:
-    """Windows would turn the screen off, and slow everything down that runs then."""
-    if os.name == "nt":
-        import ctypes
-
-        ctypes.windll.kernel32.SetThreadExecutionState(0x80000003)
 
 
 def torch_run(model: str, threads: tuple[int, int], rounds: int, dtype: str) -> None:
