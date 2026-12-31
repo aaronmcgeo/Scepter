@@ -103,3 +103,11 @@ New questions found during coding get the next ID and go into the right batch.
 | DQ-78 | `with` blocks | decided | decisions.md, 2026-12-27 | As in Python: `__enter__`, `__exit__` on every way out. |
 | DQ-79 | Property tests | decided | decisions.md, 2026-12-27 | `@property_test`; values from the types, shrinking, `--replay`. |
 | DQ-80 | Icons of Run and Debug in the extension | decided | decisions.md, 2026-12-27 | The usual triangle; the small scepter in the status bar and on files. |
+| DQ-81 | How C libraries are imported | decided | decisions.md, 2026-12-31 | `from c import "x.h" as name`; clang reads the header. |
+| DQ-82 | The file of a project | decided | decisions.md, 2026-12-31 | `[package]`, `[dependencies]`, `[c]`; `scepter.lock` with checksums. |
+| DQ-83 | Names and versions of packages | decided | decisions.md, 2026-12-31 | The import name; semver; one version per program. |
+| DQ-84 | Name of the type for whole numbers without a limit | decided | decisions.md, 2026-12-31 | `bigint`; every conversion is written down. |
+| DQ-85 | Which debugger the editor uses | decided | decisions.md, 2026-12-31 | `lldb-dap` and DWARF everywhere; PDB where nothing else is there. |
+| DQ-86 | Where the fast back end (copy and patch) is used | decided | decisions.md, 2026-12-31 | `scepter run` without `--release` only; everything else as before. |
+| DQ-87 | How the incremental compiler keeps its results | decided | decisions.md, 2026-12-31 | Files named after a hash of what went in, in the cache of the user. |
+| DQ-88 | How an error is written | decided | decisions.md, 2026-12-31 | Short first line, the place, what was meant, two lines before and after. |

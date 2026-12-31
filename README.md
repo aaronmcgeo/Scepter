@@ -140,7 +140,7 @@ One line each, as of December 2026. If one of them fits you better, take it.
 
 ## Roadmap
 
-Nine phases, from learning (Phase 0) to a self-hosting v1.0 and beyond. See [ROADMAP.md](ROADMAP.md).
+From learning (Phase 0) to v1.0, a compiler written in Scepter itself. See [ROADMAP.md](ROADMAP.md).
 Design decisions are logged in [docs/decisions.md](docs/decisions.md).
 
 ## Layout
