@@ -48,19 +48,80 @@ function problems(name: string): vscode.Diagnostic[] {
     return vscode.languages.getDiagnostics(uri(name));
 }
 
-/** Run a command that starts a task, and wait for its exit code. */
-async function task(id: string): Promise<{ code: number | undefined; name: string }> {
-    const ended = new Promise<{ code: number | undefined; name: string }>((resolve) => {
-        const listener = vscode.tasks.onDidEndTaskProcess((e) => {
-            listener.dispose();
-            resolve({ code: e.exitCode, name: e.execution.task.name });
+type Ended = { code: number | undefined; name: string };
+
+/** Start a task and wait for its exit code; undefined when Windows never started the program. */
+async function once(
+    start: () => Thenable<unknown>,
+    choose: () => Promise<void>,
+): Promise<Ended | undefined> {
+    const listeners: vscode.Disposable[] = [];
+    try {
+        let given = false;
+        let reported = false;
+        let pid: number | undefined;
+        const ended = new Promise<Ended | undefined>((resolve) => {
+            listeners.push(
+                vscode.tasks.onDidStartTask(() => (given = true)),
+                vscode.tasks.onDidStartTaskProcess((e) => {
+                    reported = true;
+                    pid = e.processId;
+                }),
+                // For a program that was never started VS Code reports a start too, right before the end, but
+                // without the number of a process. With a number it did run, and then its end counts.
+                vscode.tasks.onDidEndTaskProcess((e) => {
+                    const never = e.exitCode === undefined && !pid;
+                    resolve(never ? undefined : { code: e.exitCode, name: e.execution.task.name });
+                }),
+            );
         });
-    });
-    await command(id);
-    return ended;
+        const started = start();
+        await choose();
+        await started;
+        const lost = new Promise<undefined>((resolve, reject) => {
+            const look = (): void => {
+                if (!given) {
+                    reject(new Error('the command started no task')); // that is our mistake
+                } else if (!reported) {
+                    resolve(undefined);
+                }
+            };
+            const timer = setTimeout(look, 20_000);
+            listeners.push({ dispose: () => clearTimeout(timer) });
+        });
+        return await Promise.race([ended, lost]);
+    } finally {
+        listeners.forEach((l) => l.dispose());
+    }
 }
 
-describe('Scepter', () => {
+/**
+ * The same for a command (or a task that is there), and once more only when the program was never started.
+ * `choose` answers what the command asks.
+ *
+ * When Windows does not start a program (a virus scanner still reads it, there is no memory left), VS Code
+ * says so in the terminal only: the task ends without an exit code, or never ends. That says nothing about the
+ * extension. A program that did run is never started again, however it ended.
+ */
+async function task(
+    what: string | vscode.Task,
+    choose = async (): Promise<void> => undefined,
+): Promise<Ended> {
+    const start = (): Thenable<unknown> =>
+        typeof what === 'string' ? command(what) : vscode.tasks.executeTask(what);
+    for (let turn = 1; ; turn++) {
+        const result = await once(start, choose);
+        if (result) {
+            return result;
+        }
+        assert.ok(turn < 3, 'three times in a row the program of the task was not started');
+        console.warn('the program of the task was not started, once more');
+        vscode.tasks.taskExecutions.forEach((t) => t.terminate());
+        await new Promise((r) => setTimeout(r, 1000));
+    }
+}
+
+const tests = (): void => {
     before(async () => {
         const extension = vscode.extensions.getExtension<Api>('aaronmcgeo.scepter-lang');
         assert.ok(extension);
@@ -204,18 +265,21 @@ describe('Scepter', () => {
         await settings.update('inlayHints.shapes', undefined, vscode.ConfigurationTarget.Workspace);
     });
 
-    it('runs, checks and builds the file', async () => {
+    it('runs, checks and builds the file', async function () {
+        // With an empty cache four programs are built here, and the runtime for each way of building.
+        this.timeout(240_000);
         await open('main.scep');
         assert.deepEqual(await task('scepter.run'), { code: 0, name: 'run main.scep' });
         assert.deepEqual(await task('scepter.check'), { code: 0, name: 'check main.scep' });
         await open('crash.scep');
         assert.equal((await task('scepter.run')).code, 70, 'an error while it runs');
         await open('main.scep');
-        const built = task('scepter.build');
-        await new Promise((r) => setTimeout(r, 1000)); // until the choice is there
-        await command('workbench.action.quickOpenSelectNext');
-        await command('workbench.action.acceptSelectedQuickOpenItem');
-        assert.deepEqual(await built, { code: 0, name: 'build main.scep (release)' });
+        const built = await task('scepter.build', async () => {
+            await new Promise((r) => setTimeout(r, 1000)); // until the choice is there
+            await command('workbench.action.quickOpenSelectNext');
+            await command('workbench.action.acceptSelectedQuickOpenItem');
+        });
+        assert.deepEqual(built, { code: 0, name: 'build main.scep (release)' });
         const suffix = process.platform === 'win32' ? '.exe' : '';
         assert.ok(fs.existsSync(path.join(folder, `main${suffix}`)));
     });
@@ -243,11 +307,7 @@ describe('Scepter', () => {
             const all = await vscode.tasks.fetchTasks();
             return all.find((t) => t.name === 'mine');
         });
-        const ended = new Promise<number | undefined>((resolve) => {
-            vscode.tasks.onDidEndTaskProcess((e) => resolve(e.exitCode));
-        });
-        await vscode.tasks.executeTask(mine);
-        assert.equal(await ended, 0);
+        assert.equal((await task(mine)).code, 0);
     });
 
     it('puts the errors of a task into the Problems panel, for files that are not open', async () => {
@@ -324,4 +384,9 @@ describe('Scepter', () => {
         );
         assert.deepEqual(symbols.map((s) => s.name), ['main']);
     });
-});
+};
+
+// TEST_REPEAT=50 looks for tests that fail now and then.
+for (let turn = Number(process.env['TEST_REPEAT'] ?? 1); turn > 0; turn--) {
+    describe('Scepter', tests);
+}

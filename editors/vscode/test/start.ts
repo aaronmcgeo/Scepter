@@ -5,7 +5,9 @@
 //     node out/test/start.js some.vsix included  only what works without settings and a compiler
 //     node out/test/start.js some.vsix missing   the same, after taking its language server away
 //
-// VSCODE_VERSION=1.105.0 tests an older version than the current one.
+// VSCODE_VERSION=1.105.0 tests an older version than the current one. TEST_GREP=word runs only some tests, and
+// TEST_REPEAT=50 all of them so many times. After a failure the logs of VS Code are in out/failed-logs; TEST_LOG=trace
+// makes them longer.
 
 import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
@@ -113,10 +115,22 @@ async function main(): Promise<void> {
                 ...(vsix === undefined ? ['--disable-extensions'] : [`--extensions-dir=${installed}`]),
                 '--disable-workspace-trust',
                 '--disable-gpu',
+                `--log=${process.env['TEST_LOG'] ?? 'info'}`,
                 `--user-data-dir=${path.join(base, 'user')}`,
             ],
         });
         process.exitCode = code;
+    } catch (error) {
+        // What VS Code itself wrote says more than a test that waited in vain.
+        const kept = path.join(extension, 'out', 'failed-logs');
+        try {
+            fs.rmSync(kept, { recursive: true, force: true });
+            fs.cpSync(path.join(base, 'user', 'logs'), kept, { recursive: true });
+            console.error(`the logs of VS Code are in ${kept}`);
+        } catch (none) {
+            console.error(`VS Code left no logs: ${none}`);
+        }
+        throw error;
     } finally {
         try {
             fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
