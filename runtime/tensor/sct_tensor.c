@@ -180,7 +180,7 @@ void sct_buffer_free(void *p) {
     for (size_t i = bytes; i < size; i++) ok = ok && ((unsigned char *)p)[i] == 0xff;
     if (!ok) {
         sct_flush();
-        fprintf(stderr, "error: something wrote outside of a buffer of %zu bytes\n", bytes);
+        fprintf(stderr, "error: something wrote outside of a buffer of %llu bytes\n", (unsigned long long)bytes);
         abort();
     }
     sct_count_bytes(-(int64_t)size, 0);

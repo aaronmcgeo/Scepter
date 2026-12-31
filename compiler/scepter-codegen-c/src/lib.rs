@@ -144,4 +144,22 @@ mod tests {
         assert!(runtime_text("sct_kernels.c", "old").contains("sct_t_matmul"));
         assert_eq!(runtime_text("no_such_file.c", "old"), "old");
     }
+
+    #[test]
+    fn the_runtime_prints_sizes_as_every_c_library_can() {
+        // The printf that gcc 13 of MinGW checks against does not know `%zu` (nor `j` and `t`): cast to `unsigned long long`.
+        let one = [
+            ("scepter_rt.c", RUNTIME_C),
+            ("scepter_rt.h", RUNTIME_H),
+            TEST_FILE,
+            DISPATCH_FILE,
+        ];
+        let more = [TENSOR_FILES, GPU_FILES, PYTHON_FILES];
+        for (name, text) in one.iter().chain(more.into_iter().flatten()) {
+            for bad in ["%zu", "%zd", "%zx", "%ju", "%jd", "%tu", "%td"] {
+                let text = runtime_text(name, text);
+                assert!(!text.contains(bad), "{name} has {bad} in it");
+            }
+        }
+    }
 }
