@@ -134,6 +134,7 @@ options:
   --backend <c|llvm> the code generator (default: llvm when the C compiler is clang, else c;
                      also SCEPTER_BACKEND)
   --verbose, -v      say what is being done
+  --pause            wait for a key at the end (*Run with Scepter* in the Windows Explorer does this)
   --dump-tokens --dump-ast --dump-types --dump-sir   (with `check`) print a compiler stage";
 
 #[derive(Default)]
@@ -169,6 +170,8 @@ struct Options {
     gpu_report: bool,
     backend: Option<String>,
     verbose: bool,
+    /// The window closes with this process, and somebody wants to read what is in it.
+    pause: bool,
     cc: Option<String>,
     output: Option<String>,
     /// The text of the program, when it does not come from `file`.
@@ -220,6 +223,7 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
             "--vizier-report" => opts.vizier_report = true,
             "--gpu-report" => opts.gpu_report = true,
             "--verbose" | "-v" => opts.verbose = true,
+            "--pause" => opts.pause = true,
             "--backend" => {
                 i += 1;
                 let value = args
@@ -453,18 +457,23 @@ fn main() -> ExitCode {
             return ExitCode::from(EXIT_USAGE);
         }
     };
+    let pause = opts.pause;
     // The compiler is recursive (parser, checker, lowering). Like rustc, run it on a thread with a
     // big stack so deep (but legal) programs cannot overflow it. Memory is only committed on use.
     let worker = std::thread::Builder::new()
         .stack_size(STACK_BYTES)
         .spawn(move || run(&opts));
-    match worker.map(|h| h.join()) {
-        Ok(Ok(code)) => ExitCode::from(code),
+    let code = match worker.map(|h| h.join()) {
+        Ok(Ok(code)) => code,
         _ => {
             eprintln!("error: internal compiler error (the compiler thread crashed)");
-            ExitCode::from(EXIT_INTERNAL)
+            EXIT_INTERNAL
         }
+    };
+    if pause {
+        start::wait_for_a_key();
     }
+    ExitCode::from(code)
 }
 
 fn run(opts: &Options) -> u8 {
@@ -805,7 +814,12 @@ fn run(opts: &Options) -> u8 {
         } else {
             run_program(opts, &built).map(|code| {
                 // Windows has larger ones than a byte, and they must not become 0.
-                u8::try_from(code).unwrap_or_else(|_| std::process::exit(code))
+                u8::try_from(code).unwrap_or_else(|_| {
+                    if opts.pause {
+                        start::wait_for_a_key();
+                    }
+                    std::process::exit(code)
+                })
             })
         };
         match done {

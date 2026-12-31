@@ -24,6 +24,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import zipfile
 from collections.abc import Callable
 from pathlib import Path
 
@@ -155,15 +156,19 @@ def test_file_type(c: Computer) -> None:
         double = class_value(c, rf"{kind}\shell") or ""
         opens = class_value(c, rf"{kind}\shell\{double}\command") or ""
         check("a double click runs nothing", double == "open" and "scepter.exe" not in opens, opens)
-        # What the Explorer does with this command, with a name that has a blank and an `&` in it
-        file = c.home / "temp" / "work" / "a & b.scep"
-        file.write_text('print("from the Explorer")\n', encoding="utf-8")
-        line = run.replace("%1", str(file))
-        r = subprocess.run(
-            line, env=c.env, stdin=subprocess.DEVNULL, capture_output=True, cwd=c.home
-        )
-        check("and that command works", b"from the Explorer" in r.stdout, (line, r))
-        file.unlink()
+        # What the Explorer does with this command, with names that mean something to a command line
+        for name in ("a & b", "%OS%", "50% off ^!x!"):
+            file = c.home / "temp" / "work" / f"{name}.scep"
+            file.write_text('print("from the Explorer")\n', encoding="utf-8")
+            line = run.replace("%1", str(file))
+            env = c.env | {"OS": "Windows_NT"}  # everybody has it; without it `%OS%` stays as it is
+            r = subprocess.run(
+                line, env=env, stdin=subprocess.DEVNULL, capture_output=True, cwd=c.home
+            )
+            works = b"from the Explorer" in r.stdout
+            check(f"and that command works, with {name}", works, (line, r))
+            check("and waits for a key", len(r.stdout.splitlines()) > 1, r.stdout)
+            file.unlink()
     elif sys.platform == "linux":
         data = c.home / ".local" / "share"
         check("the desktop knows .scep", (data / "mime" / "packages" / "scepter.xml").is_file())
@@ -220,6 +225,24 @@ def test_foreign_type(c: Computer, archive: Path) -> None:
         set_class(c, rf"{kind}\{name}", None)
     set_class(c, kind, None)
     set_class(c, ".scep", None)
+
+
+def test_older_program(c: Computer, archive: Path) -> None:
+    """The script comes from the main branch and the program from the last release, which can be
+    older and not know `--pause`: *Run with Scepter* must not use an option that is not there."""
+    old = c.home / "temp" / "older.zip"
+    # In place of the compiler: a program of Windows that knows `--version`, and no `--pause`.
+    other = Path(os.environ["SystemRoot"], "System32", "curl.exe").read_bytes()
+    with zipfile.ZipFile(archive) as have, zipfile.ZipFile(old, "w", zipfile.ZIP_STORED) as made:
+        for item in have.infolist():
+            ours = item.filename.endswith("bin/scepter.exe")
+            made.writestr(item, other if ours else have.read(item))
+    c.install("-NoPath", "-Archive", str(old), SCEPTER_FETCH="0")
+    run = class_value(c, r"Scepter.SourceFile\shell\run\command") or ""
+    check("an older program gets no option it does not know", "--pause" not in run, run)
+    check("and its window stays open too", "cmd.exe" in run and "& pause" in run, run)
+    c.uninstall("-KeepData")
+    old.unlink()
 
 
 def short_name(folder: Path) -> str:
@@ -406,6 +429,7 @@ def test(c: Computer, version: str, archive: Path, zig: Path, settings: bool) ->
             test_foreign_mime(c, archive)
     else:
         test_foreign_type(c, archive)
+        test_older_program(c, archive)
 
     before = user_path() if WINDOWS and settings else ""
     starts = [] if WINDOWS else [c.home / ".bashrc", c.home / ".bash_profile"]

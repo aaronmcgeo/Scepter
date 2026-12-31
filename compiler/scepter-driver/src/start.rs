@@ -4,7 +4,7 @@
 use std::fs;
 use std::io;
 use std::path::Path;
-use std::process::ExitStatus;
+use std::process::{Command, ExitStatus};
 
 use scepter_sema::suggest::suggest;
 
@@ -202,6 +202,20 @@ pub fn ended(status: ExitStatus) -> i32 {
             70
         }
         _ => code,
+    }
+}
+
+/// `--pause`: the window belongs to this process alone and closes with it. The words are those of Windows, in the user's language.
+pub fn wait_for_a_key() {
+    if cfg!(windows) {
+        let system = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string());
+        let cmd = std::path::Path::new(&system)
+            .join("System32")
+            .join("cmd.exe");
+        let _ = Command::new(cmd).args(["/d", "/c", "pause"]).status();
+    } else {
+        eprint!("Press Enter to go on.");
+        let _ = io::stdin().read_line(&mut String::new());
     }
 }
 

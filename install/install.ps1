@@ -142,8 +142,12 @@
             $chosen = Get-Default $user "$classes\$auto\shell\open\command"
             if ($chosen -match '^"([^"]+)"' -and (Test-Path -LiteralPath $Matches[1])) { $editor = @('Open', $chosen) }
         }
-        # The window stays open after the program has ended.
-        $run = "`"$env:SystemRoot\System32\cmd.exe`" /d /v:off /c `"`"$folder\bin\scepter.exe`" run `"%1`" & pause`""
+        # --pause: the window stays open after the program has ended. This script can be newer than the program: up to 0.6.1 there is
+        # no such option, and cmd.exe does it, which puts the value of a variable for `%OS%` in the name of a file.
+        $scepter = "$folder\bin\scepter.exe"
+        $run = if ((& $scepter --help | Out-String) -match '--pause') { "`"$scepter`" run --pause `"%1`"" } else {
+            "`"$env:SystemRoot\System32\cmd.exe`" /d /v:off /c `"`"$scepter`" run `"%1`" & pause`""
+        }
         $ours = @(@('', 'Scepter Source File'), @('\shell', 'open'), @('\shell\run', 'Run with Scepter'), @('\shell\run\command', $run))
         # The extension of VS Code may have set an editor and an icon before. They stay, as long as they are there.
         $icon = Get-Default $user "$classes\Scepter.SourceFile\DefaultIcon"

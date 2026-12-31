@@ -4,6 +4,10 @@ All notable changes to Scepter. Versions follow [Semantic Versioning](https://se
 
 ## [Unreleased]
 
+### Fixed
+
+- *Run with Scepter* in the Windows Explorer finds files with the name of a variable between two `%`, for example `%OS%.scep`. Install once more, over the old version, to get it. New for this: `scepter run --pause`, which waits for a key at the end.
+
 ## [0.6.1] - 2026-12-30
 
 Programs build on Windows with the clang of LLVM and Visual Studio. Nothing else is new; everything about 0.6.0 is [further down](CHANGELOG.md#060---2026-12-30).
