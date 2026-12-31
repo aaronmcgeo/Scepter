@@ -14,12 +14,11 @@ Known in v0.6.1 (2026-12-30).
 - **State:** the code is unchanged. The test allows 0.00004 for this one gradient: two roundings of f32 numbers around 1,
   times 316.
 
-## A benchmark that is slower than in v0.5.0
+## A benchmark that depends on its place in memory
 
-`fannkuch` is 9% slower: it takes 1.09 times as long as in v0.5.0 (1.07 to 1.11, 80 rounds). It is an effect of where the code stands in memory: the machine code of the function is the same, byte for byte, but the runtime around it has grown, so the function stands at another address. Moved by 16 or 48 bytes, the same bytes are as fast as in v0.5.0, by 32 bytes 11% slower. Why the processor minds is not known. Aligning the
-loops of all programs was tried for v0.5.0: it helps `fib` and makes `fannkuch` 7 to 40% slower, so nothing was changed. Any version can move a program to a better or a worse place.
-
-This is accepted for v0.6.0 only. `python tasks.py bench-compare` goes on comparing `fannkuch` with v0.5.0, also after this release, so the slower time does not become the new measure.
+`fannkuch` was 9% slower in v0.6.0 than in v0.5.0 (1.07 to 1.11 times the time) with the same machine code, only at another address. In the last race it was 3% slower (v0.5.0 against itself: 1%). Any version can move a program to a better or a worse
+place. Nine general rules for the placement of code were raced on nine programs, and none was good for all of them: loops at multiples of 64 bytes make `fib` 11% faster on a fast core and 43% slower on a slow one
+([docs/perf/phase6_5.md](docs/perf/phase6_5.md)). `python tasks.py bench-compare` goes on comparing `fannkuch` with v0.5.0, so a slower time does not become the new measure.
 
 ## Language models
 
@@ -27,7 +26,6 @@ This is accepted for v0.6.0 only. `python tasks.py bench-compare` goes on compar
 - Threads get cores of their own only on Windows, on processors with fast and slow cores, and only in language models. On Linux and macOS the system decides where they run; whether tying them would help there has not been measured.
 - When two programs with language models run at the same time on Windows with fast and slow cores, only one of them has its threads tied to cores. The other one writes with the same number of threads, which is too few for it: about 10 to 20% slower than
   with 4 (computed from other measurements, not measured itself). `--threads 4` or `SCEPTER_PIN=off` helps.
-- Reading with Llama 3.2 1B was 9% slower than in v0.5.0 in one of two races, and equal in the other one. The reason is not known (`bench/RESULTS-phase6.md`).
 - They run on the CPU only: the back end for GPUs has no kernels for packed weights.
 - Guesses from the text itself, which are on in the chat, can make a single answer slower: at worst 0.77 times the speed in 288 questions. `--no-lookup` turns them off.
 - With a temperature, the same seed can give another text on another computer, because the number of guesses depends on the processor. At temperature 0 the text is the same.
@@ -35,7 +33,7 @@ This is accepted for v0.6.0 only. `python tasks.py bench-compare` goes on compar
 
 ## Windows Explorer
 
-- *Run with Scepter* does not find a file with the name of a variable between two `%`, for example `%OS%.scep`. In a terminal it works.
+- *Run with Scepter* does not find a file with the name of a variable between two `%`, for example `%OS%.scep`. In a terminal it works. Corrected in the next version.
 
 ## Libraries of Python
 
@@ -71,10 +69,3 @@ A chain of structs (`next: Option[Node]`) of any length is freed without trouble
   not proven: on other processors the other way may be faster, by a few percent.
 - `torch.compile` is measured only in Linux CI, in two runs (`bench/RESULTS-phase4_5.md`): the laptop lacks the compiler it
   needs.
-
-## Two editor tests that failed once each
-
-- "runs, checks and builds the file" (VS Code gave no exit code) and "fixes a misspelled name" (VS Code cancelled the
-  request). Both failed inside the full `check`, right after the GPU and PyTorch tests.
-- **State:** the causes are not known and nothing is fixed. On its own the suite then passed 20 times out of 20, and it has not
-  failed in CI for these reasons.

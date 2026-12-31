@@ -3,6 +3,67 @@
 One set of rows per release. New sets go on top; old rows are never changed. A ratio above 1 means Scepter is
 slower. Times are medians, with the fastest and slowest tenth in brackets.
 
+## v0.6.1 (measured 2026-12-31, after the release)
+
+i3-1215U (2 fast and 4 slow cores, 8 GB), Windows 11, on mains power. `python tasks.py bench-compare`: v0.6.1 built from its tag, the working tree of the day after, v0.6.1 once more and PyTorch 2.16.0+cpu (or hand-written C) in random order.
+Medians, with the fastest and slowest tenth. This is the base that v0.7.0 is measured against.
+
+**`bench-compare` failed for one of 30 rows**, `matmul_256` with 6 threads (1.07). It is noise: except for `fannkuch`, which is raced against v0.5.0, both programs of every row were the same, byte for byte without the time of the build. So "Against v0.6.1" shows here what this race cannot
+tell apart: 0.95 to 1.07. The row was not raced again. Since then the tool says "same program" in such a row ([docs/perf/phase6_5.md](../docs/perf/phase6_5.md)).
+
+Against PyTorch: 4 rounds of 15 timings or more, shuffled. Its attention is `F.scaled_dot_product_attention(..., is_causal=True)`. `torch.compile` does not work on this machine.
+
+4 threads:
+
+|  | Scepter, ms | PyTorch, ms | Ratio | Against v0.6.1 | v0.6.1 against itself | Timings | torch.compile, ms | Ratio |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| matmul_256 | 0.13 (0.12 to 0.18) | 0.20 (0.20 to 0.21) | 0.64 | 0.99 | 1.07 | 180 | - | - |
+| matmul_512 | 0.96 (0.86 to 1.01) | 1.56 (1.54 to 1.58) | 0.62 | 0.99 | 0.98 | 180 | - | - |
+| matmul_1024 | 7.41 (7.30 to 7.64) | 12.89 (12.73 to 13.18) | 0.57 | 1.00 | 1.00 | 180 | - | - |
+| mlp_train | 3.31 (3.11 to 3.54) | 5.47 (5.21 to 6.21) | 0.61 | 0.98 | 1.00 | 120 | - | - |
+| mlp_infer | 0.72 (0.66 to 0.76) | 1.21 (1.14 to 1.23) | 0.59 | 0.96 | 0.97 | 120 | - | - |
+| gpt_train | 126.15 (124.74 to 132.44) | 222.69 (216.90 to 230.33) | 0.57 | 1.00 | 1.00 | 60 | - | - |
+| gpt_infer | 36.74 (35.52 to 38.01) | 70.92 (69.78 to 72.34) | 0.52 | 1.00 | 1.00 | 60 | - | - |
+
+6 threads:
+
+|  | Scepter, ms | PyTorch, ms | Ratio | Against v0.6.1 | v0.6.1 against itself | Timings | torch.compile, ms | Ratio |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| matmul_256 | 0.11 (0.11 to 0.14) | 0.15 (0.14 to 0.16) | 0.78 | 1.07 **slower** | 1.01 | 60 | - | - |
+| matmul_512 | 0.73 (0.73 to 0.74) | 1.06 (1.06 to 1.10) | 0.69 | 1.00 | 1.03 | 60 | - | - |
+| matmul_1024 | 6.18 (6.08 to 6.44) | 8.80 (8.64 to 8.96) | 0.70 | 1.00 | 0.99 | 60 | - | - |
+| mlp_train | 3.07 (2.97 to 3.26) | 5.28 (4.63 to 5.49) | 0.58 | 0.99 | 1.01 | 60 | - | - |
+| mlp_infer | 0.64 (0.62 to 0.65) | 0.95 (0.94 to 1.01) | 0.67 | 0.98 | 1.01 | 60 | - | - |
+| gpt_train | 107.85 (106.48 to 110.81) | 175.26 (171.34 to 181.07) | 0.62 | 1.00 | 1.00 | 60 | - | - |
+| gpt_infer | 29.87 (29.46 to 30.68) | 54.52 (53.49 to 55.76) | 0.55 | 1.00 | 1.00 | 60 | - | - |
+
+8 threads:
+
+|  | Scepter, ms | PyTorch, ms | Ratio | Against v0.6.1 | v0.6.1 against itself | Timings | torch.compile, ms | Ratio |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| matmul_256 | 0.11 (0.11 to 0.13) | 0.13 (0.12 to 0.14) | 0.88 | 1.01 | 1.01 | 60 | - | - |
+| matmul_512 | 0.73 (0.73 to 0.79) | 0.84 (0.83 to 0.89) | 0.87 | 1.00 | 1.00 | 60 | - | - |
+| matmul_1024 | 5.64 (5.58 to 6.12) | 6.75 (6.71 to 6.82) | 0.83 | 1.00 | 1.00 | 60 | - | - |
+| mlp_train | 2.94 (2.88 to 3.11) | 4.92 (4.42 to 5.88) | 0.60 | 0.95 | 0.99 | 60 | - | - |
+| mlp_infer | 0.59 (0.58 to 0.60) | 0.78 (0.74 to 0.84) | 0.75 | 0.95 | 1.01 | 60 | - | - |
+| gpt_train | 101.71 (101.06 to 103.71) | 175.84 (146.88 to 188.78) | 0.58 | 1.00 | 1.00 | 60 | - | - |
+| gpt_infer | 27.31 (27.11 to 27.88) | 45.69 (44.31 to 46.40) | 0.60 | 0.99 | 1.00 | 60 | - | - |
+
+Against C (at least 20 timings each, whole programs, in random order):
+
+|  | Scepter, ms | C, ms | Ratio | Against v0.6.1 | v0.6.1 against itself | Timings |
+| --- | --- | --- | --- | --- | --- | --- |
+| nbody | 53.36 (52.29 to 56.54) | 43.24 (42.91 to 46.24) | 1.23 | 0.99 | 0.99 | 20 |
+| spectral_norm | 48.43 (46.02 to 49.91) | 43.55 (42.61 to 46.33) | 1.11 | 1.01 | 1.00 | 20 |
+| binary_trees | 199.13 (192.39 to 213.15) | 469.80 (462.93 to 476.59) | 0.42 | 1.01 | 1.00 | 20 |
+| fannkuch (against v0.5.0) | 201.44 (199.13 to 209.89) | 170.32 (167.84 to 175.32) | 1.18 | 1.03 | 1.01 | 20 |
+| mandelbrot | 85.66 (85.03 to 87.90) | 80.66 (79.99 to 85.94) | 1.06 | 0.98 | 1.00 | 20 |
+| word_freq | 44.08 (42.24 to 46.52) | 25.34 (24.91 to 27.07) | 1.74 | 1.02 | 1.01 | 20 |
+| fib | 29.14 (28.34 to 30.10) | 25.41 (24.84 to 26.85) | 1.15 | 1.00 | 1.00 | 20 |
+| matmul | 95.37 (93.68 to 135.52) | 91.77 (89.30 to 102.69) | 1.04 | 1.00 | 1.01 | 20 |
+| matmul2d | 125.00 (118.81 to 144.77) | 92.64 (90.90 to 110.69) | 1.35 | 0.99 | 0.97 | 20 |
+| **geometric mean** | | | **1.08** | | | |
+
 ## v0.6.0 (measured 2026-12-29, before the release)
 
 i3-1215U (2 fast and 4 slow cores, 8 GB), Windows 11, on mains power. `python tasks.py bench-compare`: v0.5.0 built from its tag, the working tree, v0.5.0 once more and PyTorch
