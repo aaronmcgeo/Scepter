@@ -24,8 +24,7 @@ place. Nine general rules for the placement of code were raced on nine programs,
 
 - With small models in 8-bit and Q4_0 files, llama.cpp writes 2 to 5% faster (`bench/RESULTS-phase6.md`).
 - Threads get cores of their own only on Windows, on processors with fast and slow cores, and only in language models. On Linux and macOS the system decides where they run; whether tying them would help there has not been measured.
-- When two programs with language models run at the same time on Windows with fast and slow cores, only one of them has its threads tied to cores. The other one writes with the same number of threads, which is too few for it: about 10 to 20% slower than
-  with 4 (computed from other measurements, not measured itself). `--threads 4` or `SCEPTER_PIN=off` helps.
+- Two programs with language models at the same time share the computer evenly. On Windows with fast and slow cores, small models could write 12% faster then with four threads each and without cores of their own (Qwen2.5-0.5B; Llama 3.2 1B: no difference). For that the programs would have to know of each other ([docs/perf/phase6_5.md](docs/perf/phase6_5.md)).
 - They run on the CPU only: the back end for GPUs has no kernels for packed weights.
 - Guesses from the text itself, which are on in the chat, can make a single answer slower: at worst 0.77 times the speed in 288 questions. `--no-lookup` turns them off.
 - With a temperature, the same seed can give another text on another computer, because the number of guesses depends on the processor. At temperature 0 the text is the same.

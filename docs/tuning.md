@@ -129,7 +129,7 @@ its own: when it writes, if there are enough fast ones; when it reads, if there 
 So `scepter tune` begins with as many threads for writing as there are fast cores, and with all of them for reading; another number has to be 10% faster to win: its short measurement does not see how the system moves the threads around in a longer text.
 For reading it found now 6 and now 8 threads before that, and with 6 whole texts were read 7 to 14% slower. And whatever wins has to win a second time, alone against the value from the beginning.
 
-Only one program at a time ties its threads, while its model works: four programs on the same two fast cores were 35% slower. `SCEPTER_PIN=off` leaves everything to the system. So do models in a module for Python, whose
+Only one program at a time ties its threads, while its model works: four programs on the same two fast cores were 35% slower. Two programs take turns with that, step by step, so both are equally fast ([perf/phase6_5.md](perf/phase6_5.md)). `SCEPTER_PIN=off` leaves everything to the system. So do models in a module for Python, whose
 main thread belongs to Python. On Linux nothing could be measured, and macOS does not let a program choose.
 
 ## Tests
