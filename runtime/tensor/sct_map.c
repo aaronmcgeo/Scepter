@@ -57,7 +57,10 @@ static const char *map_file(sct_str path, void **data, size_t *size) {
     else if (st.st_size == 0) wrong = "the file is empty";
     else {
         *data = mmap(NULL, (size_t)st.st_size, PROT_READ, MAP_PRIVATE, f, 0);
-        if (*data == MAP_FAILED) wrong = "cannot map the file";
+        if (*data == MAP_FAILED) {
+            *data = NULL; /* whoever asked must not free it */
+            wrong = "cannot map the file";
+        }
     }
     close(f);
     if (wrong != NULL) return wrong;
