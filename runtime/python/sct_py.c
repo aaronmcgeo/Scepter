@@ -524,6 +524,10 @@ static bool start_new_way(void *library, const char *executable) {
     return start(config) == 0;
 }
 
+#ifdef SCT_RECOVER
+static void each_kept(sct_visit fn);
+#endif
+
 #ifdef SCT_TEST
 static void after_error(void);
 #endif
@@ -605,6 +609,7 @@ static void load(const sct_loc *loc) {
     sct_before_close = no_more_tries;
 #ifdef SCT_TEST
     sct_after_error = after_error;
+    sct_each_kept = each_kept;
 #endif
     sct_before_end = finish; /* before the program looks for objects that were never freed */
     atexit(finish);
@@ -710,28 +715,28 @@ void sct_py_end(void) {
     if (--held == 0) py.PyGILState_Release(held_state);
 }
 
-void sct_py_own(void) {}
+void sct_py_own(sct_py_lock lock) { (void)lock; }
 void sct_py_disown(void) {}
 #endif
 
 /* ---- exceptions ---- */
 
-static sct_str made_str(const char *text, ptrdiff_t n) {
-    sct_py_own();
+static sct_str made_str(const char *text, ptrdiff_t n, sct_py_lock lock) {
+    sct_py_own(lock);
     const sct_str r = sct_str_repair(text, (int64_t)n);
     sct_py_disown();
     return r;
 }
 
-static sct_str text_of(PyObject *o) {
+static sct_str text_of(PyObject *o, sct_py_lock lock) {
     ptrdiff_t n = 0;
     const char *s = o != NULL ? py.PyUnicode_AsUTF8AndSize(o, &n) : NULL;
-    if (s != NULL) return made_str(s, n);
+    if (s != NULL) return made_str(s, n, lock);
     py.PyErr_Clear();
     PyObject *bytes = o != NULL ? py.PyUnicode_AsEncodedString(o, "utf-8", "backslashreplace") : NULL;
     char *at = NULL;
     sct_str r = SCT_STR("?", 1);
-    if (bytes != NULL && py.PyBytes_AsStringAndSize(bytes, &at, &n) == 0) r = made_str(at, n);
+    if (bytes != NULL && py.PyBytes_AsStringAndSize(bytes, &at, &n) == 0) r = made_str(at, n, lock);
     else py.PyErr_Clear();
     if (bytes != NULL) py.Py_DecRef(bytes);
     return r;
@@ -867,9 +872,9 @@ static SCT_COLD void fail(sct_py_lock lock, const sct_loc *loc) {
     if (CATCHING > 0 && keep(&WAITS, loc)) return;
     PyObject *said = fetch();
     end_if_wanted(said, lock, loc);
-    const sct_str kind = text_of(py.PyTuple_GetItem(said, 0)), message = text_of(py.PyTuple_GetItem(said, 1));
+    const sct_str kind = text_of(py.PyTuple_GetItem(said, 0), lock), message = text_of(py.PyTuple_GetItem(said, 1), lock);
     sct_flush();
-    sct_i_eprint(text_of(py.PyTuple_GetItem(said, 2)));
+    sct_i_eprint(text_of(py.PyTuple_GetItem(said, 2), lock));
     char title[160], label[400];
     snprintf(title, sizeof title, "an exception of Python: %.*s", (int)(kind.len < 120 ? kind.len : 120), kind.ptr);
     int64_t n = 0;
@@ -884,9 +889,9 @@ static SCT_COLD void fail(sct_py_lock lock, const sct_loc *loc) {
 /* ---- values ---- */
 
 static void end_object(sct_obj *o) { sct_py_drop_reference(((sct_py)(void *)o)->ref); }
-static const sct_type py_type = {"py", end_object, NULL};
+static const sct_type py_type = {"py", end_object, NULL SCT_EACH(NULL)};
 /* What `try_call` gives after an exception: the tuple of `fetch`. */
-static const sct_type error_type = {"py", end_object, NULL};
+static const sct_type error_type = {"py", end_object, NULL SCT_EACH(NULL)};
 
 sct_py sct_py_wrap(void *new_reference) {
     sct_py o = (sct_py)sct_new(sizeof *o, &py_type, "Python");
@@ -1097,7 +1102,7 @@ sct_py sct_py_caught(const sct_loc *loc) {
 
 static sct_str part_of(sct_py error, int i, const sct_loc *loc) {
     const sct_py_lock lock = sct_py_hold(loc);
-    const sct_str s = text_of(py.PyTuple_GetItem(ref(error), i));
+    const sct_str s = text_of(py.PyTuple_GetItem(ref(error), i), lock);
     sct_py_let_go(lock);
     return s;
 }
@@ -1300,7 +1305,7 @@ sct_str sct_py_to_str(sct_py o, const sct_loc *loc) {
     const char *s = t != NULL ? py.PyUnicode_AsUTF8AndSize(t, &n) : NULL;
     sct_str r = SCT_STR("", 0);
     if (s == NULL) fail(lock, loc); /* also: half of a pair of UTF-16 */
-    else r = made_str(s, n);
+    else r = made_str(s, n, lock);
     if (t != NULL) py.Py_DecRef(t);
     sct_py_let_go(lock);
     return r;
@@ -1318,7 +1323,7 @@ void sct_py_format(sct_buf *b, sct_py o, int top) {
     const sct_py_lock lock = sct_py_hold(loc);
     PyObject *t = top ? py.PyObject_Str(ref(o)) : py.PyObject_Repr(ref(o));
     if (t == NULL) fail(lock, loc);
-    const sct_str s = text_of(t);
+    const sct_str s = text_of(t, lock);
     if (t != NULL) py.Py_DecRef(t);
     sct_py_let_go(lock);
     free(b->data);
@@ -1540,6 +1545,14 @@ static void end_keeper(PyObject *capsule) {
     if (at_home()) end_waiting();
 #endif
 }
+
+#ifdef SCT_RECOVER
+/* What Python has: the structs and tensors in its objects, also those that wait for their end. */
+static void each_kept(sct_visit fn) {
+    for (keeper *k = keepers; k != NULL; k = k->next) fn((sct_obj *)k->what);
+    for (keeper *k = waiting; k != NULL; k = k->next) fn((sct_obj *)k->what);
+}
+#endif
 
 void *sct_py_keeper(void *what, void (*end)(void *what)) {
     keeper *k = (keeper *)sct_xrealloc(NULL, sizeof *k);

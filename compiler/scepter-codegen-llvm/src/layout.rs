@@ -96,7 +96,7 @@ fn struct_size(fields: &[(u64, u64)]) -> (u64, u64) {
     (align_up(off, align), align)
 }
 
-/// The size of `sct_obj`, the header of every heap object: {u32 rc, u16 flags, u16 cls, type},
+/// The size of `sct_obj`, the header of every heap object: {u32 rc, u8 flags, u8 cls, u16 call, type},
 /// plus three debug-build pointers (the live list and the allocation site).
 pub fn header(release: bool) -> u64 {
     if release { 16 } else { 40 }

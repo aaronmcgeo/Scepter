@@ -354,6 +354,10 @@ static bool run(sct_par_body body, void *const *env) {
     }
     memset(&end, 0, sizeof end);
     sct_jump out;
+    sct_call call;
+    sct_call_begin(&call);
+    sct_call_enter(&call);
+    volatile bool jumped = false;
     way_out = &out;
     __atomic_add_fetch(&case_number, 1, __ATOMIC_RELEASE);
     __atomic_store_n(&case_runs, 1, __ATOMIC_RELEASE);
@@ -361,13 +365,15 @@ static bool run(sct_par_body body, void *const *env) {
         can_jump = true;
         body(env, 0, 1);
     } else {
-        sct_leaks_expected = true; /* what it had is lost */
+        jumped = true;
         sct_recovered();
         if (sct_after_error != NULL) sct_after_error();
     }
     __atomic_store_n(&case_runs, 0, __ATOMIC_RELEASE);
     can_jump = false;
     sct_depth = depth;
+    sct_call_enter(NULL);
+    sct_call_end(&call, jumped);
     if (at < now.n) now.n = at;
     return end.failed;
 }

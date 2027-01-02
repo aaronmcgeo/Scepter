@@ -36,6 +36,11 @@ pub struct Options {
     pub profile: Option<Counting>,
     /// A module for Python: its name, and what is written about it.
     pub module: Option<(String, String)>,
+    /// The functions (by number) before whose calls the program looks whether there is room on the stack: those that can call
+    /// themselves, in release builds that must survive an error (modules for Python, tests). Empty: none.
+    pub deep: Vec<bool>,
+    /// See the C back end.
+    pub recovers: bool,
 }
 
 pub struct Output {
@@ -51,6 +56,8 @@ pub fn generate(program: &Program, source: &SourceMap, opts: &Options) -> Output
         version: opts.version.clone(),
         profile: None, // the counters are in the IR
         module: opts.module.clone(),
+        deep: Vec::new(), // the calls are in the IR
+        recovers: opts.recovers,
     };
     let mut e = Emitter {
         p: program,
@@ -1520,6 +1527,23 @@ impl<'a> Emitter<'a> {
             self.check(&deep, &format!("call void @sct_stack_overflow(ptr {l})"));
             self.line(format!("br label %{done}"));
             self.start(&done);
+        } else if self.o.deep.get(func as usize) == Some(&true) {
+            // SCT_CALL_DEEP
+            let (at, here, low, deep) = (self.t(), self.t(), self.t(), self.t());
+            self.declare("@sct_stack_low = external global i64");
+            self.declare("declare ptr @llvm.frameaddress.p0(i32)");
+            self.declare("declare void @sct_stack_check(i64, ptr)");
+            self.line(format!("{at} = call ptr @llvm.frameaddress.p0(i32 0)"));
+            self.line(format!("{here} = ptrtoint ptr {at} to i64"));
+            self.line(format!("{low} = load i64, ptr @sct_stack_low, align 8"));
+            self.line(format!("{deep} = icmp ult i64 {here}, {low}"));
+            let l = self.loc(loc);
+            let (look, room) = (self.new_label(), self.new_label());
+            self.line(format!("br i1 {deep}, label %{look}, label %{room}"));
+            self.start(&look);
+            self.line(format!("call void @sct_stack_check(i64 {here}, ptr {l})"));
+            self.line(format!("br label %{room}"));
+            self.start(&room);
         }
         let mut vals = Vec::new();
         let ret_mem = !callee.ret.is_none() && by_memory(kind(&callee.ret));

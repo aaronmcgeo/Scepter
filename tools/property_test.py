@@ -41,6 +41,7 @@ SMALLEST = {
     "blanks": (['s = "\\n"'], "it is False"),
     "long_lists": (["xs = [" + ", ".join(["False"] * 70) + "]"], "it is False"),
     "first_error": (["n = 0"], "error[E0501]"),
+    "runaway": (["n = 0"], "error[E0504]"),
     "second_one": (
         [
             "xs = []",

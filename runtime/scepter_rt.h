@@ -62,6 +62,10 @@ extern int sct_par_active; /* a `par for` is running (see below) */
 
 struct sct_obj;
 
+#if defined(SCT_MODULE) || defined(SCT_TEST)
+#define SCT_RECOVER /* the program goes on after an error */
+#endif
+
 /* What the runtime needs to know about a kind of heap object: its name (for the leak report) and
  * how to drop the references it holds when it dies (NULL: it holds none). */
 typedef void (*sct_visit)(struct sct_obj *child);
@@ -70,13 +74,28 @@ typedef struct sct_type {
     void (*drop_children)(struct sct_obj *o);
     /* Cycle-capable kinds only (P3-M4): call `fn` on every cycle-capable child. NULL otherwise. */
     void (*each_child)(struct sct_obj *o, sct_visit fn);
+#ifdef SCT_RECOVER
+    /* Call `fn` on every object that this one has a reference to (sct_call_end). NULL: none; `fn` can get a NULL. */
+    void (*each)(struct sct_obj *o, sct_visit fn);
+#define SCT_EACH(f) , f
+#else
+#define SCT_EACH(f)
+#endif
 } sct_type;
+
+/* What an object needs so that it can be freed if there is no memory for the rest of it */
+#ifdef SCT_RECOVER
+#define SCT_AFTER_ERROR(...) __VA_ARGS__
+#else
+#define SCT_AFTER_ERROR(...)
+#endif
 
 /* The header at the start of every heap object (structs, lists, string buffers, enum boxes). */
 typedef struct sct_obj {
     uint32_t rc;      /* the number of references; the object is freed when it drops to 0 */
-    uint16_t flags;   /* SCT_FLAG_*: stack object; later the cycle collector and thread sharing */
-    uint16_t cls;     /* size class of the allocator (0: allocated with malloc directly) */
+    uint8_t flags;    /* SCT_FLAG_* */
+    uint8_t cls;      /* size class of the allocator (0: allocated with malloc directly) */
+    uint16_t call;    /* which call has made it (sct_call), in programs that go on after an error */
     const sct_type *type;
 #ifndef SCT_RELEASE
     /* debug builds: every live object is on a list, so a leak can be reported at exit */
@@ -108,6 +127,7 @@ static inline void sct_init_stack(sct_obj *o, const sct_type *type) {
     o->rc = 1;
     o->flags = SCT_FLAG_STACK;
     o->cls = 0;
+    o->call = 0;
     o->type = type;
     if (!sct_par_active) sct_stat_stack++; /* a statistic: `par for` bodies are not counted */
 }
@@ -389,6 +409,17 @@ extern int64_t sct_depth;
 #define SCT_CALL_EXIT() ((void)(sct_par_active || --sct_depth))
 #endif
 
+/* Release builds that have to survive an error (modules for Python, tests): before a call of a function that can call itself. It
+ * looks at the address, because to count would cost more. `sct_stack_low` is UINTPTR_MAX until the first such call. */
+extern uintptr_t sct_stack_low;
+SCT_COLD void sct_stack_check(uintptr_t here, const sct_loc *loc);
+uintptr_t sct_stack_end(void); /* the lowest address of the stack of this thread; 0: not known */
+#define SCT_CALL_DEEP(loc)                                                 \
+    do {                                                                   \
+        const uintptr_t sct_here = (uintptr_t)__builtin_frame_address(0);  \
+        if (SCT_UNLIKELY(sct_here < sct_stack_low)) sct_stack_check(sct_here, loc); \
+    } while (0)
+
 /* Control reached a place the compiler proved impossible: a bug, so say so in debug builds. */
 #ifdef SCT_RELEASE
 #define sct_unreachable() SCT_UNREACHABLE()
@@ -472,6 +503,7 @@ sct_str sct_buf_take(sct_buf *b);
     };                                                                                    \
     static inline SCT_UNUSED NAME *NAME##_new(int64_t n, const char *site) {              \
         NAME *l = (NAME *)sct_new(sizeof(NAME), &TYPE, site);                             \
+        SCT_AFTER_ERROR(l->data = NULL; l->len = l->cap = 0;)                             \
         l->data = n > 0 ? (T *)sct_xrealloc(NULL, (size_t)n * sizeof(T)) : NULL;          \
         l->len = n;                                                                       \
         l->cap = n;                                                                       \
@@ -653,19 +685,21 @@ static inline uint64_t sct_hash_str(sct_str s) { /* eight bytes at a time, then 
     }                                                                                     \
     /* Drop dead entries and build an index for `cap` entries (at most half full). */     \
     static SCT_UNUSED void NAME##_rebuild(NAME *m, int64_t cap) {                         \
+        if (cap > INT32_MAX) sct_out_of_memory(); /* more than the index can count */     \
+        /* First the memory: if there is none, a program that goes on has the dict as it was. */\
+        const int64_t room = cap > m->cap ? cap : m->cap;                                 \
+        if (room > m->cap)                                                                \
+            m->e = (NAME##_entry *)sct_xrealloc(m->e, (size_t)room * sizeof(NAME##_entry));\
+        int64_t size = 8;                                                                 \
+        while (size < 2 * room) size *= 2;                                                \
+        int32_t *const idx = (int32_t *)sct_xrealloc(NULL, (size_t)size * sizeof(int32_t));\
+        free(m->idx);                                                                     \
+        m->idx = idx;                                                                     \
+        m->cap = room;                                                                    \
         int64_t w = 0;                                                                    \
         for (int64_t r = 0; r < m->n; r++)                                                \
             if (m->e[r].live) m->e[w++] = m->e[r];                                        \
         m->n = w;                                                                         \
-        if (cap > INT32_MAX) sct_out_of_memory(); /* more than the index can count */     \
-        if (cap > m->cap) {                                                               \
-            m->e = (NAME##_entry *)sct_xrealloc(m->e, (size_t)cap * sizeof(NAME##_entry)); \
-            m->cap = cap;                                                                 \
-        }                                                                                 \
-        int64_t size = 8;                                                                 \
-        while (size < 2 * m->cap) size *= 2;                                              \
-        free(m->idx);                                                                     \
-        m->idx = (int32_t *)sct_xrealloc(NULL, (size_t)size * sizeof(int32_t));           \
         for (int64_t i = 0; i < size; i++) m->idx[i] = -1;                                \
         m->mask = size - 1;                                                               \
         for (int64_t j = 0; j < m->n; j++) {                                              \
@@ -1161,9 +1195,6 @@ bool sct_i_stdin_eof(void);
 void sct_flush(void);
 /* The same if something waits; for calls of Python, which writes there too. */
 void sct_flush_waiting(void);
-#if defined(SCT_MODULE) || defined(SCT_TEST)
-#define SCT_RECOVER /* the program goes on after an error */
-#endif
 #ifdef SCT_RECOVER
 /* A module for Python lives in the process of somebody else: no error may end it. What would print a message and exit goes
  * through these first (runtime/python/sct_py_module.h), and they only come back if nobody waits for the error. */
@@ -1172,7 +1203,24 @@ extern void (*sct_on_exit)(int code);
 extern void (*sct_on_output)(const char *text, size_t n, bool error);
 void sct_module_init(void);
 extern void (*sct_after_error)(void); /* in a test: set by the bridge to Python */
-extern bool sct_leaks_expected; /* what a function had in the moment of an error is lost */
+/* What is made while a function runs that can end in the middle: a list of objects for each call from Python, and for each case of a
+ * test. After an error nobody is there who drops what the functions had, so what is in use is looked for from the other side: it is
+ * reached from older objects, or Python has it. (The variables at the top level are older: functions cannot change what they are, only
+ * what is in them.) The rest of the list is freed.
+ * The links are in front of the objects, so the generated code does not know about them. Memory that is free again stays in the list:
+ * mostly the same call uses it once more, and then there is nothing to do. */
+typedef struct sct_made {
+    struct sct_made *before, *next;
+} sct_made;
+typedef struct sct_call {
+    sct_made *made;  /* its list: for a call that is alone the one that the calls before it have left empty */
+    uint64_t live;   /* how many objects there were when it began */
+    uint16_t number; /* 1 to 65535, then again from 1. Two with the same number do no harm: an object can stay in the older list */
+} sct_call;
+void sct_call_begin(sct_call *c);             /* `sct_call_enter` comes next */
+void sct_call_enter(sct_call *c);             /* what is made from now on belongs to it; NULL: to nobody */
+void sct_call_end(sct_call *c, bool failed);  /* it is over, and none of its functions is on the stack any more */
+extern void (*sct_each_kept)(sct_visit fn);      /* what Python has: set by the bridge */
 #ifdef SCT_TEST
 /* `scepter test` (runtime/testing/sct_test.c) */
 void sct_test_early(int code);

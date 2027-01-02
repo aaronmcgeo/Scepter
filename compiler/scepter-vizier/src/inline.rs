@@ -279,7 +279,7 @@ pub(crate) fn inline_call(f: &mut Func, b: usize, i: usize, callee: &Func) {
 }
 
 /// The functions that can call themselves, directly or through others.
-pub(crate) fn recursive(program: &Program) -> Vec<bool> {
+pub fn recursive(program: &Program) -> Vec<bool> {
     let calls: Vec<Vec<FuncId>> = program.funcs.iter().map(callees).collect();
     let reaches = |from: usize| {
         let mut seen = vec![false; calls.len()];

@@ -35,6 +35,11 @@ pub struct Options {
     pub profile: Option<scepter_ir::profile::Counting>,
     /// A module for Python: its name, and what is written about it.
     pub module: Option<(String, String)>,
+    /// The functions (by number) before whose calls the program looks whether there is room on the stack: those that can call
+    /// themselves, in release builds that must survive an error (modules for Python, tests). Empty: none.
+    pub deep: Vec<bool>,
+    /// The program goes on after an error (modules for Python, tests), and looks then for what is still in use.
+    pub recovers: bool,
 }
 
 /// Generate the C program.
@@ -278,6 +283,14 @@ impl<'a> Gen<'a> {
                 let _ = writeln!(out, "static void sct_ec_{m}(sct_obj *o, sct_visit fn);");
             }
         }
+        let all_visitors = if self.opts.recovers {
+            self.all_visitors()
+        } else {
+            Vec::new()
+        };
+        for (m, _) in &all_visitors {
+            let _ = writeln!(out, "static void sct_ea_{m}(sct_obj *o, sct_visit fn);");
+        }
         out.push('\n');
         for t in all {
             if let Type::List(elem) = t {
@@ -371,9 +384,14 @@ impl<'a> Gen<'a> {
             };
             let _ = writeln!(
                 out,
-                "{}const sct_type sct_t_{m} = {{{}, {dc}, {ec}}};\n",
+                "{}const sct_type sct_t_{m} = {{{}, {dc}, {ec}{}}};\n",
                 self.vis(),
-                c_string(self.type_name(m).as_bytes())
+                c_string(self.type_name(m).as_bytes()),
+                match all_visitors.iter().any(|(n, _)| n == m) {
+                    true => format!(" SCT_EACH(sct_ea_{m})"),
+                    false if self.opts.recovers => " SCT_EACH(NULL)".to_string(),
+                    false => String::new(),
+                }
             );
         }
         for t in all {
@@ -382,6 +400,9 @@ impl<'a> Gen<'a> {
             }
         }
         self.emit_cycle_visitors(out);
+        if self.opts.recovers {
+            self.emit_all_visitors(out, &all_visitors);
+        }
     }
 
     /// The name shown in a leak report for a heap object kind.
@@ -742,6 +763,127 @@ impl<'a> Gen<'a> {
             }
             out.push_str("}\n\n");
         }
+    }
+
+    // ---- what is in use after an error (sct_call_end) ----
+
+    /// A C statement calling `fn` on every object that `e` (of type `ty`) has a reference to.
+    fn visit_all_code(&self, ty: &Type, e: &str) -> Option<String> {
+        match ty {
+            Type::Prim(Prim::Str) => Some(format!("fn(({e}).owner);")),
+            Type::Prim(Prim::Py)
+            | Type::List(_)
+            | Type::Struct(_)
+            | Type::Dict(..)
+            | Type::Set(_)
+            | Type::Tensor { .. } => Some(format!("fn((sct_obj *)({e}));")),
+            _ if Types::is_enum_like(ty) && self.heap(ty) => {
+                Some(format!("sct_all_{}({e}, fn);", Types::mangle(ty)))
+            }
+            _ => None,
+        }
+    }
+
+    /// The bodies of `sct_ea_<m>`, for every kind of object that has references.
+    fn all_visitors(&self) -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        for (m, tys) in self.object_contents() {
+            let mut body = String::new();
+            if let Some(b) = m.strip_prefix("box_") {
+                if let Some(v) = self.visit_all_code(&tys[0], &format!("((sct_box_{b} *)o)->v")) {
+                    let _ = writeln!(body, "    {v}");
+                }
+            } else if let Some(t) = self.types.all.iter().find(|t| Types::mangle(t) == m) {
+                let tag = Types::struct_tag(t);
+                match t {
+                    Type::Dict(..) | Type::Set(_) => {
+                        let (k, v) = Self::map_kv(t).unwrap_or((Type::Error, Type::Error));
+                        let items: Vec<String> = [(&k, "key"), (&v, "val")]
+                            .into_iter()
+                            .filter_map(|(ty, f)| self.visit_all_code(ty, &format!("m->e[j].{f}")))
+                            .collect();
+                        if !items.is_empty() {
+                            let _ = writeln!(
+                                body,
+                                "    {tag} *m = ({tag} *)o;\n    for (int64_t j = 0; j < m->n; j++) {{ if (m->e[j].live) {{ {} }} }}",
+                                items.join(" ")
+                            );
+                        }
+                    }
+                    Type::List(elem) => {
+                        if let Some(v) = self.visit_all_code(elem, "l->data[i]") {
+                            let _ = writeln!(
+                                body,
+                                "    {tag} *l = ({tag} *)o;\n    for (int64_t i = 0; i < l->len; i++) {{ {v} }}"
+                            );
+                        }
+                    }
+                    Type::Struct(name) => {
+                        let def = self.p.structs.iter().find(|s| &s.name == name);
+                        for (fname, fty) in def.map_or(&[][..], |d| &d.fields[..]) {
+                            let field = format!("(({tag} *)o)->f_{fname}");
+                            if let Some(v) = self.visit_all_code(fty, &field) {
+                                let _ = writeln!(body, "    {v}");
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if !body.is_empty() {
+                out.push((m, body));
+            }
+        }
+        out
+    }
+
+    fn emit_all_visitors(&self, out: &mut String, visitors: &[(String, String)]) {
+        let enums: Vec<&Type> = self
+            .types
+            .all
+            .iter()
+            .filter(|t| Types::is_enum_like(t) && self.heap(t))
+            .collect();
+        for t in &enums {
+            let (m, ct) = (Types::mangle(t), self.ct(t));
+            let _ = writeln!(
+                out,
+                "static SCT_UNUSED void sct_all_{m}({ct} v, sct_visit fn);"
+            );
+        }
+        for t in &enums {
+            let (m, ct) = (Types::mangle(t), self.ct(t));
+            let _ = writeln!(
+                out,
+                "static SCT_UNUSED void sct_all_{m}({ct} v, sct_visit fn) {{\n    switch (v.tag) {{"
+            );
+            let variants = self.types.variants(t).unwrap_or_default();
+            for (vi, (_, payload)) in variants.iter().enumerate() {
+                let lines: Vec<String> = payload
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(pi, pty)| {
+                        let slot = format!("v.u.v{vi}.f{pi}");
+                        if self.types.is_boxed(t, vi, pi) {
+                            Some(format!("fn((sct_obj *){slot});"))
+                        } else {
+                            self.visit_all_code(pty, &slot)
+                        }
+                    })
+                    .collect();
+                if !lines.is_empty() {
+                    let _ = writeln!(out, "    case {vi}: {} break;", lines.join(" "));
+                }
+            }
+            out.push_str("    default: break;\n    }\n}\n");
+        }
+        for (m, body) in visitors {
+            let _ = writeln!(
+                out,
+                "static void sct_ea_{m}(sct_obj *o, sct_visit fn) {{\n{body}}}"
+            );
+        }
+        out.push('\n');
     }
 
     fn heap(&self, ty: &Type) -> bool {
@@ -1491,6 +1633,9 @@ impl<'a> Gen<'a> {
                 let a: Vec<String> = args.iter().map(&n).collect();
                 let call = format!("{}({})", Self::func_name(callee), a.join(", "));
                 let mut v = vec![format!("SCT_CALL_ENTER({l});")];
+                if self.opts.deep.get(*func as usize) == Some(&true) {
+                    v.push(format!("SCT_CALL_DEEP({l});"));
+                }
                 match dst {
                     Some(d) if !callee.ret.is_none() => v.push(format!("{} = {call};", n(d))),
                     Some(d) => {

@@ -169,6 +169,18 @@ def first_error(n: i64) -> bool:
         return 10 // (n - n) == 3
 
 
+def down(n: i64) -> list[i64]:
+    xs = down(n + 1)
+    xs.append(n)
+    return xs
+
+
+## Calls itself for ever. That ends this test, and not the others.
+@property_test
+def runaway(n: i64) -> bool:
+    return len(down(n)) > n
+
+
 @property_test
 def second_one(xs: list[Account], ys: list[Account]) -> bool:
     return len(ys) < 2 or ys[1].cents < 100

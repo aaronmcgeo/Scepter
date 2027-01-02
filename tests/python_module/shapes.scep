@@ -158,6 +158,20 @@ def deep(n: i64) -> i64:
     return 0 if n == 0 else 1 + deep(n - 1)
 
 
+## Never ends, and no compiler can make a loop of it.
+@export
+def runaway(n: i64) -> list[i64]:
+    xs = other_way(n + 1)
+    xs.append(n)
+    return xs
+
+
+def other_way(n: i64) -> list[i64]:
+    xs = runaway(n + 1)
+    xs.append(-n)
+    return xs
+
+
 @export
 def farthest(points: list[Point]) -> Option[Point]:
     best: Option[Point] = Nothing
@@ -319,3 +333,160 @@ def private(x: Inside) -> i64:
 
 def main():
     print(add(1, 2), private(Inside(3)))
+
+
+enum Tree:
+    Leaf(str)
+    Fork(Tree, Tree)
+
+
+struct Knot:
+    name: str
+    others: list[Knot] = []
+
+
+KEPT: list[Knot] = []
+BY_NAME: dict[str, Option[Knot]] = dict()
+
+
+## Has a bit of everything when it fails: texts, lists, a tree, a ring, a tensor, an object of Python.
+@export
+def fail_with_all(n: i64, x: py) -> i64:
+    text = "text " + str(n)
+    words = [text, text + "!", str(x)]
+    table: dict[str, list[str]] = dict()
+    table[text] = words
+    tree = Tree.Fork(Tree.Leaf(text + "a"), Tree.Fork(Tree.Leaf(text + "b"), Tree.Leaf("c")))
+    ring = Knot(text + " 1")
+    ring.others.append(Knot(text + " 2", [ring]))
+    t = orb.ones(100, 100) * f32(n)
+    other: py = builtins.list([x, x])
+    maybe: Option[Knot] = Some(ring)
+    match tree:
+        case Fork(left, _):
+            match left:
+                case Leaf(a):
+                    words.append(a)
+                case Fork(_, _):
+                    pass
+        case Leaf(_):
+            pass
+    match maybe:
+        case Some(k):
+            words.append(k.name)
+        case Nothing:
+            pass
+    return len(words[len(words) + int(builtins.len(other)) - 2]) + int(t.sum().item())
+
+
+## Puts new things where they stay, and fails then.
+@export
+def keep_and_fail(name: str, p: Point) -> i64:
+    lost = Knot("lost " + name)
+    first = Knot("first " + name)
+    second = Knot("second " + name, [first])
+    first.others.append(second)
+    KEPT.append(second)
+    BY_NAME[name + "?"] = Some(Knot("of the table " + name, [first]))
+    p.tags.append("tag " + name)
+    return len(lost.others[len(name)].name)
+
+
+@export
+def kept() -> str:
+    text = ""
+    for k in KEPT:
+        text += k.name + " < " + k.others[0].name + " < " + k.others[0].others[0].name + "; "
+    for name in BY_NAME:
+        match BY_NAME[name]:
+            case Some(v):
+                text += name + " " + v.name + " > " + v.others[0].name + "; "
+            case Nothing:
+                pass
+    return text
+
+
+@export
+def forget():
+    KEPT.clear()
+    BY_NAME.clear()
+
+
+## Python gets a tensor that was made here, and then this function fails.
+@export
+def hand_over_and_fail(f: py, name: str) -> i64:
+    f(name + ".", orb.ones(3) * 2.0)
+    return len(NAMES[10])
+
+
+## Keeps something new, calls `f`, and fails.
+@export
+def keep_call_and_fail(name: str, f: py) -> i64:
+    KEPT.append(Knot("first " + name, [Knot("second " + name)]))
+    f()
+    return len(NAMES[10])
+
+
+## Takes it out again, so that nobody else has it, and calls `f`.
+@export
+def take_and_call(f: py) -> str:
+    k = KEPT.pop()
+    f()
+    return k.name + ", " + k.others[0].name
+
+
+struct Weights:
+    a: Tensor[f32, 4, 4]
+    b: Tensor[f32, 4]
+
+
+## The file is not there, or no file with tensors.
+@export
+def load_wrong(path: str) -> f64:
+    w = Weights(orb.zeros(4, 4), orb.zeros(4))
+    orb.load(w, path)
+    return f64(w.b.sum().item())
+
+
+## Texts that grow on several threads at once, next to many small objects.
+@export
+def grow_in_threads(n: i64) -> i64:
+    out: list[i64] = []
+    for i in range(n):
+        out.append(0)
+    par for i in range(n):
+        text = "x"
+        for k in range(3000):
+            text += "yz"
+            c = Chain(k, Some(Chain(k, Nothing)))
+            out[i] += c.value - k
+        out[i] += len(text)
+    s = 0
+    for v in out:
+        s += v
+    return s
+
+
+## Has an object of Python when it fails.
+@export
+def hold_and_fail(make: py) -> i64:
+    h = Held(make(), 1)
+    words = ["a" + str(h.n), "b" + str(h.n)]
+    return len(words[5])
+
+
+struct Ring:
+    what: py
+    others: list[Ring] = []
+
+
+## Rings with objects of Python, so many that they are collected in the middle, at whatever is made next: here often a text of Python.
+@export
+def texts_and_rings(x: py, n: i64) -> i64:
+    long = 0
+    for i in range(n):
+        r = Ring(x)
+        r.others.append(r)
+        r = Ring(x)
+        long += len(str(x))
+    return long

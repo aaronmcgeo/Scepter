@@ -20,7 +20,10 @@ typedef struct session {
     int held;     /* sct_py_begin */
     bool took;    /* did that take the lock? */
     int64_t depth;
+    uintptr_t stack_low; /* sct_stack_low */
     void *frees;  /* what is being freed, while somebody else has `own` */
+    bool failed;  /* an error has left its functions in the middle */
+    sct_call call; /* the objects that it has made */
     keeper *over; /* what Python does not need any more */
     PyObject *kind, *value, *trace; /* the first exception, or NULL */
     int64_t catching; /* how many `try` blocks we are in */
@@ -43,6 +46,7 @@ static void begin(session *s, int64_t depth) {
     memset(s, 0, offsetof(session, error.code));
     s->gil = true;
     s->depth = depth;
+    s->stack_low = UINTPTR_MAX;
 }
 
 static session *now = NULL; /* that of whoever has `own` */
@@ -72,7 +76,9 @@ static void own_both(void) {
 static session *leave(void) {
     session *s = now;
     s->depth = sct_depth;
+    s->stack_low = sct_stack_low;
     s->frees = sct_other_frees(NULL);
+    sct_call_enter(NULL);
     now = NULL;
     own_unlock();
     return s;
@@ -81,7 +87,9 @@ static session *leave(void) {
 static void enter(session *s) {
     now = s;
     sct_depth = s->depth;
+    sct_stack_low = s->stack_low;
     sct_other_frees(s->frees);
+    sct_call_enter(&s->call);
 }
 
 /* Tensors that Python had, and which nobody there needs now. */
@@ -124,8 +132,13 @@ void sct_py_let_go(sct_py_lock lock) {
     end_waiting();
 }
 
-void sct_py_own(void) { own_both(); }
-void sct_py_disown(void) { own_unlock(); }
+/* In the middle of an operation of Python: something is made for the call that waits for it. That can also free objects, among them some
+ * of Python, and it can fail; so it is as if the call went on for this moment. */
+void sct_py_own(sct_py_lock lock) {
+    own_both();
+    enter((session *)lock.session);
+}
+void sct_py_disown(void) { leave(); }
 
 void sct_py_begin(const sct_loc *loc) {
     (void)loc;
@@ -227,10 +240,13 @@ static void end_now(void) {
     if (!own_try()) return;
     session s;
     begin(&s, 1);
+    sct_call_begin(&s.call);
     enter(&s);
     s.over = waiting;
     waiting = NULL;
     end_waiting();
+    sct_call_enter(NULL);
+    sct_call_end(&s.call, false);
     leave();
 }
 
@@ -391,7 +407,7 @@ sct_py sct_py_argument(sct_py arguments, int64_t i, const sct_loc *loc) {
 }
 
 /* An object that somebody else keeps alive */
-static const sct_type borrowed_type = {"py", NULL, NULL};
+static const sct_type borrowed_type = {"py", NULL, NULL SCT_EACH(NULL)};
 
 sct_py sct_py_peek(sct_py arguments, int64_t i, const sct_loc *loc) {
     (void)loc;
@@ -532,7 +548,7 @@ sct_str sct_py_arg_str(sct_py o, sct_str name, const sct_loc *loc) {
     ptrdiff_t n = 0;
     const char *s = py.PyUnicode_AsUTF8AndSize(ref(o), &n);
     sct_str r = SCT_STR("", 0);
-    if (s != NULL) r = made_str(s, n);
+    if (s != NULL) r = made_str(s, n, lock);
     else {
         py.PyErr_Clear(); /* `_must` says it better, also for half letters */
         complain("_must", name, "str", ref(o), lock, loc);
@@ -623,6 +639,7 @@ sct_py sct_py_from_struct(void *object, sct_str type, const sct_loc *loc) {
 /* After an error of Scepter: with the lock of Python, and its exception as that of the call. */
 static void take_error(session *s) {
     sct_recovered();
+    s->failed = true;
     if (!s->gil) {
         leave();
         py.PyEval_RestoreThread(s->thread);
@@ -683,25 +700,8 @@ static int64_t first_depth(void) { return 1; }
 /* The threads of Python have small stacks. So that a recursion that is too deep is still an error and no crash, the counter of calls
  * starts higher there: 2 KB for a call is more than nearly every function of a debug build needs. */
 static int64_t first_depth(void) {
-    char mark;
-    int64_t room = 1 << 20;
-#ifdef _WIN32
-    ULONG_PTR low, high;
-    GetCurrentThreadStackLimits(&low, &high);
-    room = (int64_t)((ULONG_PTR)&mark - low);
-#elif defined(__APPLE__)
-    room = (int64_t)pthread_get_stacksize_np(pthread_self()) - ((char *)pthread_get_stackaddr_np(pthread_self()) - &mark);
-#elif defined(__linux__)
-    pthread_attr_t a;
-    void *low = NULL;
-    size_t size = 0;
-    if (pthread_getattr_np(pthread_self(), &a) == 0) {
-        if (pthread_attr_getstack(&a, &low, &size) == 0) room = &mark - (char *)low;
-        pthread_attr_destroy(&a);
-    }
-#else
-    (void)mark;
-#endif
+    const uintptr_t end = sct_stack_end();
+    const int64_t room = end != 0 ? (int64_t)((uintptr_t)__builtin_frame_address(0) - end) : 1 << 20;
     const int64_t calls = room / 2048;
     return calls >= SCT_MAX_DEPTH ? 1 : calls < 50 ? SCT_MAX_DEPTH - 50 : SCT_MAX_DEPTH - calls;
 }
@@ -784,6 +784,7 @@ static PyObject *called(PyObject *self, PyObject *const *args, ptrdiff_t n, PyOb
     begin(&s, first_depth());
     if (simple) s.args = args; /* whoever calls keeps them alive */
     own_both();
+    sct_call_begin(&s.call);
     enter(&s);
     PyObject *volatile r = NULL;
     if (SCT_SETJMP(s.out) == 0) {
@@ -799,6 +800,8 @@ static PyObject *called(PyObject *self, PyObject *const *args, ptrdiff_t n, PyOb
         take_error(&s);
     }
     end_waiting();
+    sct_call_enter(NULL);
+    sct_call_end(&s.call, s.failed);
     leave();
     if (all != NULL) py.Py_DecRef(all);
     if (s.waits != NULL) py.Py_DecRef(s.waits); /* an error has ended a `try` */
@@ -931,9 +934,19 @@ static void raise_import_error(const char *text) {
     else fprintf(stderr, "error: %s\n", text);
 }
 
-/* How many objects of the program there are, for tests. */
+/* How many objects of the program there are, for tests. Rings that nobody needs do not count. */
 static PyObject *count_objects(PyObject *self, PyObject *args) {
     (void)self, (void)args;
+    session s;
+    begin(&s, 1);
+    own_both();
+    sct_call_begin(&s.call);
+    enter(&s);
+    sct_collect_cycles();
+    end_waiting();
+    sct_call_enter(NULL);
+    sct_call_end(&s.call, false);
+    leave();
     return py.PyLong_FromLongLong((long long)sct_stat_live);
 }
 
@@ -969,6 +982,7 @@ void *sct_py_module(const char *name, const char *doc, const sct_py_export *all,
         sct_on_exit = on_exit_;
         sct_on_output = on_output;
         sct_module_init();
+        sct_each_kept = each_kept;
 #ifndef _WIN32
         pthread_atfork(NULL, NULL, own_after_fork);
 #endif
@@ -980,10 +994,13 @@ void *sct_py_module(const char *name, const char *doc, const sct_py_export *all,
         session s;
         begin(&s, first_depth());
         own_both();
+        sct_call_begin(&s.call);
         enter(&s);
         void *const env[1] = {&init};
         if (SCT_SETJMP(s.out) == 0) sct_py_run(run_init, env, 0, 1);
         else take_error(&s);
+        sct_call_enter(NULL);
+        sct_call_end(&s.call, false); /* the module cannot be used after an error */
         leave();
         if (s.kind != NULL) {
             /* The next import begins again. */

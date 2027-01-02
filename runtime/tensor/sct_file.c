@@ -10,7 +10,21 @@
 
 #include "sct_tensor_impl.h"
 
+/* What `sct_t_load` has open. After an error a module for Python goes on, and the file must not stay open. */
+static struct {
+    FILE *file;
+    char *header;
+} reading;
+
+static void end_reading(void) {
+    if (reading.file != NULL) fclose(reading.file);
+    free(reading.header);
+    reading.file = NULL;
+    reading.header = NULL;
+}
+
 static SCT_NORETURN void bad_file(const char *what, sct_str path, const sct_loc *loc) {
+    end_reading();
     char label[512];
     snprintf(label, sizeof label, "%s: %.*s", what, (int)(path.len < 400 ? path.len : 400), path.ptr);
     sct_panic("E0505", "cannot use this tensor file", loc, label);
@@ -229,7 +243,8 @@ static sct_tensor read_tensor(FILE *f, int64_t base, int64_t size, const entry *
 }
 
 void sct_t_load(sct_str path, const sct_str *names, int64_t n, sct_tensor *out, const sct_loc *loc) {
-    FILE *f = open_file(path, "rb", loc);
+    for (int64_t i = 0; i < n; i++) out[i] = NULL; /* an error can end this at every point */
+    FILE *f = reading.file = open_file(path, "rb", loc);
     uint64_t length = 0;
 #ifdef _WIN32
     _fseeki64(f, 0, SEEK_END);
@@ -241,9 +256,8 @@ void sct_t_load(sct_str path, const sct_str *names, int64_t n, sct_tensor *out, 
     rewind(f);
     if (size < 8 || fread(&length, 8, 1, f) != 1 || length > (uint64_t)(size - 8) || length > 100000000)
         bad_file("not a safetensors file", path, loc);
-    char *header = (char *)sct_xrealloc(NULL, (size_t)length + 1);
+    char *header = reading.header = (char *)sct_xrealloc(NULL, (size_t)length + 1);
     if (fread(header, 1, (size_t)length, f) != (size_t)length) bad_file("cannot read", path, loc);
-    for (int64_t i = 0; i < n; i++) out[i] = NULL;
     reader r = {header, header + length, false};
     int64_t base = 8 + (int64_t)length;
     need(&r, '{');
@@ -265,8 +279,7 @@ void sct_t_load(sct_str path, const sct_str *names, int64_t n, sct_tensor *out, 
         need(&r, '}');
     }
     if (r.bad) bad_file("the header is damaged", path, loc);
-    free(header);
-    fclose(f);
+    end_reading();
     for (int64_t i = 0; i < n; i++)
         if (out[i] == NULL) {
             char what[256];

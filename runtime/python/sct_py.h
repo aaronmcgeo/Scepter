@@ -138,7 +138,7 @@ sct_py_lock sct_py_hold(const sct_loc *loc);
 void sct_py_let_go(sct_py_lock lock);
 void *sct_py_helper(const char *name, void *const *args, int n, sct_py_lock lock, const sct_loc *loc);
 /* Between the two, objects of the program may be made or dropped in the middle of an operation (only a module needs that). */
-void sct_py_own(void);
+void sct_py_own(sct_py_lock lock);
 void sct_py_disown(void);
 sct_py sct_py_wrap(void *new_reference);
 void *sct_py_object(sct_py o); /* not a new reference */

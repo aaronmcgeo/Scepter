@@ -693,6 +693,8 @@ fn run(opts: &Options) -> u8 {
         version: VERSION.to_string(),
         profile: counting.clone(),
         module: python_module(opts, &smap),
+        deep: deep_functions(&program, opts),
+        recovers: recovers(opts),
     };
     let c_source = generate(&program, &smap, &c_options);
     if opts.command == "emit-c" {
@@ -923,8 +925,24 @@ fn llvm_output(
         fn_attrs,
         profile,
         module: python_module(opts, smap),
+        deep: deep_functions(program, opts),
+        recovers: recovers(opts),
     };
     scepter_codegen_llvm::generate(program, smap, &lo)
+}
+
+/// Does the program go on after an error? In C: SCT_RECOVER.
+fn recovers(opts: &Options) -> bool {
+    opts.python_module.is_some() || opts.command == "test"
+}
+
+/// A recursion without an end must not take Python, or the other tests, with it. Debug builds count the calls anyway.
+fn deep_functions(program: &scepter_ir::Program, opts: &Options) -> Vec<bool> {
+    if opts.release && recovers(opts) {
+        scepter_vizier::inline::recursive(program)
+    } else {
+        Vec::new()
+    }
 }
 
 /// The name of a module for Python, and the comment at the top of its file.

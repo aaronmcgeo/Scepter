@@ -120,6 +120,18 @@ def test_errors() -> None:
         e = fails(RecursionError, "recursion is too deep", shapes.deep, 100_000)
         assert e.code == "E0504"
     assert shapes.deep(100) == 100
+    # A recursion without an end is an error: in every build, in every thread, and every time.
+    for _ in range(3):
+        e = fails(RecursionError, "recursion is too deep", shapes.runaway, 0)
+        assert e.code == "E0504" and e.file.endswith("shapes.scep")
+    said = []
+    small = threading.Thread(
+        target=lambda: said.append(fails(RecursionError, "", shapes.runaway, 0))
+    )
+    small.start()
+    small.join()
+    assert len(said) == 1
+    assert shapes.deep(200) == 200
 
 
 def test_structs() -> None:
@@ -353,6 +365,135 @@ def test_nothing_is_left() -> None:
         f"{shapes.__scepter_live__() - objects} objects of Scepter are left"
     )
     assert len(gc.get_objects()) - refs < 50
+
+
+def live() -> int:
+    gc.collect()
+    return shapes.__scepter_live__()
+
+
+def test_nothing_is_left_after_errors() -> None:
+    """What a function had in the moment of an error is freed."""
+
+    def errors() -> None:
+        fails(IndexError, "", shapes.fail_with_all, 3, "x")
+        fails(ZeroDivisionError, "", shapes.divide, 1, 0)
+        fails(IndexError, "", shapes.wrong_in_loop, 1000)
+        fails(ValueError, "", shapes.apply, lambda x: int("no"), 1.0)
+        fails(RecursionError, "", shapes.runaway, 0)
+        fails(KeyError, "", shapes.lookup, {"a key": 1}, "another key")
+        for path in ("no such file.safetensors", __file__):
+            fails(shapes.Error, "", shapes.load_wrong, path)
+
+    errors()
+    before = live()
+    for _ in range(20):
+        errors()
+    assert live() == before, f"{live() - before} objects of Scepter are left"
+
+
+def test_errors_keep_what_is_in_use() -> None:
+    """What was put somewhere before the error stays, with everything that belongs to it."""
+    before = live()
+    p = shapes.Point(1.0, tags=["a"])
+    for name in ("x", "yy"):
+        fails(IndexError, "", shapes.keep_and_fail, name, p)
+        shapes.slow_sum(1000)  # what was freed by mistake is used again here
+        fails(IndexError, "", shapes.fail_with_all, 5, "z")
+    want = "".join(f"second {n} < first {n} < second {n}; " for n in ("x", "yy"))
+    want += "".join(f"{n}? of the table {n} > first {n}; " for n in ("x", "yy"))
+    assert shapes.kept() == want, shapes.kept()
+    assert p.tags == ["a", "tag x", "tag yy"], p.tags
+    shapes.forget()
+    del p
+    assert live() == before, f"{live() - before} objects of Scepter are left"
+
+
+def test_errors_while_something_is_freed() -> None:
+    """`__del__` of an object that a failed call had calls the module, and that fails too."""
+    before, ended = live(), []
+
+    class Nasty:
+        def __del__(self) -> None:
+            fails(IndexError, "", shapes.fail_with_all, 3, "inside")
+            shapes.churn(100)
+            ended.append(1)
+
+    for _ in range(20):
+        fails(IndexError, "", shapes.hold_and_fail, Nasty)
+    fails(ZeroDivisionError, "", shapes.divide, 1, 0)
+    assert len(ended) == 20 and live() == before, (len(ended), live() - before)
+
+
+def test_rings_are_collected_anywhere() -> None:
+    before = live()
+    for n in (25_000, 30_001, 35_002):
+        assert shapes.texts_and_rings("abc", n) == 3 * n
+    assert live() == before
+
+
+def test_texts_grow_in_threads() -> None:
+    before = live()
+    for _ in range(5):
+        assert shapes.grow_in_threads(16) == 16 * 6001
+        fails(IndexError, "", shapes.fail_with_all, 3, "x")
+    assert live() == before
+
+
+def test_errors_and_objects_of_python() -> None:
+    """Python has got an object from a function that fails afterwards."""
+    before = live()
+    got: list[object] = []
+    fails(IndexError, "", shapes.hand_over_and_fail, lambda *a: got.extend(a), "me")
+    fails(IndexError, "", shapes.fail_with_all, 5, "z")
+    again = [shapes.fill(np.zeros(3, dtype="float32"), 9.0) for _ in range(5)] if np else []
+    assert got[0] == "me.", got
+    assert [float(v) for v in got[1]] == [2.0, 2.0, 2.0], got
+    # In a call that Python makes while another one runs: that one still has its things.
+    seen: list[object] = []
+
+    def inner(x: float) -> float:
+        fails(IndexError, "", shapes.fail_with_all, 7, "inner")
+        shapes.churn(1000)
+        seen.append(x)
+        return x + 1.0
+
+    assert shapes.apply(inner, 1.0) == 3.0 and seen == [1.0]
+    fails(IndexError, "", shapes.hand_over_and_fail, lambda *a: inner(1.0), "me")
+
+    # Another thread takes something that a call has made, and then that call fails.
+    taken, go, result = threading.Event(), threading.Event(), []
+
+    def wait() -> None:
+        taken.set()
+        go.wait(60)
+
+    thief = threading.Thread(target=lambda: result.append(shapes.take_and_call(wait)))
+
+    def let_it_take() -> None:
+        thief.start()
+        assert taken.wait(60)
+
+    fails(IndexError, "", shapes.keep_call_and_fail, "q", let_it_take)
+    shapes.churn(1000)
+    fails(IndexError, "", shapes.fail_with_all, 5, "z")
+    go.set()
+    thief.join()
+    assert result == ["first q, second q"], result
+
+    # Many at once
+    def often() -> None:
+        for i in range(50):
+            fails(IndexError, "", shapes.fail_with_all, i, "t")
+
+    threads = [threading.Thread(target=often) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    got.clear()
+    again.clear()
+    assert live() == before, f"{live() - before} objects of Scepter are left"
 
 
 class Closed(io.StringIO):

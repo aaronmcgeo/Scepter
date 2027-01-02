@@ -276,11 +276,15 @@ static void drop_storage(sct_obj *o) {
     else if (s->ptr != NULL) sct_buffer_free(s->ptr);
 }
 
-static const sct_type storage_type = {"tensor buffer", drop_storage, NULL};
+static const sct_type storage_type = {"tensor buffer", drop_storage, NULL SCT_EACH(NULL)};
 
 static void drop_tensor(sct_obj *o) { sct_drop(&((sct_tensor)o)->st->hdr); }
 
-const sct_type sct_t_tensor = {"Tensor", drop_tensor, NULL};
+#ifdef SCT_RECOVER
+static void each_of_tensor(sct_obj *o, sct_visit fn) { fn(&((sct_tensor)o)->st->hdr); }
+#endif
+
+const sct_type sct_t_tensor = {"Tensor", drop_tensor, NULL SCT_EACH(each_of_tensor)};
 
 size_t sct_dtype_size(int dtype) { return dtype == SCT_F32 || dtype == SCT_I32 ? 4 : 8; }
 

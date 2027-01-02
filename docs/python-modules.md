@@ -100,8 +100,8 @@ A module works in the main interpreter only, and not in a free-threaded Python (
 
 ## Speed
 
-Built modules are fast by themselves: `--release` is not needed. `--debug` builds one that also checks whole numbers for overflow and says when a recursion is too deep, like `scepter run`
-without `--release`. `--overflow-checks` keeps only the checks for overflow, and the module stays fast ([overflow.md](overflow.md)). Built without `--debug`, a recursion that never ends ends Python too.
+Built modules are fast by themselves: `--release` is not needed. `--debug` builds one that also checks whole numbers for overflow, like `scepter run`
+without `--release`. `--overflow-checks` keeps only the checks for overflow, and the module stays fast ([overflow.md](overflow.md)). A recursion that never ends is a `RecursionError` in every build, except inside of a `par for`.
 
 A call costs some time, so one with a whole array is better than a million small ones. The numbers are in [bench/phase6](../bench/phase6/python-modules.md).
 

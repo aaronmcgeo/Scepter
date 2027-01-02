@@ -39,14 +39,13 @@ place. Nine general rules for the placement of code were raced on nine programs,
 
 - Only the main thread can call functions of the program: no `ThreadPoolExecutor` with them.
 - Free-threaded Pythons (3.13t) and PyPy are not supported.
-- A module for Python that has an error in a function keeps the memory that the function had at that moment (not that of its arguments).
-- In a module built without `--debug`, a recursion that never ends ends Python too: there the stack is smaller, and nobody counts.
+- A function of a module for Python that ends with an error can leave one reference too many on an object that was there before the call. Then that object is not freed later. What the function had made itself is freed, but only when no other call of the module is running, in this or another thread, and in a module with very many objects (more than 200,000) only when enough has come together.
+- In a module for Python, a recursion that never ends inside of a `par for` ends Python too: there nobody looks at the stack.
 - Libraries that open windows of their own (`plt.show()`) were not tested on macOS.
 
 ## `with` and property tests
 
-- An error in a `par for` ends the program without `__exit__` of the `with` blocks around it. A crash (E0513) does not close anything either, and neither does a recursion that is too deep in a `--release` build.
-- A test that fails with an error keeps the memory it had at that moment, until the tests are over.
+- An error in a `par for` ends the program without `__exit__` of the `with` blocks around it. A crash (E0513) does not close anything either, and neither does a recursion that is too deep in a program that was built with `--release`.
 
 ## Windows, macOS and Linux around Scepter
 

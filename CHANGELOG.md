@@ -10,6 +10,8 @@ All notable changes to Scepter. Versions follow [Semantic Versioning](https://se
 
 ### Fixed
 
+- After an error in a function of a module for Python, and in a property test, the memory that the function had is freed: texts, lists, structs, tensors and objects of Python. Before, it was lost. Calls from Python take about 10 ns longer for that (docs/perf/phase6_5.md).
+- A recursion that never ends is a `RecursionError` in modules for Python built without `--debug` too. Before, it ended Python. In `scepter test --release` it fails its own test only.
 - An exception of Python in a function of the program that Python has called goes back to Python, and `try`, `attempt` or Python can catch it. Before, it ended the program, unless the function had been handed over inside of a `try`.
 - A chain of hundreds of thousands of structs (`next: Option[Node]`) can be freed in a `par for`. Before, that was E0504.
 - *Run with Scepter* in the Windows Explorer finds files with the name of a variable between two `%`, for example `%OS%.scep`. Install once more, over the old version, to get it. New for this: `scepter run --pause`, which waits for a key at the end.

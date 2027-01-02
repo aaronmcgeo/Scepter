@@ -11,6 +11,10 @@
 #define _XOPEN_SOURCE 700 /* sigaltstack and sigaction, which -std=c11 would otherwise hide */
 #endif
 
+#if defined(_WIN32) && (!defined(_WIN32_WINNT) || _WIN32_WINNT < 0x0602)
+#undef _WIN32_WINNT
+#define _WIN32_WINNT 0x0602 /* GetCurrentThreadStackLimits */
+#endif
 #include "scepter_rt.h"
 
 #include <errno.h>
@@ -676,7 +680,6 @@ void (*sct_on_exit)(int code) = sct_test_early;
 #else
 void (*sct_on_exit)(int code) = NULL;
 #endif
-bool sct_leaks_expected = false;
 void (*sct_after_error)(void) = NULL;
 void (*sct_on_output)(const char *text, size_t n, bool error) = NULL;
 static void error_in_module(const char *code, const char *title, const sct_loc *loc, const char *label);
@@ -702,6 +705,33 @@ void *sct_xrealloc(void *p, size_t n) {
 static int collect_pending;
 void sct_collect_cycles(void);
 
+#ifdef SCT_RECOVER
+static sct_made old_ones = {&old_ones, &old_ones};
+static sct_made *made_now = &old_ones;
+static uint16_t call_now = 0;
+static uint64_t blocks = 0; /* in all lists, also free ones */
+#define IN_FRONT sizeof(sct_made)
+#define MADE(o) ((sct_made *)(void *)(o) - 1)
+#define OBJECT(m) ((sct_obj *)(void *)((m) + 1))
+
+static inline void made_link(sct_made *list, sct_made *m) {
+    m->before = list;
+    m->next = list->next;
+    list->next->before = m;
+    list->next = m;
+    blocks++;
+}
+static inline void made_unlink(sct_made *m) {
+    m->before->next = m->next;
+    m->next->before = m->before;
+    blocks--;
+}
+/* Is it free? Then `type` is the next one on the free list. */
+#define FREE(o) ((o)->rc == 0)
+#else
+#define IN_FRONT 0
+#endif
+
 void *sct_new(size_t size, const sct_type *type, const char *site) {
     int par = sct_par_active;
     if (!par && collect_pending) sct_collect_cycles(); /* a safe point: see SCT_ROOTS_LIMIT */
@@ -714,28 +744,47 @@ void *sct_new(size_t size, const sct_type *type, const char *site) {
     if (cls > 0 && cls < SCT_CLASSES) {
         if (free_lists[cls] != NULL) {
             o = (sct_obj *)free_lists[cls];
+#ifdef SCT_RECOVER
+            free_lists[cls] = (void *)(uintptr_t)o->type;
+            if (__builtin_expect(o->call != call_now, 0)) {
+                made_unlink(MADE(o));
+                made_link(made_now, MADE(o));
+                o->call = call_now;
+            }
+#else
             free_lists[cls] = *(void **)o;
+#endif
             sct_stat_reuses++;
         } else {
             __atomic_fetch_add(&sct_stat_system, 1, __ATOMIC_RELAXED);
-            o = (sct_obj *)malloc(cls * 16);
+            o = (sct_obj *)malloc(cls * 16 + IN_FRONT);
             if (o == NULL) {
                 if (par) rt_unlock();
                 sct_out_of_memory();
             }
+            o = (sct_obj *)(void *)((char *)o + IN_FRONT);
+#ifdef SCT_RECOVER
+            made_link(made_now, MADE(o));
+            o->call = call_now;
+#endif
         }
     } else {
         cls = 0;
         __atomic_fetch_add(&sct_stat_system, 1, __ATOMIC_RELAXED);
-        o = (sct_obj *)malloc(size);
+        o = (sct_obj *)malloc(size + IN_FRONT);
         if (o == NULL) {
             if (par) rt_unlock();
             sct_out_of_memory();
         }
+        o = (sct_obj *)(void *)((char *)o + IN_FRONT);
+#ifdef SCT_RECOVER
+        made_link(made_now, MADE(o));
+        o->call = call_now;
+#endif
     }
     o->rc = 1;
     o->flags = 0;
-    o->cls = (uint16_t)cls;
+    o->cls = (uint8_t)cls;
     o->type = type;
     sct_stat_allocs++;
     if (++sct_stat_live > sct_stat_peak) sct_stat_peak = sct_stat_live;
@@ -874,12 +923,20 @@ static void release(sct_obj *o) {
 #endif
     sct_stat_frees++;
     sct_stat_live--;
-    uint16_t cls = o->cls; /* read it first: the link below overwrites the header */
+    const uint8_t cls = o->cls; /* read it first: the link below overwrites the header */
     if (cls != 0) {
+#ifdef SCT_RECOVER
+        o->rc = 0;
+        o->type = (const sct_type *)free_lists[cls];
+#else
         *(void **)o = free_lists[cls];
+#endif
         free_lists[cls] = o;
     } else {
-        free(o);
+#ifdef SCT_RECOVER
+        made_unlink(MADE(o));
+#endif
+        free((char *)o - IN_FRONT);
     }
     if (par) rt_unlock();
 }
@@ -890,7 +947,7 @@ enum { BLACK = 0, GRAY = 1, WHITE = 2, PURPLE = 3 };
 #define SCT_FLAG_GARBAGE 32u /* found to be garbage by the running collection */
 #define COLOR(o) (((unsigned)(o)->flags >> SCT_COLOR_SHIFT) & 3u)
 #define SET_COLOR(o, c)                                                                            \
-    ((o)->flags = (uint16_t)(((o)->flags & ~(3u << SCT_COLOR_SHIFT)) | ((unsigned)(c) << SCT_COLOR_SHIFT)))
+    ((o)->flags = (uint8_t)(((o)->flags & ~(3u << SCT_COLOR_SHIFT)) | ((unsigned)(c) << SCT_COLOR_SHIFT)))
 
 /* Collect when this many possible roots are waiting (at the next allocation, a safe point: a drop
  * can happen in the middle of freeing an object, an allocation cannot). */
@@ -986,9 +1043,9 @@ void sct_collect_cycles(void) {
     size_t live = 0;
     for (size_t i = 0; i < roots.n; i++) {
         sct_obj *r = roots.v[i];
-        r->flags &= (uint16_t)~SCT_FLAG_BUFFERED;
+        r->flags &= (uint8_t)~SCT_FLAG_BUFFERED;
         if (r->flags & SCT_FLAG_ZOMBIE) {
-            r->flags &= (uint16_t)~SCT_FLAG_ZOMBIE;
+            r->flags &= (uint8_t)~SCT_FLAG_ZOMBIE;
             release(r);
         } else if (r->rc > 0) { /* otherwise it is being freed right now, further up, or waits for that */
             roots.v[live++] = r;
@@ -1013,7 +1070,7 @@ void sct_collect_cycles(void) {
         sct_obj *g = found.v[i];
         if (g->rc != 1) sct_internal("the cycle collector found a wrong reference count");
         SET_COLOR(g, BLACK);
-        g->flags &= (uint16_t)~SCT_FLAG_GARBAGE;
+        g->flags &= (uint8_t)~SCT_FLAG_GARBAGE;
         release(g);
     }
     sct_stat_cycles_freed += found.n;
@@ -1021,6 +1078,159 @@ void sct_collect_cycles(void) {
     if (garbage.v == NULL) garbage = found; /* its room is used again */
     else free(found.v);
 }
+
+#ifdef SCT_RECOVER
+/* ---- after an error ---- */
+
+void (*sct_each_kept)(sct_visit fn) = NULL;
+static sct_made suspects = {&suspects, &suspects}; /* made by calls that have failed, and nobody has looked at them yet */
+static uint64_t suspects_n = 0;
+static int calls = 0; /* that have begun and are not over, in all threads */
+
+#define SCT_FLAG_SUSPECT 64u
+#define SCT_FLAG_REACHED 128u
+
+static uint16_t new_number(void) {
+    static uint16_t last = 0;
+    if (++last == 0) last = 1;
+    return last;
+}
+
+/* Most calls are alone, and nothing that they have made is there afterwards. Then the next one goes on with this list: what is free in it
+ * has the right number already. */
+static sct_made usual = {&usual, &usual};
+static uint16_t usual_number = 0;
+
+/* The heads of the lists of all others. They are used again, and never given back: after a fork those of the threads that are gone still
+ * have to be there, and their stacks are not. */
+typedef struct head {
+    sct_made made;
+    struct head *next, *next_of_all;
+} head;
+static head *heads = NULL, *all_heads = NULL;
+
+#ifdef _WIN32
+#define COUNT_CALLS(by) (calls += (by))
+#else
+static _Thread_local int calls_here = 0;
+#define COUNT_CALLS(by) (calls += (by), calls_here += (by))
+#endif
+
+void sct_call_begin(sct_call *c) {
+    COUNT_CALLS(1);
+    if (calls == 1) {
+        if (usual_number == 0) usual_number = new_number();
+        c->made = &usual;
+        c->number = usual_number;
+    } else {
+        head *h = heads;
+        if (h != NULL) {
+            heads = h->next;
+        } else {
+            h = (head *)sct_xrealloc(NULL, sizeof *h);
+            h->next_of_all = all_heads;
+            all_heads = h;
+        }
+        h->made.before = h->made.next = &h->made;
+        c->made = &h->made;
+        c->number = new_number();
+    }
+    c->live = sct_stat_live;
+}
+
+void sct_call_enter(sct_call *c) {
+    made_now = c != NULL ? c->made : &old_ones;
+    call_now = c != NULL ? c->number : 0;
+}
+
+/* All of `from` goes to `to`. */
+static void made_move(sct_made *to, sct_made *from) {
+    if (from->next == from) return;
+    from->next->before = to;
+    from->before->next = to->next;
+    to->next->before = from->before;
+    to->next = from->next;
+    from->before = from->next = from;
+}
+
+#ifndef _WIN32
+/* Only the thread that has called fork() goes on in the new process. What the calls of the others have made is old now: nobody ends them. */
+static void calls_after_fork(void) {
+    calls = calls_here;
+    for (head *h = all_heads; h != NULL; h = h->next_of_all) made_move(&old_ones, &h->made);
+    made_move(&old_ones, &usual);
+}
+#endif
+
+static objvec reached;
+
+static void reach(sct_obj *o) {
+    if (o == NULL || (o->flags & (SCT_FLAG_SUSPECT | SCT_FLAG_REACHED)) != SCT_FLAG_SUSPECT) return;
+    o->flags |= SCT_FLAG_REACHED;
+    vec_push(&reached, o);
+}
+
+/* The children of a zombie are dropped already; its count is 0 too. */
+static void reach_from(sct_obj *o) {
+    if (!FREE(o) && o->type->each != NULL) o->type->each(o, reach);
+}
+
+static void free_suspects(void) {
+    for (sct_made *m = suspects.next; m != &suspects; m = m->next)
+        if (!FREE(OBJECT(m))) OBJECT(m)->flags |= SCT_FLAG_SUSPECT;
+    for (sct_made *m = old_ones.next; m != &old_ones; m = m->next) reach_from(OBJECT(m));
+    for (sct_made *m = usual.next; m != &usual; m = m->next) reach_from(OBJECT(m));
+    if (sct_each_kept != NULL) sct_each_kept(reach);
+    while (reached.n > 0) reach_from(reached.v[--reached.n]);
+    objvec lost = {NULL, 0, 0};
+    for (sct_made *m = suspects.next; m != &suspects; m = m->next) {
+        sct_obj *const o = OBJECT(m);
+        if (FREE(o)) continue;
+        if (!(o->flags & SCT_FLAG_REACHED)) {
+            o->flags |= SCT_FLAG_GARBAGE; /* so it cannot become a root of the cycle collector */
+            o->rc = 1u << 30;             /* and what the others drop does not free it */
+            vec_push(&lost, o);
+        }
+        o->flags &= (uint8_t)~(SCT_FLAG_REACHED | SCT_FLAG_SUSPECT);
+    }
+    suspects_n = 0;
+    made_move(&old_ones, &suspects);
+    size_t live = 0;
+    for (size_t i = 0; i < roots.n; i++) {
+        if (roots.v[i]->flags & SCT_FLAG_GARBAGE) roots.v[i]->flags &= (uint8_t)~SCT_FLAG_BUFFERED;
+        else roots.v[live++] = roots.v[i];
+    }
+    roots.n = live;
+    /* This can call Python (`__del__`), and that the program. Nobody can reach these objects, but a second round would find them, half
+     * taken apart: so what fails meanwhile waits. */
+    COUNT_CALLS(1);
+    for (size_t i = 0; i < lost.n; i++)
+        if (lost.v[i]->type->drop_children != NULL) lost.v[i]->type->drop_children(lost.v[i]);
+    for (size_t i = 0; i < lost.n; i++) release(lost.v[i]);
+    COUNT_CALLS(-1);
+    free(lost.v);
+}
+
+void sct_call_end(sct_call *c, bool failed) {
+    COUNT_CALLS(-1);
+    if (failed || c->made != &usual || sct_stat_live > c->live) {
+        if (c->made == &usual) usual_number = 0;
+        if (failed)
+            for (sct_made *m = c->made->next; m != c->made; m = m->next) suspects_n += !FREE(OBJECT(m));
+        made_move(failed ? &suspects : &old_ones, c->made);
+    }
+    /* A call that is still running, in another thread or further out, may have something that nobody else has: then later. And every
+     * object is looked at, and all memory that is free again, so with very much of it this waits until it is worth it. */
+    if (suspects_n > 0 && calls == 0 && (blocks < 200000 || suspects_n > blocks / 8)) free_suspects();
+    /* What Python has made in there, while something was freed */
+    if (c->made != &usual) {
+        made_move(&old_ones, c->made);
+        head *const h = (head *)(void *)c->made;
+        h->next = heads;
+        heads = h;
+    }
+}
+#endif
 
 bool sct_leaving = false;
 void (*sct_before_end)(void) = NULL;
@@ -1061,9 +1271,6 @@ SCT_COLD void sct_rt_exit(void) {
                 (unsigned long long)sct_stat_cycles_freed);
     }
 #ifndef SCT_RELEASE
-#ifdef SCT_RECOVER
-    if (sct_leaks_expected) return;
-#endif
     if (live_objects == NULL) return;
     size_t count = 0;
     for (sct_obj *o = live_objects; o != NULL; o = o->dbg_next) count++;
@@ -1089,7 +1296,7 @@ SCT_COLD void sct_rt_exit(void) {
 #endif
 }
 
-const sct_type sct_type_str = {"str", NULL, NULL};
+const sct_type sct_type_str = {"str", NULL, NULL SCT_EACH(NULL)};
 
 
 /* A new string of `n` bytes copied from `bytes` (left for the caller to fill if NULL), in a buffer of
@@ -1224,6 +1431,49 @@ void sct_index_error(const sct_loc *loc, sct_i128 index, int64_t len) {
     snprintf(label, sizeof label, "the index is %s, but the list has %" PRId64 " items", num, len);
     sct_panic("E0502", "index out of range", loc, label);
 }
+
+#ifdef SCT_RECOVER
+uintptr_t sct_stack_low = UINTPTR_MAX;
+
+uintptr_t sct_stack_end(void) {
+#ifdef _WIN32
+    ULONG_PTR low = 0, high = 0;
+    GetCurrentThreadStackLimits(&low, &high);
+    return (uintptr_t)low;
+#else
+    /* To ask is slow on Linux: for the first thread it reads a file. */
+    static _Thread_local uintptr_t known = 0;
+    if (known != 0) return known;
+#ifdef __APPLE__
+    known = (uintptr_t)pthread_get_stackaddr_np(pthread_self()) - pthread_get_stacksize_np(pthread_self());
+#elif defined(__linux__)
+    pthread_attr_t a;
+    void *low = NULL;
+    size_t size = 0;
+    if (pthread_getattr_np(pthread_self(), &a) == 0) {
+        if (pthread_attr_getstack(&a, &low, &size) == 0) known = (uintptr_t)low;
+        pthread_attr_destroy(&a);
+    }
+#endif
+    return known;
+#endif
+}
+
+/* So much has to be left: for functions that are no part of the recursion, for the runtime, and for Python, which gets the error. */
+#define SCT_STACK_LEFT 131072
+
+void sct_stack_check(uintptr_t here, const sct_loc *loc) {
+    if (sct_par_active) return; /* maybe another thread, with a stack somewhere else */
+    if (sct_stack_low == UINTPTR_MAX) {
+        const uintptr_t end = sct_stack_end();
+        /* Of a small stack a quarter */
+        const uintptr_t left = here > end && (here - end) / 4 < SCT_STACK_LEFT ? (here - end) / 4 : SCT_STACK_LEFT;
+        sct_stack_low = end == 0 ? 0 : end + left;
+        if (here >= sct_stack_low) return;
+    }
+    sct_stack_overflow(loc);
+}
+#endif
 
 void sct_stack_overflow(const sct_loc *loc) {
     sct_panic("E0504", "stack overflow", loc, "recursion is too deep");
@@ -1363,6 +1613,24 @@ sct_str sct_str_concat(sct_str a, sct_str b) {
     return r;
 }
 
+#if defined(SCT_RECOVER) && defined(SCT_RELEASE) && !defined(SCT_NO_POOL)
+/* It may be somewhere else afterwards, and in a `par for` other threads change the links of the objects next to it. So it leaves the
+ * list for that time. */
+static sct_strobj *grow_in_list(sct_strobj *o, size_t size) {
+    const int par = sct_par_active;
+    if (par) rt_lock();
+    sct_made *const list = MADE(o)->before;
+    made_unlink(MADE(o));
+    __atomic_fetch_add(&sct_stat_system, 1, __ATOMIC_RELAXED);
+    char *const p = (char *)realloc(MADE(o), size + IN_FRONT);
+    if (p != NULL) o = (sct_strobj *)(void *)(p + IN_FRONT);
+    made_link(list, MADE(o));
+    if (par) rt_unlock();
+    if (p == NULL) sct_out_of_memory();
+    return o;
+}
+#endif
+
 sct_str sct_str_append_slow(sct_str a, sct_str b) {
     if (b.len == 0) return a;
     int64_t n = a.len + b.len;
@@ -1374,7 +1642,11 @@ sct_str sct_str_append_slow(sct_str a, sct_str b) {
     sct_strobj *o = (sct_strobj *)a.owner;
     if (o != NULL && o->hdr.rc == 1 && o->hdr.cls == 0 && a.ptr == (const char *)(o + 1) &&
         a.len == o->used && b.owner != &o->hdr) {
+#ifdef SCT_RECOVER
+        o = grow_in_list(o, sizeof(sct_strobj) + cap);
+#else
         o = (sct_strobj *)sct_xrealloc(o, sizeof(sct_strobj) + cap);
+#endif
         o->cap = (int64_t)cap;
         o->used = n;
         memcpy((char *)(o + 1) + a.len, b.ptr, (size_t)b.len);
@@ -2669,6 +2941,7 @@ static __attribute__((noinline)) void run_chunk(int me, int64_t lo, int64_t hi) 
 
 #ifndef _WIN32
 /* After fork() there is only the thread that called it. */
+static void calls_after_fork(void);
 static void after_fork(void) {
     pool_size = 0;
     sct_par_active = 0;
@@ -2678,6 +2951,7 @@ static void after_fork(void) {
     pthread_cond_init(&pool_wake, NULL);
     pthread_cond_init(&pool_done, NULL);
     pthread_cond_init(&pool_idle, NULL);
+    calls_after_fork();
 }
 #endif
 
