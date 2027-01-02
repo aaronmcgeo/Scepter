@@ -272,12 +272,15 @@ sct_str sct_i_draw_str(void) {
 /* ---- running ---- */
 
 static bool passing = false; /* is an error on its way through functions of Python, as an exception? */
+/* Is what a failed case had being freed? Then `__del__` in Python can still call the program. The case is over, so an error in there is
+ * an exception for Python and nothing else. */
+static bool cleaning = false;
 
 static void on_error(const char *code, const char *title, const sct_loc *loc, const char *label) {
-    if (!can_jump) return;
+    if (!can_jump || way_out == NULL) return;
     passing = false; /* the `__exit__` that are called now work as always */
     /* The first error counts, and an error more than an `exit`. */
-    if (!leaving || (strcmp(end.code, "exit") == 0 && strcmp(code, "exit") != 0)) {
+    if (!cleaning && (!leaving || (strcmp(end.code, "exit") == 0 && strcmp(code, "exit") != 0))) {
         leaving = end.failed = true;
         snprintf(end.code, sizeof end.code, "%s", code);
         snprintf(end.title, sizeof end.title, "%s", title);
@@ -296,7 +299,7 @@ sct_jump *sct_test_way(sct_jump *to) {
     way_out = to;
     return before;
 }
-void sct_test_passes(void) { passing = can_jump; }
+void sct_test_passes(void) { passing = can_jump && !cleaning; }
 bool sct_test_over(void) { return passing; }
 void sct_test_go_on(void) {
     passing = false;
@@ -369,11 +372,14 @@ static bool run(sct_par_body body, void *const *env) {
         sct_recovered();
         if (sct_after_error != NULL) sct_after_error();
     }
-    __atomic_store_n(&case_runs, 0, __ATOMIC_RELEASE);
-    can_jump = false;
+    passing = false;
+    cleaning = true;
+    way_out = NULL; /* nobody may jump out of the cleaning: without memory it ends the program */
     sct_depth = depth;
     sct_call_enter(NULL);
     sct_call_end(&call, jumped);
+    cleaning = can_jump = false;
+    __atomic_store_n(&case_runs, 0, __ATOMIC_RELEASE);
     if (at < now.n) now.n = at;
     return end.failed;
 }

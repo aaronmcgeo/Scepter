@@ -346,6 +346,41 @@ class Finding:
         run = scepter("run", str(program), env=environment(SCEPTER_PYTHON=self.python))
         return "" if run == Run(1, "", "bye\n") else f"{run}"
 
+    def an_error_while_cleaning(self) -> str:
+        """What a failed case had is freed, `__del__` calls the program, and that fails too."""
+        program = self.work / "cleaning.scep"
+        program.write_text(
+            "from python import builtins, last\n\n\nstruct Holder:\n    what: py\n\n\n"
+            "def wrong(n: i64) -> i64:\n    xs = [1]\n    return xs[n + 5]\n\n\n"
+            'def wrong_too(n: i64) -> i64:\n    return i64(builtins.int("no"))\n\n\n'
+            "@property_test(cases=5)\ndef first(n: i64) -> bool:\n"
+            "    h = Holder(last.Last(wrong))\n    ys = [n]\n"
+            "    return ys[3] == 1 and bool(h.what)\n\n\n"
+            "@property_test(cases=5)\ndef second(n: i64) -> bool:\n"
+            "    h = Holder(last.Last(wrong_too))\n    ys = [n]\n"
+            "    return ys[3] == 1 and bool(h.what)\n\n\n"
+            "@property_test(cases=5)\ndef third(n: i64) -> bool:\n"
+            "    return int(builtins.int(n)) == n\n",
+            encoding="utf-8",
+        )
+        (self.work / "last.py").write_text(
+            "class Last:\n    def __init__(self, f):\n        self.f = f\n\n"
+            "    def __del__(self):\n        self.f(1)\n",
+            encoding="utf-8",
+        )
+        for options in ([], ["--release"]):
+            env = environment(SCEPTER_PYTHON=self.python)
+            run = scepter("test", str(program), *options, env=env)
+            wanted = (
+                "the index is 3",
+                "--replay first:0",
+                "--replay second:0",
+                "1 passed, 2 failed",
+            )
+            if run.code != 1 or not all(w in run.stdout for w in wanted):
+                return f"{options}: {run}"
+        return ""
+
     def an_error_in_a_property_test(self) -> str:
         """In a function that Python called: Python still ends in order afterwards."""
         program = self.work / "test.scep"
@@ -461,6 +496,7 @@ def finding(python: str, work: Path) -> list[tuple[str, Callable[[], str]]]:
         ("a module next to the program, and arguments", f.a_module_next_to_the_program),
         ("sys.exit with a text", f.exit_with_a_text),
         ("an error in a property test", f.an_error_in_a_property_test),
+        ("an error in `__del__` after a property test", f.an_error_while_cleaning),
         ("SCEPTER_PIN=off", f.cores_left_to_the_system),
         ("a program without Python", f.without_python),
     ]
