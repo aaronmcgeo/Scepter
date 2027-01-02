@@ -73,10 +73,13 @@ The same file gives the same cases every time. `--seed 7` gives others.
 | `--cases 10000` | more cases for every test |
 | `--seed 7` | other values |
 | `--only sort` | only tests with this in their name |
+| `--timeout 60` | how many seconds one case may take: 10 if you say nothing, 0 for no limit |
 | `--replay name:token` | one case again |
 | `--release` | faster, and without checks for overflow; `--overflow-checks` keeps them |
 
 `@property_test(cases=1000, seed=3)` sets them for one test.
+
+A case that never ends fails after 10 seconds, and a test that crashes the program fails too. The other tests still run, in a new program: statements at the top level run once more for that.
 
 ## Which values
 

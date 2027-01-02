@@ -2,8 +2,9 @@
 
 1. tests/properties/failing.scep: tests that fail on purpose. The case that is shown has to be the
    smallest one, `--replay` has to give it again, and everything has to be the same every time.
-2. The other programs in tests/properties: they have to pass, in debug and release builds.
-3. The formatter: formatted twice is formatted once, for programs that were changed at random.
+2. tests/properties/stopping.scep: a test that never ends and one that crashes fail alone.
+3. The other programs in tests/properties: they have to pass, in debug and release builds.
+4. The formatter: formatted twice is formatted once, for programs that were changed at random.
 
 Usage: python tools/property_test.py [--cases N] [--quick]
 """
@@ -128,12 +129,37 @@ def check_failing(options: list[str]) -> list[str]:
     return problems
 
 
+def check_stopping(options: list[str]) -> list[str]:
+    """A test that never ends, and one that ends the program, fail alone: the others still run."""
+    file = "tests/properties/stopping.scep"
+    code, said = scepter("test", file, *options, "--timeout", "1")
+    lines = said.splitlines()
+    wanted = [
+        "ok    before (100 cases)",
+        "FAIL  endless: a case takes longer than 1 s (`--timeout`)",
+        "ok    between (100 cases)",
+        "FAIL  crash: a case has ended the program",
+        "ok    after (100 cases)",
+        "3 passed, 2 failed",
+    ]
+    problems = []
+    if code != 1 or [x for x in lines if x in wanted] != wanted:
+        problems.append(f"stopping.scep: {code}\n{said}")
+    line = next((x for x in lines if "again: scepter " in x), "")
+    args = line.strip().removeprefix("again: scepter ").split(" ")
+    code, again = scepter(*args, "--timeout", "1")
+    if code != 1 or "  xs = [" not in again or "endless: a case takes longer" not in again:
+        problems.append(f"{line}: {code}\n{again}")
+    return problems
+
+
 def check_usage() -> list[str]:
     problems = []
     for args, wanted in (
         (("test", "examples/01_hello.scep"), "there are no tests in"),
         (("test", "tests/properties/failing.scep", "--cases", "x"), "needs a whole number"),
         (("run", "tests/properties/failing.scep", "--seed", "1"), "belong to `test`"),
+        (("test", "tests/properties/failing.scep", "--timeout", "x"), "a number of seconds"),
         (("run", "tests/properties/failing.scep"), "there are only tests"),
     ):
         code, said = scepter(*args)
@@ -213,8 +239,9 @@ def main() -> int:
     for options in builds:
         how = " ".join(options) or "debug"
         results.append((f"failing.scep ({how})", check_failing(options)))
+        results.append((f"stopping.scep ({how})", check_stopping(options)))
         for path in sorted(TESTS.glob("*.scep")):
-            if path.name == "failing.scep":
+            if path.name in ("failing.scep", "stopping.scep"):
                 continue
             code, said = scepter("test", path.relative_to(ROOT).as_posix(), *options, *more)
             bad = [] if code == 0 and "memory leak" not in said else [f"exit code {code}\n{said}"]

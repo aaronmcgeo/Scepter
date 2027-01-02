@@ -1,0 +1,40 @@
+# Tests that would stop all the others: one never ends, one uses up the stack in another thread, one leaves the program. tools/property_test.py runs it.
+
+
+@property_test
+def before(n: i64) -> bool:
+    return n == n
+
+
+## Never ends for a list with two items or more.
+@property_test
+def endless(xs: list[i64]) -> bool:
+    i = 0
+    while len(xs) > 1:
+        i = (i + 1) % 7
+    return i == 0
+
+
+@property_test
+def between(b: bool) -> bool:
+    return b or not b
+
+
+def down(n: i64) -> list[i64]:
+    xs = down(n + 1)
+    xs.append(n)
+    return xs
+
+
+## On several threads nobody looks at the stack: this ends the program.
+@property_test
+def crash(n: i64) -> bool:
+    out: list[i64] = [0, 0, 0, 0]
+    par for i in range(4):
+        out[i] = len(down(i))
+    return out[0] == 0
+
+
+@property_test
+def after(s: str) -> bool:
+    return len(s) >= 0

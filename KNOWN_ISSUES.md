@@ -46,7 +46,6 @@ place. Nine general rules for the placement of code were raced on nine programs,
 ## `with` and property tests
 
 - An error in a `par for` ends the program without `__exit__` of the `with` blocks around it. A crash (E0513) does not close anything either, and neither does a recursion that is too deep in a `--release` build.
-- A property test that never ends is not stopped. With `--release`, one that calls itself too often ends all of them.
 - A test that fails with an error keeps the memory it had at that moment, until the tests are over.
 
 ## Windows, macOS and Linux around Scepter

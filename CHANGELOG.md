@@ -4,6 +4,10 @@ All notable changes to Scepter. Versions follow [Semantic Versioning](https://se
 
 ## [Unreleased]
 
+### Added
+
+- `scepter test --timeout SECONDS`: a case that takes longer fails (10 seconds if you say nothing, 0: no limit). A test that never ends or crashes no longer stops the others.
+
 ### Fixed
 
 - An exception of Python in a function of the program that Python has called goes back to Python, and `try`, `attempt` or Python can catch it. Before, it ended the program, unless the function had been handed over inside of a `try`.

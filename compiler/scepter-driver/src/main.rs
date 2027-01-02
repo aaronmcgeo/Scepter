@@ -32,6 +32,7 @@ mod guide;
 mod migrate;
 mod resource;
 mod start;
+mod tests;
 mod toolchain;
 
 use std::fs;
@@ -99,7 +100,7 @@ Learn it: https://github.com/aaronmcgeo/Scepter";
 
 const USAGE: &str =
     "usage: scepter <run|build|check|emit-c|emit-llvm> \"<file.scep>\" [options] [-- program arguments]
-       scepter test \"<file.scep>\" [--cases N] [--seed N] [--only <word>] [--replay <token>]
+       scepter test \"<file.scep>\" [--cases N] [--seed N] [--timeout SECONDS] [--only <word>] [--replay <token>]
        scepter fmt <files or folders> [--check]
        scepter migrate [folders] [--dry-run]
        scepter clean [--project | --legacy] [folder]
@@ -235,7 +236,7 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
                 opts.backend = Some(value.clone());
             }
             "--cc" | "-o" | "--profile-file" | "--evolve" | "--seconds" | "--archive"
-            | "--python-module" | "--cases" | "--seed" | "--replay" | "--only" => {
+            | "--python-module" | "--cases" | "--seed" | "--timeout" | "--replay" | "--only" => {
                 i += 1;
                 let value = args
                     .get(i)
@@ -247,6 +248,12 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
                     "--cases" | "--seed" if value.parse::<u64>().is_err() => {
                         return Err(format!("`{arg}` needs a whole number, not `{value}`"));
                     }
+                    "--timeout" if !value.parse::<f64>().is_ok_and(|v| (0.0..1e9).contains(&v)) => {
+                        return Err(
+                            "`--timeout` needs a number of seconds; 0: no limit".to_string()
+                        );
+                    }
+                    "--timeout" => opts.test.push(("SCEPTER_TEST_TIMEOUT", value.clone())),
                     "--cases" => opts.test.push(("SCEPTER_TEST_CASES", value.clone())),
                     "--seed" => opts.test.push(("SCEPTER_TEST_SEED", value.clone())),
                     "--replay" => opts.test.push(("SCEPTER_TEST_REPLAY", value.clone())),
@@ -288,7 +295,10 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
         return Err("`--debug` belongs to `build --python-module`; programs are built like that without `--release`".to_string());
     }
     if !opts.test.is_empty() && positional.first().is_none_or(|c| c != "test") {
-        return Err("`--cases`, `--seed`, `--only` and `--replay` belong to `test`".to_string());
+        return Err(
+            "`--cases`, `--seed`, `--timeout`, `--only` and `--replay` belong to `test`"
+                .to_string(),
+        );
     }
     if opts.dry_run && positional.first().is_none_or(|c| c != "migrate") {
         return Err("`--dry-run` belongs to `migrate`".to_string());
@@ -847,9 +857,10 @@ fn run_program(opts: &Options, built: &build::Built) -> Result<i32, String> {
         None => Command::new(&built.exe),
     };
     program.args(&opts.program_args);
+    let mut again = String::new();
     if opts.command == "test" {
         // Only what stands on the command line counts.
-        for name in ["CASES", "SEED", "REPLAY", "ONLY"] {
+        for name in ["CASES", "SEED", "TIMEOUT", "REPLAY", "ONLY", "BEHIND"] {
             program.env_remove(format!("SCEPTER_TEST_{name}"));
         }
         program.envs(opts.test.iter().map(|(n, v)| (n, v)));
@@ -864,8 +875,8 @@ fn run_program(opts: &Options, built: &build::Built) -> Result<i32, String> {
             (true, false) => " --release",
             _ => "",
         };
-        let again = format!("{quote}{}{quote}{release}", opts.file);
-        program.env("SCEPTER_TEST_FILE", again);
+        again = format!("{quote}{}{quote}{release}", opts.file);
+        program.env("SCEPTER_TEST_FILE", &again);
     }
     if opts.gpu_report {
         program.env("SCEPTER_GPU_REPORT", "1");
@@ -884,6 +895,9 @@ fn run_program(opts: &Options, built: &build::Built) -> Result<i32, String> {
     }
     if opts.verbose {
         program.env("SCEPTER_VERBOSE", "1");
+    }
+    if opts.command == "test" {
+        return tests::run(&mut program, &built.exe, &again, opts);
     }
     let status = program
         .status()

@@ -14,6 +14,14 @@
 #include <math.h>
 #include <string.h>
 
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <pthread.h>
+#include <time.h>
+#include <unistd.h>
+#endif
+
 #define MOST_CHOICES 8192 /* then everything is 0, so that every value ends */
 #define MOST_TRIES 3000   /* runs for making one failure smaller */
 
@@ -43,6 +51,108 @@ static bool leaving = false; /* an error or `exit` is ending the case: what `__e
 static char name[200];
 static int64_t wanted_cases, seed;
 static int tests = 0, failures = 0;
+static int number = 0; /* of this test in the file */
+
+/* ---- one test must not stop the others ----
+ *
+ * Before each test the program writes down where it is, in a file that `scepter test` names. If a test ends the whole program (it
+ * crashes, or a case takes too long), `scepter test` finds that there, says so, and starts the program again behind that test. */
+
+static void print_token(FILE *out, const choices *c);
+
+/* The one who watches writes too. */
+static int state_lock = 0;
+static void lock_state(void) {
+    while (__atomic_exchange_n(&state_lock, 1, __ATOMIC_ACQUIRE)) {}
+}
+static void unlock_state(void) { __atomic_store_n(&state_lock, 0, __ATOMIC_RELEASE); }
+
+static void write_state(const char *what, const choices *c) {
+    const char *file = getenv("SCEPTER_TEST_STATE");
+    FILE *f = file != NULL ? fopen(file, "w") : NULL;
+    if (f == NULL) return;
+    fprintf(f, "%d\n%d\n%d\n%s\n%s\n", number, tests, failures, what, name);
+    if (c != NULL) print_token(f, c);
+    fputc('\n', f);
+    fclose(f);
+}
+
+static int case_number = 0;   /* one more for each case */
+static int case_runs = 0;     /* does one run now? */
+static int64_t limit_ms = 0;  /* for one case; 0: none */
+#define TICK 20
+
+static int64_t clock_ms(void) {
+#ifdef _WIN32
+    return (int64_t)GetTickCount64();
+#else
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+#endif
+}
+
+/* Nobody can stop a function in the middle and go on, so this ends the program. A laptop that slept has not worked in that time: a tick
+ * that took very long counts only a little. */
+static void watch(void) {
+    int seen = -1;
+    int64_t waited = 0, last = clock_ms();
+    for (;;) {
+#ifdef _WIN32
+        Sleep(TICK);
+#else
+        usleep(TICK * 1000);
+#endif
+        const int64_t t = clock_ms(), tick = t - last < 5 * TICK ? t - last : 5 * TICK;
+        last = t;
+        const int n = __atomic_load_n(&case_number, __ATOMIC_ACQUIRE);
+        if (n != seen || !__atomic_load_n(&case_runs, __ATOMIC_ACQUIRE)) {
+            seen = n;
+            waited = 0;
+        } else if ((waited += tick) >= limit_ms) {
+            static choices c; /* it may be drawing: a copy that is a little too old does no harm */
+            lock_state();
+            if (__atomic_load_n(&case_number, __ATOMIC_ACQUIRE) != n || !__atomic_load_n(&case_runs, __ATOMIC_ACQUIRE)) {
+                unlock_state(); /* it has ended just now */
+                continue;
+            }
+            c = now;
+            if (c.n < 0 || c.n > MOST_CHOICES) c.n = 0;
+            write_state("time", &c);
+            _exit(1);
+        }
+    }
+}
+
+#ifdef _WIN32
+static DWORD WINAPI watch_thread(void *none) {
+    (void)none;
+    watch();
+    return 0;
+}
+#else
+static void *watch_thread(void *none) {
+    (void)none;
+    watch();
+    return NULL;
+}
+#endif
+
+static void start_watching(void) {
+    static bool started = false;
+    if (started) return;
+    started = true;
+    const char *t = getenv("SCEPTER_TEST_TIMEOUT");
+    limit_ms = (int64_t)((t != NULL ? atof(t) : 10) * 1000);
+    if (limit_ms <= 0 || getenv("SCEPTER_TEST_STATE") == NULL) return;
+#ifdef _WIN32
+    HANDLE h = CreateThread(NULL, 0, watch_thread, NULL, 0, NULL);
+    if (h != NULL) CloseHandle(h);
+#else
+    pthread_t h;
+    if (pthread_create(&h, NULL, watch_thread, NULL) == 0) pthread_detach(h);
+#endif
+}
 
 /* splitmix64 */
 static uint64_t next_random(void) {
@@ -224,6 +334,7 @@ void sct_i_test_show(sct_str what, sct_str text) {
     printf("  %.*s = ", (int)what.len, what.ptr);
     fwrite(text.ptr, 1, (size_t)text.len, stdout); /* it may have a NUL in it */
     putchar('\n');
+    fflush(stdout); /* it may never come back */
 }
 
 bool sct_i_test_showing(void) { return showing; }
@@ -244,6 +355,8 @@ static bool run(sct_par_body body, void *const *env) {
     memset(&end, 0, sizeof end);
     sct_jump out;
     way_out = &out;
+    __atomic_add_fetch(&case_number, 1, __ATOMIC_RELEASE);
+    __atomic_store_n(&case_runs, 1, __ATOMIC_RELEASE);
     if (SCT_SETJMP(out) == 0) {
         can_jump = true;
         body(env, 0, 1);
@@ -252,6 +365,7 @@ static bool run(sct_par_body body, void *const *env) {
         sct_recovered();
         if (sct_after_error != NULL) sct_after_error();
     }
+    __atomic_store_n(&case_runs, 0, __ATOMIC_RELEASE);
     can_jump = false;
     sct_depth = depth;
     if (at < now.n) now.n = at;
@@ -344,8 +458,8 @@ static void make_smaller(sct_par_body body, void *const *env, choices *best) {
 
 /* ---- the token ---- */
 
-static void print_token(const choices *c) {
-    printf("%s:", name);
+static void print_token(FILE *out, const choices *c) {
+    fprintf(out, "%s:", name);
     int n = c->n;
     while (n > 0 && c->v[n - 1] == 0) n--; /* a list that has ended is 0 */
     for (int i = 0; i < n; i++) {
@@ -357,10 +471,10 @@ static void print_token(const choices *c) {
             text[k++] = (char)(d < 10 ? '0' + d : 'a' + d - 10);
             v /= 36;
         } while (v > 0);
-        if (i > 0) putchar('.');
-        while (k > 0) putchar(text[--k]);
+        if (i > 0) fputc('.', out);
+        while (k > 0) fputc(text[--k], out);
     }
-    if (n == 0) putchar('0');
+    if (n == 0) fputc('0', out);
 }
 
 static bool read_token(const char *text, choices *c) {
@@ -382,10 +496,13 @@ static bool read_token(const char *text, choices *c) {
 /* ---- the tests ---- */
 
 void sct_i_test_next(sct_str test, int64_t cases, int64_t own_seed) {
+    lock_state();
     snprintf(name, sizeof name, "%.*s", (int)test.len, test.ptr);
+    unlock_state();
     const char *c = getenv("SCEPTER_TEST_CASES"), *s = getenv("SCEPTER_TEST_SEED");
     wanted_cases = c != NULL && atoll(c) > 0 ? atoll(c) : cases;
     seed = s != NULL ? (int64_t)strtoull(s, NULL, 10) : own_seed;
+    number++;
 }
 
 static void show(sct_par_body body, void *const *env, const choices *c) {
@@ -414,6 +531,13 @@ void sct_test_run(sct_par_body body, void *const *env, int64_t lo, int64_t hi) {
     sct_on_output = on_output;
     const char *replay = getenv("SCEPTER_TEST_REPLAY"), *only = getenv("SCEPTER_TEST_ONLY");
     if (only != NULL && strstr(name, only) == NULL) return;
+    /* After a test that has ended the program: the number of that one, and how many ran and failed up to there. */
+    const char *behind = getenv("SCEPTER_TEST_BEHIND");
+    if (behind != NULL) {
+        static int last = 0;
+        if (last == 0) sscanf(behind, "%d %d %d", &last, &tests, &failures);
+        if (number <= last) return;
+    }
     if (replay != NULL) {
         const size_t n = strlen(name);
         if (strncmp(replay, name, n) != 0 || replay[n] != ':') return;
@@ -424,11 +548,20 @@ void sct_test_run(sct_par_body body, void *const *env, int64_t lo, int64_t hi) {
             return;
         }
         printf("%s:\n", name);
+        lock_state();
+        write_state("run", &best);
+        unlock_state();
+        start_watching();
         show(body, env, &best);
         failures += end.failed;
         return;
     }
     tests++;
+    fflush(stdout);
+    lock_state();
+    write_state("run", NULL);
+    unlock_state();
+    start_watching();
     uint64_t start = 14695981039346656037ull ^ (uint64_t)seed;
     for (const char *p = name; *p != '\0'; p++) start = (start ^ (unsigned char)*p) * 1099511628211ull;
     for (int64_t i = 0; i < wanted_cases; i++) {
@@ -443,7 +576,7 @@ void sct_test_run(sct_par_body body, void *const *env, int64_t lo, int64_t hi) {
         show(body, env, &best);
         const char *file = getenv("SCEPTER_TEST_FILE");
         printf("  again: scepter test %s --replay ", file != NULL ? file : "...");
-        print_token(&best);
+        print_token(stdout, &best);
         printf("\n");
         return;
     }
@@ -452,6 +585,9 @@ void sct_test_run(sct_par_body body, void *const *env, int64_t lo, int64_t hi) {
 
 /* The end of the program: its exit code. */
 void sct_i_test_done(void) {
+    lock_state();
+    write_state("done", NULL);
+    unlock_state();
     if (tests == 0) printf("no test has this name\n");
     else if (getenv("SCEPTER_TEST_REPLAY") == NULL) printf("\n%d passed, %d failed\n", tests - failures, failures);
     sct_on_exit = NULL;
