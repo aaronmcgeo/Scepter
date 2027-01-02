@@ -1,0 +1,49 @@
+# A chain of hundreds of thousands of structs is freed in a `par for` too, also by several threads at once and deep in the stack.
+
+
+struct Node:
+    value: i64
+    next: Option[Node]
+    more: list[Node]
+
+
+def chain(n: i64) -> Option[Node]:
+    head: Option[Node] = Nothing
+    for i in range(n):
+        head = Some(Node(i, head, [Node(i, Nothing, [])]))
+    return head
+
+
+def last(n: i64) -> i64:
+    x = chain(n)
+    match x:
+        case Some(v):
+            return v.value
+        case Nothing:
+            return -1
+
+
+## Freed from far down the stack.
+def below(depth: i64, n: i64) -> i64:
+    if depth > 0:
+        return below(depth - 1, n) + 1
+    return last(n)
+
+
+def main():
+    out: list[i64] = []
+    for i in range(8):
+        out.append(0)
+    par for i in range(8):
+        out[i] = last(200000 + i)
+    print(out)
+    par for i in range(8):
+        out[i] = below(300, 200000) + last(3)
+    print(out)
+    # Afterwards alone again
+    print(last(300000))
+
+
+# expect: [199999, 200000, 200001, 200002, 200003, 200004, 200005, 200006]
+# expect: [200301, 200301, 200301, 200301, 200301, 200301, 200301, 200301]
+# expect: 299999

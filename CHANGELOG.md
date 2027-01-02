@@ -7,6 +7,7 @@ All notable changes to Scepter. Versions follow [Semantic Versioning](https://se
 ### Fixed
 
 - An exception of Python in a function of the program that Python has called goes back to Python, and `try`, `attempt` or Python can catch it. Before, it ended the program, unless the function had been handed over inside of a `try`.
+- A chain of hundreds of thousands of structs (`next: Option[Node]`) can be freed in a `par for`. Before, that was E0504.
 - *Run with Scepter* in the Windows Explorer finds files with the name of a variable between two `%`, for example `%OS%.scep`. Install once more, over the old version, to get it. New for this: `scepter run --pause`, which waits for a key at the end.
 
 ## [0.6.1] - 2026-12-30

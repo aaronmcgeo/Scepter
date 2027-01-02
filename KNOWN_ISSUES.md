@@ -43,10 +43,6 @@ place. Nine general rules for the placement of code were raced on nine programs,
 - In a module built without `--debug`, a recursion that never ends ends Python too: there the stack is smaller, and nobody counts.
 - Libraries that open windows of their own (`plt.show()`) were not tested on macOS.
 
-## Long chains in `par for`
-
-A chain of structs (`next: Option[Node]`) of any length is freed without trouble, but not in a `par for`: there a chain of hundreds of thousands ends with E0504, "recursion is too deep".
-
 ## `with` and property tests
 
 - An error in a `par for` ends the program without `__exit__` of the `with` blocks around it. A crash (E0513) does not close anything either, and neither does a recursion that is too deep in a `--release` build.

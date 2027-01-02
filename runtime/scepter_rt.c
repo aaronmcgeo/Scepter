@@ -778,13 +778,58 @@ static void free_one(sct_obj *o) {
 }
 
 /* A list of a million nodes must not need a million calls inside of each other: when they have used so much of the stack, objects wait
- * until the outer ones are done. `freeing` is their list, on the stack of the outermost call; NULL: nothing is being freed. */
+ * until the outer ones are done. `freeing` is their list, on the stack of the outermost call; NULL: nothing is being freed.
+ * In a `par for` every thread has a list of its own (`list_of_thread`). It is not the only one, because to ask for it costs a call, and
+ * most objects are freed outside of such loops. */
 #define SCT_FREE_STACK 65536
 static objvec *freeing = NULL;
 
+#ifdef _WIN32
+/* Not `_Thread_local`: clang 16 with the linker of MinGW 13 makes programs that crash at the first use of such a variable. */
+static DWORD list_slot = TLS_OUT_OF_INDEXES;
+/* Before the first loop on several threads */
+static void prepare_lists(void) {
+    if (list_slot == TLS_OUT_OF_INDEXES) list_slot = TlsAlloc();
+}
+static bool have_lists(void) { return list_slot != TLS_OUT_OF_INDEXES; }
+static objvec *list_of_thread(void) { return (objvec *)TlsGetValue(list_slot); }
+static void set_list_of_thread(objvec *list) { TlsSetValue(list_slot, list); }
+#else
+static _Thread_local objvec *thread_list = NULL;
+static void prepare_lists(void) {}
+static bool have_lists(void) { return true; }
+static objvec *list_of_thread(void) { return thread_list; }
+static void set_list_of_thread(objvec *list) { thread_list = list; }
+#endif
+
+static __attribute__((noinline)) void free_in_thread(sct_obj *o) {
+    const uintptr_t here = (uintptr_t)__builtin_frame_address(0);
+    /* What is on the stack is gone when its function returns, so it cannot wait. */
+    if (o->type->drop_children == NULL || (o->flags & SCT_FLAG_STACK) || !have_lists()) {
+        free_one(o);
+        return;
+    }
+    objvec *const list = list_of_thread();
+    if (list == NULL) {
+        objvec later = {NULL, 0, 0};
+        set_list_of_thread(&later);
+        free_one(o);
+        while (later.n > 0) free_one(later.v[--later.n]);
+        set_list_of_thread(NULL);
+        free(later.v);
+    } else if ((uintptr_t)list - here <= SCT_FREE_STACK) {
+        free_one(o);
+    } else {
+        vec_push(list, o);
+    }
+}
+
 static __attribute__((noinline)) void free_first(sct_obj *o) {
-    /* In a loop on several threads, nobody can share a list. */
-    if (sct_par_active || o->type->drop_children == NULL) {
+    if (sct_par_active) {
+        free_in_thread(o);
+        return;
+    }
+    if (o->type->drop_children == NULL) {
         free_one(o);
         return;
     }
@@ -798,7 +843,7 @@ static __attribute__((noinline)) void free_first(sct_obj *o) {
 
 static SCT_COLD void free_deep(sct_obj *o) {
     /* What is on the stack is gone when its function returns, so it cannot wait. */
-    if (sct_par_active || (o->flags & SCT_FLAG_STACK)) free_one(o);
+    if (o->flags & SCT_FLAG_STACK) free_one(o);
     else vec_push(freeing, o);
 }
 
@@ -2463,7 +2508,16 @@ static inline void spin_pause(int turn) {
 #define PROF_CPUS 64
 #define PROF_SIZES 5
 static struct { int64_t first, last, busy; int cpu, chunks; } prof_thread[256];
-static __thread int prof_me = 0; /* 0 is the caller */
+/* The number of this thread; 0 is the caller. On Windows not `__thread`: see `list_slot`. */
+#ifdef _WIN32
+static DWORD prof_slot = TLS_OUT_OF_INDEXES;
+static void prof_set_me(int me) { TlsSetValue(prof_slot, (void *)(intptr_t)me); }
+static int prof_get_me(void) { return prof_slot != TLS_OUT_OF_INDEXES ? (int)(intptr_t)TlsGetValue(prof_slot) : 0; }
+#else
+static __thread int prof_me = 0;
+static void prof_set_me(int me) { prof_me = me; }
+static int prof_get_me(void) { return prof_me; }
+#endif
 static struct { int64_t ns, chunks, ended_last; } prof_cpu[PROF_CPUS];
 static struct { int64_t loops, wall, wake, tail, busy, idle_workers; } prof_size[PROF_SIZES];
 static int64_t prof_begin, prof_from = 0, prof_to, prof_outside;
@@ -2545,7 +2599,7 @@ static void prof_loop_ends(void) {
 
 static void prof_chunk(int64_t from) {
     int64_t now = prof_now();
-    int me = prof_me, cpu = prof_which_cpu();
+    int me = prof_get_me(), cpu = prof_which_cpu();
     if (prof_thread[me].chunks++ == 0) prof_thread[me].first = from;
     prof_thread[me].last = now;
     prof_thread[me].busy += now - from;
@@ -2783,7 +2837,7 @@ static uint64_t worker_from[SCT_MOST_THREADS];
 static void worker_loop(int me) {
     uint64_t seen = worker_from[me], now;
 #ifdef SCT_PROFILE
-    prof_me = me;
+    prof_set_me(me);
 #endif
     for (;;) {
         int spins = 0;
@@ -3074,6 +3128,9 @@ static int threads_by_default(void) {
 
 /* Make the pool as large as `n` threads; when the system gives no more, it stays smaller. */
 static void grow_pool(int n) {
+#if defined(SCT_PROFILE) && defined(_WIN32)
+    if (prof_slot == TLS_OUT_OF_INDEXES) prof_slot = TlsAlloc();
+#endif
     if (pool_size == 0) {
         pool_size = 1;
     }
@@ -3122,6 +3179,7 @@ void sct_par_for(sct_par_body body, void *const *env, int64_t lo, int64_t hi) {
 #ifdef SCT_RECOVER
     running_in = threads;
 #endif
+    prepare_lists();
     sct_par_active = 1;
 #ifdef SCT_PROFILE
     prof_loop_begins();
