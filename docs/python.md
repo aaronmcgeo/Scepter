@@ -104,7 +104,7 @@ match attempt(json.loads, text):
         print(e.kind, e.message)
 ```
 
-The function comes without its brackets, then its arguments, also with names.
+The function comes without its brackets, then its arguments, also with names. `try` and `attempt` catch the same exceptions.
 
 ## Tensors, NumPy and PyTorch
 
@@ -140,8 +140,8 @@ def last_digit(n: i64) -> i64:
 builtins.sorted([31, 12, 23], key=last_digit)
 ```
 
-Its parameters are converted as above. The wrong number of them is a `TypeError`. An error in it ends the program, also an exception of Python that
-it does not catch, unless the function was handed over in a `try` block: then the exception goes on through Python, up to that `except`. Only the main thread of the program can call it: in a `ThreadPoolExecutor` it is a `RuntimeError`.
+Its parameters are converted as above. The wrong number of them is a `TypeError`. An exception of Python that the function does not catch goes back to Python, as from a function of Python: Python can catch it, and so can a `try` or an `attempt`
+around the operation that called Python. If nobody does, it ends the program, with the line inside of the function. An error of the program itself, for example an index out of range, ends the program as everywhere else. Only the main thread of the program can call it: in a `ThreadPoolExecutor` it is a `RuntimeError`.
 
 ## Speed
 

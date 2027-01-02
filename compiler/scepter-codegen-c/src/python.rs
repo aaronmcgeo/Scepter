@@ -78,10 +78,7 @@ impl Gen<'_> {
                 let name = func.map_or(String::new(), |id| {
                     Self::func_name(&self.p.funcs[id as usize])
                 });
-                let e = format!(
-                    "sct_py_func({name}, {}, {}, {}, {l})",
-                    names[0], names[1], names[2]
-                );
+                let e = format!("sct_py_func({name}, {}, {}, {l})", names[0], names[1]);
                 if self.ext {
                     // In the helper file of the LLVM back end the function is somewhere else.
                     let dst = Self::local_name(f, *dst);

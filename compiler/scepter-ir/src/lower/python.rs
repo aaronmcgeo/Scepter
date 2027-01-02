@@ -106,14 +106,11 @@ impl<'a> FnLower<'a> {
                 let label = self.text(name);
                 let count = self.sh.checked.func(name).map_or(0, |f| f.params.len());
                 let count = self.konst(I64, Const::Int(count as i128));
-                // Does it stop when something in it raises an exception inside of a `try`?
-                let stops = self.sh.checked.in_try.contains(name);
-                let stops = self.konst(BOOL, Const::Bool(stops));
                 let dst = self.temp(PY);
                 self.emit(Inst::Py {
                     dst,
                     op: "func",
-                    args: vec![label, count, stops],
+                    args: vec![label, count],
                     func: Some(func),
                     loc: e.span,
                 });

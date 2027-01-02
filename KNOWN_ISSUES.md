@@ -37,7 +37,6 @@ place. Nine general rules for the placement of code were raced on nine programs,
 
 ## Libraries of Python
 
-- An exception of Python in a function of the program that Python has called ends the program, unless the function was handed over in a `try` block: then it goes on through Python up to there. `attempt` does not catch it.
 - Only the main thread can call functions of the program: no `ThreadPoolExecutor` with them.
 - Free-threaded Pythons (3.13t) and PyPy are not supported.
 - A module for Python that has an error in a function keeps the memory that the function had at that moment (not that of its arguments).

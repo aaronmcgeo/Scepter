@@ -1,5 +1,6 @@
 """Things that are easier to write in Python, for the programs next to it."""
 
+import pickle
 import sys
 
 
@@ -116,3 +117,29 @@ def _others_do_it() -> bool:
     if h:
         k.CloseHandle(h)
     return bool(h)
+
+
+def catches(f, *args):
+    """Calls a function and catches what it raises."""
+    try:
+        f(*args)
+        print("python: no exception")
+    except Exception as e:
+        print("python:", type(e).__name__, e)
+
+
+KEPT: list[BaseException] = []
+
+
+def keeps(f, *args):
+    """Calls a function and keeps what it raises, for `raises_kept`."""
+    try:
+        f(*args)
+    except Exception as e:
+        KEPT.append(e)
+        return pickle.loads(pickle.dumps(e)).args == e.args
+    return False
+
+
+def raises_kept():
+    raise KEPT[-1]

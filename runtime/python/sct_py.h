@@ -77,7 +77,7 @@ void sct_py_put_back(sct_py error, const sct_loc *loc);
 
 /* A function of the program that Python can call: it gets the tuple of its arguments. */
 typedef sct_py (*sct_py_function)(sct_py arguments);
-sct_py sct_py_func(sct_py_function f, sct_str name, int64_t count, bool stops, const sct_loc *loc);
+sct_py sct_py_func(sct_py_function f, sct_str name, int64_t count, const sct_loc *loc);
 
 /* Tensors and arrays in the same memory (sct_py_tensor.c, only in programs with tensors). `dtype`: SCT_F32 ... */
 sct_tensor sct_py_from_numpy(sct_py x, int dtype, const sct_loc *loc);

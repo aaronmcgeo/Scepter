@@ -206,7 +206,8 @@ impl<'m> Checker<'m> {
         self.objects.contains(&e.id) || ty.is_some_and(|t| t.holds_object(&inside)) || prints(e)
     }
 
-    /// `in_try`: the functions that a block below a `try:` calls, and what those call, if an exception can come out of them.
+    /// `in_try`: the functions that a block below a `try:` calls, or that Python can call, and what those call, if an exception
+    /// can come out of them. Python can always catch what a function raises that it calls.
     pub(super) fn find_in_try(&mut self) {
         let mut blocks = Vec::new();
         for f in self.funcs.values() {
@@ -217,7 +218,9 @@ impl<'m> Checker<'m> {
                 tries(&m.node.body, &mut blocks);
             }
         }
-        if blocks.is_empty() {
+        // Their arguments come from Python, and may not fit.
+        let mut raises = self.given_away();
+        if blocks.is_empty() && raises.is_empty() {
             return;
         }
         let calls: HashMap<String, Vec<(String, Span)>> =
@@ -226,14 +229,13 @@ impl<'m> Checker<'m> {
             .iter()
             .flat_map(|b| self.uses(b))
             .map(|u| u.0)
+            .chain(raises.iter().cloned())
             .collect();
         while let Some(f) = next.pop() {
             if self.in_try.insert(f.clone()) {
                 next.extend(calls.get(&f).into_iter().flatten().map(|u| u.0.clone()));
             }
         }
-        // Their arguments come from Python, and may not fit.
-        let mut raises = self.given_away();
         let any = |stmts: &'m [Stmt]| {
             let mut found = false;
             walk_stmts(stmts, &mut |e| found |= self.uses_python(e));

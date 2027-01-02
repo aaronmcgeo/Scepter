@@ -173,6 +173,13 @@ static bool at_home(void) { return pthread_equal(pthread_self(), home) != 0; }
 static const char BRIDGE[] =
     "import io, sys, traceback\n"
     "_ends = (SystemExit, KeyboardInterrupt)\n"
+    /* Where an exception of the program comes from. It means nothing in a copy or in another process. */
+    "class _Place:\n"
+    "    __slots__ = ('at',)\n"
+    "    def __init__(self, at):\n"
+    "        self.at = at\n"
+    "    def __reduce__(self):\n"
+    "        return type(None), ()\n"
     "__name__ = '__main__'\n"
     "def _setup(argv, folder):\n"
     "    sys.argv = argv\n"
@@ -627,7 +634,7 @@ static void end_dropped(void) {
 }
 
 /* An exception in a `try` of the program: what `fetch` says about it, and then its kind, the object and its traceback. */
-static bool keep(PyObject **waits);
+static bool keep(PyObject **waits, const sct_loc *loc);
 
 #ifdef SCT_MODULE
 #include "sct_py_module.h"
@@ -773,7 +780,7 @@ static SCT_COLD bool ends_all(void) {
 }
 
 /* False: it goes on. */
-static SCT_COLD bool keep(PyObject **waits) {
+static SCT_COLD bool keep(PyObject **waits, const sct_loc *loc) {
     if (ends_all()) return false;
     PyObject *all[3] = {NULL, NULL, NULL};
     py.PyErr_Fetch(&all[0], &all[1], &all[2]);
@@ -781,7 +788,8 @@ static SCT_COLD bool keep(PyObject **waits) {
     for (int i = 0; i < 3; i++) py.Py_IncRef(all[i] != NULL ? all[i] : none);
     py.PyErr_Restore(all[0], all[1], all[2]);
     PyObject *said = fetch();
-    PyObject *t = py.PyTuple_New(6);
+    PyObject *t = py.PyTuple_New(7);
+    py.PyTuple_SetItem(t, 6, py.PyCapsule_New((void *)(uintptr_t)loc, "scepter.place", NULL));
     for (int i = 0; i < 3; i++) {
         PyObject *part = py.PyTuple_GetItem(said, i);
         py.Py_IncRef(part);
@@ -795,6 +803,47 @@ static SCT_COLD bool keep(PyObject **waits) {
 }
 
 #ifndef SCT_MODULE
+/* An exception can go from a function of the program through Python to another operation of the program, and end it there. Where it
+ * comes from says more, so `called_back` gives the exception that place on its way, and the next operation takes it from there again. */
+static const char PLACE[] = "scepter.place";
+
+static PyObject *place_name(void) { return py.PyUnicode_DecodeUTF8("_scepter_place", 14, NULL); }
+
+/* The exception that has just happened: where it comes from, or `loc`. */
+static SCT_COLD const sct_loc *place_of_error(const sct_loc *loc) {
+    PyObject *kind = NULL, *value = NULL, *trace = NULL;
+    py.PyErr_Fetch(&kind, &value, &trace);
+    py.PyErr_NormalizeException(&kind, &value, &trace);
+    if (value != NULL) {
+        PyObject *key = place_name(), *at_name = py.PyUnicode_DecodeUTF8("at", 2, NULL);
+        PyObject *known = py.PyObject_GetAttr(value, key), *at = known != NULL ? py.PyObject_GetAttr(known, at_name) : NULL;
+        const sct_loc *before = at != NULL ? (const sct_loc *)py.PyCapsule_GetPointer(at, PLACE) : NULL;
+        if (before != NULL) loc = before;
+        /* Only for this time: Python can raise the same one again somewhere else. */
+        if (known != NULL) py.PyObject_SetAttr(value, key, NULL);
+        py.PyErr_Clear();
+        if (at != NULL) py.Py_DecRef(at);
+        if (known != NULL) py.Py_DecRef(known);
+        py.Py_DecRef(at_name);
+        py.Py_DecRef(key);
+    }
+    py.PyErr_Restore(kind, value, trace);
+    return loc;
+}
+
+/* `value` goes back to Python. `at`: a capsule with its place. */
+static SCT_COLD void take_place_along(PyObject *value, PyObject *at) {
+    PyObject *args = py.PyTuple_New(1), *key = place_name();
+    py.Py_IncRef(at);
+    py.PyTuple_SetItem(args, 0, at);
+    PyObject *it = py.PyObject_Call(py.PyDict_GetItemString(bridge, "_Place"), args, NULL);
+    if (it != NULL) py.PyObject_SetAttr(value, key, it);
+    py.PyErr_Clear(); /* it takes no attributes */
+    if (it != NULL) py.Py_DecRef(it);
+    py.Py_DecRef(key);
+    py.Py_DecRef(args);
+}
+
 static int number_of(PyObject *said, int i) { return (int)py.PyLong_AsLongLong(py.PyTuple_GetItem(said, i)); }
 
 /* `sys.exit()` */
@@ -814,7 +863,8 @@ static SCT_COLD void fail(sct_py_lock lock, const sct_loc *loc) {
         sct_py_let_go(lock); /* and that does not come back */
     }
 #endif
-    if (CATCHING > 0 && keep(&WAITS)) return;
+    loc = place_of_error(loc);
+    if (CATCHING > 0 && keep(&WAITS, loc)) return;
     PyObject *said = fetch();
     end_if_wanted(said, lock, loc);
     const sct_str kind = text_of(py.PyTuple_GetItem(said, 0)), message = text_of(py.PyTuple_GetItem(said, 1));
@@ -986,6 +1036,9 @@ sct_py sct_py_try_call(sct_py f, sct_str names, const sct_py *args, int64_t n, c
     const sct_py_lock lock = sct_py_hold(loc);
     PyObject *r = call(f, names, args, n);
     if (r != NULL || ends_all()) return give(r, lock, loc);
+#ifndef SCT_MODULE
+    place_of_error(loc); /* this one is over: its place must not stay on it */
+#endif
     r = fetch();
     sct_py_let_go(lock);
     sct_py o = sct_py_wrap(r);
@@ -1340,7 +1393,6 @@ typedef struct {
     method_def def;
     sct_py_function f;
     int64_t count;
-    bool stops; /* does it look for exceptions, because a `try` can reach it? */
     char name[200];
 } callback;
 
@@ -1380,7 +1432,7 @@ static PyObject *called_back(PyObject *self, PyObject *args) {
     /* It can run while an exception is on its way: `__del__`, when something is dropped there. That one has nothing to do with it. */
     PyObject *const before = WAITS;
     WAITS = NULL;
-    if (!c->stops) CATCHING = 0; /* then an exception in it ends the program, as everywhere else */
+    CATCHING = 1; /* an exception in it goes back to Python, which called it, as from a function of Python */
     void *const frees = sct_other_frees(NULL); /* `__del__` runs while something is being freed */
 #ifdef SCT_TEST
     sct_jump here;
@@ -1410,13 +1462,14 @@ static PyObject *called_back(PyObject *self, PyObject *args) {
     PyObject *const raised = WAITS;
     WAITS = before;
     if (raised != NULL) {
-        /* It goes on through Python, which may catch it, up to our `try`. */
+        /* It goes on through Python, which may catch it, up to the operation of ours that called Python. */
         PyObject *parts[3];
         for (int i = 0; i < 3; i++) {
             parts[i] = py.PyTuple_GetItem(raised, i + 3);
             if (parts[i] == none) parts[i] = NULL;
             else py.Py_IncRef(parts[i]);
         }
+        if (parts[1] != NULL) take_place_along(parts[1], py.PyTuple_GetItem(raised, 6));
         py.Py_DecRef(raised);
         sct_drop((sct_obj *)result);
         sct_drop((sct_obj *)all);
@@ -1434,14 +1487,13 @@ static PyObject *called_back(PyObject *self, PyObject *args) {
 
 static void end_callback(PyObject *capsule) { free(py.PyCapsule_GetPointer(capsule, FUNCTION)); }
 
-sct_py sct_py_func(sct_py_function f, sct_str name, int64_t count, bool stops, const sct_loc *loc) {
+sct_py sct_py_func(sct_py_function f, sct_str name, int64_t count, const sct_loc *loc) {
     const sct_py_lock lock = sct_py_hold(loc);
     callback *c = (callback *)sct_xrealloc(NULL, sizeof *c);
     snprintf(c->name, sizeof c->name, "%.*s", (int)(name.len < 190 ? name.len : 190), name.ptr);
     c->def = (method_def){c->name, called_back, 1 /* the arguments as a tuple */, NULL};
     c->f = f;
     c->count = count;
-    c->stops = stops;
     /* Python keeps the pointer to `def` as long as the function lives, and the function keeps the capsule. */
     PyObject *capsule = py.PyCapsule_New(c, FUNCTION, end_callback);
     PyObject *r = capsule != NULL ? py.PyCFunction_NewEx(&c->def, capsule, NULL) : NULL;

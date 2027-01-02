@@ -1,0 +1,32 @@
+# Shows: Python keeps an exception of a function of the program and raises it again: each time it says where that was.
+
+from python import builtins, helper
+from std.python import attempt
+
+
+def number(text: str) -> i64:
+    return int(builtins.int(text))
+
+
+def main():
+    # It can be sent to another process, too.
+    print(helper.keeps(number, "x"))
+    try:
+        helper.raises_kept()
+    except PyError as e:
+        print(e.kind)
+    print(helper.keeps(number, "y"))
+    match attempt(helper.raises_kept):
+        case Ok(_):
+            print("wrong")
+        case Err(e):
+            print(e.message)
+    helper.raises_kept()
+
+
+# expect: True
+# expect: ValueError
+# expect: True
+# expect: invalid literal for int() with base 10: 'y'
+# expect runtime error[E0514]
+# expect stderr: 49_raised_again.scep:24:5

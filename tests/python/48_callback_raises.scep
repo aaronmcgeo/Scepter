@@ -1,0 +1,72 @@
+# Shows: an exception in a function that Python calls goes on through Python, also without a `try` around the place where the function was handed over.
+
+from python import builtins, helper
+from std.python import attempt
+
+
+struct Door:
+    name: str
+
+    def __enter__(self) -> str:
+        print("open", self.name)
+        return self.name
+
+    def __exit__(self):
+        print("close", self.name)
+
+
+def number(text: str) -> i64:
+    return int(builtins.int(text))
+
+
+def inside_a_door(text: str) -> i64:
+    with Door("a") as _:
+        return number(text) * 10
+
+
+def careful(text: str) -> i64:
+    try:
+        return number(text)
+    except PyError as e:
+        print("in the function:", e.kind)
+        return -1
+
+
+def main():
+    # Python itself catches it.
+    helper.catches(number, "x")
+    # `attempt` around Python's call. What is open is closed.
+    match attempt(builtins.list, builtins.map(inside_a_door, ["1", "y"])):
+        case Ok(_):
+            print("wrong")
+        case Err(e):
+            print("attempt:", e.kind, e.message)
+    # Handed over outside of the `try`, called inside of it.
+    lazy = builtins.map(number, ["7", "z"])
+    print(int(builtins.next(lazy)))
+    try:
+        builtins.next(lazy)
+        print("wrong")
+    except PyError as e:
+        print("try:", e.message)
+    # A function that catches it itself, and one more call afterwards: nothing is left over.
+    print(list[i64](builtins.map(careful, ["w", "3"])))
+    print(number("4"))
+    # Nobody catches it: the end of the program, and it says where the exception comes from.
+    builtins.list(builtins.map(number, ["v"]))
+    print("wrong")
+
+
+# expect: python: ValueError invalid literal for int() with base 10: 'x'
+# expect: open a
+# expect: close a
+# expect: open a
+# expect: close a
+# expect: attempt: ValueError invalid literal for int() with base 10: 'y'
+# expect: 7
+# expect: try: invalid literal for int() with base 10: 'z'
+# expect: in the function: ValueError
+# expect: [-1, 3]
+# expect: 4
+# expect runtime error[E0514]
+# expect stderr: 48_callback_raises.scep:19:16

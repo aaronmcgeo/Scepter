@@ -178,9 +178,8 @@ static bool first_one(session *s) {
 
 /* An exception in an operation of Python. It ends the function, or, while arguments are converted, is kept for the end. */
 static SCT_COLD void fail(sct_py_lock lock, const sct_loc *loc) {
-    (void)loc;
     session *s = (session *)lock.session;
-    if (s->catching > 0 && keep(&s->waits)) return;
+    if (s->catching > 0 && keep(&s->waits, loc)) return;
     if (first_one(s)) py.PyErr_Fetch(&s->kind, &s->value, &s->trace);
     else py.PyErr_Clear();
     if (!s->can_jump) return;
@@ -836,8 +835,7 @@ static PyObject *new_function(const sct_py_export *x, PyObject *module) {
 }
 
 /* A function of the module that is given to Python as an argument */
-sct_py sct_py_func(sct_py_function f, sct_str name, int64_t count, bool stops, const sct_loc *loc) {
-    (void)stops; /* a call from Python is a session of its own, outside of every `try` */
+sct_py sct_py_func(sct_py_function f, sct_str name, int64_t count, const sct_loc *loc) {
     char text[200];
     snprintf(text, sizeof text, "%.*s", (int)(name.len < 190 ? name.len : 190), name.ptr);
     const sct_py_export x = {0, "", text, NULL, f, (int)count, NULL, NULL};
