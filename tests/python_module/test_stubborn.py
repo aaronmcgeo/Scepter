@@ -150,6 +150,69 @@ def test_errors_beside_a_function() -> None:
     assert m.leave_in_loop(50) == 1
 
 
+def test_arguments_are_released_once_after_an_error() -> None:
+    """When a default value fails, whoever still has the tuple of the arguments must not lose it.
+
+    Two things see to that: a default value has a guarded call of its own, and `called()` in
+    sct_py_module.h releases the tuple once even if an error goes past that (only without memory).
+    This fails when both are gone.
+    """
+    caught = []
+    fresh = [object()]  # only this list has it
+
+    class Number:
+        def __index__(self) -> int:
+            caught.extend(t for t in gc.get_referrers(self) if type(t) is tuple and len(t) == 2)
+            return 1
+
+    for _ in range(3):
+        fails(ZeroDivisionError, "division by zero", m.Zero, Number())
+        assert len(caught) == 1  # the one with the place for `b`, which is missing
+        assert sys.getrefcount(caught[0]) == sys.getrefcount(fresh[0])
+        caught.clear()
+
+
+def test_default_values_that_fail() -> None:
+    def said(kind: type[BaseException], text: str, f, *args) -> str:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            fails(kind, text, f, *args)
+        return out.getvalue()
+
+    for _ in range(3):
+        assert said(ZeroDivisionError, "division by zero", m.FailsInWith, 1) == "close default\n"
+        assert said(ZeroDivisionError, "division by zero", m.FailsInTry, 1) == ""
+        assert said(ValueError, "invalid literal", m.FailsInPython, 1) == ""
+        assert said(ZeroDivisionError, "", m.FailsInMinus, 1) == ""
+        # In the middle of another call, which has an open `with` block too
+        both = said(ZeroDivisionError, "", m.call_in_with, lambda: m.FailsInWith(1))
+        assert both == "close default\nclose outer\n"
+
+
+def test_default_values() -> None:
+    def parts(x) -> tuple:
+        return x.b, x.c, x.d, x.e, x.f, x.g, x.h, x.i, x.j
+
+    gc.collect()  # what other tests have left
+    before = m.__scepter_live__()
+    for _ in range(100):
+        assert parts(m.Defaults(1)) == (12, 0.25, "xy", ["a", "b"], True, 5, 8, -5, [-1.5, 2.0])
+        assert parts(m.Defaults(1, h=None, e=[])) == (
+            12,
+            0.25,
+            "xy",
+            [],
+            True,
+            5,
+            None,
+            -5,
+            [-1.5, 2.0],
+        )
+        fails(TypeError, "argument 'a': needed int", m.Defaults, "x")
+    gc.collect()
+    assert m.__scepter_live__() == before
+
+
 def test_print_buffer() -> None:
     class Loud:
         def __str__(self) -> str:

@@ -788,11 +788,12 @@ static PyObject *called(PyObject *self, PyObject *const *args, ptrdiff_t n, PyOb
     enter(&s);
     PyObject *volatile r = NULL;
     if (SCT_SETJMP(s.out) == 0) {
-        sct_py arguments = sct_py_wrap(all), result = f->of.f(arguments);
+        sct_py arguments = sct_py_wrap(all);
+        arguments->hdr.type = &borrowed_type; /* `all` is released below, also after an error, which frees this object */
+        sct_py result = f->of.f(arguments);
         r = ref(result);
         if (result->hdr.rc == 1) result->hdr.type = &borrowed_type; /* its reference is for Python */
         else py.Py_IncRef(r);
-        arguments->hdr.type = &borrowed_type;
         sct_drop((sct_obj *)result);
         sct_drop((sct_obj *)arguments);
     } else {

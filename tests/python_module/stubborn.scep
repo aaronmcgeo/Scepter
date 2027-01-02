@@ -1,6 +1,7 @@
 # A module for test_stubborn.py: what goes wrong when Python does something in the middle.
 
 import orb
+from python import builtins
 from std import env
 
 
@@ -127,3 +128,81 @@ def whole(x: Tensor[i64, N]) -> i64:
 @export
 def dims(x: Tensor[f32, *S]) -> i64:
     return x.ndim()
+
+
+## Default values are work of the program like any other: with `with`, `try`, exceptions and errors.
+struct Door:
+    name: str
+
+    def __enter__(self) -> Door:
+        return self
+
+    def __exit__(self):
+        print("close", self.name)
+
+
+def in_with(n: i64) -> i64:
+    with Door("default"):
+        return 10 // n
+
+
+def in_try(n: i64) -> i64:
+    try:
+        return 10 // n + i64(builtins.int("3"))
+    except PyError:
+        return 1
+
+
+def in_python(n: i64) -> i64:
+    x = i64(builtins.int("no"))
+    print("this must not run")
+    return x + n
+
+
+def letters() -> list[str]:
+    return ["a", "b"]
+
+
+@export
+struct FailsInWith:
+    a: i64
+    b: i64 = in_with(0)
+
+
+@export
+struct FailsInTry:
+    a: i64
+    b: i64 = in_try(0)
+
+
+@export
+struct FailsInPython:
+    a: i64
+    b: i64 = in_python(1)
+
+
+@export
+struct Defaults:
+    a: i64
+    b: i32 = i32(3 * 4)
+    c: f32 = f32(1.0 / 4.0)
+    d: str = "x" + "y"
+    e: list[str] = letters()
+    f: bool = 3 > 2
+    g: u64 = u64(2 + 3)
+    h: Option[i64] = Some(2 * 4)
+    i: i64 = -5
+    j: list[f64] = [-1.5, 2.0]
+
+
+@export
+def call_in_with(f: py) -> i64:
+    with Door("outer"):
+        f()
+        return 1
+
+
+@export
+struct FailsInMinus:
+    a: i64
+    b: i64 = -(10 // (0 * 1))

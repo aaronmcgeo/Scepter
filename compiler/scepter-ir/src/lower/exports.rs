@@ -133,12 +133,13 @@ impl<'a> Exporter<'a, '_> {
         let e = part(ExportKind::New, &owner, params, owner.clone(), doc);
         let mut f = FnLower::new(self.sh);
         let args = f.temp(PY);
+        let end = f.new_block();
         let mut fields = Vec::new();
         for (i, (n, t)) in info.fields.iter().enumerate() {
             let t = erase(t);
             let default = s.fields.iter().find(|f| f.name == *n);
             let value = match default.and_then(|f| f.default.as_ref()) {
-                Some(d) => f.or_default(args, i, n, &t, d, s.name_span),
+                Some(d) => f.or_default((args, end), i, n, &t, d, s.name_span),
                 None => {
                     let o = f.argument(args, i, &t, s.name_span);
                     f.strict(o, n, &t, s.name_span)
@@ -146,7 +147,6 @@ impl<'a> Exporter<'a, '_> {
             };
             fields.push(value);
         }
-        let end = f.new_block();
         f.stop_if_wrong(end, s.name_span);
         let dst = f.temp(ty.clone());
         f.emit(Inst::NewStruct {
@@ -270,7 +270,16 @@ pub(super) fn wrapper<'a>(
     ret: &Type,
     span: Span,
 ) -> (FnLower<'a>, LocalId) {
-    let body = guarded(sh, name, func, types, ret, span);
+    let body = guarded(sh, name, types, ret, span, |f, args| {
+        let value = f.temp(erase(ret));
+        f.emit(Inst::Call {
+            dst: Some(value),
+            func,
+            args,
+            loc: span,
+        });
+        value
+    });
     let mut f = FnLower::new(sh);
     let args = f.temp(PY);
     let mut values = Vec::new();
@@ -282,42 +291,7 @@ pub(super) fn wrapper<'a>(
     let end = f.new_block();
     f.stop_if_wrong(end, span);
     let ret = erase(ret);
-    let way = Way::of(&ret);
-    let (from, to) = (f.konst(I64, Const::Int(0)), f.konst(I64, Const::Int(1)));
-    let mut all = vec![from, to];
-    all.append(&mut values);
-    let out = f.temp(Type::list(ret.clone()));
-    if way == Way::List {
-        f.emit(Inst::NewList {
-            dst: out,
-            elems: vec![],
-        });
-        all.push(out);
-    }
-    f.emit(Inst::Call {
-        dst: None,
-        func: body,
-        args: all,
-        loc: span,
-    });
-    f.stop_if_wrong(end, span);
-    let result = match way {
-        Way::Nothing => f.konst(NONE, Const::None),
-        Way::Int => f.py("kept_int", I64, vec![], span),
-        Way::Float => f.py("kept_float", F64, vec![], span),
-        Way::List => {
-            // Taken out of the list, so that nobody else holds it: a tensor can be given away then.
-            let result = f.temp(ret);
-            f.emit(Inst::ListMethod {
-                dst: result,
-                method: "pop".to_string(),
-                list: out,
-                args: vec![],
-                loc: span,
-            });
-            result
-        }
-    };
+    let result = f.run_guarded(body, values, &ret, end, span);
     let object = f.give(result, span);
     f.terminate(Term::Return(Some(object)));
     f.cur = end;
@@ -349,15 +323,15 @@ impl Way {
     }
 }
 
-/// `fn(lo, hi, arguments..., out)`: calls `func` and gives the result to the runtime, or puts it into the list `out`. The runtime
+/// `fn(lo, hi, arguments..., out)`: does `work` and gives the result to the runtime, or puts it into the list `out`. The runtime
 /// gives the lock of Python back around it if `lo` is 0 (scepter_vizier::short), and comes back from it even when an error ends it.
 fn guarded<'a>(
     sh: &'a Shared<'a>,
     name: &str,
-    func: FuncId,
     types: &[Type],
     ret: &Type,
     span: Span,
+    work: impl FnOnce(&mut FnLower<'a>, Vec<LocalId>) -> LocalId,
 ) -> FuncId {
     let mut f = FnLower::new(sh);
     let mut params = vec![f.temp(I64), f.temp(I64)];
@@ -368,13 +342,7 @@ fn guarded<'a>(
     if way == Way::List {
         params.push(out);
     }
-    let value = f.temp(erase(ret));
-    f.emit(Inst::Call {
-        dst: Some(value),
-        func,
-        args,
-        loc: span,
-    });
+    let value = work(&mut f, args);
     match way {
         Way::Nothing => {}
         Way::Int => {
@@ -397,6 +365,22 @@ fn guarded<'a>(
     id
 }
 
+/// Can nothing go wrong in this default value?
+fn harmless(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Int { .. } | ExprKind::Float { .. } | ExprKind::Str(_) => true,
+        ExprKind::Bool(_) | ExprKind::None | ExprKind::Name(_) => true,
+        ExprKind::List(items) => items.iter().all(harmless),
+        ExprKind::Unary {
+            op: UnOp::Neg,
+            operand,
+        } => {
+            matches!(operand.kind, ExprKind::Int { .. } | ExprKind::Float { .. })
+        }
+        _ => false,
+    }
+}
+
 impl<'a> FnLower<'a> {
     /// An argument that will be converted to a `ty`. If nothing of Python stays in that, it is only looked at.
     fn argument(&mut self, args: LocalId, i: usize, ty: &Type, loc: Span) -> LocalId {
@@ -415,10 +399,61 @@ impl<'a> FnLower<'a> {
         v
     }
 
-    /// An argument that may be missing.
+    /// Calls `body`, a guarded function, and goes to `end` if something in there went wrong. Gives its result.
+    fn run_guarded(
+        &mut self,
+        body: FuncId,
+        mut values: Vec<LocalId>,
+        ret: &Type,
+        end: BlockId,
+        span: Span,
+    ) -> LocalId {
+        let way = Way::of(ret);
+        let (from, to) = (
+            self.konst(I64, Const::Int(0)),
+            self.konst(I64, Const::Int(1)),
+        );
+        let mut all = vec![from, to];
+        all.append(&mut values);
+        let out = self.temp(Type::list(ret.clone()));
+        if way == Way::List {
+            self.emit(Inst::NewList {
+                dst: out,
+                elems: vec![],
+            });
+            all.push(out);
+        }
+        self.emit(Inst::Call {
+            dst: None,
+            func: body,
+            args: all,
+            loc: span,
+        });
+        self.stop_if_wrong(end, span);
+        match way {
+            Way::Nothing => self.konst(NONE, Const::None),
+            Way::Int => self.py("kept_int", I64, vec![], span),
+            Way::Float => self.py("kept_float", F64, vec![], span),
+            Way::List => {
+                // Taken out of the list, so that nobody else holds it: a tensor can be given away then.
+                let result = self.temp(ret.clone());
+                self.emit(Inst::ListMethod {
+                    dst: result,
+                    method: "pop".to_string(),
+                    list: out,
+                    args: vec![],
+                    loc: span,
+                });
+                result
+            }
+        }
+    }
+
+    /// An argument that may be missing. The default value can call functions, so it is `guarded` like a call: an error, a `with` or
+    /// a `try` in there then work as everywhere else.
     fn or_default(
         &mut self,
-        args: LocalId,
+        (args, end_of_all): (LocalId, BlockId),
         i: usize,
         name: &str,
         ty: &Type,
@@ -435,7 +470,18 @@ impl<'a> FnLower<'a> {
         let src = self.strict(o, name, ty, loc);
         self.emit(Inst::Copy { dst: out, src });
         self.jump_to(end, missing);
-        let src = self.expr(default);
+        let src = if harmless(default) {
+            self.expr(default)
+        } else {
+            let body = guarded(self.sh, name, &[], ty, loc, |f, _| {
+                let value = f.temp(ty.clone());
+                let src = f.expr(default);
+                f.emit(Inst::Copy { dst: value, src });
+                value
+            });
+            let v = self.run_guarded(body, vec![], ty, end_of_all, loc);
+            self.widened(v, ty.clone(), loc)
+        };
         self.emit(Inst::Copy { dst: out, src });
         self.jump_to(end, end);
         out
